@@ -1,8 +1,6 @@
 # Lemma — платформа для учителя математики
 
-[![Version](https://img.shields.io/badge/version-3.9.421-blue.svg)](./CHANGELOG.md)
 [![Stack](https://img.shields.io/badge/stack-React%2018%20%2B%20PocketBase-green.svg)]()
-[![Tests](https://img.shields.io/badge/tests-436%20passing-brightgreen.svg)]()
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 
 **Lemma** — веб-платформа для учителя математики: рабочее пространство (календарь, журнал, КТП, заметки), база задач с семантическим поиском, генераторы вариантов ЕГЭ/ОГЭ и тренажёров, онлайн-тесты для учеников, аналитика результатов, модули геометрии, теории и ТДФ.
@@ -121,14 +119,9 @@ Excel (.xlsx)»**. Так же выгружаются экзамены и инт
 - Vitest — 984 теста в 64 файлах
 
 **Backend** (`pocketbase/`):
-- PocketBase 0.36.4 (SQLite, REST API, Auth, File storage) — systemd `pocketbase-ege`, порт 8095
-- Backend helper на Node.js 20 — systemd `pdf-service-ege`, порт 3001: парсер «Решу ЕГЭ», LLM-нормализация LaTeX, распознавание бланков, векторный поиск (sqlite-vec). **PDF не генерирует** — серверный Puppeteer выпилен в июне 2026
-- Второй PocketBase `pb-files` на Raspberry Pi — библиотека материалов и файлов учителя
-
-**Infrastructure:**
-- VPS: PocketBase + backend helper + nginx + cron-бэкапы (локально 4 последних + S3: 30 суточных и 12 месячных)
-- Raspberry Pi: статика учительского фронта через nginx в Docker
-- GitHub Actions: деплой лендинга по кнопке (`workflow_dispatch`, автодеплой отключён осознанно)
+- PocketBase 0.36.4 (SQLite, REST API, Auth, File storage)
+- Backend helper на Node.js 20: парсер «Решу ЕГЭ», LLM-нормализация LaTeX, распознавание бланков, векторный поиск (sqlite-vec). **PDF не генерирует** — серверный Puppeteer выпилен в июне 2026
+- Второй PocketBase `pb-files` — библиотека материалов и файлов учителя
 
 ---
 
@@ -141,9 +134,8 @@ cd lemma
 cd ege-tasks && npm install && cd ..
 
 # 2. Backend
-# Локальной БД нет — фронтенд всегда ходит на task-ege.oipav.ru.
-# Чтобы поднять свой бэкенд, измените PB_BASE_URL
-# в ege-tasks/src/shared/services/pocketbaseUrl.js
+# По умолчанию фронтенд использует task-ege.oipav.ru.
+# Для своего экземпляра задайте VITE_PB_URL в ege-tasks/.env.local.
 
 # 3. Dev-сервер фронтенда
 ./start.sh          # или: cd ege-tasks && npm run dev
@@ -193,16 +185,15 @@ lemma/
 │   │   ├── App.jsx                 # Teacher routes
 │   │   └── StudentApp.jsx          # Student routes
 │   ├── public/                     # Static assets (ачивки, логотипы)
-│   └── src/__tests__/              # 436 тестов (Vitest)
+│   └── src/__tests__/              # Тесты (Vitest)
 │
-├── pocketbase/                     # Backend (deployed to VPS)
+├── pocketbase/                     # Backend
 │   ├── pb_migrations/              # Миграции (96 шт.)
 │   ├── pb_hooks/                   # JS-хуки PocketBase (stats, слияние и модерация учеников)
 │   ├── pdf-service.js              # Backend helper: sdamgia, LLM, векторный поиск, бланки
 │   └── vec-search.js               # Векторный поиск (sqlite-vec)
 │
 ├── vector-benchmark/               # Индексатор эмбеддингов (запуск вручную)
-├── scripts/                        # Импортёры каталогов (ЕГЭ база, ОГЭ, МЦНМО, листки)
 ├── .github/workflows/              # CI: деплой лендинга (по кнопке)
 │
 ├── README.md                       # ← вы здесь
@@ -213,22 +204,13 @@ lemma/
 
 ---
 
-## Деплой
+## Развёртывание
 
-**Backend (VPS, разово):**
-1. PocketBase на порту 8095 как systemd-сервис (`pocketbase-ege`)
-2. Backend helper на порту 3001 (`pdf-service-ege`)
-3. nginx проксирует `task-ege.oipav.ru` → PocketBase (`/api/`, `/_/`) и helper (`/pdf/`)
-4. cron каждые 6 ч создаёт бэкапы БД: 4 последних локально + S3 (30 суточных, 12 месячных)
-5. Миграции из `pocketbase/pb_migrations/` применяются автоматически при рестарте
-
-**Frontend (вручную, автодеплоя по push нет):**
-
-```bash
-./deploy-raspberry.sh --build          # Учительский → l.oipav.ru (Raspberry Pi)
-./raspberry/deploy-student-to-vps.sh   # Ученический → student.oipav.ru (VPS)
-./deploy-landing.sh                    # Лендинг → lemma.oipav.ru (или GitHub Actions)
-```
+- Запустите PocketBase с хуками из `pocketbase/pb_hooks/` и примените миграции
+  из `pocketbase/pb_migrations/` к совместимой базовой схеме. Ранние миграции
+  рассчитаны на существующие коллекции. Создайте первого учителя по [инструкции](./AUTH.md#первый-администратор).
+- Укажите адрес своего сервера в `VITE_PB_URL`, соберите фронтенд через
+  `npm run build` в `ege-tasks/` и опубликуйте содержимое `ege-tasks/dist/`.
 
 ---
 
@@ -248,7 +230,7 @@ lemma/
 
 ## История изменений
 
-См. [CHANGELOG.md](./CHANGELOG.md). Последняя версия — **3.9.172** (2026-09-08).
+См. [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 

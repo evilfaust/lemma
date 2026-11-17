@@ -9,11 +9,9 @@ ege-tasks/tts-server/
 
 # ── Environment variables ─────────────────────────────────────────────────────
 .env
-.env.local
-.env.*.local
-ege-tasks/.env
-ege-tasks/.env.local
-ege-tasks/.env.*.local
+.env.*
+!.env.example
+!.env.*.example
 
 # ── Internal documentation (kept locally only) ────────────────────────────────
 ARCHITECTURE.md
@@ -67,14 +65,20 @@ add-meme-achievements.js
 fix_tasks.py
 
 # ── PocketBase runtime data ───────────────────────────────────────────────────
-pocketbase/pb_data/
+pb_data/
 backups/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 task-image-cache/
 
 # ── Archive ───────────────────────────────────────────────────────────────────
 _archive/
 _claude_context_backup_*/
 .clone/
+/tmp/
 
 # ── IDE & editors ─────────────────────────────────────────────────────────────
 .vscode/
@@ -108,7 +112,7 @@ vector-benchmark/.index-token
 
 # ── Разовые артефакты импорта/миграций (логи результатов, созданные id) ──────
 # Чтобы байт-продукты разовых скриптов не засоряли корень и не коммитились
-# случайно. Сами разовые скрипты живут в scripts/ или migrations_scripts/.
+# случайно. Сами разовые скрипты хранятся локально.
 oge-*-result.json
 import-*-created-ids.txt
 *-import-result.json
@@ -119,5 +123,32 @@ import-*-created-ids.txt
 # В публичном репозитории им не место — нужны только на машине автора.
 design_handoff_*/
 
-# ── Исторические планы реализованных фич ─────────────────────────────────────
-SDAMGIA_PART2_PLAN.md
+# ── Планы, рабочие материалы и параметры боевого развёртывания ─────────────────
+/BACKLOG.md
+/EGE_BASE_GENERATORS.md
+/GEOMETRY_TASKS_PLAN.md
+/LAB_INTERVAL_EXPERIMENT.md
+/NONOGRAM_PLAN.md
+/PLANIM_PLAN.md
+/STEREO_LIVE_PLAN.md
+/TASK_CODES_PLAN.md
+/desargues.md
+/Графики-для-редакторов.md
+/зачетная_производная_вариант2.md
+/параллелограмм_2_варианта.md
+/параллелограммы_23-40.md
+/тела_вращения_контрольная.md
+/тела_вращения_опросник.md
+/тела_вращения_опросник_tdf.sql
+/тела_вращения_подготовка.md
+/теорема_фалеса_A1-A11.md
+/тригонометрия_срез.md
+/тригонометрия_срез_подготовка.md
+/углы_параллелограмма_1-18.md
+/deploy-landing.sh
+/deploy-raspberry.sh
+/drawings/
+/materials/
+/migrations_scripts/
+/skills/*.skill
+/SDAMGIA_PART2_PLAN.md
