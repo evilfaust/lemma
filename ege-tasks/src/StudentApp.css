@@ -78,6 +78,15 @@
               radial-gradient(circle at 85% 80%, rgba(123, 47, 247, 0.06), transparent 45%) !important;
 }
 
+/* Восстановлено из 3.9.440: прозрачные рисунки рассчитаны на светлую бумагу.
+   Не перекрашивать SVG и не инвертировать изображения: цвета фигур значимы. */
+@media screen {
+  .student-theme-dark :is(.coordplot-svg, .chart-svg, .numline-svg, .grid-paper-svg, .stereo-svg),
+  .student-theme-dark :is(.task-item, .error-task, .sp-answer-item) img {
+    background-color: #fff;
+  }
+}
+
 /* ---- Home page ---- */
 .student-theme-dark.student-home {
   background:
