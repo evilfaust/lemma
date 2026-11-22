@@ -4,7 +4,7 @@ import { api } from '../../../shared/services/pocketbase';
 import { dailyError, dailyRecordId } from '../../../utils/dailyTests';
 import RelatedResultsTable from '../../results/RelatedResultsTable';
 const names = { manual: 'Ручной ввод и исправления', attempts: 'Удаление, восстановление и новый допуск', credits: 'Зачёт другой работы' };
-export default function DailySeriesTools({ series, canEdit, busy, mutate }) {
+export default function DailySeriesTools({ series, canEdit, busy, mutate, children }) {
   const [mode, setMode] = useState(''), [settings, setSettings] = useState({}), [expectedSettings, setExpectedSettings] = useState({}), [data, setData] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState([]), [reason, setReason] = useState(''), [confirmed, setConfirmed] = useState(false), [requestId, setRequestId] = useState('');
   const request = useRef(0);
@@ -18,11 +18,13 @@ export default function DailySeriesTools({ series, canEdit, busy, mutate }) {
       if (id === request.current) { setData(result); if (next === 'history') setSelected(result.items.filter(a => a.decision === 'ready').slice(0, 100).map(a => a.id)); }
     } catch (e) { if (id === request.current) setError(dailyError(e)); } finally { if (id === request.current) setLoading(false); }
   };
-  if (!series) return null;
-  return <Space wrap>
+  if (!series) return children ? children({ show: () => {} }) : null;
+  return <>
+    {children ? children({ show }) : <Space wrap>
     {canEdit && <Button disabled={busy} onClick={() => show('settings')}>Настроить инструменты результатов</Button>}
     <Button disabled={busy} onClick={() => show('history')}>Проверить историю прежних попыток</Button>
     <Button disabled={busy} onClick={() => show('results')}>Все результаты серии</Button>
+    </Space>}
     <Modal open={!!mode} title={mode === 'settings' ? 'Инструменты результатов серии' : mode === 'history' ? 'История прежних выполнений' : 'Все результаты серии'} width={mode === 'settings' ? 600 : '95%'} onCancel={close} footer={null} destroyOnHidden>
       {mode === 'settings' ? <><Alert type="info" message="Общий выключатель серии сохраняется. Каждую группу операций можно отключить отдельно; просмотр истории и обычная сдача ученика продолжают работать." />
         <Space direction="vertical" style={{ marginBlock: 16 }}>{Object.entries(names).map(([key, label]) => <Checkbox key={key} checked={settings[key]} onChange={e => setSettings(old => ({ ...old, [key]: e.target.checked }))}>{label}</Checkbox>)}</Space>
@@ -37,5 +39,5 @@ export default function DailySeriesTools({ series, canEdit, busy, mutate }) {
             <Button type="primary" loading={busy} disabled={!confirmed || !reason.trim() || !selected.length || selected.length > 100} onClick={() => mutate('history_apply', { series: series.id, request_id: requestId, reason: reason.trim(), confirmed, items: data.items.filter(a => selected.includes(a.id)).map(a => ({ id: a.id, fingerprint: a.fingerprint })) }, close)}>Сохранить историю выбранных записей</Button></>}
         </>)}
     </Modal>
-  </Space>;
+  </>;
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Spin, Table, Tabs, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Spin, Table, Tabs, Tag, theme } from 'antd';
 import { CalendarOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -10,6 +10,7 @@ import { dailyFileUrl, dailyMediaMarkdown } from '../../../utils/dailyTestMedia'
 import DailyReviewTools from './DailyReviewTools';
 import DailyCreditTools from './DailyCreditTools';
 import DailySeriesTools from './DailySeriesTools';
+import DailySeriesMenu from './DailySeriesMenu';
 import DailyAttemptTools from './DailyAttemptTools';
 import './dailyTests.css';
 
@@ -56,6 +57,7 @@ function DraftFields({ item, onChange, works, students, showWork = true }) {
 
 export default function DailyTestsPage() {
   const { canEdit } = useAuth();
+  const { token } = theme.useToken();
   const { message, modal } = App.useApp();
   const [data, setData] = useState({ series: [], tests: [], assignments: [], students: [] });
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('series') || '');
@@ -233,36 +235,58 @@ export default function DailyTestsPage() {
     </Space> }] : []),
   ];
 
-  return <div className="edt-page">
-    <WorkspacePageHeader title="Домашние тесты" subtitle="Математика · расписание, выдача и проверка" icon={<CalendarOutlined />} extra={<Space>
-      <Button icon={<ReloadOutlined />} onClick={load}>Обновить</Button>
-      {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setSeriesOpen(true)}>Создать серию</Button>}
+  return <div className="edt-page edt-page--organized" style={{
+    '--edt-surface': token.colorBgContainer, '--edt-border': token.colorBorderSecondary,
+    '--edt-ink': token.colorText, '--edt-muted': token.colorTextTertiary,
+  }}>
+    <WorkspacePageHeader title="Домашние тесты" subtitle="Математика · расписание, выдача и проверка" icon={<CalendarOutlined aria-hidden="true" />} extra={<Space>
+      <Button icon={<ReloadOutlined aria-hidden="true" />} onClick={load}>Обновить</Button>
+      {canEdit && <Button icon={<PlusOutlined aria-hidden="true" />} onClick={() => setSeriesOpen(true)}>Создать серию</Button>}
     </Space>} />
     {error && <Alert type="error" showIcon message="Не удалось загрузить данные" description={error} action={<Button onClick={load}>Повторить</Button>} />}
-    <Space wrap className="edt-toolbar">
-      <Select aria-label="Серия домашних тестов" placeholder="Выберите серию" value={selected || undefined} onChange={value => { setSelected(value); setSelectedRows([]); setDrafts(null); setAddTest(null); }} disabled={busy || loading} style={{ minWidth: 280 }}
-        options={data.series.filter(s => showArchived || s.state !== 'archived' || s.id === selected).map(s => ({ value: s.id, label: `${s.state === 'archived' ? '[Архив] ' : ''}${s.title} · ${s.group_name}${s.year ? ` · ${s.year}` : ''}` }))} />
-      <Checkbox checked={showArchived} onChange={e => setShowArchived(e.target.checked)}>Архив серий</Checkbox>
-      <DailySeriesTools series={series} canEdit={canEdit} busy={busy} mutate={mutate} />
-      {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_library', { id: series.id, enabled: !series.save_to_library })}>{series.save_to_library ? 'Выключить автосохранение в мои работы' : 'Сохранять опубликованные в мои работы'}</Button>}
-      {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_tools', { id: series.id, enabled: !series.tools_enabled })}>{series.tools_enabled ? 'Выключить инструменты результатов' : 'Включить инструменты результатов'}</Button>}
-      {series && canEdit && <Popconfirm title={series.state === 'archived' ? 'Вернуть серию из архива?' : 'Архивировать серию?'} description="История и выданные тесты сохранятся. Новые выдачи доступны после восстановления." onConfirm={() => mutate('series_state', { id: series.id, state: series.state === 'archived' ? 'active' : 'archived' })}><Button disabled={busy}>{series.state === 'archived' ? 'Восстановить серию' : 'Архивировать серию'}</Button></Popconfirm>}
-      {series && series.state !== 'archived' && canEdit && <Button icon={<CalendarOutlined />} disabled={busy || loading || !!error} onClick={openWeek}>Подготовить неделю</Button>}
-      {series && <DatePicker.RangePicker value={period} format="DD.MM.YYYY" placeholder={['Открытие с', 'Открытие по']}
-        onChange={value => { setPeriod(value); setSelectedRows([]); }} />}
-      <a href="/app/worksheets/ege-variant">Собрать вариант базы</a>
-      <a href="/app/works">Мои работы</a>
-      {series && <a href={`/app/journal?group=${encodeURIComponent(series.group)}`}>Журнал класса</a>}
-    </Space>
-    {loading ? <Spin /> : error ? null : !series ? <EmptyState title="Создайте серию для класса" description="Создайте серию для класса, подготовьте даты недели и соберите варианты в редакторе базы." /> : <>
-      <div className="edt-metrics">
-        <span><b>{stats.submitted}/{stats.required}</b> сдано из открытых назначений</span>
-        <span><b>{stats.overdue}</b> просрочено и не сдано</span>
-        <span><b>{stats.due ? Math.round(stats.onTime / stats.due * 100) + '%' : '—'}</b> вовремя среди назначений с истёкшим сроком</span>
-        <span><b>{stats.average === null ? '—' : stats.average + '%'}</b> средний результат сданных</span>
+    <DailySeriesTools series={series} canEdit={canEdit} busy={busy} mutate={mutate}>
+      {({ show }) => <>
+    <section className="edt-series-context" aria-label="Выбор серии">
+      <div className="edt-series-main">
+        <label className="edt-series-select"><span>Серия</span>
+          <Select aria-label="Серия домашних тестов" placeholder="Выберите серию" value={selected || undefined}
+            onChange={value => { setSelected(value); setSelectedRows([]); setDrafts(null); setAddTest(null); }} disabled={busy || loading}
+            options={data.series.filter(s => showArchived || s.state !== 'archived' || s.id === selected)
+              .map(s => ({ value: s.id, label: `${s.state === 'archived' ? '[Архив] ' : ''}${s.title} · ${s.group_name}${s.year ? ` · ${s.year}` : ''}` }))} />
+        </label>
+        {series && <div className="edt-series-meta">
+          <Tag>{series.group_name}</Tag>{series.year && <Tag>{series.year}</Tag>}
+          <Tag color={series.state === 'archived' ? undefined : 'success'}>{series.state === 'archived' ? 'В архиве' : 'Активная'}</Tag>
+        </div>}
+        {series && <div className="edt-series-settings"><DailySeriesMenu key={series.id} series={series} canEdit={canEdit} busy={busy || loading} show={show} mutate={mutate} /></div>}
       </div>
-      <Tabs items={[
-        { key: 'schedule', label: 'Расписание', children: <SectionCard title={series.title} meta="Время указано по Москве">
+      <div className="edt-series-links">
+        <Checkbox checked={showArchived} onChange={e => setShowArchived(e.target.checked)}>Показывать архивные серии</Checkbox>
+        <nav aria-label="Материалы серии"><a href="/app/works">Мои работы</a>
+          {series && <a href={`/app/journal?group=${encodeURIComponent(series.group)}`}>Журнал класса</a>}
+        </nav>
+      </div>
+    </section>
+    {loading ? <Spin /> : error ? null : !series ? <EmptyState title="Создайте серию для класса" description="Создайте серию для класса, подготовьте даты недели и соберите варианты в редакторе базы." /> : <>
+      <dl className="edt-summary" aria-label="Статистика назначений">
+        <div><dt>Сдано</dt><dd>{stats.submitted} / {stats.required}</dd><small>из открытых назначений</small></div>
+        <div><dt>Просрочено</dt><dd>{stats.overdue}</dd><small>и не сдано</small></div>
+        <div><dt>Вовремя</dt><dd>{stats.due ? Math.round(stats.onTime / stats.due * 100) + '%' : '—'}</dd><small>среди назначений с истёкшим сроком</small></div>
+        <div><dt>Средний результат</dt><dd>{stats.average === null ? '—' : stats.average + '%'}</dd><small>по сданным работам</small></div>
+      </dl>
+      <Tabs className="edt-views" renderTabBar={(props, DefaultTabBar) => <>
+        <DefaultTabBar {...props} />
+        <div className="edt-view-toolbar" role="group" aria-label="Период и действия серии">
+          <DatePicker.RangePicker aria-label="Период открытия тестов" value={period} format="DD.MM.YYYY" placeholder={['Открытие с', 'Открытие по']}
+            onChange={value => { setPeriod(value); setSelectedRows([]); }} />
+          <div className="edt-view-actions">
+            <Button disabled={busy} onClick={() => show('results')}>Результаты серии</Button>
+            <a href="/app/worksheets/ege-variant">Собрать вариант базы</a>
+            {series.state !== 'archived' && canEdit && <Button type="primary" icon={<CalendarOutlined aria-hidden="true" />} disabled={busy || loading || !!error} onClick={openWeek}>Подготовить неделю</Button>}
+          </div>
+        </div>
+      </>} items={[
+        { key: 'schedule', label: 'Расписание', children: <SectionCard title="Расписание тестов" meta="Время по Москве">
           {canEdit && selectedRows.length > 0 && <Space wrap>
             {selectedDrafts.length > 0 && <Popconfirm title={`Опубликовать выбранные черновики (${selectedDrafts.length})?`} onConfirm={() => mutate('publish', { ids: selectedDrafts })}>
               <Button type="primary" disabled={busy || selectedDrafts.length > 12}>Опубликовать выбранные · {selectedDrafts.length}</Button>
@@ -273,7 +297,11 @@ export default function DailyTestsPage() {
               <Button danger disabled={busy || selectedDeletable.length > 12}>Удалить выбранные · {selectedDeletable.length}</Button>
             </Popconfirm>}
           </Space>}
-          <Table rowKey="id" dataSource={[...visibleTests].reverse()} columns={columns} scroll={{ x: 1000 }} pagination={{ pageSize: 12 }}
+          <Table rowKey="id" dataSource={[...visibleTests].reverse()} columns={columns}
+            locale={{ emptyText: <div className="edt-schedule-empty"><CalendarOutlined aria-hidden="true" />
+              <strong>{data.tests.length ? 'За выбранный период тестов нет' : 'В серии пока нет тестов'}</strong>
+              <span>{data.tests.length ? 'Измените или сбросьте период открытия.' : canEdit && series.state !== 'archived' ? 'Подготовьте неделю, чтобы создать первые черновики.' : 'В этой серии ещё не подготовлены тесты.'}</span>
+            </div> }} scroll={{ x: 1000 }} pagination={{ pageSize: 12 }}
             rowSelection={canEdit ? { selectedRowKeys: selectedRows, onChange: keys => setSelectedRows(keys.filter(id => visibleIds.has(id))), getCheckboxProps: test => ({ disabled: busy || (test.state !== 'draft' && !test.can_delete) }) } : undefined} />
         </SectionCard> },
         { key: 'progress', label: 'Выполнение', children: <SectionCard title="Ученики × тесты" meta="Нажмите на ячейку для ответов, продления или освобождения">
@@ -285,6 +313,8 @@ export default function DailyTestsPage() {
           onOpenAssignment={id => { const assignment = data.assignments.find(row => row.id === id); if (assignment) showReview(assignment); }} /></Suspense> },
       ]} />
     </>}
+      </>}
+    </DailySeriesTools>
     <Modal title="Новая серия домашних тестов" open={seriesOpen} onCancel={() => setSeriesOpen(false)} confirmLoading={busy} onOk={() => seriesForm.validateFields().then(values =>
       mutate('create_series', { ...values }, result => { setSeriesOpen(false); seriesForm.resetFields(); setSelected(result.series.id); }))}>
       <Form form={seriesForm} layout="vertical" initialValues={{ title: 'ЕДТ · Математика, база', exam_type: 'base' }}>
@@ -328,7 +358,7 @@ export default function DailyTestsPage() {
           onChange={next => setDrafts(prev => prev.map((old, index) => index === i ? next : old))} />
       </div>)}
       {!editId && drafts && <>
-        <Button icon={<PlusOutlined />} disabled={busy || drafts.length >= (generate && !(editorMode && series?.exam_type === 'base') ? 6 : 12)} onClick={() => setDrafts(prev => {
+        <Button icon={<PlusOutlined aria-hidden="true" />} disabled={busy || drafts.length >= (generate && !(editorMode && series?.exam_type === 'base') ? 6 : 12)} onClick={() => setDrafts(prev => {
           const last = [...prev].sort((a, b) => Date.parse(a.opens_at) - Date.parse(b.opens_at)).at(-1);
           const opens = dailyMoscow(last.opens_at).add(1, 'day');
           return [...prev, { id: dailyRecordId(), title: `ЕДТ · ${opens.format('DD.MM')}`, opens_at: pickerIso(opens),

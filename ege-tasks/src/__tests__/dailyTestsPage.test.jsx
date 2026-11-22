@@ -178,8 +178,10 @@ describe('учительский учёт ЕДТ', () => {
   it('архивирует серию с сохранением истории', async () => {
     api.manageDailyTests.mockResolvedValue({ ok: true });
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Архивировать серию' }));
-    fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'OK' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки серии' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Архивировать серию' }));
+    expect(api.manageDailyTests).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Архивировать серию?' })).getByRole('button', { name: 'Архивировать' }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('series_state', { id: 'series', state: 'archived' }));
     expect(screen.getByRole('button', { name: 'Тест понедельника' })).toBeInTheDocument();
   });
