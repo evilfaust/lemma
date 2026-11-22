@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { Alert, Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import DailyFileLink from '../../shared/DailyFileLink';
+import DailyHistoryEvent from './DailyHistoryEvent';
+import ResultChangeSummary from '../../results/ResultChangeSummary';
+import ResultAnswerEditor from '../../results/ResultAnswerEditor';
 import MathRenderer from '../../MathRenderer';
 import { dailyDate, dailyPerformedDate, dailyMoscow, dailyRecordId } from '../../../utils/dailyTests';
 import { dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
 
 const ACTIONS = { record_attempt: 'Внести выполнение вручную', edit_answers: 'Исправить ответы и баллы',
   void_attempt: 'Управление попыткой', reopen_attempt: 'Разрешить начать заново', restore_attempt: 'Восстановить попытку' };
-const SOURCES = { student: 'Через приложение', teacher: 'Внесено учителем' };
+const SOURCES = { student: 'Через приложение', teacher: 'Внесено учителем', credit: 'Зачтено по другой работе' };
 
 export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
   const a = review.assignment;
+  const manualAllowed = review.tools_enabled && review.tool_flags?.manual !== false, attemptsAllowed = review.tools_enabled && review.tool_flags?.attempts !== false;
+  const [eventId, setEventId] = useState(null);
   const [operation, setOperation] = useState(null), [reason, setReason] = useState('');
   const [responses, setResponses] = useState({}), [marks, setMarks] = useState({});
   const [mode, setMode] = useState('answers'), [score, setScore] = useState(null);
@@ -24,6 +29,21 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
       review.teacher_overrides?.[t.key] || (t.grading_mode === 'manual' ? { score: a.results?.find(r => r.key === t.key)?.score ?? null, comment: a.feedback?.[t.key] || '' } : { score: null, comment: '' })])));
   };
   const editing = ['record_attempt', 'edit_answers'].includes(operation?.action);
+  const changes = [];
+  if (editing) {
+    const fresh = operation?.action === 'record_attempt';
+    const modes = { answers: 'Ответы и проверка', marks: 'Известные баллы заданий', score: 'Общий балл' };
+    if (fresh || mode !== (a.entry_mode || 'answers')) changes.push({ label: 'Способ фиксации', before: fresh ? 'Нет выполнения' : modes[a.entry_mode || 'answers'], after: modes[mode] });
+    if (mode === 'score' && (fresh || score !== a.score)) changes.push({ label: 'Общий балл', before: fresh ? 'Не вносился' : a.score, after: score });
+    if (mode !== 'score') for (const t of review.tasks) {
+      const previous = a.responses?.[t.key] || '', next = responses[t.key] || '';
+      if (mode === 'answers' && previous !== next) changes.push({ label: `Ответ ${t.number}`, before: previous, after: next });
+      const oldMark = review.teacher_overrides?.[t.key]?.score ?? (t.grading_mode === 'manual' ? a.results?.find(r => r.key === t.key)?.score : null) ?? null;
+      const nextMark = marks[t.key]?.score ?? null;
+      if (oldMark !== nextMark) changes.push({ label: `Ручной балл ${t.number}`, before: oldMark, after: nextMark });
+    }
+    if (fresh && precision !== 'unknown' && performed) changes.push({ label: 'Известное время выполнения', before: 'Неизвестно', after: precision === 'day' ? performed.format('DD.MM.YYYY') : performed.format('DD.MM.YYYY HH:mm') });
+  }
   const submit = () => {
     if (!reason.trim() || !operation) return;
     const body = { ...operation, id: a.id, revision: a.revision, reason: reason.trim() };
@@ -41,11 +61,11 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
     </Space>
     {!review.tools_enabled && <Alert type="info" message="Новые инструменты результатов включаются отдельно для серии" />}
     {canEdit && review.tools_enabled && <Space wrap style={{ marginBlock: 12 }}>
-      {a.state === 'assigned' && !a.attempt_blocked && <Button disabled={busy} onClick={() => open('record_attempt')}>Внести вручную</Button>}
-      {a.state === 'submitted' && !a.credit_kind && <Button disabled={busy} onClick={() => open('edit_answers')}>Исправить ответы и баллы</Button>}
-      {a.state !== 'assigned' && !a.credit_kind && <><Button danger disabled={busy} onClick={() => open('void_attempt', { kind: 'deleted' })}>Удалить ошибочную попытку</Button>
+      {manualAllowed && a.state === 'assigned' && !a.attempt_blocked && <Button disabled={busy} onClick={() => open('record_attempt')}>Внести вручную</Button>}
+      {manualAllowed && a.state === 'submitted' && !a.credit_kind && <Button disabled={busy} onClick={() => open('edit_answers')}>Исправить ответы и баллы</Button>}
+      {attemptsAllowed && a.state !== 'assigned' && !a.credit_kind && <><Button danger disabled={busy} onClick={() => open('void_attempt', { kind: 'deleted' })}>Удалить ошибочную попытку</Button>
         <Button disabled={busy} onClick={() => open('void_attempt', { kind: 'annulled' })}>Аннулировать сдачу</Button></>}
-      {a.attempt_blocked && <Button disabled={busy} onClick={() => open('reopen_attempt')}>Разрешить начать заново</Button>}
+      {attemptsAllowed && a.attempt_blocked && <Button disabled={busy} onClick={() => open('reopen_attempt')}>Разрешить начать заново</Button>}
     </Space>}
     {a.attempt_blocked && <Alert type="warning" message="Попытка закрыта. Назначение сохранено; новый допуск выдаётся отдельно" />}
     {!!review.attempts?.length && <Table size="small" rowKey="id" pagination={false} dataSource={review.attempts}
@@ -53,13 +73,14 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
       columns={[{ title: 'Создано', dataIndex: 'recorded_at', render: dailyDate }, { title: 'Состояние', dataIndex: 'status',
         render: s => ({ current: 'Действующая', deleted: 'Удалена из результатов', annulled: 'Аннулирована' }[s] || s) },
       { title: 'Результат', render: (_, p) => p.state === 'submitted' ? `${p.score}/${p.max_score}` : 'Не сдано' },
-      { title: 'Действия', render: (_, p) => canEdit && review.tools_enabled && ['deleted', 'annulled'].includes(p.status) && !p.credit_kind
+      { title: 'Действия', render: (_, p) => canEdit && attemptsAllowed && ['deleted', 'annulled'].includes(p.status) && !p.credit_kind
         && a.state === 'assigned' ? <Button size="small" disabled={busy} onClick={() => open('restore_attempt', { attempt: p.id })}>Восстановить</Button> : null }]} />}
     {!!review.events?.length && <details><summary>История изменений ({review.events.length})</summary>
-      {review.events.map(e => <p key={e.id}>{dailyDate(e.at)} · {ACTIONS[e.action] || e.action} · {e.reason || 'Действие ученика'}</p>)}
+      {review.events.map(e => <p key={e.id}>{dailyDate(e.at)} · {e.actor_name || 'Участник'} · {ACTIONS[e.action] || e.action} · {e.reason || 'Действие ученика'} <Button type="link" onClick={() => setEventId(e.id)}>Посмотреть изменение</Button></p>)}
     </details>}
+    {eventId && <DailyHistoryEvent id={eventId} tasks={review.tasks} onClose={() => setEventId(null)} />}
     <Modal open={!!operation} title={ACTIONS[operation?.action]} width={editing ? 950 : 550} confirmLoading={busy}
-      onCancel={() => !busy && setOperation(null)} onOk={submit} okText="Сохранить" okButtonProps={{ disabled: !reason.trim() || (editing && mode === 'score' && score === null) || (operation?.action === 'record_attempt' && precision !== 'unknown' && !performed) }}>
+      onCancel={() => !busy && setOperation(null)} onOk={submit} okText="Сохранить" okButtonProps={{ disabled: !canEdit || !reason.trim() || (editing && mode === 'score' && score === null) || (operation?.action === 'record_attempt' && precision !== 'unknown' && !performed) }}>
       {editing ? <>
         <Alert type="info" message="Исправление ответа и ручной балл — разные действия" description="Ответ сохраняется как введён. Указанный учителем балл имеет приоритет над автоматической проверкой. Пустой ручной балл снимает переопределение." />
         <Form layout="vertical"><Form.Item label="Режим внесения"><Select aria-label="Режим ручного ввода" value={mode} onChange={setMode} options={[
@@ -72,19 +93,16 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
           {mode === 'score' ? <Form.Item label={`Общий балл от 0 до ${a.max_score}`}><InputNumber aria-label="Общий балл" min={0} max={a.max_score} precision={0} value={score} onChange={setScore} /></Form.Item> : review.tasks.map(t => <div className="edt-task" key={t.key}>
             <b>Задание {t.number} · максимум {t.max_score}</b><MathRenderer text={dailyMediaMarkdown(t.statement_md, review.file_token)} />
             <p>Эталон: {t.answer || 'проверяется по критериям'}</p>
-            {mode === 'answers' && (t.grading_mode === 'manual' ? <Input.TextArea aria-label={`Ответ ученика ${t.number}`} value={responses[t.key] || ''} maxLength={20000} autoSize={{ minRows: 3 }} onChange={e => {
-              setResponses(old => ({ ...old, [t.key]: e.target.value })); setMarks(old => ({ ...old, [t.key]: { ...old[t.key], score: null } }));
-            }} /> : <Input aria-label={`Ответ ученика ${t.number}`} value={responses[t.key] || ''} maxLength={500} onChange={e => setResponses(old => ({ ...old, [t.key]: e.target.value }))} />)}
-            <Space wrap style={{ marginTop: 8 }}><span>{mode === 'marks' ? 'Известный балл' : 'Ручной балл'}</span>
-              <InputNumber aria-label={`Ручной балл ${t.number}`} min={0} max={t.max_score} precision={0} value={marks[t.key]?.score ?? null}
-                onChange={value => setMarks(old => ({ ...old, [t.key]: { ...old[t.key], score: value } }))} />
-              <Input aria-label={`Комментарий ${t.number}`} placeholder="Основание ручного балла" value={marks[t.key]?.comment || ''} maxLength={4000}
-                onChange={e => setMarks(old => ({ ...old, [t.key]: { ...old[t.key], comment: e.target.value } }))} />
-            </Space>
+            <ResultAnswerEditor canEdit={canEdit} showAnswer={mode === 'answers'} type={t.grading_mode === 'manual' ? 'written' : 'short'} label={`Ответ ученика ${t.number}`} number={t.number}
+              value={responses[t.key] || ''} onChange={value => { setResponses(old => ({ ...old, [t.key]: value })); if (t.grading_mode === 'manual') setMarks(old => ({ ...old, [t.key]: { ...old[t.key], score: null } })); }}
+              mark={marks[t.key]?.score} maxScore={t.max_score} comment={marks[t.key]?.comment || ''}
+              onMark={score => setMarks(old => ({ ...old, [t.key]: { ...old[t.key], score } }))}
+              onComment={comment => setMarks(old => ({ ...old, [t.key]: { ...old[t.key], comment } }))} />
           </div>)}
         </Form>
       </> : <Alert type="warning" showIcon message={operation?.action === 'reopen_attempt' ? 'Новый допуск не меняет общий срок и не открывает закрытый приём' : 'История и файлы сохраняются. Назначение ученику остаётся.'} />}
       {operation?.action === 'reopen_attempt' && <Form.Item label="Новый индивидуальный срок (необязательно)"><DatePicker value={deadline} showTime onChange={v => setDeadline(v && dailyMoscow(v))} /></Form.Item>}
+      {editing && <ResultChangeSummary changes={changes} />}
       <Form.Item label="Основание изменения" required style={{ marginTop: 16 }}><Input.TextArea aria-label="Основание изменения результата" value={reason} onChange={e => setReason(e.target.value)} maxLength={4000} /></Form.Item>
     </Modal>
   </section>;

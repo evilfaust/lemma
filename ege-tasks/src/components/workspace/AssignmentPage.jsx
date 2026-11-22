@@ -7,7 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../shared/services/pocketbase';
 import { assignmentDeadlineTime, assignmentReviewed } from '../../utils/assignmentAttention';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
-import TeacherResultsDashboard from '../worksheet/TeacherResultsDashboard';
+import ResultWorkspace from '../results/ResultWorkspace';
 import { SectionCard, WorkspacePageHeader } from './ui';
 
 export default function AssignmentPage() {
@@ -161,7 +161,7 @@ function Assignment({ sessionId }) {
         </Space>
       </SectionCard>
       <SectionCard title="Результаты учеников">
-        <TeacherResultsDashboard sessionId={sessionId} />
+        <ResultWorkspace sessionId={sessionId} />
       </SectionCard>
     </Flex>
   );

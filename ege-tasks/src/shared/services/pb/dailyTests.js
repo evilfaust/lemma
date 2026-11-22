@@ -2,6 +2,8 @@ import { pb } from './client';
 
 const root = '/api/lemma/daily-tests';
 export const dailyTestsApi = {
+  getDailyHistoryEvent(id) { return pb.send(`${root}/history-event`, { method: 'GET', query: { id } }); },
+  getDailyHistoryPlan(series) { return pb.send(`${root}/history-plan`, { method: 'GET', query: { series } }); },
   getDailyLibrary(id = '') { return pb.send(`${root}/library`, { method: 'GET', query: id ? { id } : {} }); },
   getDailyCreditSources(assignment) { return pb.send(`${root}/credit-sources`, { method: 'GET', query: { assignment } }); },
   getDailyTestFileToken() { return pb.files.getToken(); },

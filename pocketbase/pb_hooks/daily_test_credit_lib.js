@@ -1,9 +1,12 @@
 const lib = require('./daily_tests_lib.js');
 const history = require('./daily_test_history_lib.js');
 function ordinarySignature(a) {
-  return $security.sha256(JSON.stringify([a.id, a.getString('student'), a.getString('status'), a.getFloat('score'), a.getFloat('total'), a.getString('submitted_at')]));
+  return $security.sha256(JSON.stringify([a.id, a.getString('student'), a.getString('status'), a.getFloat('score'), a.getFloat('total'), a.getString('submitted_at'), a.getString('variant'), a.getString('mc_variant'), a.getString('drill_answers'), a.getString('blank_photo')]));
 }
-function source(app, auth, target, kind, id) {
+function ordinaryProof(a, answers) {
+  return $security.sha256(history.stable([ordinarySignature(a), answers.map(r => [r.id, r.getString('answer_raw'), r.get('answer_normalized'), r.getBool('is_correct')])]));
+}
+function source(app, auth, target, kind, id, options = {}) {
   if (kind === 'daily') {
     if (id === target.id) throw new BadRequestError('Нельзя зачесть назначение само в себя');
     const a = lib.record(app, 'daily_test_assignments', id); lib.testAccess(app, auth, a.getString('test'));
@@ -14,12 +17,11 @@ function source(app, auth, target, kind, id) {
       assignment: a, tasks: history.tasks(app, a) };
   }
   if (kind !== 'ordinary') throw new BadRequestError('Неизвестный источник зачёта');
-  if (auth.getString('role') !== 'superadmin' && !auth.getStringSlice('allowed_sections').includes('works')) throw new ForbiddenError('Нужен доступ к обычным работам');
-  const a = lib.record(app, 'attempts', id), session = lib.record(app, 'work_sessions', a.getString('session'));
-  const work = lib.record(app, 'works', session.getString('work'));
-  if (auth.getString('role') !== 'superadmin' && work.getString('owner') !== auth.id) throw new ForbiddenError('Выберите выполнение своей работы');
+  const a = options.record || lib.record(app, 'attempts', id);
+  const origin = options.origin || require('./work_results_lib.js').access(app, auth, 'session', a.getString('session'));
+  const session = origin.session;
   if (a.getFloat('total') <= 0 || a.getFloat('score') < 0 || a.getFloat('score') > a.getFloat('total') || a.getString('student') !== target.getString('student') || !['submitted', 'corrected'].includes(a.getString('status'))) throw new BadRequestError('Выберите сданную работу этого ученика');
-  return { score: a.getFloat('score'), max: a.getFloat('total'), signature: ordinarySignature(a), submitted_at: a.getString('submitted_at'), time_precision: 'unknown' };
+  return { score: a.getFloat('score'), max: a.getFloat('total'), signature: options.deferProof ? '' : ordinaryProof(a, lib.rows(app, 'attempt_answers', 'attempt = {:id}', { id: a.id })), session: session.id, source_type: require('./work_results_lib.js').sourceType(origin), source_title: origin.title, submitted_at: a.getString('submitted_at'), time_precision: 'unknown' };
 }
 function same(app, a, b) {
   const left = lib.record(app, 'daily_tests', a.getString('test')), right = lib.record(app, 'daily_tests', b.getString('test'));
@@ -28,7 +30,7 @@ function same(app, a, b) {
 }
 function manage(app, auth, body, now) {
   const a = lib.record(app, 'daily_test_assignments', body.id); const test = lib.testAccess(app, auth, a.getString('test'));
-  if (!lib.record(app, 'daily_test_series', test.getString('series')).getBool('results_tools')) throw new ForbiddenError('Включите инструменты результатов серии');
+  require('./daily_test_tools_lib.js').requireTool(lib.record(app, 'daily_test_series', test.getString('series')), 'credits');
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (!reason || reason.length > 4000 || !/^[a-z0-9]{15}$/.test(body.request_id || '')) throw new BadRequestError('Укажите основание и обновите форму');
   const key = auth.id + ':' + body.request_id;
@@ -53,6 +55,7 @@ function manage(app, auth, body, now) {
     if (confirm && !a.getString('credit_kind')) throw new BadRequestError('Нет зачёта для подтверждения');
     const kind = confirm ? a.getString('credit_kind') : body.source_kind, id = confirm ? a.getString('credit_id') : body.source_id;
     const src = source(app, auth, a, kind, id);
+    if (body.source_signature && body.source_signature !== src.signature) throw new ApiError(409, 'Источник изменился. Обновите форму зачёта и подтвердите актуальный результат');
     if (body.confirmed !== true) throw new BadRequestError('Подтвердите принятие результата и выбранную шкалу');
     const mode = body.mode || 'score';
     if (!['score', 'exact'].includes(mode)) throw new BadRequestError('Выберите общий или подробный зачёт');
@@ -84,28 +87,48 @@ function ordinaryDelete(app, a) {
 }
 function candidates(app, auth, id) {
   lib.teacher(auth);
-  const target = lib.record(app, 'daily_test_assignments', id); lib.testAccess(app, auth, target.getString('test'));
-  const items = [];
-  for (const a of lib.rows(app, 'daily_test_assignments', 'student = {:s} && state = "submitted" && grading_state = "graded"', { s: target.getString('student') })) {
-    if (a.id === id || a.getString('credit_kind')) continue;
-    try {
-      const src = source(app, auth, target, 'daily', a.id), test = lib.record(app, 'daily_tests', a.getString('test'));
-      items.push({ kind: 'daily', id: a.id, title: test.getString('title'), score: src.score, max_score: src.max,
-        submitted_at: src.submitted_at, exact: same(app, target, a) && a.getString('entry_mode') !== 'score' });
-    } catch { /* Чужие результаты не попадают в подбор. */ }
+  const target = lib.record(app, 'daily_test_assignments', id);lib.testAccess(app, auth, target.getString('test'));
+  const results = require('./work_results_lib.js'), items = [];
+  const daily = lib.rows(app, 'daily_test_assignments', 'student = {:s} && state = "submitted" && grading_state = "graded"', { s: target.getString('student') }).filter(a => a.id !== id && !a.getString('credit_kind'));
+  const tests = new Map(results.chunks(app, 'daily_tests', 'id', [...daily.map(a => a.getString('test')), target.getString('test')]).map(t => [t.id, t]));
+  const series = new Map(results.chunks(app, 'daily_test_series', 'id', [...tests.values()].map(t => t.getString('series'))).map(s => [s.id, s]));
+  const groups = new Map(results.chunks(app, 'teaching_groups', 'id', [...series.values()].map(s => s.getString('group'))).map(g => [g.id, g]));
+  const targetTest = tests.get(target.getString('test')), targetTasks = history.stable(history.tasks(app, target));
+  for (const a of daily) {
+    const test = tests.get(a.getString('test')), group = groups.get(series.get(test?.getString('series'))?.getString('group'));
+    if (!test || !group || (auth.getString('role') !== 'superadmin' && group.getString('owner') !== auth.id && !group.getStringSlice('co_teachers').includes(auth.id))) continue;
+    if (a.getFloat('max_score') <= 0 || a.getFloat('score') < 0 || a.getFloat('score') > a.getFloat('max_score')) continue;
+    const equal = test.getString('library_work') && test.getString('library_work') === targetTest.getString('library_work') && a.getInt('variant') === target.getInt('variant');
+    const tasks = lib.json(test, 'snapshot', {}).variants?.find(v => v.number === a.getInt('variant'))?.tasks || [];
+    items.push({ kind: 'daily', id: a.id, title: test.getString('title'), score: a.getFloat('score'), max_score: a.getFloat('max_score'), submitted_at: a.getString('submitted_at'),
+      series: test.getString('series'), source_signature: history.signature(a), exact: a.getString('entry_mode') !== 'score' && (equal || history.stable(tasks) === targetTasks) });
   }
-  if (auth.getString('role') === 'superadmin' || auth.getStringSlice('allowed_sections').includes('works')) {
-    for (const a of lib.rows(app, 'attempts', 'student = {:s} && (status = "submitted" || status = "corrected")', { s: target.getString('student') })) {
-      try {
-        const src = source(app, auth, target, 'ordinary', a.id);
-        const session = lib.record(app, 'work_sessions', a.getString('session'));
-        const work = lib.record(app, 'works', session.getString('work'));
-        items.push({ kind: 'ordinary', id: a.id, title: work.getString('title'), score: src.score, max_score: src.max, submitted_at: src.submitted_at, exact: false });
-      } catch { /* Проверяем права на конкретный источник. */ }
+  if (auth.getString('role') === 'superadmin' || auth.getStringSlice('allowed_sections').some(key => ['works', 'trig'].includes(key))) {
+    const records = lib.rows(app, 'attempts', 'student = {:s} && (status = "submitted" || status = "corrected")', { s: target.getString('student') });
+    const sessions = results.chunks(app, 'work_sessions', 'id', records.map(a => a.getString('session')));
+    const contexts = new Map();
+    for (const [kind, collection, field] of [['work', 'works', 'work'], ['mc', 'mc_tests', 'mc_test'], ['trig', 'trig_mc_tests', 'trig_mc_test']]) {
+      const parents = new Map(results.chunks(app, collection, 'id', sessions.map(s => s.getString(field))).map(p => [p.id, p]));
+      for (const session of sessions.filter(s => s.getString(field) && (kind === 'work' || !s.getString('work')) && (kind !== 'trig' || !s.getString('mc_test')))) {
+        try { contexts.set(session.id, { ...results.authorize(auth, kind, parents.get(session.getString(field))), session }); } catch { /* Недоступный источник не раскрывается. */ }
+      }
     }
+    const accepted = [];
+    for (const a of records) {
+      if (!contexts.has(a.getString('session'))) continue;
+      try {
+        const src = source(app, auth, target, 'ordinary', a.id, { record: a, origin: contexts.get(a.getString('session')), deferProof: true });
+        accepted.push(a);items.push({ kind: 'ordinary', id: a.id, title: src.source_title, session: src.session, source_type: src.source_type, score: src.score, max_score: src.max, submitted_at: src.submitted_at, exact: false });
+      } catch { /* Повреждённые/несданные результаты не предлагаются к зачёту. */ }
+    }
+    const answers = results.chunks(app, 'attempt_answers', 'attempt', accepted.map(a => a.id)), byAttempt = new Map();
+    for (const a of answers) { const id = a.getString('attempt');if (!byAttempt.has(id)) byAttempt.set(id, []);byAttempt.get(id).push(a); }
+    const proofs = new Map(accepted.map(a => [a.id, ordinaryProof(a, byAttempt.get(a.id) || [])]));
+    for (const item of items) if (item.kind === 'ordinary') item.source_signature = proofs.get(item.id);
   }
   return { items };
 }
+
 function responses(app, a) {
   if (a.getString('credit_kind') !== 'daily' || a.getString('entry_mode') !== 'credited_answers' || a.getBool('needs_review')) return lib.json(a, 'responses', {});
   const src = lib.record(app, 'daily_test_assignments', a.getString('credit_id'));

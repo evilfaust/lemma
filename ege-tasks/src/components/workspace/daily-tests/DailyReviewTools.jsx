@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, DatePicker, Input, InputNumber, Modal, Space } from 'antd';
 import DailyFileLink from '../../shared/DailyFileLink';
+import ResultAnswerEditor from '../../results/ResultAnswerEditor';
 import MathRenderer from '../../MathRenderer';
 import { dailyMoscow, dailyRecordId } from '../../../utils/dailyTests';
 import { dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
@@ -27,10 +28,10 @@ export default function DailyReviewTools({ review, canEdit, busy, mutate }) {
         {task.criteria_md && <><p>Критерии</p><MathRenderer text={dailyMediaMarkdown(task.criteria_md, review.file_token)} /></>}
         {(review.files || []).filter(file => file.key === task.key).map(file => <p key={file.id}><DailyFileLink file={file} /></p>)}
         {canEdit && assignment.state === 'submitted' && <Space direction="vertical" style={{ width: '100%' }}>
-          <InputNumber aria-label={`Балл за задание ${task.number}`} min={0} max={task.max_score} precision={0} value={value.score}
-            onChange={score => setMarks(old => ({ ...old, [task.key]: { ...value, score } }))} />
-          <Input.TextArea aria-label={`Комментарий к заданию ${task.number}`} placeholder="Комментарий ученику" value={value.comment} maxLength={4000}
-            onChange={e => setMarks(old => ({ ...old, [task.key]: { ...value, comment: e.target.value } }))} />
+          <ResultAnswerEditor showAnswer={false} commentMultiline mark={value.score} maxScore={task.max_score} comment={value.comment}
+            markLabel={`Балл за задание ${task.number}`} commentLabel={`Комментарий к заданию ${task.number}`}
+            onMark={score => setMarks(old => ({ ...old, [task.key]: { ...value, score } }))}
+            onComment={comment => setMarks(old => ({ ...old, [task.key]: { ...value, comment } }))} />
         </Space>}
       </section>;
     })}

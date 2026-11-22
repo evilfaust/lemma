@@ -207,3 +207,18 @@ export function drillAnswerStats(attempts) {
   }
   return stats;
 }
+
+
+/** Правка ответа учителем: используем ту же проверку, что при сдаче тренировки. */
+export function editDrillAnswer(attempt, mcTest, key, raw) {
+  const number = attempt.mc_variant ?? attempt.variant;
+  const variant = (mcTest?.variants || []).find(v => String(v.number) === String(number));
+  const task = drillStudentTasks(variant, { variantNumber: number }).find(t => t.key === key);
+  if (!task || !(attempt.drill_answers || []).some(a => a.key === key)) throw new Error('Задание тренировки не найдено в снимке');
+  const mode = answerModeOf(mcTest);
+  const value = mode === 'choice' ? raw === '' ? null : Number(raw) : String(raw ?? '');
+  if (mode === 'choice' && value !== null && (!Number.isInteger(value) || !task.mc_options?.[value])) throw new Error('Выберите существующий вариант ответа');
+  const answer = gradeDrill([task], { [task.id]: value }, mode).drill_answers[0];
+  const next = attempt.drill_answers.map(a => a.key === key ? { ...answer, edited_by_teacher: true } : a);
+  return { drill_answers: next, score: next.filter(a => a.correct).length };
+}

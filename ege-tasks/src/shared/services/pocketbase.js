@@ -6,6 +6,7 @@
 // резолвится на этот объединённый объект (порядок доменов = порядок исходного
 // файла, поэтому дубль-ключ getTasksByIds сохраняет прежнее поведение).
 import { pb } from './pb/client.js';
+import { resultsApi } from './pb/results.js';
 import { extrasApi } from './pb/extras.js';
 import { topicsApi } from './pb/topics.js';
 import { tasksApi } from './pb/tasks.js';
@@ -41,6 +42,7 @@ import { labIntervalsApi } from './pb/labIntervals.js';
 import { dailyTestsApi } from './pb/dailyTests.js';
 
 export const api = {
+  ...resultsApi,
   ...dailyTestsApi,
   ...labIntervalsApi,
   ...extrasApi,

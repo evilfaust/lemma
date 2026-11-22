@@ -9,6 +9,7 @@ import { DAILY_LABELS, dailyDate, dailyError, dailyMoscow, dailyRecordId, dailyS
 import { dailyFileUrl, dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
 import DailyReviewTools from './DailyReviewTools';
 import DailyCreditTools from './DailyCreditTools';
+import DailySeriesTools from './DailySeriesTools';
 import DailyAttemptTools from './DailyAttemptTools';
 import './dailyTests.css';
 
@@ -243,6 +244,7 @@ export default function DailyTestsPage() {
       <Select aria-label="Серия домашних тестов" placeholder="Выберите серию" value={selected || undefined} onChange={value => { setSelected(value); setSelectedRows([]); setDrafts(null); setAddTest(null); }} disabled={busy || loading} style={{ minWidth: 280 }}
         options={data.series.filter(s => showArchived || s.state !== 'archived' || s.id === selected).map(s => ({ value: s.id, label: `${s.state === 'archived' ? '[Архив] ' : ''}${s.title} · ${s.group_name}${s.year ? ` · ${s.year}` : ''}` }))} />
       <Checkbox checked={showArchived} onChange={e => setShowArchived(e.target.checked)}>Архив серий</Checkbox>
+      <DailySeriesTools series={series} canEdit={canEdit} busy={busy} mutate={mutate} />
       {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_library', { id: series.id, enabled: !series.save_to_library })}>{series.save_to_library ? 'Выключить автосохранение в мои работы' : 'Сохранять опубликованные в мои работы'}</Button>}
       {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_tools', { id: series.id, enabled: !series.tools_enabled })}>{series.tools_enabled ? 'Выключить инструменты результатов' : 'Включить инструменты результатов'}</Button>}
       {series && canEdit && <Popconfirm title={series.state === 'archived' ? 'Вернуть серию из архива?' : 'Архивировать серию?'} description="История и выданные тесты сохранятся. Новые выдачи доступны после восстановления." onConfirm={() => mutate('series_state', { id: series.id, state: series.state === 'archived' ? 'active' : 'archived' })}><Button disabled={busy}>{series.state === 'archived' ? 'Восстановить серию' : 'Архивировать серию'}</Button></Popconfirm>}

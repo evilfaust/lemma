@@ -14,13 +14,13 @@ function access(app, auth, id) {
 function list(app, auth, id) {
   lib.teacher(auth);
   if (!id) return { items: lib.rows(app, 'daily_test_library', auth.getString('role') === 'superadmin' ? '' : 'owner = {:o} || group.owner = {:o} || group.co_teachers.id ?= {:o}', { o: auth.id }, '-saved_at').map(view) };
-  const entry = access(app, auth, id), linked = lib.rows(app, 'daily_tests', 'library_work = {:l} || id = {:t}', { l: id, t: entry.getString('source_test') });
-  const tests = linked.filter(t => { try { lib.testAccess(app, auth, t.id); return true; } catch { return false; } });
-  const ids = new Set(tests.map(t => t.id));
-  const assignments = [];
-  const values = [...ids];
-  for (let i = 0; i < values.length; i += 50) { const chunk = values.slice(i, i + 50); const params = Object.fromEntries(chunk.map((id, n) => ['t' + n, id])); assignments.push(...lib.rows(app, 'daily_test_assignments', chunk.map((_, n) => 'test = {:t' + n + '}').join(' || '), params).map(lib.assignmentView)); }
-  return { work: view(entry), snapshot: lib.json(entry, 'snapshot', {}), file_token: auth.newFileToken(), source_results: require('./daily_test_results_lib.js').ordinary(app, auth, entry.getString('source_work')), tests: tests.map(lib.testView), assignments };
+  const entry = access(app, auth, id);
+  const scope = auth.getString('role') === 'superadmin' ? '' : ' && (series.group.owner = {:o} || series.group.co_teachers.id ?= {:o})';
+  const tests = lib.rows(app, 'daily_tests', '(library_work = {:l} || id = {:t})' + scope, { l: id, t: entry.getString('source_test'), o: auth.id });
+  const assignments = require('./work_results_lib.js').dailyRows(app, auth, tests);
+  const sourceResults = require('./daily_test_results_lib.js').ordinary(app, auth, entry.getString('source_work'));
+  return { work: view(entry), snapshot: lib.json(entry, 'snapshot', {}), file_token: auth.newFileToken(), source_results: sourceResults,
+    tests: tests.map(lib.testView), assignments, results: [...assignments, ...sourceResults] };
 }
 function save(app, auth, test, folder, now, publishing = false) {
   if (!publishing && test.getString('state') !== 'published') throw new BadRequestError('Сохранение в каталог доступно для опубликованного теста');

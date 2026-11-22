@@ -73,3 +73,7 @@ routerAdd('POST', '/api/lemma/daily-tests/remove-upload', e => {
 routerAdd('GET', '/api/lemma/daily-tests/library', e => e.json(200, require(`${__hooks}/daily_test_library_lib.js`).list(e.app, e.auth, e.request.url.query().get('id') || '')), $apis.requireAuth('teachers'));
 
 routerAdd('GET', '/api/lemma/daily-tests/credit-sources', e => e.json(200, require(`${__hooks}/daily_test_credit_lib.js`).candidates(e.app, e.auth, e.request.url.query().get('assignment') || '')), $apis.requireAuth('teachers'));
+
+routerAdd('GET', '/api/lemma/daily-tests/history-plan', e => e.json(200, require(`${__hooks}/daily_test_backfill_lib.js`).plan(e.app, e.auth, e.request.url.query().get('series'))), $apis.requireAuth('teachers'));
+
+routerAdd('GET', '/api/lemma/daily-tests/history-event', e => e.json(200, require(`${__hooks}/daily_test_history_lib.js`).eventDetail(e.app, e.auth, e.request.url.query().get('id'))), $apis.requireAuth('teachers'));

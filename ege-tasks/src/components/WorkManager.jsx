@@ -31,7 +31,7 @@ import {
 } from '../utils/workClass';
 import { getWorkFolderPath, indexWorkFolders, isInWorkFolder, workFolderKey, workFolderLabel } from '../utils/workFolders';
 import { variantTaskIds } from '../utils/workShowLink';
-import TeacherResultsDashboard from './worksheet/TeacherResultsDashboard';
+import ResultWorkspace from './results/ResultWorkspace';
 import MathRenderer from './MathRenderer';
 import { PageHeader, StatRow, Stat, FilterRow } from '../ui';
 import './WorkManager.css';
@@ -1206,7 +1206,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
                                   />
                                 </div>
                               )}
-                              <TeacherResultsDashboard key={activeSessionId} sessionId={activeSessionId} />
+                              <ResultWorkspace key={activeSessionId} sessionId={activeSessionId} />
                             </div>
                           ) : (
                             <Empty description="Нет активной сессии. Откройте вкладку «Выдача», чтобы создать сессию." />
@@ -1471,7 +1471,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
                         key: 'results',
                         label: <span><TeamOutlined /> Результаты{attempts.length > 0 ? ` (${attempts.length})` : ''}</span>,
                         children: session ? (
-                          <TeacherResultsDashboard sessionId={session.id} />
+                          <ResultWorkspace sessionId={session.id} />
                         ) : (
                           <Empty description="Нет активной сессии. Откройте вкладку «Выдача», чтобы создать сессию." />
                         ),

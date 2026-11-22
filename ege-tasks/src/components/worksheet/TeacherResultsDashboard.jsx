@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Table, Tag, Button, Space, Typography, Spin, Empty, Modal, Popconfirm, App, Popover, Select, Switch, Tooltip, Alert, Input } from 'antd';
 import { ReloadOutlined, SwapOutlined, CheckCircleOutlined, CloseCircleOutlined, CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, TrophyOutlined, FileExcelOutlined, HeatMapOutlined, RedoOutlined } from '@ant-design/icons';
 import { regradeAnswer } from '../../utils/answerChecker';
@@ -7,7 +7,7 @@ import { pickRetakeVariant, mcVariantKey } from '../../utils/retakeVariant';
 import MathRenderer from '../MathRenderer';
 import ClassRemediationModal from './ClassRemediationModal';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
-import { drillAnswerRows, setDrillAnswerCorrect } from '../../utils/drillTest';
+import { drillAnswerRows, setDrillAnswerCorrect, editDrillAnswer, answerModeOf } from '../../utils/drillTest';
 import { hiddenState } from '../../utils/resultsVisibility';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import ResultsExportModal from './ResultsExportModal';
@@ -15,6 +15,7 @@ import AttemptsSetting from './AttemptsSetting';
 import AttemptTiming from './AttemptTiming';
 import RetakeModal from './RetakeModal';
 import { retakeCandidates } from '../../utils/attemptRetake';
+import ResultAnswerEditor, { ResultCorrectness, ResultGiven } from '../results/ResultAnswerEditor';
 import { taskPositions } from '../../utils/resultsExport';
 
 const { Text } = Typography;
@@ -31,7 +32,7 @@ const WorkHeatmap = lazy(() => import('../heatmap/WorkHeatmap'));
  * размазаны по сессиям — в разрезе одной выдачи учитель видит пусто.
  * sessionLabels — подписи выдач (id → строка) для колонки «Из выдачи».
  */
-const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVersion, onSessionsChange }) => {
+const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVersion, onSessionsChange, initialExpandedAttemptId = null }) => {
   const { message } = App.useApp();
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -43,6 +44,8 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   const [manualAttempt, setManualAttempt] = useState(null);
   const [manualRandomAchievementId, setManualRandomAchievementId] = useState(undefined);
   const [manualUnlockedAchievementIds, setManualUnlockedAchievementIds] = useState([]);
+  const [mcTestError, setMcTestError] = useState(false);
+  const [mcTestReload, setMcTestReload] = useState(0);
   const [mcTestData, setMcTestData] = useState(null); // данные MC-теста для отображения текста опций
   const [classRemOpen, setClassRemOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -50,10 +53,13 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   const [retakeOpen, setRetakeOpen] = useState(false);
   const [sessionRecords, setSessionRecords] = useState([]); // выдачи: флаг results_hidden, название работы
   const [visibilitySaving, setVisibilitySaving] = useState(false);
+  const [expandedRows, setExpandedRows] = useState([]);
+  const [focusedAttempt, setFocusedAttempt] = useState(null);
   const [answerEdit, setAnswerEdit] = useState(null); // { id, value } — правка ответа ученика
   const [answerSaving, setAnswerSaving] = useState(false);
   const auth = useOptionalAuth();
   const canEdit = auth ? auth.canEdit : true;
+  const writeLock = useRef(false);
 
   const sessionIds = useMemo(
     () => (Array.isArray(sessionId) ? sessionId.filter(Boolean) : sessionId ? [sessionId] : []),
@@ -121,20 +127,21 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   // Загружаем MC-тест для сессии (если есть), чтобы отображать текст опций вместо индексов
   useEffect(() => {
     if (!primarySessionId) return;
-    let cancelled = false;
+    let cancelled = false; setMcTestError(false); setMcTestData(null);
     const loadMCTest = async () => {
       try {
         const session = await api.getSession(primarySessionId);
         if (cancelled) return;
-        const mcTestId = session?.mc_test;
+        const mcTestId = session?.mc_test || session?.trig_mc_test;
         if (!mcTestId) { setMcTestData(null); return; }
-        const mcTest = await api.getMCTest(mcTestId);
+        const mcTest = session.trig_mc_test ? await api.getResultTestData('trig', mcTestId) : await api.getMCTest(mcTestId);
+        if (!mcTest || !Array.isArray(mcTest.variants)) throw new Error('Снимок вариантов недоступен');
         if (!cancelled) setMcTestData(mcTest);
-      } catch (_) { /* не критично */ }
+      } catch (_) { if (!cancelled) setMcTestError(true); }
     };
     loadMCTest();
     return () => { cancelled = true; };
-  }, [primarySessionId]);
+  }, [primarySessionId, mcTestReload]);
 
   // Выдачи целиком — переключатель «результаты ученикам» и название для выгрузки
   const sessionKey = sessionIds.join(',');
@@ -212,7 +219,15 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   };
 
   // Засчитать ответ вручную
+  useEffect(() => {
+    if (!initialExpandedAttemptId || focusedAttempt === initialExpandedAttemptId || !attempts.some(a => a.id === initialExpandedAttemptId)) return;
+    setExpandedRows([initialExpandedAttemptId]); setFocusedAttempt(initialExpandedAttemptId);
+    const attempt = attempts.find(a => a.id === initialExpandedAttemptId);
+    if (!Array.isArray(attempt.drill_answers)) loadAnswers(initialExpandedAttemptId);
+  }, [initialExpandedAttemptId, sessionKey, attempts, focusedAttempt]);
+
   const handleAcceptAnswer = async (answer, attemptId) => {
+    if (!canEdit || writeLock.current) return; writeLock.current = true; setAnswerSaving(true);
     try {
       await api.updateAttemptAnswer(answer.id, { is_correct: true });
 
@@ -232,18 +247,19 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
     } catch (err) {
       console.error('Error accepting answer:', err);
       message.error('Ошибка при зачёте ответа');
-    }
+    } finally { writeLock.current = false; setAnswerSaving(false); }
   };
 
   // Исправить сам ответ (неверно распознанный бланк, описка при вводе):
   // ответ перепроверяется по эталону, балл попытки сдвигается на разницу.
-  const handleSaveAnswerEdit = async (answer, attemptId) => {
+  const handleSaveAnswerEdit = async (answer, attemptId, options) => {
     if (!answerEdit || answerEdit.id !== answer.id) return;
-    const patch = regradeAnswer(answerEdit.value, answer.expand?.task?.answer);
+    const patch = options ? { answer_raw: String(answerEdit.value ?? ''), answer_normalized: Number(answerEdit.value) || 0, is_correct: answerEdit.value !== '' && !!options[Number(answerEdit.value)]?.is_correct } : regradeAnswer(answerEdit.value, answer.expand?.task?.answer);
     if (patch.answer_raw === (answer.answer_raw || '').trim()) {
       setAnswerEdit(null);
       return;
     }
+    if (!canEdit || writeLock.current) return; writeLock.current = true;
     setAnswerSaving(true);
     try {
       await api.updateAttemptAnswer(answer.id, patch);
@@ -265,11 +281,23 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       console.error('Error editing answer:', err);
       message.error('Не удалось исправить ответ');
     }
-    setAnswerSaving(false);
+    writeLock.current = false; setAnswerSaving(false);
   };
 
   // Тренировка из генератора (v3.9.296): ответы лежат в самой попытке
+  const handleDrillEdit = async (attempt, key) => {
+    if (!answerEdit || answerEdit.id !== `${attempt.id}:${key}`) return;
+    if (!canEdit || writeLock.current) return; writeLock.current = true; setAnswerSaving(true);
+    try {
+      const patch = editDrillAnswer(attempt, mcTestData, key, answerEdit.value);
+      await api.updateAttempt(attempt.id, patch); setAttempts(old => old.map(a => a.id === attempt.id ? { ...a, ...patch } : a));
+      setAnswerEdit(null); message.success('Ответ тренировки исправлен');
+    } catch (error) { message.error(error?.message || 'Не удалось исправить ответ'); }
+    finally { writeLock.current = false; setAnswerSaving(false); }
+  };
+
   const handleDrillToggle = async (attempt, key, correct) => {
+    if (!canEdit || writeLock.current) return; writeLock.current = true; setAnswerSaving(true);
     try {
       const patch = setDrillAnswerCorrect(attempt.drill_answers, key, correct);
       await api.updateAttempt(attempt.id, patch);
@@ -279,11 +307,12 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
     } catch (err) {
       console.error('Error toggling drill answer:', err);
       message.error('Не удалось сохранить');
-    }
+    } finally { writeLock.current = false; setAnswerSaving(false); }
   };
 
   // Отменить зачёт (снять галочку)
   const handleRejectAnswer = async (answer, attemptId) => {
+    if (!canEdit || writeLock.current) return; writeLock.current = true; setAnswerSaving(true);
     try {
       await api.updateAttemptAnswer(answer.id, { is_correct: false });
 
@@ -301,7 +330,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
     } catch (err) {
       console.error('Error rejecting answer:', err);
       message.error('Ошибка при отмене зачёта');
-    }
+    } finally { writeLock.current = false; setAnswerSaving(false); }
   };
 
   // Новая попытка ученику от его попытки: та же выдача, другой вариант.
@@ -670,8 +699,12 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       {
         title: 'Ответ ученика', key: 'given', width: 160,
         render: (_, r) => {
-          if (r.given == null || r.given === '') return <Text type="secondary">(пусто)</Text>;
-          return r.givenIsLatex ? <MathRenderer text={`$${r.given}$`} /> : String(r.given);
+          const variant = (mcTestData?.variants || []).find(v => String(v.number) === String(record.mc_variant ?? record.variant));
+          const task = variant?.tasks?.find(t => t.key === r.key), id = `${record.id}:${r.key}`, raw = record.drill_answers.find(a => a.key === r.key)?.given;
+          return <ResultAnswerEditor inline type={answerModeOf(mcTestData) === 'choice' ? 'choice' : 'short'} choices={task?.options} originalValue={raw == null ? '' : String(raw)} canEdit={canEdit && !!task}
+            value={answerEdit?.id === id ? answerEdit.value : raw == null ? '' : String(raw)} display={<ResultGiven value={r.given} latex={r.givenIsLatex} />}
+            editing={answerEdit?.id === id} busy={answerSaving} label="Исправленный ответ" onStart={() => setAnswerEdit({ id, value: raw == null ? '' : String(raw) })}
+            onChange={value => setAnswerEdit({ id, value })} onSave={() => handleDrillEdit(record, r.key)} onCancel={() => setAnswerEdit(null)} />;
         },
       },
       {
@@ -680,24 +713,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       },
       {
         title: 'Результат', key: 'is_correct', width: 130,
-        render: (_, r) => (r.is_correct ? (
-          <Space size={4}>
-            <CheckCircleOutlined style={{ color: '#52c41a' }} />
-            <Button type="text" size="small" danger style={{ fontSize: 12, padding: '0 4px' }}
-              onClick={() => handleDrillToggle(record, r.key, false)}>
-              Отменить
-            </Button>
-          </Space>
-        ) : (
-          <Space size={4}>
-            <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
-            <Button type="text" size="small" icon={<CheckOutlined />}
-              style={{ color: '#52c41a', fontSize: 12, padding: '0 4px' }}
-              onClick={() => handleDrillToggle(record, r.key, true)}>
-              Засчитать
-            </Button>
-          </Space>
-        )),
+        render: (_, r) => <ResultCorrectness correct={r.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleDrillToggle(record, r.key, true)} onReject={() => handleDrillToggle(record, r.key, false)} />,
       },
     ];
     return <Table columns={columns} dataSource={rows} rowKey="id" pagination={false} size="small" />;
@@ -786,60 +802,14 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         render: (_, a) => {
           const taskId = a.expand?.task?.id || a.task;
           const options = mcOptionsMap[taskId];
-          if (options) {
-            // Тест с выбором: в ответе номер варианта — править как текст нельзя
-            const idx = parseInt(a.answer_raw, 10);
-            const optionText = !isNaN(idx) && options[idx] ? options[idx].text : null;
-            if (optionText) return <MathRenderer text={`$${optionText}$`} />;
-            return a.answer_raw || <Text type="secondary">(пусто)</Text>;
-          }
+          const isChoice = sessionRecords.some(s => s.mc_test || s.trig_mc_test) || (record.mc_variant !== undefined && record.mc_variant !== null && record.mc_variant !== '');
+          const chosen = options && a.answer_raw !== '' && a.answer_raw != null ? options[Number(a.answer_raw)] : null;
 
-          if (answerEdit?.id === a.id) {
-            return (
-              <Space size={4}>
-                <Input
-                  size="small"
-                  autoFocus
-                  value={answerEdit.value}
-                  disabled={answerSaving}
-                  onChange={(e) => setAnswerEdit({ id: a.id, value: e.target.value })}
-                  onPressEnter={() => handleSaveAnswerEdit(a, record.id)}
-                  onKeyDown={(e) => { if (e.key === 'Escape') setAnswerEdit(null); }}
-                  style={{ width: 110 }}
-                  aria-label="Исправленный ответ"
-                />
-                <Button
-                  type="text" size="small" icon={<CheckOutlined />}
-                  loading={answerSaving}
-                  onClick={() => handleSaveAnswerEdit(a, record.id)}
-                  aria-label="Сохранить ответ"
-                  style={{ color: '#52c41a' }}
-                />
-                <Button
-                  type="text" size="small" icon={<CloseOutlined />}
-                  disabled={answerSaving}
-                  onClick={() => setAnswerEdit(null)}
-                  aria-label="Отменить правку"
-                />
-              </Space>
-            );
-          }
 
-          return (
-            <Space size={4}>
-              {a.answer_raw || <Text type="secondary">(пусто)</Text>}
-              {canEdit && (
-                <Tooltip title="Исправить ответ (например, бланк распознан неверно) — он будет проверен заново">
-                  <Button
-                    type="text" size="small" icon={<EditOutlined />}
-                    onClick={() => setAnswerEdit({ id: a.id, value: a.answer_raw || '' })}
-                    aria-label="Исправить ответ"
-                    style={{ padding: 0, color: '#8c8c8c' }}
-                  />
-                </Tooltip>
-              )}
-            </Space>
-          );
+          return <ResultAnswerEditor inline type={options ? 'choice' : 'short'} choices={options} originalValue={a.answer_raw || ''} canEdit={canEdit && (!isChoice || !!options)} display={options ? <ResultGiven value={chosen?.text || a.answer_raw} latex={!!chosen} /> : undefined} value={answerEdit?.id === a.id ? answerEdit.value : a.answer_raw || ''}
+            editing={answerEdit?.id === a.id} label="Исправленный ответ" busy={answerSaving}
+            onChange={value => setAnswerEdit({ id: a.id, value })} onStart={() => setAnswerEdit({ id: a.id, value: a.answer_raw || '' })}
+            onSave={() => handleSaveAnswerEdit(a, record.id, options)} onCancel={() => setAnswerEdit(null)} />;
         },
       },
       {
@@ -852,38 +822,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         title: 'Результат',
         key: 'is_correct',
         width: 120,
-        render: (_, a) => {
-          if (a.is_correct) {
-            return (
-              <Space size={4}>
-                <CheckCircleOutlined style={{ color: '#52c41a' }} />
-                <Button
-                  type="text"
-                  size="small"
-                  danger
-                  onClick={() => handleRejectAnswer(a, record.id)}
-                  style={{ fontSize: 12, padding: '0 4px' }}
-                >
-                  Отменить
-                </Button>
-              </Space>
-            );
-          }
-          return (
-            <Space size={4}>
-              <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
-              <Button
-                type="text"
-                size="small"
-                icon={<CheckOutlined />}
-                onClick={() => handleAcceptAnswer(a, record.id)}
-                style={{ color: '#52c41a', fontSize: 12, padding: '0 4px' }}
-              >
-                Засчитать
-              </Button>
-            </Space>
-          );
-        },
+        render: (_, a) => <ResultCorrectness correct={a.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleAcceptAnswer(a, record.id)} onReject={() => handleRejectAnswer(a, record.id)} />,
       },
     ];
 
@@ -1014,6 +953,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         <ClassRemediationModal open onClose={() => setClassRemOpen(false)} attempts={attempts} />
       )}
 
+      {mcTestError && <Alert type="warning" message="Не удалось загрузить снимок вариантов. Правка ответов теста временно недоступна." action={<Button onClick={() => setMcTestReload(v => v + 1)}>Повторить загрузку</Button>} />}
       {attempts.length === 0 ? (
         <Empty description="Пока нет ни одной попытки" />
       ) : (
@@ -1025,7 +965,9 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
           pagination={false}
           expandable={{
             expandedRowRender,
+            expandedRowKeys: expandedRows,
             onExpand: (expanded, record) => {
+              setExpandedRows(old => expanded ? [...new Set([...old, record.id])] : old.filter(id => id !== record.id));
               if (expanded && !Array.isArray(record.drill_answers)) loadAnswers(record.id);
             },
           }}

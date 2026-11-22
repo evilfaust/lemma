@@ -37,7 +37,7 @@ function client(a, body) {
 }
 function event(app, auth, a, action, reason, before, after, requestKey = '', request = null) {
   return lib.create(app, 'daily_test_events', { assignment: a.id, attempt: a.getString('current_attempt'), action,
-    actor: auth?.id || '', reason, request_key: requestKey, at: new Date().toISOString(), data: { before, after, request } });
+    actor: auth?.id || '', reason, request_key: requestKey, at: new Date().toISOString(), data: { before, after, request, actor_kind: auth?.collection().name || 'system' } });
 }
 function signature(a) {
   return JSON.stringify([a.id, a.getString('state'), a.getInt('revision'), a.getFloat('score'), a.getFloat('max_score'), a.getString('grading_state')]);
@@ -71,13 +71,29 @@ function sync(app, auth, a, action, reason = '', before = null, noCascade = fals
   }
   if (!noCascade && action && action !== 'save') invalidate(app, 'daily', a.id, auth);
 }
+function eventViews(app, rows) {
+  const ids = [...new Set(rows.map(r => r.getString('actor')).filter(Boolean))];
+  const chunks = require('./work_results_lib.js').chunks;
+  const teachers = new Map(chunks(app, 'teachers', 'id', ids).map(r => [r.id, r.getString('name') || r.getString('username')]));
+  const students = new Map(chunks(app, 'students', 'id', ids).map(r => [r.id, r.getString('name')]));
+  return rows.map(row => {
+    const id = row.getString('actor'), kind = lib.json(row, 'data', {}).actor_kind;
+    const name = kind === 'teachers' ? teachers.get(id) : kind === 'students' ? students.get(id) : teachers.has(id) !== students.has(id) ? teachers.get(id) || students.get(id) : '';
+    return { id: row.id, action: row.getString('action'), actor: id, actor_name: id ? name || 'Прежний участник' : 'Система', reason: row.getString('reason'), at: row.getString('at') };
+  });
+}
 function history(app, a) {
   return { attempts: lib.rows(app, 'daily_test_attempts', 'assignment = {:a}', { a: a.id }, '-recorded_at').map(row => ({
     id: row.id, epoch: row.getInt('epoch'), status: row.getString('status'), ...lib.json(row, 'data', {}), recorded_at: row.getString('recorded_at'),
-  })), events: lib.rows(app, 'daily_test_events', 'assignment = {:a}', { a: a.id }, '-at').slice(0, 100).map(row => ({
-    id: row.id, action: row.getString('action'), actor: row.getString('actor'), reason: row.getString('reason'), at: row.getString('at'),
-  })) };
+  })), events: eventViews(app, lib.rows(app, 'daily_test_events', 'assignment = {:a}', { a: a.id }, '-at').slice(0, 100)) };
 }
+function eventDetail(app, auth, id) {
+  lib.teacher(auth);const row = lib.record(app, 'daily_test_events', id), a = lib.record(app, 'daily_test_assignments', row.getString('assignment'));
+  lib.testAccess(app, auth, a.getString('test'));
+  const data = lib.json(row, 'data', {});
+  return { event: eventViews(app, [row])[0], assignment: a.id, before: data.before || {}, after: data.after || {} };
+}
+
 function tasks(app, a) {
   return lib.json(lib.record(app, 'daily_tests', a.getString('test')), 'snapshot', {}).variants.find(v => v.number === a.getInt('variant'))?.tasks || [];
 }
@@ -135,7 +151,7 @@ function dates(app, a, body, now) {
 }
 function manage(app, auth, body, now) {
   const a = lib.record(app, 'daily_test_assignments', body.id); const test = lib.testAccess(app, auth, a.getString('test'));
-  if (!lib.record(app, 'daily_test_series', test.getString('series')).getBool('results_tools')) throw new ForbiddenError('Сначала включите инструменты результатов для этой серии');
+  require('./daily_test_tools_lib.js').requireTool(lib.record(app, 'daily_test_series', test.getString('series')), ['record_attempt', 'edit_answers'].includes(body.action) ? 'manual' : 'attempts');
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (!reason || reason.length > 4000) throw new BadRequestError('Укажите основание изменения');
   const key = body.request_id ? auth.id + ':' + body.request_id : '';
@@ -204,4 +220,4 @@ function manage(app, auth, body, now) {
   lib.audit(app, auth, a, 'Изменён результат ЕДТ: ' + reason.slice(0, 200));
   return { assignment: lib.assignmentView(a) };
 }
-module.exports = { stable, data, current, ensure, client, event, signature, invalidate, sync, history, tasks, validateResponses, evaluate, marks, dates, manage };
+module.exports = { eventDetail, stable, data, current, ensure, client, event, signature, invalidate, sync, history, tasks, validateResponses, evaluate, marks, dates, manage };

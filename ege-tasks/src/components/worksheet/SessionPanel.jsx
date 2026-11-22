@@ -13,7 +13,7 @@ import {
 } from '@ant-design/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../services/pocketbase';
-import TeacherResultsDashboard from './TeacherResultsDashboard';
+import ResultWorkspace from '../results/ResultWorkspace';
 import AttemptsSetting from './AttemptsSetting';
 import SessionGroupsSelect from './SessionGroupsSelect';
 import './SessionPanel.css';
@@ -421,7 +421,7 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
 
       {/* ── Результаты ── */}
       <Divider style={{ margin: '4px 0 0' }}>Результаты учеников</Divider>
-      <TeacherResultsDashboard
+      <ResultWorkspace
         sessionId={session.id}
         sessionsVersion={session.max_attempts}
         onSessionsChange={(list) => list[0] && setSession((prev) => ({ ...prev, ...list[0] }))}

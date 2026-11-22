@@ -59,7 +59,7 @@ function create(app, collection, values) {
 function seriesView(app, row) {
   const group = record(app, 'teaching_groups', row.getString('group'));
   return { id: row.id, title: row.getString('title'), group: group.id, group_name: group.getString('name'),
-    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}), tools_enabled: row.getBool('results_tools'), save_to_library: row.getBool('save_to_library') };
+    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}), tools_enabled: row.getBool('results_tools'), tool_flags: require('./daily_test_tools_lib.js').flags(row), tool_settings: require('./daily_test_tools_lib.js').settings(row), save_to_library: row.getBool('save_to_library') };
 }
 function testView(row) {
   const snapshot = json(row, 'snapshot', {});
@@ -105,8 +105,11 @@ function teacherReview(app, auth, id) {
   const assignment = record(app, 'daily_test_assignments', id);
   const test = testAccess(app, auth, assignment.getString('test'));
   const snapshot = json(test, 'snapshot', {});
-  return { file_token: auth.newFileToken(), files: require('./daily_tests_extended_lib.js').uploads(app, assignment.id), related: rows(app, 'daily_tests', 'origin_assignment = {:a}', { a: assignment.id }).map(testView), test: testView(test), assignment: { ...assignmentView(assignment), responses: require('./daily_test_credit_lib.js').responses(app, assignment), results: json(assignment, 'results', []) },
-    tasks: snapshot.variants.find(v => v.number === assignment.getInt('variant'))?.tasks || [], tools_enabled: record(app, 'daily_test_series', test.getString('series')).getBool('results_tools'), teacher_overrides: json(assignment, 'teacher_overrides', {}), ...require('./daily_test_history_lib.js').history(app, assignment) };
+  const incoming = rows(app, 'daily_test_assignments', 'credit_kind = "daily" && credit_id = {:id}', { id: assignment.id });
+  const incomingTests = require('./work_results_lib.js').chunks(app, 'daily_tests', 'id', incoming.map(a => a.getString('test')));
+  const credits = require('./work_results_lib.js').dailyRows(app, auth, incomingTests).filter(a => a.credit_kind === 'daily' && a.credit_id === assignment.id);
+  return { credits, file_token: auth.newFileToken(), files: require('./daily_tests_extended_lib.js').uploads(app, assignment.id), related: rows(app, 'daily_tests', 'origin_assignment = {:a}', { a: assignment.id }).map(testView), test: testView(test), assignment: { ...assignmentView(assignment), responses: require('./daily_test_credit_lib.js').responses(app, assignment), results: json(assignment, 'results', []) },
+    tasks: snapshot.variants.find(v => v.number === assignment.getInt('variant'))?.tasks || [], tools_enabled: record(app, 'daily_test_series', test.getString('series')).getBool('results_tools'), tool_flags: require('./daily_test_tools_lib.js').flags(record(app, 'daily_test_series', test.getString('series'))), teacher_overrides: json(assignment, 'teacher_overrides', {}), ...require('./daily_test_history_lib.js').history(app, assignment) };
 }
 
 // Серверный эквивалент api.getStudentsByGroup: withPointerMembers и
@@ -245,6 +248,8 @@ function manage(app, auth, body, now = Date.now()) {
   teacher(auth, true);
   const action = body.action;
   if (['save_library', 'copy_library', 'update_library', 'series_library'].includes(action)) return require('./daily_test_library_lib.js').manage(app, auth, body, now);
+  if (action === 'series_tool_settings') return require('./daily_test_tools_lib.js').manage(app, auth, body);
+  if (action === 'history_apply') return require('./daily_test_backfill_lib.js').apply(app, auth, body);
   if (action === 'series_tools') { const series = seriesAccess(app, auth, body.id); if (typeof body.enabled !== 'boolean') throw new BadRequestError('Укажите состояние инструментов'); series.set('results_tools', body.enabled); app.save(series); audit(app, auth, series, 'Инструменты результатов ЕДТ: ' + body.enabled); return { series: seriesView(app, series) }; }
   if (['credit_attempt', 'confirm_credit', 'withdraw_credit'].includes(action)) return require('./daily_test_credit_lib.js').manage(app, auth, body, now);
   if (['edit_answers', 'record_attempt', 'void_attempt', 'restore_attempt', 'reopen_attempt'].includes(action)) return require('./daily_test_history_lib.js').manage(app, auth, body, now);
