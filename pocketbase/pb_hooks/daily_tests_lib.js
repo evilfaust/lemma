@@ -88,11 +88,7 @@ function teacherData(app, auth, seriesId) {
     .map(student => ({ id: student.id, name: student.getString('name') || student.id })).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   response.tests = rows(app, 'daily_tests', 'series = {:s}', { s: seriesId }, 'sequence').map(testView);
   response.assignments = rows(app, 'daily_test_assignments', 'test.series = {:s}', { s: seriesId }).map(assignmentView);
-  const journalTests = new Set(rows(app, 'journal_columns', 'daily_test.series = {:s}', { s: seriesId }).map(row => row.getString('daily_test')));
-  response.tests.forEach(test => {
-    test.can_delete = ['draft', 'cancelled'].includes(test.state) && !journalTests.has(test.id)
-      && !response.assignments.some(a => a.test === test.id && (a.state !== 'assigned' || a.started_at || a.submitted_at || a.revision));
-  });
+  response.tests.forEach(test => { test.can_delete = auth.getString('role') !== 'viewer'; });
   return response;
 }
 function teacherPreview(app, auth, id) {
@@ -352,25 +348,7 @@ function manage(app, auth, body, now = Date.now()) {
     audit(app, auth, test, 'Добавлены получатели ЕДТ: ' + selected.join(', '));
     return { test: testView(test) };
   }
-  if (action === 'delete') {
-    if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 12) throw new BadRequestError('Выберите от 1 до 12 тестов для удаления');
-    const tests = [...new Set(body.ids)].map(id => testAccess(app, auth, id));
-    for (const test of tests) {
-      if (!['draft', 'cancelled'].includes(test.getString('state'))) throw new BadRequestError('Перед удалением опубликованный тест нужно отменить');
-      const assignments = rows(app, 'daily_test_assignments', 'test = {:t}', { t: test.id });
-      if (assignments.some(a => a.getString('state') !== 'assigned' || a.getString('started_at') || a.getString('submitted_at') || a.getInt('revision')
-        || Object.keys(json(a, 'responses', {})).length || json(a, 'results', []).length)) {
-        throw new BadRequestError('Тест с начатыми попытками или ответами нельзя удалить. Используйте отмену');
-      }
-      if (rows(app, 'journal_columns', 'daily_test = {:t}', { t: test.id }).length) throw new BadRequestError('Тест закреплён в журнале. Его можно отменить, сохранив историю');
-      if (rows(app, 'daily_tests', 'parent_test = {:t}', { t: test.id }).length) throw new BadRequestError('С тестом связана история пересдач');
-      rows(app, 'daily_test_assets', 'test = {:t}', { t: test.id }).forEach(a => app.delete(a));
-      assignments.forEach(a => app.delete(a));
-      audit(app, auth, test, 'Удалён ЕДТ без начатых попыток: ' + test.getString('title'), 'delete');
-      app.delete(test);
-    }
-    return { deleted: tests.map(test => test.id) };
-  }
+  if (action === 'delete') return require('./daily_tests_delete_lib.js').remove(app, auth, body);
   if (action === 'participant') {
     const assignment = record(app, 'daily_test_assignments', body.id);
     const test = testAccess(app, auth, assignment.getString('test'));

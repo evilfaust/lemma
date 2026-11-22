@@ -102,23 +102,25 @@ describe('учительский учёт ЕДТ', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Удалить' }));
     expect(api.manageDailyTests).not.toHaveBeenCalled();
     const confirmation = await screen.findByRole('tooltip');
+    expect(within(confirmation).getByText(/все назначения, ответы, результаты, история попыток, файлы и колонка журнала с отметками/)).toBeInTheDocument();
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Удалить' }));
-    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('delete', { ids: ['test'] }));
+    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('delete', { ids: ['test'], confirmed: true }));
   });
-  it('пакетное удаление выбирает и черновики, и отменённые без попыток', async () => {
+  it('пакетное удаление выбирает черновики, отменённые с результатами и опубликованные', async () => {
     api.getDailyTests.mockResolvedValue({ series: [series], tests: [
       { ...test, id: 'draft', state: 'draft', can_delete: true },
       { ...test, id: 'cancelled', state: 'cancelled', can_delete: true },
-      { ...test, id: 'history', state: 'cancelled', can_delete: false },
+      { ...test, id: 'history', state: 'cancelled', can_delete: true },
+      { ...test, id: 'published', state: 'published', can_delete: true },
     ], assignments: [], students });
-    api.manageDailyTests.mockResolvedValue({ deleted: ['cancelled', 'draft'] });
+    api.manageDailyTests.mockResolvedValue({ deleted: ['published', 'history', 'cancelled', 'draft'] });
     render(<App><DailyTestsPage /></App>);
     await screen.findAllByRole('button', { name: 'Тест понедельника' });
     const [selectAll] = within(screen.getByRole('table')).getAllByRole('checkbox');
     fireEvent.click(selectAll);
-    fireEvent.click(await screen.findByRole('button', { name: 'Удалить выбранные · 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить выбранные · 4' }));
     fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Удалить' }));
-    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('delete', { ids: ['cancelled', 'draft'] }));
+    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('delete', { ids: ['published', 'history', 'cancelled', 'draft'], confirmed: true }));
   });
   it('сохраняет выбор получателей черновика и запрещает пустой список', async () => {
     api.getDailyTests.mockResolvedValue({ series: [series], tests: [{ ...test, state: 'draft', source_work: 'work', recipients: ['student'] }], assignments: [], students });

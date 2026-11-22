@@ -228,9 +228,8 @@ export default function DailyTestsPage() {
       {test.state === 'published' && <Button size="small" disabled={busy} onClick={() => { setAddTest(test); setAddStudents([]); setAddDeadline(null); }}>Добавить учеников</Button>}
       {test.state !== 'cancelled' && <Popconfirm title="Отменить тест?" description="Назначения и результаты сохранятся, долг учитываться не будет."
         onConfirm={() => mutate('cancel', { id: test.id })}><Button size="small" danger disabled={busy}>Отменить</Button></Popconfirm>}
-      {test.can_delete && <Popconfirm title="Удалить тест навсегда?" description="Тест и его неначатые назначения исчезнут из расписания. Исходная работа сохранится."
-        okText="Удалить" okButtonProps={{ danger: true }} onConfirm={() => mutate('delete', { ids: [test.id] })}><Button size="small" danger disabled={busy}>Удалить</Button></Popconfirm>}
-      {test.state === 'cancelled' && !test.can_delete && <small className="edt-muted">История сохранена</small>}
+      {test.can_delete && <Popconfirm title="Удалить тест навсегда?" description="Будут безвозвратно удалены тест, все назначения, ответы, результаты, история попыток, файлы и колонка журнала с отметками. Сохранённые работы и отдельные пересдачи останутся. Связанные зачёты потребуют пересмотра."
+        okText="Удалить" okButtonProps={{ danger: true }} onConfirm={() => mutate('delete', { ids: [test.id], confirmed: true })}><Button size="small" danger disabled={busy}>Удалить</Button></Popconfirm>}
     </Space> }] : []),
   ];
 
@@ -269,8 +268,8 @@ export default function DailyTestsPage() {
               <Button type="primary" disabled={busy || selectedDrafts.length > 12}>Опубликовать выбранные · {selectedDrafts.length}</Button>
             </Popconfirm>}
             {selectedDeletable.length > 0 && <Popconfirm title={`Удалить выбранные тесты (${selectedDeletable.length}) навсегда?`}
-              description="Будут удалены только выбранные черновики и отменённые тесты без начатых попыток и закрепления в журнале."
-              okText="Удалить" okButtonProps={{ danger: true }} onConfirm={() => mutate('delete', { ids: selectedDeletable })}>
+              description="Будут безвозвратно удалены выбранные тесты, все их назначения, ответы, результаты, история попыток, файлы и колонки журнала с отметками. Сохранённые работы и отдельные пересдачи останутся. Связанные зачёты потребуют пересмотра."
+              okText="Удалить" okButtonProps={{ danger: true }} onConfirm={() => mutate('delete', { ids: selectedDeletable, confirmed: true })}>
               <Button danger disabled={busy || selectedDeletable.length > 12}>Удалить выбранные · {selectedDeletable.length}</Button>
             </Popconfirm>}
           </Space>}

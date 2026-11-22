@@ -2,6 +2,7 @@
 // POCKETBASE_BIN=/opt/homebrew/bin/pocketbase node pocketbase/tests/daily-tests.integration.mjs
 import assert from 'node:assert/strict';
 import { workResultsCases } from './work-results-cases.mjs';
+import { dailyDeleteCases } from './daily-delete-cases.mjs';
 import { dailyResultsCases } from './daily-results-cases.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -26,7 +27,7 @@ await copyFile(join(root, 'pb_migrations/1791300000_daily_test_svg_assets.js'), 
 await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.js'), join(migrations, '1791400000_daily_test_attempt_history.js'));
 await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
 await copyFile(join(root, 'pb_migrations/1791600000_daily_result_tool_settings.js'), join(migrations, '1791600000_daily_result_tool_settings.js'));
-for (const name of ['work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
+for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -64,6 +65,7 @@ migrate(app => {
     updateRule: '@request.auth.collectionName = "teachers" && @request.auth.role != "viewer"',
     listRule: '@request.auth.collectionName = "teachers"', viewRule: '@request.auth.collectionName = "teachers"' });
   app.save(journal);
+  collection('journal_marks', [relation('col', 'journal_columns'), relation('student', 'students'), text('value')]);
   for (const [n, role, allowed] of [[1,'editor',true],[2,'editor',true],[3,'viewer',true],[4,'editor',true],[5,'editor',false],[6,'superadmin',true]]) {
     seed('teachers', 't' + String(n).repeat(14), { name: 'Учитель ' + n, role, allowed_sections: allowed ? ['workspace','works','trig'] : [], email: 'teacher' + n + '@example.test' }, '${password}');
   }
@@ -170,6 +172,28 @@ routerAdd('POST', '/api/fixture/svg-policy', e => {
   e.app.save(c);
   return e.json(200, { assets: e.app.findRecordsByFilter('daily_test_assets', '', '', 10000, 0).length,
     student_svg: e.app.findCollectionByNameOrId('daily_test_uploads').fields.getByName('file').mimeTypes.includes('image/svg+xml') });
+}, $apis.requireAuth('teachers'));
+onRecordDelete(e => {
+  if (e.record.getString('title') === 'Синтетический сбой удаления') throw new BadRequestError('Проверка отката удаления');
+  return e.next();
+}, 'daily_tests');
+routerAdd('POST', '/api/fixture/delete-state', e => {
+  const lib = require("${hooks}/daily_tests_lib.js"), b = e.requestInfo().body;
+  const ids = new Set(b.assignments || []), out = {};
+  for (const name of ['daily_test_uploads', 'daily_test_events', 'daily_test_attempts']) out[name] = lib.rows(e.app, name).filter(r => ids.has(r.getString('assignment'))).length;
+  out.assignments = lib.rows(e.app, 'daily_test_assignments').filter(r => ids.has(r.id)).length;
+  out.reads = lib.rows(e.app, 'daily_test_reads').filter(r => ids.has(r.getString('event_key').split(':')[1])).length;
+  out.assets = lib.rows(e.app, 'daily_test_assets', 'test = {:t}', { t: b.test }).length;
+  out.columns = lib.rows(e.app, 'journal_columns', 'daily_test = {:t}', { t: b.test }).length;
+  out.marks = lib.rows(e.app, 'journal_marks', 'col = {:c}', { c: b.col || '' }).length;
+  out.audit = lib.rows(e.app, 'audit_log', 'record_id = {:t} && action = "delete"', { t: b.test }).length;
+  out.works = lib.rows(e.app, 'works').length;
+  return e.json(200, out);
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/fixture/delete-mark', e => {
+  const lib = require("${hooks}/daily_tests_lib.js"), b = e.requestInfo().body;
+  lib.create(e.app, 'journal_marks', { col: b.col, student: 'p11111111111111', value: '5' });
+  return e.json(200, {});
 }, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/fixture/leave-group', e => {
   const student = e.app.findRecordById('students', 'p33333333333333');
@@ -395,9 +419,9 @@ try {
   await request(attemptPath, alice, { action: 'start', id: started.id });
   await request(managePath, owner, { action: 'cancel', id: personalIds[0] });
   await request(managePath, owner, { action: 'delete', ids: [personalIds[0]] }, 400);
-  assert.equal((await request(personalPath, owner)).tests.find(t => t.id === personalIds[0]).can_delete, false);
+  assert.equal((await request(personalPath, owner)).tests.find(t => t.id === personalIds[0]).can_delete, true);
   await request(managePath, owner, { action: 'cancel', id: late.id });
-  await request(managePath, owner, { action: 'delete', ids: [late.id] }, 400, 'POST'); // закреплённая колонка/начатая попытка
+  await request(managePath, owner, { action: 'delete', ids: [late.id] }, 400, 'POST'); // без явного подтверждения даже после отмены
   const journalOnly = { ...journalColumn, ref: { type: 'daily_test', id: personalIds[2] } };
   await request('/api/collections/journal_columns/records', owner, journalOnly);
   await request(managePath, owner, { action: 'cancel', id: personalIds[2] });
@@ -405,13 +429,13 @@ try {
   const deleting = personalIds[1];
   await request(managePath, owner, { action: 'cancel', id: deleting });
   assert.equal((await request(personalPath, owner)).tests.find(t => t.id === deleting).can_delete, true);
-  for (const token of [viewer, outsider, limited]) await request(managePath, token, { action: 'delete', ids: [deleting] }, 403);
-  await request(managePath, owner, { action: 'delete', ids: [deleting, personalIds[0]] }, 400);
+  for (const token of [viewer, outsider, limited]) await request(managePath, token, { action: 'delete', ids: [deleting], confirmed: true }, 403);
+  await request(managePath, owner, { action: 'delete', ids: [deleting, 'invalid'], confirmed: true }, 400);
   assert((await request(personalPath, owner)).assignments.some(a => a.test === deleting), 'Удаление пакета атомарно');
   const deleteDraft = { ...personalItems[0], id: 'x55555555555555' };
   await request(managePath, owner, { ...personalBody, items: [deleteDraft] });
   await request(managePath, owner, { action: 'add_participants', id: deleteDraft.id, students: ['p22222222222222'] }, 400);
-  const deleted = await request(managePath, coTeacher, { action: 'delete', ids: [deleting, deleteDraft.id] });
+  const deleted = await request(managePath, coTeacher, { action: 'delete', ids: [deleting, deleteDraft.id], confirmed: true });
   assert.deepEqual(deleted.deleted, [deleting, deleteDraft.id]);
   const afterDelete = await request(personalPath, owner);
   assert(!afterDelete.tests.some(t => deleted.deleted.includes(t.id)));
@@ -683,6 +707,7 @@ try {
   await assertFile(archivedFile.url + '?token=' + aliceFileToken, 200);
 
   await workResultsCases({ request, owner, coTeacher, viewer, outsider, limited, alice, context: completionContext, fileAssignment: fileA.id });
+  await dailyDeleteCases({ request, owner, coTeacher, viewer, outsider, limited, alice, relative, assertFile, fileA, archivedFile });
   console.log(`ЕДТ: ${checks} HTTP-проверок; права, публикация, снимки, сроки, серверная проверка, черновики и повторы запросов — OK`);
 } finally {
   if (server.exitCode === null) { server.kill(); await once(server, 'exit'); }
