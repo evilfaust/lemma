@@ -1,0 +1,63 @@
+import { pb } from './client';
+
+const root = '/api/lemma/daily-tests';
+export const dailyTestsApi = {
+  getDailyTestFileToken() { return pb.files.getToken(); },
+  getDailyTestCoverage(series, { from = '', to = '' } = {}) {
+    return pb.send(`${root}/coverage`, { method: 'GET', query: { series, from, to } });
+  },
+  getDailyTestTemplate(work) {
+    return pb.send(`${root}/template`, { method: 'GET', query: { work } });
+  },
+  getDailyTestNotifications() {
+    return pb.send(`${root}/notifications`, { method: 'GET' });
+  },
+  readDailyTestNotifications(keys) {
+    return pb.send(`${root}/notifications`, { method: 'POST', body: { keys } });
+  },
+  uploadDailyTestFile(assignment, key, file) {
+    const body = new FormData();
+    body.append('assignment', assignment); body.append('key', key); body.append('file', file);
+    return pb.send(`${root}/upload`, { method: 'POST', body });
+  },
+  removeDailyTestFile(id) {
+    return pb.send(`${root}/remove-upload`, { method: 'POST', body: { id } });
+  },
+  getDailyTests(series = '') {
+    return pb.send(root, { method: 'GET', query: series ? { series } : {} });
+  },
+  getDailyTestPreview(test) {
+    return pb.send(`${root}/preview`, { method: 'GET', query: { test } });
+  },
+  getDailyTestReview(assignment) {
+    return pb.send(`${root}/review`, { method: 'GET', query: { assignment } });
+  },
+  getDailyTestJournal(group) {
+    return pb.send(`${root}/journal`, { method: 'GET', query: { group } });
+  },
+  async getDailyTestAnalytics(series, { from = '', to = '', student = '' } = {}) {
+    const result = await pb.send(`${root}/analytics`, { method: 'GET', query: { series, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(student ? { student } : {}) } });
+    if (result?.series?.id !== series || result.scope !== (student || 'class') || !result.summary
+      || !['students', 'timeline', 'questions', 'subtopics', 'repeated'].every(field => Array.isArray(result[field]))) {
+      throw new Error('Не удалось получить полную аналитику выбранной серии');
+    }
+    return result;
+  },
+  manageDailyTests(action, data) {
+    return pb.send(`${root}/manage`, { method: 'POST', body: { ...data, action } });
+  },
+  getMyDailyTests(assignment = '') {
+    return pb.send(`${root}/my`, { method: 'GET', query: assignment ? { assignment } : {} });
+  },
+  async getMyDailyTestSummary() {
+    const result = await pb.send(`${root}/my`, { method: 'GET', query: { summary: '1' } });
+    if (typeof result?.has_tests === 'boolean') return result;
+    // Совместимость с уже установленным backend 3.9.490, который ещё
+    // возвращает полный собственный список вместо короткой сводки.
+    if (Array.isArray(result?.items)) return { has_tests: result.items.some(item => item.availability !== 'cancelled') };
+    throw new Error('Не удалось проверить наличие домашних тестов');
+  },
+  saveDailyTestAttempt(action, data) {
+    return pb.send(`${root}/attempt`, { method: 'POST', body: { ...data, action } });
+  },
+};

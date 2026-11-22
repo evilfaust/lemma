@@ -1,0 +1,47 @@
+/* Карточки заданий, поля ответа и прогресс — общие со штатной выдачей тестов. */
+.student-edt { margin: 0 auto; padding: 52px 0 24px; color: var(--edt-text); }
+.student-edt-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 20px; text-align: left; }
+.student-edt-head > div { min-width: 0; }
+.student-edt-head h1 { font-size: 24px; line-height: 1.3; margin: 0 0 8px; overflow-wrap: anywhere; }
+.student-edt-head p { margin: 0; color: var(--edt-muted); font-size: 14px; }
+.student-edt-head > .ant-btn { flex-shrink: 0; }
+.student-edt-list { display: grid; gap: 14px; margin-top: 22px; }
+.student-edt-card { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px; border: 1px solid var(--edt-border); border-radius: 16px; background: var(--edt-surface); }
+.student-edt-card > div { min-width: 0; }
+.student-edt-card h2 { font-size: 18px; margin: 7px 0 12px; overflow-wrap: anywhere; }
+.student-edt-card p { font-size: 13px; margin: 8px 0 0; color: var(--edt-muted); }
+.student-edt-card small { color: var(--edt-muted); }
+.student-edt-card.is-overdue { border-left: 4px solid var(--edt-warning); }
+.student-edt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 18px 0; font-size: 13px; color: var(--edt-muted); }
+.student-edt-intro { line-height: 1.7; text-align: left; }
+.student-edt-intro p { margin-top: 0; }
+.student-edt-task-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.student-edt-task-nav .ant-btn { min-width: 36px; height: 36px; }
+.student-edt-task-nav .is-answered { border-color: var(--edt-success); color: var(--edt-success); background: var(--edt-success-bg); }
+.student-edt-hint { font-size: 13px; line-height: 1.6; color: var(--edt-muted); margin: 0 0 20px; }
+.student-edt-task { scroll-margin-top: 20px; min-width: 0; }
+.student-edt-task:focus-visible { outline: 2px solid var(--st-brand); outline-offset: 3px; }
+.student-edt-task .task-statement { overflow-wrap: anywhere; }
+.student-edt-answer { display: grid; gap: 8px; max-width: 340px; margin-top: 18px; font-size: 13px; color: var(--edt-muted); }
+.student-edt-answer--written { max-width: none; }
+.student-edt-upload { display: grid; gap: 8px; margin-top: 18px; font-size: 13px; color: var(--edt-muted); }
+.student-edt-upload input { max-width: 100%; font: inherit; color: var(--edt-text); }
+.student-edt-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; overflow-wrap: anywhere; }
+/* Панель идёт после последнего задания и не закрывает условия или экранную клавиатуру. */
+.student-edt-submit { display: grid; gap: 12px; background: var(--edt-surface); padding: 20px; border: 1px solid var(--edt-border); border-radius: 16px; font-size: 13px; }
+.student-edt-submit-status { color: var(--edt-muted); }
+.student-edt-submit p { margin: 0; font-weight: 600; }
+.student-edt-submit small { display: block; margin-top: 6px; color: var(--edt-warning); }
+.student-edt-submit > .ant-btn-link { justify-self: start; padding: 0; white-space: normal; height: auto; text-align: left; }
+.student-edt-result { display: flex; flex-direction: column; gap: 8px; padding: 24px; margin: 20px 0; border-radius: 16px; background: var(--edt-success-bg); color: var(--edt-success); }
+.student-edt-result b { font-size: 28px; }
+.student-edt-task-score { font-weight: 600; }
+.student-edt .ant-alert { margin: 14px 0; }
+.student-edt .ant-segmented { max-width: 100%; }
+.student-edt .ant-segmented-group { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .student-edt-card { padding: 17px; align-items: stretch; flex-direction: column; }
+  .student-edt-head h1 { font-size: 22px; }
+  .student-edt-head { flex-wrap: wrap; }
+  .student-edt .ant-segmented-item-label { padding: 6px; font-size: 12px; }
+}
