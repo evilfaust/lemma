@@ -8,7 +8,7 @@ import { dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
 const iso = value => value?.format('YYYY-MM-DDTHH:mm:ss') + '+03:00';
 export default function DailyReviewTools({ review, canEdit, busy, mutate }) {
   const [child, setChild] = useState(null), [marks, setMarks] = useState({});
-  const manual = review.tasks.filter(task => task.grading_mode === 'manual');
+  const manual = (review.assignment.entry_mode === 'score' || review.assignment.credit_kind ? [] : review.tasks).filter(task => task.grading_mode === 'manual');
   const assignment = review.assignment;
   const graded = assignment.state === 'submitted' && assignment.grading_state === 'graded';
   return <>

@@ -82,14 +82,15 @@ function saveSettings(cfg) {
 // работы). Запрашиваем только для задач, где такая ссылка есть.
 const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*https?:/i;
 
-function useLocalStatementImages(variants) {
+function useLocalStatementImages(variants, enabled = true) {
   const ids = useMemo(() => {
     const set = new Set();
+    if (!enabled) return [];
     variants.forEach((v) => (v.tasks || []).forEach((t) => {
       if (t?.id && EXTERNAL_IMAGE.test(t.statement_md || '')) set.add(t.id);
     }));
     return [...set].sort();
-  }, [variants]);
+  }, [variants, enabled]);
   const key = ids.join(',');
   const [byTask, setByTask] = useState(() => new Map());
 
@@ -130,7 +131,7 @@ function useLocalStatementImages(variants) {
  * @param {Function} [onSetTaskOption] — (variantIndex, taskIndex, key, value) => void
  */
 export default function WorkPrintPreview({
-  work, variants = [], onClose, onOpenWorksheet, onEditTask, onReplaceTask, onSetTaskOption,
+  work, variants = [], loadStatementImages = true, onClose, onOpenWorksheet, onEditTask, onReplaceTask, onSetTaskOption,
 }) {
   const workTitle = work?.title || 'Контрольная работа';
   const [cfg, setCfg] = useState(() => {
@@ -157,7 +158,7 @@ export default function WorkPrintPreview({
     ...(value === 'half' && cfg.headerMode === 'full' ? { headerMode: 'compact' } : {}),
   });
 
-  const imagesByTask = useLocalStatementImages(variants);
+  const imagesByTask = useLocalStatementImages(variants, loadStatementImages);
   const sheetVariants = useMemo(() => variants.map((v, vi) => ({
     number: v.number || vi + 1,
     tasks: (v.tasks || []).map((t) => {

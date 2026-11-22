@@ -4,14 +4,14 @@ import { ArrowLeftOutlined, CalendarOutlined, ReloadOutlined } from '@ant-design
 import { api } from '../../shared/services/pocketbase';
 import MathRenderer from '../MathRenderer';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
-import { DAILY_LABELS, dailyDate, dailyError, dailyMoscow, dailyStatus } from '../../utils/dailyTests';
+import { DAILY_LABELS, dailyDate, dailyPerformedDate, dailyError, dailyMoscow, dailyStatus } from '../../utils/dailyTests';
 import DailyNotifications from './DailyNotifications';
 import DailyFileLink from '../shared/DailyFileLink';
 import { dailyFileUrl, dailyMediaMarkdown } from '../../utils/dailyTestMedia';
 import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
 import './studentDailyTests.css';
 
-const draftKey = (student, assignment) => `lemma.edt.${student}.${assignment}`;
+const draftKey = (student, assignment, epoch = 0) => `lemma.edt.${student}.${assignment}${epoch ? '.' + epoch : ''}`;
 const safeRead = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
 const writeDraft = (key, value) => { try { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key); } catch { /* Серверное сохранение остаётся доступно. */ } };
 
@@ -28,7 +28,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   const [offset, setOffset] = useState(0), [now, setNow] = useState(Date.now());
   const itemRef = useRef(null), responsesRef = useRef({}), dirtyRef = useRef(false), sequence = useRef(Promise.resolve());
   const request = useRef(0);
-  const active = item?.state === 'started' && !['closed', 'cancelled', 'exempt'].includes(item?.availability);
+  const active = !item?.attempt_blocked && item?.state === 'started' && !['closed', 'cancelled', 'exempt'].includes(item?.availability);
   useBlockAppReload(active);
   useEffect(() => { onSolvingChange?.(active); return () => onSolvingChange?.(false); }, [active, onSolvingChange]);
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         const current = result.item;
         itemRef.current = current; setItem(current);
         let answers = current.responses || {};
-        const local = safeRead(draftKey(student.id, current.id));
+        const local = safeRead(draftKey(student.id, current.id, current.epoch));
         setRestore(null); setConflict(false); setSavedAt('');
         const canRestore = current.state === 'started' && current.availability === 'open';
         if (canRestore && local?.responses && local.revision === current.revision) {
@@ -58,7 +58,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         } else {
           markDirty(false);
           if (canRestore && local?.responses) setRestore(local.responses);
-          else if (current.state === 'submitted') writeDraft(draftKey(student.id, current.id), null);
+          else if (current.state === 'submitted') writeDraft(draftKey(student.id, current.id, current.epoch), null);
         }
         responsesRef.current = answers; setResponses(answers);
       }
@@ -80,14 +80,14 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
       const answers = { ...responsesRef.current };
       setSaving(true);
       try {
-        const result = await api.saveDailyTestAttempt(action, { id: current.id, revision: current.revision, responses: answers });
+        const result = await api.saveDailyTestAttempt(action, { id: current.id, revision: current.revision, responses: answers, ...(current.epoch !== undefined ? { epoch: current.epoch } : {}) });
         if (itemRef.current?.id !== current.id) return;
         itemRef.current = result.item; setItem(result.item); setOffset(Date.parse(result.server_now) - Date.now());
         const stillDirty = action !== 'submit' && JSON.stringify(responsesRef.current) !== JSON.stringify(answers);
         markDirty(stillDirty); setSavedAt(dailyDate(result.server_now)); setError(''); setConflict(false);
-        writeDraft(draftKey(student.id, current.id), stillDirty ? { revision: result.item.revision, responses: responsesRef.current } : null);
+        writeDraft(draftKey(student.id, current.id, current.epoch), stillDirty ? { revision: result.item.revision, responses: responsesRef.current } : null);
       } catch (err) {
-        if (err?.status === 409) setConflict(true);
+        if ([403, 409].includes(err?.status)) setConflict(true);
         setError(dailyError(err)); throw err;
       } finally { setSaving(false); }
     });
@@ -116,7 +116,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   const start = async () => {
     setSubmitting(true); setError('');
     try {
-      const result = await api.saveDailyTestAttempt('start', { id: item.id });
+      const result = await api.saveDailyTestAttempt('start', { id: item.id, ...(item.epoch !== undefined ? { epoch: item.epoch } : {}) });
       itemRef.current = result.item; setItem(result.item); responsesRef.current = result.item.responses || {}; setResponses(responsesRef.current);
     } catch (err) { setError(dailyError(err)); }
     finally { setSubmitting(false); }
@@ -130,7 +130,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   const changeAnswer = (key, value) => {
     const next = { ...responsesRef.current, [key]: value };
     responsesRef.current = next; setResponses(next); markDirty(true); setSavedAt('');
-    writeDraft(draftKey(student.id, item.id), { revision: itemRef.current.revision, responses: next });
+    writeDraft(draftKey(student.id, item.id, item.epoch), { revision: itemRef.current.revision, responses: next });
   };
   const effectiveNow = now + offset;
   const status = item ? dailyStatus({ ...item, state: 'published' }, item, effectiveNow) : '';
@@ -162,6 +162,8 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
     {loading ? <Spin /> : selected && item ? <>
       <div className="student-edt-meta"><Tag>{DAILY_LABELS[status]}</Tag>{status === 'scheduled' && <span>Откроется {dailyDate(item.opens_at)} МСК</span>}<span>Сдать до {dailyDate(item.deadline)} МСК</span>
         {item.reason && <span>{item.reason}</span>}</div>
+      {item.needs_review && <Alert type="info" message="Учитель уточняет зачёт другой работы" description="Назначение остаётся сданным. Повторно решать тест сейчас не нужно." />}
+      {item.attempt_blocked && <Alert type="warning" message="Попытка закрыта учителем. Новый допуск выдаётся отдельно." />}
       {status === 'scheduled' && <Alert type="info" message={`Тест откроется ${dailyDate(item.opens_at)} МСК`} action={<Button onClick={load}>Проверить доступность</Button>} />}
       {['closed', 'cancelled', 'exempt'].includes(status) && <Alert type="info" message={DAILY_LABELS[status]} description={item.reason} />}
       {item.purpose === 'retake' && <Alert type="info" message="Отдельная пересдача: первый результат сохранён в истории" />}
@@ -169,10 +171,10 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
       {item.state === 'assigned' && ['available', 'overdue'].includes(status) && <div className="student-edt-intro student-test-header"><p>У вас одна зачётная попытка. Можно прерываться и продолжать работу; ответы сохраняются автоматически.</p>
         <Button type="primary" size="large" loading={submitting} onClick={start}>Начать тест</Button></div>}
       {restore && <Alert type="warning" message="На этом устройстве есть другая несохранённая версия ответов" description="Сейчас показаны ответы с сервера. Восстановление заменит их копией с этого устройства."
-        action={<Button onClick={() => { responsesRef.current = restore; setResponses(restore); markDirty(true); setSavedAt(''); writeDraft(draftKey(student.id, item.id), { revision: itemRef.current.revision, responses: restore }); setRestore(null); }}>Восстановить копию</Button>} />}
+        action={<Button onClick={() => { responsesRef.current = restore; setResponses(restore); markDirty(true); setSavedAt(''); writeDraft(draftKey(student.id, item.id, item.epoch), { revision: itemRef.current.revision, responses: restore }); setRestore(null); }}>Восстановить копию</Button>} />}
       {item.state === 'submitted' && <div className="student-edt-result" role="status"><b>{item.grading_state === 'graded' ? `${item.score} из ${item.max_score}` : 'Ожидает проверки'}</b>
-        <span>Сдано {dailyDate(item.submitted_at)} МСК</span></div>}
-      {item.state !== 'assigned' && !!item.tasks?.length && <>
+        <span>{item.result_source === 'teacher' ? 'Внесено учителем' : item.result_source === 'credit' ? 'Зачтено по другой работе' : 'Сдано'}{item.result_source !== 'teacher' && item.result_source !== 'credit' ? ` ${dailyDate(item.submitted_at)} МСК` : ` · выполнено: ${dailyPerformedDate(item)}`}</span>{item.entry_mode === 'score' && <span>Учителем внесён общий балл; ответов по заданиям нет.</span>}{item.timeliness === 'unknown' && <span>Срок выполнения не уточнён</span>}</div>}
+      {item.state !== 'assigned' && !['score', 'marks'].includes(item.entry_mode) && !!item.tasks?.length && <>
         <StudentTestProgress answered={answeredCount} total={item.tasks.length} />
         <nav className="student-edt-task-nav" aria-label="Перейти к заданию">
           {item.tasks.map((task, index) => <Button key={task.key} size="small"
@@ -186,17 +188,17 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         key={task.key} id={`daily-task-${index}`} number={task.number} filled={isAnswered(task)} className="student-edt-task"
         statement={<><MathRenderer text={dailyMediaMarkdown(task.statement_md, item.file_token)} answerBoxes />
           {task.show_image && task.image && <img src={dailyFileUrl(task.image, item.file_token)} alt={`Чертёж к заданию ${task.number}`} />}</>}>
-        <label className={`student-edt-answer${task.response_type === 'written' ? ' student-edt-answer--written' : ''}`}>
+        {item.state === 'submitted' && (item.entry_mode === 'score' || (item.entry_mode === 'marks' && !responses[task.key])) ? <p className="student-edt-hint">Ответ по этому заданию не записан</p> : <label className={`student-edt-answer${task.response_type === 'written' ? ' student-edt-answer--written' : ''}`}>
           {task.response_type === 'written' ? 'Решение (текст и/или файлы)' : 'Ваш ответ'}
           {task.response_type === 'written' ? <Input.TextArea className="task-answer-input" aria-label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''} maxLength={20000} autoSize={{ minRows: 4, maxRows: 20 }} disabled={!canSolve || submitting || uploading} onChange={event => changeAnswer(task.key, event.target.value)} /> : <Input className="task-answer-input" aria-label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''} maxLength={500} disabled={!canSolve || submitting || uploading}
             placeholder="Введите ответ" autoComplete="off" onChange={event => changeAnswer(task.key, event.target.value)} />}
-        </label>
+        </label>}
         {(item.files || []).filter(file => file.key === task.key).map(file => <div className="student-edt-file" key={file.id}><DailyFileLink file={file} />{canSolve && <Button danger size="small" disabled={uploading || submitting} onClick={async () => {
-          setUploading(true); try { if (dirtyRef.current) await flush(); await api.removeDailyTestFile(file.id); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
+          setUploading(true); try { if (dirtyRef.current) await flush(); await api.removeDailyTestFile(file.id, item.epoch); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
         }}>Убрать файл</Button>}</div>)}
         {canSolve && task.response_type === 'written' && <label className="student-edt-upload">Фото или PDF (до 10 МБ)<input aria-label={`Файл решения задания ${task.number}`} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={uploading || submitting} onChange={async event => {
           const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
-          setUploading(true); try { if (dirtyRef.current) await flush(); await api.uploadDailyTestFile(item.id, task.key, file); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
+          setUploading(true); try { if (dirtyRef.current) await flush(); await (item.epoch === undefined ? api.uploadDailyTestFile(item.id, task.key, file) : api.uploadDailyTestFile(item.id, task.key, file, item.epoch)); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
         }} /></label>}
         {item.feedback?.[task.key] && <p>Комментарий учителя: {item.feedback[task.key]}</p>}
         {item.state === 'submitted' && <p className="student-edt-task-score">{item.results?.find(result => result.key === task.key)?.score ?? '—'} / {task.max_score} балл.</p>}
@@ -217,7 +219,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         const shown = items.filter(row => {
           const s = dailyStatus({ ...row, state: 'published' }, row, effectiveNow);
           return filter === 'all' || (filter === 'done' ? row.state === 'submitted' : filter === 'upcoming' ? s === 'scheduled'
-            : !['scheduled', 'submitted', 'submitted_late', 'awaiting_review', 'exempt', 'cancelled'].includes(s));
+            : !['scheduled', 'submitted', 'submitted_late', 'awaiting_review', 'submitted_unknown_time', 'exempt', 'cancelled'].includes(s));
         }).sort((a, b) => filter === 'done' || filter === 'all' ? Date.parse(b.opens_at) - Date.parse(a.opens_at) : Date.parse(a.deadline) - Date.parse(b.deadline));
         return shown.length ? <div className="student-edt-list">{shown.map(row => {
           const s = dailyStatus({ ...row, state: 'published' }, row, effectiveNow);

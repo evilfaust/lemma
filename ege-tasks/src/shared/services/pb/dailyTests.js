@@ -2,6 +2,8 @@ import { pb } from './client';
 
 const root = '/api/lemma/daily-tests';
 export const dailyTestsApi = {
+  getDailyLibrary(id = '') { return pb.send(`${root}/library`, { method: 'GET', query: id ? { id } : {} }); },
+  getDailyCreditSources(assignment) { return pb.send(`${root}/credit-sources`, { method: 'GET', query: { assignment } }); },
   getDailyTestFileToken() { return pb.files.getToken(); },
   getDailyTestCoverage(series, { from = '', to = '' } = {}) {
     return pb.send(`${root}/coverage`, { method: 'GET', query: { series, from, to } });
@@ -15,13 +17,14 @@ export const dailyTestsApi = {
   readDailyTestNotifications(keys) {
     return pb.send(`${root}/notifications`, { method: 'POST', body: { keys } });
   },
-  uploadDailyTestFile(assignment, key, file) {
+  uploadDailyTestFile(assignment, key, file, epoch) {
     const body = new FormData();
+    if (epoch !== undefined) body.append('epoch', String(epoch));
     body.append('assignment', assignment); body.append('key', key); body.append('file', file);
     return pb.send(`${root}/upload`, { method: 'POST', body });
   },
-  removeDailyTestFile(id) {
-    return pb.send(`${root}/remove-upload`, { method: 'POST', body: { id } });
+  removeDailyTestFile(id, epoch) {
+    return pb.send(`${root}/remove-upload`, { method: 'POST', body: { id, ...(epoch !== undefined ? { epoch } : {}) } });
   },
   getDailyTests(series = '') {
     return pb.send(root, { method: 'GET', query: series ? { series } : {} });

@@ -1,4 +1,4 @@
-import { dailyDate, dailyMoscow, dailyStatus } from './dailyTests';
+import { dailyDate, dailyPerformedDate, dailyMoscow, dailyStatus } from './dailyTests';
 
 export function collectDailyJournal(online, { tests = [], assignments = [] } = {}) {
   const columns = new Map(online.columns), cells = new Map(online.cells);
@@ -23,11 +23,13 @@ export function dailyJournalStatus(data, now = new Date()) {
   const status = dailyStatus(test, assignment, now.getTime());
   if (status === 'cancelled') return { kind: 'none', pct: null, tip: 'Тест отменён' };
   if (status === 'exempt') return { kind: 'exempt', pct: null, tip: `Освобождён${assignment.reason ? ': ' + assignment.reason : ''}` };
+  if (status === 'attempt_blocked') return { kind: 'none', pct: null, tip: 'Попытка закрыта учителем · ожидает нового допуска' };
+  if (assignment.needs_review) return { kind: 'passed', pct: null, total: 0, tip: 'Источник зачёта изменился · требуется подтверждение учителя' };
   if (status === 'awaiting_review') return { kind: 'passed', pct: null, total: 0, tip: 'Работа сдана, ожидает проверки' };
   if (assignment.state === 'submitted') {
     const pct = assignment.max_score > 0 ? Math.round(assignment.score / assignment.max_score * 100) : null;
     return { kind: status === 'submitted_late' ? 'late' : 'passed', pct, score: assignment.score, total: assignment.max_score,
-      tip: `${assignment.score} из ${assignment.max_score} · сдано ${dailyDate(assignment.submitted_at)}${status === 'submitted_late' ? ' · после срока' : ''}` };
+      tip: `${assignment.score} из ${assignment.max_score}${assignment.result_source === 'teacher' ? ' · внесено учителем' : assignment.result_source === 'credit' ? ' · зачтено по другой работе' : ''}${assignment.entry_mode === 'score' ? ' · только общий балл' : ''}${status === 'submitted_unknown_time' ? ' · время выполнения неизвестно' : ` · сдано ${dailyPerformedDate(assignment)}`}${status === 'submitted_late' ? ' · после срока' : ''}` };
   }
   if (status === 'scheduled') return { kind: 'none', pct: null, tip: `Откроется ${dailyDate(test.opens_at)}` };
   if (status === 'overdue' || status === 'closed') return { kind: 'overdue', pct: null, tip: `Не сдано · срок ${dailyDate(assignment.deadline || test.deadline)}${status === 'closed' ? ' · приём закрыт' : ''}` };

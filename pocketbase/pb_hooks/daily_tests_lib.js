@@ -59,14 +59,14 @@ function create(app, collection, values) {
 function seriesView(app, row) {
   const group = record(app, 'teaching_groups', row.getString('group'));
   return { id: row.id, title: row.getString('title'), group: group.id, group_name: group.getString('name'),
-    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}) };
+    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}), tools_enabled: row.getBool('results_tools'), save_to_library: row.getBool('save_to_library') };
 }
 function testView(row) {
   const snapshot = json(row, 'snapshot', {});
   return { id: row.id, series: row.getString('series'), title: row.getString('title'), sequence: row.getInt('sequence'),
     variants_count: snapshot.variants?.length || 0, requested_variants: snapshot.editor?.requested_variants || 1,
     content_origin: snapshot.editor ? 'editor' : snapshot.generation ? 'bank' : 'work', source_title: snapshot.source_title || '',
-    source_work: row.getString('source_work'), state: row.getString('state'), opens_at: row.getString('opens_at'),
+    source_work: row.getString('source_work'), library_work: row.getString('library_work'), usage: row.getString('usage') || 'homework', state: row.getString('state'), opens_at: row.getString('opens_at'),
     deadline: row.getString('deadline'), strict_deadline: row.getBool('strict_deadline'), intake_closed: row.getBool('intake_closed'),
     purpose: row.getString('purpose') || 'regular', parent_test: row.getString('parent_test'), origin_assignment: row.getString('origin_assignment'), published_at: row.getString('published_at'), recipients: json(row, 'recipients', null) };
 }
@@ -75,7 +75,7 @@ function assignmentView(row) {
     variant: row.getInt('variant'), state: row.getString('state'), grading_state: row.getString('grading_state'),
     exempt: row.getBool('exempt'), reason: row.getString('reason'), deadline: row.getString('deadline'),
     started_at: row.getString('started_at'), submitted_at: row.getString('submitted_at'), score: row.getFloat('score'),
-    feedback: json(row, 'feedback', {}), graded_at: row.getString('graded_at'), max_score: row.getFloat('max_score'), revision: row.getInt('revision') };
+    feedback: json(row, 'feedback', {}), graded_at: row.getString('graded_at'), epoch: row.getInt('attempt_epoch'), attempt: row.getString('current_attempt'), attempt_blocked: row.getBool('attempt_blocked'), entry_mode: row.getString('entry_mode') || 'answers', result_source: row.getString('result_source') || 'student', performed_at: row.getString('performed_at'), time_precision: row.getString('time_precision'), timeliness: row.getString('timeliness'), credit_kind: row.getString('credit_kind'), credit_id: row.getString('credit_id'), needs_review: row.getBool('needs_review'), max_score: row.getFloat('max_score'), revision: row.getInt('revision') };
 }
 function teacherData(app, auth, seriesId) {
   teacher(auth);
@@ -105,8 +105,8 @@ function teacherReview(app, auth, id) {
   const assignment = record(app, 'daily_test_assignments', id);
   const test = testAccess(app, auth, assignment.getString('test'));
   const snapshot = json(test, 'snapshot', {});
-  return { file_token: auth.newFileToken(), files: require('./daily_tests_extended_lib.js').uploads(app, assignment.id), related: rows(app, 'daily_tests', 'origin_assignment = {:a}', { a: assignment.id }).map(testView), test: testView(test), assignment: { ...assignmentView(assignment), responses: json(assignment, 'responses', {}), results: json(assignment, 'results', []) },
-    tasks: snapshot.variants.find(v => v.number === assignment.getInt('variant'))?.tasks || [] };
+  return { file_token: auth.newFileToken(), files: require('./daily_tests_extended_lib.js').uploads(app, assignment.id), related: rows(app, 'daily_tests', 'origin_assignment = {:a}', { a: assignment.id }).map(testView), test: testView(test), assignment: { ...assignmentView(assignment), responses: require('./daily_test_credit_lib.js').responses(app, assignment), results: json(assignment, 'results', []) },
+    tasks: snapshot.variants.find(v => v.number === assignment.getInt('variant'))?.tasks || [], tools_enabled: record(app, 'daily_test_series', test.getString('series')).getBool('results_tools'), teacher_overrides: json(assignment, 'teacher_overrides', {}), ...require('./daily_test_history_lib.js').history(app, assignment) };
 }
 
 // Серверный эквивалент api.getStudentsByGroup: withPointerMembers и
@@ -244,8 +244,12 @@ function analyticsData(app, auth, options, now = Date.now()) {
 function manage(app, auth, body, now = Date.now()) {
   teacher(auth, true);
   const action = body.action;
+  if (['save_library', 'copy_library', 'update_library', 'series_library'].includes(action)) return require('./daily_test_library_lib.js').manage(app, auth, body, now);
+  if (action === 'series_tools') { const series = seriesAccess(app, auth, body.id); if (typeof body.enabled !== 'boolean') throw new BadRequestError('Укажите состояние инструментов'); series.set('results_tools', body.enabled); app.save(series); audit(app, auth, series, 'Инструменты результатов ЕДТ: ' + body.enabled); return { series: seriesView(app, series) }; }
+  if (['credit_attempt', 'confirm_credit', 'withdraw_credit'].includes(action)) return require('./daily_test_credit_lib.js').manage(app, auth, body, now);
+  if (['edit_answers', 'record_attempt', 'void_attempt', 'restore_attempt', 'reopen_attempt'].includes(action)) return require('./daily_test_history_lib.js').manage(app, auth, body, now);
   if (action === 'prepare_editor') return require('./daily_tests_editor_lib.js').prepare(app, auth, body, now);
-  if (action === 'save_draft_content') return require('./daily_tests_editor_lib.js').save(app, auth, body, now);
+  if (action === 'save_draft_content') { const result = require('./daily_tests_editor_lib.js').save(app, auth, body, now); const test = testAccess(app, auth, body.id); test.set('library_work', ''); app.save(test); return result; }
   if (['retake', 'practice', 'grade', 'series_state'].includes(action)) return require('./daily_tests_extended_lib.js').manage(app, auth, body, now);
   if (action === 'capture_assets') { const test = testAccess(app, auth, body.id); require('./daily_tests_media_lib.js').capture(app, test); audit(app, auth, test, 'Архивированы картинки ЕДТ'); return { test: testView(test) }; }
   if (action === 'generate_week') return require(`${__hooks}/daily_tests_generation_lib.js`).generateWeek(app, auth, body, now);
@@ -302,6 +306,7 @@ function manage(app, auth, body, now = Date.now()) {
       // Сдвиг по номеру теста распределяет варианты независимо от порядка старта.
       if (!json(test, 'snapshot', {}).variants?.length) throw new BadRequestError('Сначала соберите и сохраните вариант каждого теста');
       require('./daily_tests_media_lib.js').capture(app, test);
+      if (series.getBool('save_to_library')) require('./daily_test_library_lib.js').save(app, auth, test, undefined, now, true);
       assignStudents(app, test, students);
       test.set('state', 'published');
       test.set('published_at', new Date(now).toISOString());
@@ -321,6 +326,7 @@ function manage(app, auth, body, now = Date.now()) {
     const previous = json(test, 'snapshot', {});
     const snapshot = Array.isArray(previous.variants) && (body.work || '') === test.getString('source_work')
       ? previous : { ...buildSnapshot(app, auth, body.work, series.getString('exam_type')), content_revision: (previous.content_revision || 0) + 1 };
+    if (JSON.stringify(snapshot) !== JSON.stringify(previous)) test.set('library_work', '');
     test.load({ title: title(body.title), source_work: body.work, opens_at: opens, deadline, strict_deadline: !!body.strict_deadline, recipients: selected, snapshot });
     app.save(test);
     audit(app, auth, test, 'Изменён черновик ЕДТ');
@@ -411,7 +417,7 @@ function studentItem(app, assignment, now, detail) {
     series: series.id, series_title: series.getString('title'), exam_type: series.getString('exam_type'),
     opens_at: test.getString('opens_at'), deadline: assignment.getString('deadline') || test.getString('deadline'),
     purpose: test.getString('purpose') || 'regular', parent_test: test.getString('parent_test'),
-    strict_deadline: test.getBool('strict_deadline'), availability: availability(test, assignment, now) };
+    strict_deadline: test.getBool('strict_deadline'), epoch: assignment.getInt('attempt_epoch'), attempt: assignment.getString('current_attempt'), attempt_blocked: assignment.getBool('attempt_blocked'), entry_mode: assignment.getString('entry_mode') || 'answers', result_source: assignment.getString('result_source') || 'student', time_precision: assignment.getString('time_precision'), performed_at: assignment.getString('performed_at'), timeliness: assignment.getString('timeliness'), needs_review: assignment.getBool('needs_review'), availability: availability(test, assignment, now) };
   delete item.student;
   delete item.student_name;
   const ownHistory = item.availability === 'cancelled' && item.state !== 'assigned';
@@ -423,7 +429,7 @@ function studentItem(app, assignment, now, detail) {
     item.files = require('./daily_tests_extended_lib.js').uploads(app, assignment.id);
     item.tasks = variant.tasks.map(task => ({ key: task.key, number: task.number, statement_md: task.statement_md,
       image: task.image, show_image: task.show_image, max_score: task.max_score, response_type: task.response_type }));
-    item.responses = json(assignment, 'responses', {});
+    item.responses = require('./daily_test_credit_lib.js').responses(app, assignment);
     if (item.state === 'submitted') item.results = json(assignment, 'results', []).map(result => ({ key: result.key, score: result.score, max_score: result.max_score }));
   }
   return item;
@@ -441,6 +447,9 @@ function studentSummary(app, auth) {
 function attempt(app, auth, body, now = Date.now()) {
   const assignment = ownedAssignment(app, auth, body.id);
   const test = record(app, 'daily_tests', assignment.getString('test'));
+  const history = require('./daily_test_history_lib.js');
+  history.client(assignment, body);
+  history.ensure(app, assignment);
   if (!['start', 'save', 'submit'].includes(body.action)) throw new BadRequestError('Неизвестное действие');
   // Повтор доставки «сдать» после потери HTTP-ответа возвращает ту же сдачу.
   if (assignment.getString('state') === 'submitted') {
@@ -453,7 +462,7 @@ function attempt(app, auth, body, now = Date.now()) {
       assignment.set('state', 'started');
       assignment.set('started_at', new Date(now).toISOString());
       assignment.set('revision', assignment.getInt('revision') + 1);
-      app.save(assignment);
+      app.save(assignment); history.sync(app, auth, assignment, 'start');
     }
     return { item: studentItem(app, assignment, now, true), server_now: new Date(now).toISOString() };
   }
@@ -482,7 +491,7 @@ function attempt(app, auth, body, now = Date.now()) {
     assignment.set('grading_state', variant.tasks.some(t => t.grading_mode === 'manual') ? 'awaiting_review' : 'graded');
     assignment.set('submitted_at', new Date(now).toISOString());
   }
-  app.save(assignment);
+  app.save(assignment); history.sync(app, auth, assignment, body.action);
   return { item: studentItem(app, assignment, now, true), server_now: new Date(now).toISOString() };
 }
 

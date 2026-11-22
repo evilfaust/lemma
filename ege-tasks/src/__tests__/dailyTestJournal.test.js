@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectDailyJournal } from '../utils/dailyTestJournal';
+import { collectDailyJournal, dailyJournalStatus } from '../utils/dailyTestJournal';
 import { collectOnline, mergeColumns, resolveCell } from '../utils/classJournal';
 
 const now = new Date('2026-11-20T12:00:00Z');
@@ -53,4 +53,13 @@ describe('ЕДТ в общем журнале', () => {
     expect(mergeColumns([], online.columns)[0].no_avg).toBe(true);
     expect(cell({ tests: cancelled, assignments: [{ test: 'd1', student: 's' }] }, 'd1')).toMatchObject({ text: '', value: null, tip: 'Тест отменён' });
   });
+});
+
+it('не объявляет изменённый зачёт долгом или проверенным баллом', () => {
+  const state = dailyJournalStatus({ test: { state: 'published', deadline: '2026-01-01' }, assignment: { state: 'submitted', grading_state: 'awaiting_review', needs_review: true, score: 10, max_score: 21 } });
+  expect(state).toMatchObject({ kind: 'passed', pct: null }); expect(state.tip).toContain('Источник зачёта изменился');
+});
+it('общий бумажный балл с неизвестной датой не превращает момент внесения в дату сдачи', () => {
+  const state = dailyJournalStatus({ test: { state: 'published', deadline: '2026-01-01' }, assignment: { state: 'submitted', grading_state: 'graded', score: 0, max_score: 21, result_source: 'teacher', entry_mode: 'score', timeliness: 'unknown', submitted_at: '2026-11-22' } });
+  expect(state).toMatchObject({ kind: 'passed', pct: 0 }); expect(state.tip).toContain('время выполнения неизвестно'); expect(state.tip).not.toContain('22.11');
 });

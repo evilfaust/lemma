@@ -100,3 +100,12 @@ describe('ЕДТ: период в московском времени', () => {
     expect(() => dateRange(from, to)).toThrow(RangeError);
   });
 });
+
+it('разделяет число назначений и выполнений, не выдумывает разбивку общего балла', () => {
+  const source = row('a', 1, { id: 'source' });
+  const credit = row('b', 0, { id: 'credit', credit_kind: 'daily', credit_id: 'source', entry_mode: 'score', results: [] });
+  const scalar = row('c', 0, { id: 'paper', entry_mode: 'score', results: [], timeliness: 'unknown' });
+  const data = run([test('a'), test('b'), test('c')], [credit, source, scalar]);
+  expect(data.summary).toMatchObject({ submitted: 3, graded: 3, unique_executions: 2, average_percent: 50, incomplete_results: 0, score_only_results: 2, on_time_due: 2 });
+  expect(data.questions[0].checked).toBe(1); expect(data.comparison.available_tests).toBe(2);
+});

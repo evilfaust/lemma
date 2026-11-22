@@ -8,6 +8,8 @@ import MathRenderer from '../../MathRenderer';
 import { DAILY_LABELS, dailyDate, dailyError, dailyMoscow, dailyRecordId, dailyStatus, dailySummary, dailyWeekSlots } from '../../../utils/dailyTests';
 import { dailyFileUrl, dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
 import DailyReviewTools from './DailyReviewTools';
+import DailyCreditTools from './DailyCreditTools';
+import DailyAttemptTools from './DailyAttemptTools';
 import './dailyTests.css';
 
 const DailyTestVariantEditor = lazy(() => import('./DailyTestVariantEditor'));
@@ -176,6 +178,7 @@ export default function DailyTestsPage() {
   const visibleIds = new Set(visibleTests.map(test => test.id));
   const selectedDrafts = selectedRows.filter(id => visibleTests.some(test => test.id === id && test.state === 'draft' && test.variants_count !== 0));
   const selectedDeletable = selectedRows.filter(id => visibleTests.some(test => test.id === id && test.can_delete));
+  useEffect(() => { const id = new URLSearchParams(window.location.search).get('assignment'); if (id && !review && data.assignments.some(a => a.id === id)) { const url = new URL(window.location.href); url.searchParams.delete('assignment'); window.history.replaceState(null, '', url.pathname + url.search); showReview(data.assignments.find(a => a.id === id)); } }, [data.assignments]);
   const stats = dailySummary(visibleTests, data.assignments, serverNow);
   const roster = useMemo(() => {
     const students = new Map((data.students || []).map(student => [student.id, { ...student, byTest: {} }]));
@@ -218,6 +221,7 @@ export default function DailyTestsPage() {
         <Popconfirm title="Опубликовать тест?" description="Тест получат выбранные ученики. Если указан весь класс — его текущий состав. Варианты будут закреплены."
           onConfirm={() => mutate('publish', { ids: [test.id] })}><Button size="small" disabled={busy || test.variants_count === 0}>Опубликовать</Button></Popconfirm>
       </>}
+      {test.state === 'published' && <Button size="small" disabled={busy} onClick={() => mutate('save_library', { id: test.id })}>{test.library_work ? 'Состав сохранён в мои работы' : 'В мои работы'}</Button>}
       {test.state === 'published' && <Button size="small" disabled={busy} onClick={() => mutate('capture_assets', { id: test.id })}>Сохранить картинки</Button>}
       {test.state === 'published' && <Button size="small" disabled={busy} onClick={() => mutate('intake', { id: test.id, closed: !test.intake_closed })}>{test.intake_closed ? 'Открыть приём' : 'Закрыть приём'}</Button>}
       {test.state === 'published' && <Button size="small" disabled={busy} onClick={() => { setAddTest(test); setAddStudents([]); setAddDeadline(null); }}>Добавить учеников</Button>}
@@ -239,6 +243,8 @@ export default function DailyTestsPage() {
       <Select aria-label="Серия домашних тестов" placeholder="Выберите серию" value={selected || undefined} onChange={value => { setSelected(value); setSelectedRows([]); setDrafts(null); setAddTest(null); }} disabled={busy || loading} style={{ minWidth: 280 }}
         options={data.series.filter(s => showArchived || s.state !== 'archived' || s.id === selected).map(s => ({ value: s.id, label: `${s.state === 'archived' ? '[Архив] ' : ''}${s.title} · ${s.group_name}${s.year ? ` · ${s.year}` : ''}` }))} />
       <Checkbox checked={showArchived} onChange={e => setShowArchived(e.target.checked)}>Архив серий</Checkbox>
+      {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_library', { id: series.id, enabled: !series.save_to_library })}>{series.save_to_library ? 'Выключить автосохранение в мои работы' : 'Сохранять опубликованные в мои работы'}</Button>}
+      {series && canEdit && <Button disabled={busy} onClick={() => mutate('series_tools', { id: series.id, enabled: !series.tools_enabled })}>{series.tools_enabled ? 'Выключить инструменты результатов' : 'Включить инструменты результатов'}</Button>}
       {series && canEdit && <Popconfirm title={series.state === 'archived' ? 'Вернуть серию из архива?' : 'Архивировать серию?'} description="История и выданные тесты сохранятся. Новые выдачи доступны после восстановления." onConfirm={() => mutate('series_state', { id: series.id, state: series.state === 'archived' ? 'active' : 'archived' })}><Button disabled={busy}>{series.state === 'archived' ? 'Восстановить серию' : 'Архивировать серию'}</Button></Popconfirm>}
       {series && series.state !== 'archived' && canEdit && <Button icon={<CalendarOutlined />} disabled={busy || loading || !!error} onClick={openWeek}>Подготовить неделю</Button>}
       {series && <DatePicker.RangePicker value={period} format="DD.MM.YYYY" placeholder={['Открытие с', 'Открытие по']}
@@ -374,13 +380,15 @@ export default function DailyTestsPage() {
           <Form.Item name="reason" label="Причина изменения" rules={[{ required: true, whitespace: true }]}><Input maxLength={200} /></Form.Item>
           <Button type="primary" htmlType="submit" loading={busy}>Сохранить назначение</Button>
         </Form>}
+        <DailyCreditTools key={'credit:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={(action, body, after) => mutate(action, body, result => { after?.(result); setReview(null); })} />
+        <DailyAttemptTools key={'history:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={(action, body, after) => mutate(action, body, result => { after?.(result); setReview(null); })} />
         <DailyReviewTools key={review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={(action, body, after) => mutate(action, body, result => { after?.(result); setReview(null); })} />
         <Table rowKey="key" pagination={false} dataSource={review.tasks} columns={[
           { title: '№', dataIndex: 'number', width: 50 },
           { title: 'Условие', dataIndex: 'statement_md', render: text => <MathRenderer text={dailyMediaMarkdown(text, review.file_token)} /> },
           { title: 'Ответ ученика', key: 'response', render: (_, task) => review.assignment.responses[task.key] || '—' },
           { title: 'Верный ответ', dataIndex: 'answer' },
-          { title: 'Балл', key: 'score', render: (_, task) => review.assignment.results.find(result => result.key === task.key)?.score ?? '—' },
+          { title: 'Балл', key: 'score', render: (_, task) => review.assignment.results?.find(result => result.key === task.key)?.score ?? '—' },
         ]} />
       </>}
     </Modal>

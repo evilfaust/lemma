@@ -17,10 +17,14 @@ function dateRange(from = '', to = '') {
   return { start, end };
 }
 
+const executionKey = row => row.credit_kind ? row.credit_kind + ':' + row.credit_id : row.id ? 'daily:' + row.id : row;
+function uniqueExecutions(rows) { const seen = new Set(); return [...rows].sort((a, b) => Number(!!a.credit_kind) - Number(!!b.credit_kind)).filter(row => { const key = executionKey(row); if (seen.has(key)) return false; seen.add(key); return true; }); }
+
 function summarize(rows, tests, now) {
   const result = { total: 0, required: 0, scheduled: 0, submitted: 0, graded: 0, awaiting_review: 0, started: 0,
-    due: 0, on_time_due: 0, overdue: 0, exempt: 0, cancelled: 0, average_percent: null, average_score: null, invalid_scores: 0 };
+    due: 0, on_time_due: 0, overdue: 0, exempt: 0, cancelled: 0, average_percent: null, average_score: null, invalid_scores: 0, unique_executions: 0, score_only_results: 0 };
   let scores = 0, percentages = 0;
+  const preferred = new Set(uniqueExecutions(rows.filter(row => graded(row) && !row.exempt && tests.get(row.test)?.state === 'published' && Date.parse(tests.get(row.test).opens_at) <= now)));
   for (const row of rows) {
     const test = tests.get(row.test);
     if (!test || test.state === 'draft') continue;
@@ -34,9 +38,10 @@ function summarize(rows, tests, now) {
     if (due) result.due++;
     if (row.state === 'submitted') {
       result.submitted++;
-      if (due && Date.parse(row.submitted_at) <= deadline) result.on_time_due++;
+      if (due && (row.timeliness === 'on_time' || (!row.timeliness && Date.parse(row.submitted_at) <= deadline))) result.on_time_due++;
       if (graded(row)) {
-        result.graded++; scores += row.score; percentages += row.score / row.max_score * 100;
+        result.graded++; if (row.entry_mode === 'score') result.score_only_results++;
+        if (preferred.has(row)) { result.unique_executions++; scores += row.score; percentages += row.score / row.max_score * 100; }
       } else {
         if (row.grading_state === 'graded') result.invalid_scores++;
         else result.awaiting_review++;
@@ -46,9 +51,9 @@ function summarize(rows, tests, now) {
       if (due) result.overdue++;
     }
   }
-  if (result.graded) {
-    result.average_percent = round(percentages / result.graded);
-    result.average_score = round(scores / result.graded);
+  if (result.unique_executions) {
+    result.average_percent = round(percentages / result.unique_executions);
+    result.average_score = round(scores / result.unique_executions);
   }
   return result;
 }
@@ -81,8 +86,8 @@ function analyze(tests, assignments, options = {}) {
     const test = byId.get(row.test);
     return test?.state === 'published' && !row.exempt && Date.parse(test.opens_at) <= now;
   };
-  const orderedGrades = rows => rows.filter(row => active(row) && graded(row))
-    .sort((a, b) => Date.parse(byId.get(a.test).opens_at) - Date.parse(byId.get(b.test).opens_at) || a.test.localeCompare(b.test));
+  const orderedGrades = rows => uniqueExecutions(rows.filter(row => active(row) && graded(row))
+    .sort((a, b) => Date.parse(byId.get(a.test).opens_at) - Date.parse(byId.get(b.test).opens_at) || a.test.localeCompare(b.test)));
   const students = [...allNames].map(([id, name]) => {
     const rows = byStudent.get(id) || [];
     return { id, name, ...summarize(rows, byId, now), comparison: comparison(orderedGrades(rows).map(row => row.score / row.max_score * 100)) };
@@ -95,7 +100,7 @@ function analyze(tests, assignments, options = {}) {
       assignment: options.student ? scoped.find(row => row.test === test.id)?.id || '' : '', ...counts };
   }).filter(point => point.total > 0);
   const rawPercentages = new Map();
-  for (const row of scoped) if (active(row) && graded(row)) {
+  for (const row of uniqueExecutions(scoped.filter(row => active(row) && graded(row)))) {
     const values = rawPercentages.get(row.test) || []; values.push(row.score / row.max_score * 100); rawPercentages.set(row.test, values);
   }
   const trendValues = timeline.filter(point => rawPercentages.has(point.test)).map(point => {
@@ -117,8 +122,8 @@ function analyze(tests, assignments, options = {}) {
     const attempt = group.tests.get(row.test) || { test: row.test, assignment: row.id, title: test.title, opens_at: test.opens_at, score: 0, max_score: 0 };
     attempt.score += result.score; attempt.max_score += result.max_score; group.tests.set(row.test, attempt);
   };
-  for (const row of scoped) {
-    if (!active(row) || !graded(row)) continue;
+  for (const row of uniqueExecutions(scoped.filter(row => active(row) && graded(row) && row.entry_mode !== 'score'))) {
+    if (!active(row) || !graded(row) || row.entry_mode === 'score') continue;
     const seen = new Set();
     let max = 0, score = 0;
     for (const result of Array.isArray(row.results) ? row.results : []) {

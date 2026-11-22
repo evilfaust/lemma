@@ -8,7 +8,7 @@ export const STUDENT_ORIGIN = 'https://student.oipav.ru';
 export const STUDENT_REGRESSIONS = [
   'studentDrawingTheme.test.jsx', 'studentAvatarUpload.test.jsx',
   'studentDailyTests.test.jsx', 'studentDrillTest.test.jsx', 'studentTaskOrder.test.jsx',
-  'studentRelease.test.js',
+  'studentRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
 ];
 const MANIFEST = 'student-release-source.json';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');

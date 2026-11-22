@@ -1,6 +1,7 @@
 // Только синтетическая БД, никакого соединения с VPS.
 // POCKETBASE_BIN=/opt/homebrew/bin/pocketbase node pocketbase/tests/daily-tests.integration.mjs
 import assert from 'node:assert/strict';
+import { dailyResultsCases } from './daily-results-cases.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,7 +22,9 @@ await copyFile(join(root, 'pb_migrations/1791000000_daily_test_journal.js'), joi
 await copyFile(join(root, 'pb_migrations/1791100000_daily_test_recipients.js'), join(migrations, '1791100000_daily_test_recipients.js'));
 await copyFile(join(root, 'pb_migrations/1791200000_daily_tests_extended.js'), join(migrations, '1791200000_daily_tests_extended.js'));
 await copyFile(join(root, 'pb_migrations/1791300000_daily_test_svg_assets.js'), join(migrations, '1791300000_daily_test_svg_assets.js'));
-for (const name of ['daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
+await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.js'), join(migrations, '1791400000_daily_test_attempt_history.js'));
+await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
+for (const name of ['daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -46,6 +49,9 @@ migrate(app => {
   collection('subtopics', [text('name'), relation('topic', 'topics')]);
   collection('tasks', [text('statement_md'), text('solution_md'), text('criteria_md'), text('answer'), text('difficulty'), { name: 'image', type: 'file', maxSelect: 1, maxSize: 10485760 }, text('image_url'), bool('has_image'), relation('topic', 'topics'), { name: 'subtopic', type: 'json' }]);
   collection('works', [text('title'), text('exam_level'), relation('owner', 'teachers')]);
+  collection('work_sessions', [relation('work', 'works')]);
+  collection('attempts', [relation('student', 'students'), relation('session', 'work_sessions'), text('status'), number('score'), number('total'), text('submitted_at')]);
+  collection('attempt_answers', [relation('attempt', 'attempts'), text('answer')]);
   collection('variants', [relation('work', 'works'), relation('tasks', 'tasks', 30), number('number'), { name: 'order', type: 'json' }]);
   collection('audit_log', ['teacher_id', 'teacher_name', 'action', 'collection_name', 'record_id', 'record_summary'].map(text));
   const journal = new Collection({ name: 'journal_columns', type: 'base', fields: [text('title'), text('source'), relation('owner', 'teachers'),
@@ -55,7 +61,7 @@ migrate(app => {
     listRule: '@request.auth.collectionName = "teachers"', viewRule: '@request.auth.collectionName = "teachers"' });
   app.save(journal);
   for (const [n, role, allowed] of [[1,'editor',true],[2,'editor',true],[3,'viewer',true],[4,'editor',true],[5,'editor',false],[6,'superadmin',true]]) {
-    seed('teachers', 't' + String(n).repeat(14), { name: 'Учитель ' + n, role, allowed_sections: allowed ? ['workspace'] : [], email: 'teacher' + n + '@example.test' }, '${password}');
+    seed('teachers', 't' + String(n).repeat(14), { name: 'Учитель ' + n, role, allowed_sections: allowed ? ['workspace','works'] : [], email: 'teacher' + n + '@example.test' }, '${password}');
   }
   seed('teaching_groups', 'g11111111111111', { name: '11 А', kind: 'school', prev_group: 'g33333333333333', owner: 't11111111111111', co_teachers: ['t22222222222222','t33333333333333','t55555555555555'] });
   seed('teaching_groups', 'g22222222222222', { name: 'Чужой класс', owner: 't44444444444444' });
@@ -69,6 +75,8 @@ migrate(app => {
   seed('group_memberships', 'm33333333333333', { group: 'g33333333333333', student: 'p11111111111111', status: 'transferred', year: '2025/2026' });
   seed('works', 'w11111111111111', { title: 'Полная база', exam_level: 'base', owner: 't11111111111111' });
   seed('works', 'w22222222222222', { title: 'Пустая работа', owner: 't11111111111111' });
+  seed('work_sessions', 's50600000000001', { work: 'w11111111111111' });
+  seed('attempts', 'o50600000000001', { session: 's50600000000001', student: 'p11111111111111', status: 'submitted', score: 7, total: 21, submitted_at: '2026-11-20T09:00:00Z' });
   const ids = [];
   for (let n = 1; n <= 21; n++) {
     const suffix = String(n).padStart(14, '0');
@@ -99,6 +107,14 @@ migrate(app => {
 `);
 // Изменение исходного банка и состава ПОСЛЕ публикации для проверки снимков.
 await writeFile(join(hooks, 'fixture.pb.js'), `
+routerAdd('POST', '/api/fixture/legacy-assignment', e => {
+  const a = e.app.findRecordById('daily_test_assignments', e.requestInfo().body.id);
+  a.set('current_attempt', ''); a.set('attempt_epoch', 0); e.app.save(a);
+  for (const f of e.app.findRecordsByFilter('daily_test_uploads', 'assignment = {:id}', '', 1000, 0, { id: a.id })) { f.set('attempt', ''); e.app.save(f); }
+  for (const p of e.app.findRecordsByFilter('daily_test_attempts', 'assignment = {:id}', '', 1000, 0, { id: a.id })) e.app.delete(p);
+  return e.json(200, {});
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/fixture/ordinary-result', e => { const a = e.app.findRecordById('attempts', 'o50600000000001'); if (e.requestInfo().body.answer) { const ans = new Record(e.app.findCollectionByNameOrId('attempt_answers')); ans.load({ attempt: a.id, answer: 'Исправленный ответ' }); e.app.save(ans); } else if (e.requestInfo().body.remove) e.app.delete(a); else { a.set('score', e.requestInfo().body.score); e.app.save(a); } return e.json(200, {}); }, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/fixture/change-source', e => {
   const task = e.app.findRecordById('tasks', 'a00000000000001');
   task.set('answer', '999'); task.set('statement_md', 'Изменённое условие'); e.app.save(task);
@@ -629,6 +645,29 @@ try {
   const rejectedImage = await request(managePath, owner, { action: 'publish', ids: [invalidImage.id] }, 400);
   assert.match(rejectedImage.message, /№3.*вариант 1/);
   assert.equal((await request('/api/lemma/daily-tests/preview?test=' + invalidImage.id, owner)).test.state, 'draft');
+
+  await dailyResultsCases({ request, owner, coTeacher, viewer, outsider, alice, bob, relative, assertFile });
+  // Файлы удалённой попытки доступны в учительской истории, но не в новой сдаче.
+  await request('/api/fixture/image', owner, {});
+  const fileSeries = (await request(managePath, owner, { action: 'create_series', group: 'g11111111111111', title: 'История файлов', exam_type: 'profile' })).series;
+  await request(managePath, owner, { action: 'series_tools', id: fileSeries.id, enabled: true });
+  await request(managePath, owner, { action: 'prepare', series: fileSeries.id, items: [{ id: 'z50600000000005', work: 'w44444444444444', title: 'Архив фото', opens_at: relative(-1000), deadline: relative(7200000) }] });
+  await request(managePath, owner, { action: 'publish', ids: ['z50600000000005'] });
+  const fileA = (await request(myPath, alice)).items.find(a => a.test === 'z50600000000005');
+  await request(attemptPath, alice, { action: 'start', id: fileA.id, epoch: 0 });
+  form.set('assignment', fileA.id); form.set('epoch', '0'); const archivedFile = (await sendForm(alice)).file;
+  await request('/api/fixture/legacy-assignment', owner, { id: fileA.id });
+  const beforeVoid = await request('/api/lemma/daily-tests/review?assignment=' + fileA.id, owner);
+  assert.equal(beforeVoid.attempts.length, 0, 'Чтение legacy-назначения не создаёт историю');
+  const historyOperation = { id: fileA.id, revision: beforeVoid.assignment.revision, action: 'void_attempt', kind: 'deleted', reason: 'Ошибочно начата', request_id: 'z50600000000006' };
+  await request(managePath, owner, historyOperation);
+  const afterVoid = await request('/api/lemma/daily-tests/review?assignment=' + fileA.id, owner);
+  assert.equal(afterVoid.attempts[0].files[0].id, archivedFile.id); assert.equal(afterVoid.files.length, 0);
+  await assertFile(archivedFile.url + '?token=' + afterVoid.file_token, 200);
+  await assertFile(archivedFile.url + '?token=' + aliceFileToken, 403);
+  await request(managePath, owner, { ...historyOperation, revision: afterVoid.assignment.revision, action: 'restore_attempt', attempt: afterVoid.attempts[0].id, request_id: 'z50600000000007' });
+  assert.equal((await request(myPath + '?assignment=' + fileA.id, alice)).item.files.length, 1);
+  await assertFile(archivedFile.url + '?token=' + aliceFileToken, 200);
 
   console.log(`ЕДТ: ${checks} HTTP-проверок; права, публикация, снимки, сроки, серверная проверка, черновики и повторы запросов — OK`);
 } finally {

@@ -5,10 +5,11 @@ import 'dayjs/locale/ru';
 dayjs.extend(utc);
 export const dailyMoscow = value => dayjs(value).utcOffset(180).locale('ru');
 export const dailyDate = value => value ? dailyMoscow(value).format('DD.MM HH:mm') : '—';
+export const dailyPerformedDate = a => a.time_precision === 'unknown' ? 'Неизвестно' : a.time_precision === 'day' ? dailyMoscow(a.performed_at).format('DD.MM.YYYY') : dailyDate(a.performed_at || a.submitted_at);
 export const dailyError = error => error?.response?.message || error?.message || 'Не удалось загрузить домашние тесты';
 
 export const DAILY_LABELS = {
-  draft: 'Черновик', scheduled: 'Запланирован', available: 'Доступен', started: 'Начат',
+  attempt_blocked: 'Ожидает нового допуска', submitted_unknown_time: 'Сдан · срок выполнения не уточнён', draft: 'Черновик', scheduled: 'Запланирован', available: 'Доступен', started: 'Начат',
   overdue: 'Просрочен', closed: 'Не сдан · приём закрыт', submitted: 'Сдан вовремя',
   submitted_late: 'Сдан с опозданием', awaiting_review: 'Ожидает проверки', exempt: 'Освобождён', cancelled: 'Отменён',
 };
@@ -19,9 +20,13 @@ export function dailyStatus(test, assignment, now = Date.now()) {
   if (test.state === 'draft') return 'draft';
   if (assignment?.state === 'submitted') {
     if (assignment.grading_state === 'awaiting_review') return 'awaiting_review';
+    if (assignment.timeliness === 'unknown') return 'submitted_unknown_time';
+    if (assignment.timeliness === 'on_time') return 'submitted';
+    if (assignment.timeliness === 'late') return 'submitted_late';
     const due = assignment.deadline || test.deadline;
     return due && Date.parse(assignment.submitted_at) > Date.parse(due) ? 'submitted_late' : 'submitted';
   }
+  if (assignment?.attempt_blocked) return 'attempt_blocked';
   if (Date.parse(test.opens_at) > now) return 'scheduled';
   const due = Date.parse(assignment?.deadline || test.deadline);
   if (test.intake_closed || (test.strict_deadline && now >= due) || test.availability === 'closed') return 'closed';
@@ -32,8 +37,8 @@ export function dailyStatus(test, assignment, now = Date.now()) {
 export function dailySummary(tests, assignments, now = Date.now()) {
   const byId = new Map(tests.map(test => [test.id, test]));
   const result = { required: 0, submitted: 0, overdue: 0, scheduled: 0, due: 0, onTime: 0, average: null };
-  const scores = [];
-  for (const assignment of assignments) {
+  const scores = new Map();
+  for (const assignment of [...assignments].sort((a, b) => Number(!!b.credit_kind) - Number(!!a.credit_kind))) {
     const test = byId.get(assignment.test);
     if (!test) continue;
     const status = dailyStatus(test, assignment, now);
@@ -44,11 +49,11 @@ export function dailySummary(tests, assignments, now = Date.now()) {
     if (due) result.due++;
     if (assignment.state === 'submitted') {
       result.submitted++;
-      if (due && Date.parse(assignment.submitted_at) <= Date.parse(assignment.deadline || test.deadline)) result.onTime++;
-      if (assignment.grading_state === 'graded' && assignment.max_score > 0) scores.push(assignment.score / assignment.max_score * 100);
+      if (due && (assignment.timeliness === 'on_time' || (!assignment.timeliness && Date.parse(assignment.submitted_at) <= Date.parse(assignment.deadline || test.deadline)))) result.onTime++;
+      if (assignment.grading_state === 'graded' && assignment.max_score > 0) scores.set(assignment.credit_kind ? `${assignment.credit_kind}:${assignment.credit_id}` : assignment.id ? `daily:${assignment.id}` : assignment, assignment.score / assignment.max_score * 100);
     } else if (due) result.overdue++;
   }
-  if (scores.length) result.average = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+  if (scores.size) result.average = Math.round([...scores.values()].reduce((a, b) => a + b, 0) / scores.size);
   return result;
 }
 

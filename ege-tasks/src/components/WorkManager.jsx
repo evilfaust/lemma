@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, Tag, Empty, Spin, Modal, Typography, Tabs, Input, Select, Progress, Tooltip, App, Dropdown } from 'antd';
 import {
   DeleteOutlined, SendOutlined, ReloadOutlined, EyeOutlined, EditOutlined,
@@ -37,6 +37,7 @@ import { PageHeader, StatRow, Stat, FilterRow } from '../ui';
 import './WorkManager.css';
 import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
 
+const DailyLibraryTab = lazy(() => import('./worksheet/DailyLibraryTab'));
 const { Text } = Typography;
 const { Option } = Select;
 const UNFILED = '__none__';
@@ -1608,6 +1609,8 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
             <Typography.Title level={4}>Тесты с выбором</Typography.Title>
             {mcContent}
           </section>
+          {(isSuperAdmin || teacher?.allowed_sections?.includes('workspace')) && <section className="wm-search-section"><Typography.Title level={4}>Домашние работы</Typography.Title>
+            <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchText} /></Suspense></section>}
           <section className="wm-search-section">
             <Typography.Title level={4}>Листы генераторов</Typography.Title>
             <GeneratorSheetsTab search={searchText} classFilter={classFilter} />
@@ -1621,6 +1624,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
             { key: 'works', label: <span><SolutionOutlined /> Контрольные работы</span>, children: worksContent },
             { key: 'mc', label: <span><FormOutlined /> Тесты с выбором</span>, children: mcContent },
             { key: 'shared', label: <span><ShareAltOutlined /> Общие работы</span>, children: sharedContent },
+            ...((isSuperAdmin || teacher?.allowed_sections?.includes('workspace')) ? [{ key: 'daily', label: <span><ReadOutlined /> Домашние работы</span>, children: <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchText} /></Suspense> }] : []),
             { key: 'sheets', label: <span><ExperimentOutlined /> Листы генераторов</span>, children: <GeneratorSheetsTab search={searchText} classFilter={classFilter} /> },
           ]}
         />

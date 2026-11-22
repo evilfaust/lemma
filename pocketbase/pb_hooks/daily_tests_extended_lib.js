@@ -1,7 +1,7 @@
 const lib = require('./daily_tests_lib.js');
 const modelKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/\d+(?:[.,]\d+)?/g, '#').replace(/\s+/g, ' ').trim();
 const fileView = row => ({ id: row.id, key: row.getString('task_key'), name: row.getString('file'), url: '/api/files/' + row.collection().id + '/' + row.id + '/' + encodeURIComponent(row.getString('file')) });
-const uploads = (app, assignment) => lib.rows(app, 'daily_test_uploads', 'assignment = {:a}', { a: assignment }).map(fileView);
+const uploads = (app, assignment) => { const a = lib.record(app, 'daily_test_assignments', assignment); const current = a.getString('current_attempt'); return lib.rows(app, 'daily_test_uploads', 'assignment = {:a}', { a: assignment }).filter(file => current ? file.getString('attempt') === current || (!file.getString('attempt') && a.getInt('attempt_epoch') === 0) : a.getInt('attempt_epoch') === 0).map(fileView); };
 
 function childTest(app, auth, body, purpose, now) {
   const source = lib.record(app, 'daily_test_assignments', body.assignment);
@@ -69,17 +69,17 @@ function manage(app, auth, body, now) {
     if (!manual.length || !Array.isArray(body.marks) || body.marks.length !== manual.length || body.marks.some(m => !m || typeof m !== 'object')) throw new BadRequestError('Оцените каждое письменное задание');
     const marks = new Map(body.marks.map(m => [m.key, m]));
     if (marks.size !== manual.length || body.marks.some(m => !manual.some(t => t.key === m.key))) throw new BadRequestError('Некорректные номера заданий');
+    const history = require('./daily_test_history_lib.js'); history.ensure(app, assignment);
+    if (assignment.getString('credit_kind')) throw new BadRequestError('Результат зачтён из другой работы; сначала отзовите зачёт');
+    const overrides = lib.json(assignment, 'teacher_overrides', {});
     const responses = lib.json(assignment, 'responses', {});
-    const check = require('./daily_test_answer_lib.js').check;
-    const results = tasks.map(t => {
-      const mark = marks.get(t.key);
-      const score = t.grading_mode === 'manual' ? mark?.score : check(responses[t.key], t.answer, t.answer_kind) ? t.max_score : 0;
-      if (!Number.isInteger(score) || score < 0 || score > t.max_score || (mark && (typeof mark.comment !== 'string' || mark.comment.length > 4000))) throw new BadRequestError('Баллы должны быть целыми от нуля до максимума; комментарий — до 4000 символов');
-      return { key: t.key, number: t.number, topic: t.topic, subtopics: t.subtopics, max_score: t.max_score, score };
-    });
-    assignment.load({ results, feedback: Object.fromEntries(body.marks.map(m => [m.key, m.comment])), score: results.reduce((s, r) => s + r.score, 0),
-      grading_state: 'graded', graded_by: auth.id, graded_at: new Date(now).toISOString(), revision: assignment.getInt('revision') + 1 });
-    app.save(assignment); lib.audit(app, auth, assignment, 'Проверены письменные задания ЕДТ');
+    if (assignment.getString('entry_mode') === 'score') throw new BadRequestError('Внесён только общий балл. Для детализации используйте исправление ответов и баллов');
+    const next = history.marks(body.marks, tasks, overrides);
+    for (const task of manual) if (!next[task.key]) throw new BadRequestError('Оцените каждое письменное задание');
+    assignment.load({ ...history.evaluate(assignment, tasks, responses, next, assignment.getString('entry_mode') || 'answers'),
+      feedback: Object.fromEntries(Object.entries(next).map(([key, value]) => [key, value.comment])), teacher_overrides: next,
+      graded_by: auth.id, graded_at: new Date(now).toISOString(), revision: assignment.getInt('revision') + 1 });
+    app.save(assignment); history.sync(app, auth, assignment, 'grade', 'Проверены письменные задания'); lib.audit(app, auth, assignment, 'Проверены письменные задания ЕДТ');
     return { assignment: lib.assignmentView(assignment) };
   }
   throw new BadRequestError('Неизвестное действие');
@@ -120,7 +120,7 @@ function notifications(app, auth, now = Date.now()) {
     const add = (key, text, at) => items.push({ key, text, at, assignment: a.id, read: read.has(key) });
     if (a.getString('state') === 'submitted') {
       if (a.getString('grading_state') === 'graded') add('grade:' + a.id + ':' + a.getInt('revision'), test.getString('title') + ': результат ' + a.getFloat('score') + '/' + a.getFloat('max_score'), a.getString('graded_at') || a.getString('submitted_at'));
-    } else if (opens <= now && !test.getBool('intake_closed')) {
+    } else if (!a.getBool('attempt_blocked') && opens <= now && !test.getBool('intake_closed')) {
       add('open:' + a.id, 'Открыт тест «' + test.getString('title') + '»', test.getString('opens_at'));
       if (due > now && due - now <= 86400000) add('due:' + a.id + ':' + due, 'До срока теста «' + test.getString('title') + '» осталось меньше суток', new Date(due - 86400000).toISOString());
       if (due <= now) add('late:' + a.id + ':' + due, 'Срок теста «' + test.getString('title') + '» прошёл', new Date(due).toISOString());

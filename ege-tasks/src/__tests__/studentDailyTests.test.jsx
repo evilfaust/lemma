@@ -171,3 +171,32 @@ describe('кабинет ЕДТ', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Открыт новый тест' })).not.toBeInTheDocument());
   });
 });
+
+it('после нового допуска не восстанавливает черновик старой попытки и передаёт поколение серверу', async () => {
+  window.history.replaceState({}, '', '/student/?v=daily-tests&assignment=assignment');
+  localStorage.setItem('lemma.edt.student.assignment', JSON.stringify({ revision: 1, responses: { 1: 'Прежний ответ' } }));
+  api.getMyDailyTests.mockResolvedValue(response(item({ epoch: 2, state: 'started', revision: 8, tasks, responses: {} })));
+  api.saveDailyTestAttempt.mockImplementation((action, body) => Promise.resolve(response(item({ epoch: 2, state: 'started', revision: 9, tasks, responses: body.responses }))));
+  show(); const input = await screen.findByRole('textbox', { name: 'Ответ на задание 1' });
+  expect(input).toHaveValue(''); expect(screen.queryByRole('button', { name: 'Восстановить копию' })).not.toBeInTheDocument();
+  fireEvent.change(input, { target: { value: 'Новый ответ' } }); fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => expect(api.saveDailyTestAttempt).toHaveBeenCalledWith('save', { id: 'assignment', revision: 8, epoch: 2, responses: { 1: 'Новый ответ' } }));
+  expect(JSON.parse(localStorage.getItem('lemma.edt.student.assignment')).responses[1]).toBe('Прежний ответ');
+});
+
+it('после удаления учителем показывает отдельный допуск и не предлагает начать новую попытку', async () => {
+  window.history.replaceState({}, '', '/student/?v=daily-tests&assignment=assignment');
+  api.getMyDailyTests.mockResolvedValue(response(item({ epoch: 1, attempt_blocked: true })));
+  show(); expect(await screen.findByText('Попытка закрыта учителем. Новый допуск выдаётся отдельно.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Начать тест' })).not.toBeInTheDocument(); expect(api.saveDailyTestAttempt).not.toHaveBeenCalled();
+});
+
+
+it('общий бумажный балл не показывает пустые ответы и ложный прогресс решения', async () => {
+  window.history.replaceState({}, '', '/student/?v=daily-tests&assignment=assignment');
+  api.getMyDailyTests.mockResolvedValue(response(item({ state: 'submitted', grading_state: 'graded', entry_mode: 'score', result_source: 'teacher', time_precision: 'unknown', timeliness: 'unknown', score: 0, tasks, responses: {}, results: [] })));
+  show(); expect(await screen.findByText('0 из 21')).toBeInTheDocument();
+  expect(screen.getByText('Ответ по этому заданию не записан')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Ответ на задание 1' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+});
