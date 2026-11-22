@@ -35,6 +35,7 @@ export const WORK_PRINT_DEFAULTS = {
   solutionFrame: false,
   gridTone: 'light', // если включат клетку — серая, как в ТДФ
   tasksPerPage: 4,
+  fitFigures: true,
   showFooter: true,
   showTaskCode: false,
   hideTaskPrefixes: false,
@@ -229,6 +230,8 @@ export default function WorkPrintPreview({
           setGridTone={setter('gridTone')}
           tasksPerPage={cfg.tasksPerPage}
           setTasksPerPage={setter('tasksPerPage')}
+          fitFigures={cfg.fitFigures}
+          setFitFigures={setter('fitFigures')}
           fontScale={cfg.fontScale}
           setFontScale={setter('fontScale')}
           fontFamily={cfg.fontFamily}
@@ -281,6 +284,7 @@ export default function WorkPrintPreview({
             solutionFrame: cfg.solutionFrame,
             gridTone: cfg.gridTone,
             tasksPerPage: cfg.tasksPerPage,
+            fitFigures: cfg.fitFigures,
             hideTaskPrefixes: cfg.hideTaskPrefixes,
             showTaskCode: cfg.showTaskCode,
             showAnswersInline: cfg.showAnswersInline,
@@ -302,6 +306,7 @@ export default function WorkPrintPreview({
               : undefined,
             onSetFigureSize: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'kimImageSize', v) : undefined,
             onSetFigurePlacement: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'figurePlacement', v) : undefined,
+            onSetShowFigure: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'showFigure', v) : undefined,
             onSetSolutionSpace: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'solutionSpace', v) : undefined,
           }}
         />

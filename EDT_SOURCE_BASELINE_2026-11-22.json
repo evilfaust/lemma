@@ -230,6 +230,16 @@
       "path": "ege-tasks/src/components/workspace/daily-tests/DailyTestsAnalytics.jsx",
       "source": "3.9.503-release.1e6rfk1l",
       "sha256": "7607d90953a59f5440fb5829b80bc83de095801f89a7855b4659b896e4af997f"
+    },
+    {
+      "path": "ege-tasks/src/components/WorkManager.jsx",
+      "source": "3.9.505-student-safety.ftttedyi",
+      "sha256": "5dbbec94499c6fa5b403067b894cd57e8b7266f51a61c4607bbc86b3c43881a9"
+    },
+    {
+      "path": "ege-tasks/src/components/worksheet/WorkPrintPreview.jsx",
+      "source": "3.9.503-release.1e6rfk1l",
+      "sha256": "8e103ead20e58ab4290ca0b304b2027157f9967b1b6b9bd652017847370d73ee"
     }
   ]
 }
