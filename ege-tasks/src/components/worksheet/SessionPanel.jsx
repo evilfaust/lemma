@@ -64,7 +64,6 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
             existing = await api.createSession({
               work: workId,
               is_open: true,
-              achievements_enabled: false,
               student_title: title,
             });
             setStudentTitle(title);

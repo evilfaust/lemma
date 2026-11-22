@@ -22,6 +22,7 @@ export const INPUT_GENERATORS = new Set([
   'oral_logarithms',
   'log_exp_equations',
   'linear_equations',
+  'irrational_equations', // только для листов, где у каждого задания один числовой ответ
   'trig_by_value',        // ответ — число в бланк (ЕГЭ, первая часть)
   'trig_expressions',     // ответы с корнями — точное сравнение (utils/exactValue)
   'inverse_trig',         // углы: π/6, 5π/6, 30°

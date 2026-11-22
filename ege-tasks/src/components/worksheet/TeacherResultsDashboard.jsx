@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { Table, Tag, Button, Space, Typography, Spin, Empty, Modal, Popconfirm, App, Popover, Select, Switch, Tooltip, Alert, Input } from 'antd';
-import { ReloadOutlined, SwapOutlined, CheckCircleOutlined, CloseCircleOutlined, CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, TrophyOutlined, FileExcelOutlined, RedoOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SwapOutlined, CheckCircleOutlined, CloseCircleOutlined, CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, TrophyOutlined, FileExcelOutlined, HeatMapOutlined, RedoOutlined } from '@ant-design/icons';
 import { regradeAnswer } from '../../utils/answerChecker';
 import { api } from '../../services/pocketbase';
 import { pickRetakeVariant, mcVariantKey } from '../../utils/retakeVariant';
@@ -15,9 +15,11 @@ import AttemptsSetting from './AttemptsSetting';
 import AttemptTiming from './AttemptTiming';
 import RetakeModal from './RetakeModal';
 import { retakeCandidates } from '../../utils/attemptRetake';
+import { taskPositions } from '../../utils/resultsExport';
 
 const { Text } = Typography;
 const PB_URL = PB_BASE_URL;
+const WorkHeatmap = lazy(() => import('../heatmap/WorkHeatmap'));
 
 /**
  * Панель результатов учителя.
@@ -44,6 +46,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   const [mcTestData, setMcTestData] = useState(null); // данные MC-теста для отображения текста опций
   const [classRemOpen, setClassRemOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [heatmapSessionKey, setHeatmapSessionKey] = useState(null);
   const [retakeOpen, setRetakeOpen] = useState(false);
   const [sessionRecords, setSessionRecords] = useState([]); // выдачи: флаг results_hidden, название работы
   const [visibilitySaving, setVisibilitySaving] = useState(false);
@@ -724,25 +727,11 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       }
     }
 
-    // Строим карту taskId → порядковый номер из варианта
-    const variant = record.expand?.variant;
-    const taskPositionMap = {};
-    if (variant) {
-      let order = variant.order;
-      if (typeof order === 'string') {
-        try { order = JSON.parse(order); } catch { order = null; }
-      }
-      if (Array.isArray(order) && order.length > 0) {
-        order.forEach(({ taskId, position }) => {
-          if (taskId) taskPositionMap[taskId] = position + 1; // position хранится 0-based
-        });
-      } else if (Array.isArray(variant.tasks) && variant.tasks.length > 0) {
-        // Fallback: порядок из массива tasks
-        variant.tasks.forEach((id, idx) => {
-          taskPositionMap[id] = idx + 1;
-        });
-      }
-    }
+    const positions = taskPositions(record);
+    const positionOf = (answer) => positions[answer.task || answer.expand?.task?.id];
+    const orderedAnswers = [...answers].sort((a, b) =>
+      (positionOf(a) ?? Infinity) - (positionOf(b) ?? Infinity)
+    );
 
     const answerColumns = [
       {
@@ -752,7 +741,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         render: (_, a) => {
           const task = a.expand?.task;
           const hasContent = Boolean(task?.statement_md || task?.image || task?.image_url);
-          const pos = task ? taskPositionMap[task.id] : undefined;
+          const pos = positionOf(a);
 
           return (
             <Space size={6}>
@@ -901,7 +890,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
     return (
       <Table
         columns={answerColumns}
-        dataSource={answers}
+        dataSource={orderedAnswers}
         rowKey="id"
         pagination={false}
         size="small"
@@ -910,6 +899,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   };
 
   const hasRetakeCandidates = retakeCandidates(attempts, 101).length > 0;
+  const hasFinished = attempts.some((a) => a.status === 'submitted' || a.status === 'corrected');
 
   if (loading && attempts.length === 0) {
     return <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>;
@@ -953,10 +943,13 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
           <Button
             size="small"
             icon={<FileExcelOutlined />}
-            disabled={!attempts.some((a) => a.status === 'submitted' || a.status === 'corrected')}
+            disabled={!hasFinished}
             onClick={() => setExportOpen(true)}
           >
             Excel
+          </Button>
+          <Button size="small" icon={<HeatMapOutlined />} disabled={!hasFinished} onClick={() => setHeatmapSessionKey(sessionKey)}>
+            Тепловая карта
           </Button>
           {attempts.length > 0 && !mcTestData && (
             <Button size="small" onClick={() => setClassRemOpen(true)}>
@@ -999,6 +992,16 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         sessionLabels={multiSession ? sessionLabels : null}
       />
 
+      {heatmapSessionKey === sessionKey && (
+        <Modal open width={1280} title="Тепловая карта по заданиям" footer={null}
+          onCancel={() => setHeatmapSessionKey(null)}
+        >
+          <Suspense fallback={<Spin size="small" />}>
+            <WorkHeatmap attempts={attempts} mcTest={mcTestData} sessions={sessionRecords} />
+          </Suspense>
+        </Modal>
+      )}
+
       <RetakeModal
         open={retakeOpen}
         onClose={() => setRetakeOpen(false)}
@@ -1007,12 +1010,9 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         closed={sessionRecords.length > 0 && sessionRecords.every((s) => s.is_open === false)}
       />
 
-      <ClassRemediationModal
-        open={classRemOpen}
-        onClose={() => setClassRemOpen(false)}
-        sessionId={primarySessionId}
-        attempts={attempts}
-      />
+      {classRemOpen && (
+        <ClassRemediationModal open onClose={() => setClassRemOpen(false)} attempts={attempts} />
+      )}
 
       {attempts.length === 0 ? (
         <Empty description="Пока нет ни одной попытки" />

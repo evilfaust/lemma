@@ -38,8 +38,10 @@ import { journalApi } from './pb/journal.js';
 import { stereoApi } from './pb/stereo.js';
 import { calendarFeedApi } from './pb/calendarFeed.js';
 import { labIntervalsApi } from './pb/labIntervals.js';
+import { dailyTestsApi } from './pb/dailyTests.js';
 
 export const api = {
+  ...dailyTestsApi,
   ...labIntervalsApi,
   ...extrasApi,
   ...topicsApi,

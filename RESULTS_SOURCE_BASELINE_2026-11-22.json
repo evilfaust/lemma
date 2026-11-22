@@ -1,0 +1,25 @@
+{
+  "scope": "Only published dependencies needed by result review, not a complete production snapshot",
+  "files": [
+    {
+      "path": "ege-tasks/src/components/worksheet/TeacherResultsDashboard.jsx",
+      "sha256": "b06c78438ec2cd7ee7c3d10772f6c76a9dcca80ec3e90944774ad949e05661cb",
+      "release": "3.9.506-20261122075740"
+    },
+    {
+      "path": "ege-tasks/src/shared/services/pocketbase.js",
+      "sha256": "aaecc5178f4ce4c9d94094e9660fa4badbc6a15317863e6d3a4c87463e39448e",
+      "release": "3.9.506-20261122075740"
+    },
+    {
+      "path": "ege-tasks/src/utils/drillTest.js",
+      "sha256": "3e8300a17ddbdd8d519a4eb1d6888a5aa6ac2f22bb9b381a2ee613e2133f7d03",
+      "release": "3.9.506-20261122075740"
+    },
+    {
+      "path": "ege-tasks/src/components/worksheet/SessionPanel.jsx",
+      "sha256": "0abab1582ec0d393cabb54892a1b6572293d5b23985f74cfcec371272545130d",
+      "release": "3.9.506-20261122075740"
+    }
+  ]
+}
