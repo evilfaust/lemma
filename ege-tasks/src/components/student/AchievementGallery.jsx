@@ -1,17 +1,20 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Typography, Spin, Progress, Segmented, Empty } from 'antd';
-import { TrophyOutlined, LockOutlined } from '@ant-design/icons';
+import { Spin, Progress, Select, Empty, Modal, theme } from 'antd';
+import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds } from '../../utils/achievementEngine';
 import AchievementBadge from './AchievementBadge';
 
-const { Title, Text } = Typography;
+import './achievementGallery.css';
 
 /**
  * Галерея всех достижений студента
  */
 const AchievementGallery = ({ studentSession }) => {
   const { attempt } = studentSession;
+  const { token } = theme.useToken();
+  const [preview, setPreview] = useState(null);
+  const [previewImageFailed, setPreviewImageFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [allAchievements, setAllAchievements] = useState([]);
   const [allUserAttempts, setAllUserAttempts] = useState([]);
@@ -72,8 +75,8 @@ const AchievementGallery = ({ studentSession }) => {
   }, [allUserAttempts]);
 
   const totalEarnedIds = useMemo(
-    () => new Set([...earnedBadgeIdsTotal, ...unlockedAchievementIdsTotal]),
-    [earnedBadgeIdsTotal, unlockedAchievementIdsTotal]
+    () => new Set([...earnedBadgeIdsTotal, ...unlockedAchievementIdsTotal, ...lastAttemptEarnedIds]),
+    [earnedBadgeIdsTotal, unlockedAchievementIdsTotal, lastAttemptEarnedIds]
   );
 
   const filteredAchievements = useMemo(() => {
@@ -86,181 +89,123 @@ const AchievementGallery = ({ studentSession }) => {
   }, [allAchievements, filterType, filterRarity, filterStatus, totalEarnedIds]);
 
   const totalCount = allAchievements.length;
-  const earnedCountTotal = totalEarnedIds.size;
+  const earnedCountTotal = allAchievements.filter(a => totalEarnedIds.has(a.id)).length;
   const percentageTotal = totalCount > 0 ? (earnedCountTotal / totalCount) * 100 : 0;
 
-  // Объект последней полученной ачивки (случайный значок из последней попытки)
-  const lastBadge = attempt?.expand?.achievement || null;
+  const lastBadge = allAchievements.find(a => a.id === attempt?.achievement)
+    || attempt?.expand?.achievement
+    || allAchievements.find(a => lastAttemptEarnedIds.has(a.id))
+    || null;
+  const openPreview = (achievement) => {
+    setPreviewImageFailed(false);
+    setPreview(achievement);
+  };
+  const statusOf = (achievement) => !totalEarnedIds.has(achievement.id)
+    ? 'Не получено'
+    : lastAttemptEarnedIds.has(achievement.id) ? 'За последний тест' : 'Получено';
+  const palette = {
+    '--ag-text': token.colorText,
+    '--ag-muted': token.colorTextSecondary,
+    '--ag-surface': token.colorBgContainer,
+    '--ag-subtle': token.colorFillAlter,
+    '--ag-border': token.colorBorder,
+    '--ag-accent': token.colorPrimary,
+    '--ag-soft': token.colorPrimaryBg,
+    '--ag-accent-text': token.colorPrimaryText,
+    '--ag-success': token.colorSuccessText,
+    '--ag-success-bg': token.colorSuccessBg,
+    '--ag-success-border': token.colorSuccessBorder,
+    '--ag-rare-bg': token.colorInfoBg,
+    '--ag-rare-text': token.colorInfoText,
+    '--ag-legendary-bg': token.colorWarningBg,
+    '--ag-legendary-text': token.colorWarningText,
+  };
 
   if (loading) {
-    return (
-      <div style={{ textAlign: 'center', padding: 60 }}>
-        <Spin size="large" />
-      </div>
-    );
+    return <div className="ag-loading" role="status" aria-label="Загружаем достижения"><Spin size="large" /></div>;
   }
 
   return (
-    <div className="achievement-gallery">
-      <div className="achievement-gallery-header">
-        <Title level={4} className="achievement-gallery-title">
-          <TrophyOutlined /> Мои достижения
-        </Title>
+    <div className="achievement-gallery achievement-gallery--collection" style={palette}>
+      <header className="ag-header">
+        <h1>Достижения</h1>
+        <p>Твоя коллекция побед</p>
+      </header>
+
+      <section className="ag-summary" aria-label="Прогресс коллекции">
+        <div className="ag-summary-copy">
+          <span>Собрано</span>
+          <p><strong>{earnedCountTotal}</strong> из {totalCount}</p>
+          <Progress percent={percentageTotal} showInfo={false} strokeColor={token.colorPrimary} trailColor={token.colorBorderSecondary} />
+          <span>{totalCount > 0 && earnedCountTotal === totalCount ? 'Все достижения получены!' : `Ещё ${totalCount - earnedCountTotal} впереди`}</span>
+        </div>
+        <Progress type="circle" percent={Math.round(percentageTotal)} size={80} strokeWidth={8}
+          strokeColor={token.colorPrimary} trailColor={token.colorBorderSecondary}
+          format={percent => <span className="ag-summary-ring"><TrophyOutlined aria-hidden="true" /><span>{percent}%</span></span>} />
+      </section>
+
+      <div className="ag-latest">
+        <TrophyOutlined aria-hidden="true" />
+        <div><strong>За последний тест</strong><span>{lastBadge ? lastBadge.title : 'Нет новых достижений'}</span></div>
+        {lastBadge && <button type="button" className="ag-latest-open" onClick={() => openPreview(lastBadge)}
+          aria-label={`Рассмотреть последнюю награду «${lastBadge.title}»`} aria-haspopup="dialog"><ExpandOutlined aria-hidden="true" /></button>}
       </div>
 
-      <div className="achievement-stats-grid">
-        <div className="achievement-stats">
-          <div className="achievement-stats-content">
-            {lastBadge ? (
-              <>
-                <div className={`achievement-stats-badge-icon rarity-bg-${lastBadge.rarity}`}>
-                  {lastBadge.icon
-                    ? <img src={`/achievements/${lastBadge.icon}`} loading="lazy" decoding="async" alt={lastBadge.title} className="achievement-stats-badge-img" />
-                    : <TrophyOutlined className="achievement-stats-badge-trophy" />
-                  }
-                </div>
-                <div className="achievement-stats-info">
-                  <Title level={5} className="achievement-stats-title">{lastBadge.title}</Title>
-                  {lastBadge.description && (
-                    <Text className="achievement-stats-subtitle">{lastBadge.description}</Text>
-                  )}
-                  <span className={`achievement-stats-rarity-tag rarity-tag-${lastBadge.rarity}`}>
-                    {{ common: 'Обычный', rare: 'Редкий', legendary: 'Легендарный' }[lastBadge.rarity]}
-                  </span>
-                  <Text className="achievement-stats-hint">За последний тест</Text>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="achievement-stats-badge-icon achievement-stats-badge-icon--empty">
-                  <LockOutlined />
-                </div>
-                <div className="achievement-stats-info">
-                  <Title level={5} className="achievement-stats-title">Нет новых достижений</Title>
-                  <Text className="achievement-stats-subtitle">За последний тест</Text>
-                </div>
-              </>
-            )}
-          </div>
+      <div className="ag-filters">
+        <div className="ag-status-tabs" role="group" aria-label="Статус достижений">
+          {[
+            ['all', 'Все', null],
+            ['earned', 'Получено', earnedCountTotal],
+            ['locked', 'Не получено', totalCount - earnedCountTotal],
+          ].map(([value, label, count]) => (
+            <button type="button" key={value} aria-label={count === null ? label : `${label} ${count}`} aria-pressed={filterStatus === value} onClick={() => setFilterStatus(value)}>
+              <span>{label}</span>{count !== null && <span className="ag-count">{count}</span>}
+            </button>
+          ))}
         </div>
-
-        <div className="achievement-stats">
-          <div className="achievement-stats-content">
-            <Progress
-              type="circle"
-              percent={Math.round(percentageTotal)}
-              size={96}
-              strokeWidth={9}
-              strokeColor={percentageTotal === 100 ? '#52c41a' : '#4361ee'}
-            />
-            <div className="achievement-stats-info">
-              <Title level={5} className="achievement-stats-title">
-                {earnedCountTotal} из {totalCount}
-              </Title>
-              <Text className="achievement-stats-subtitle">
-                {percentageTotal === 100
-                  ? '🎉 Все получены!'
-                  : `Осталось ${totalCount - earnedCountTotal}`
-                }
-              </Text>
-              <Text className="achievement-stats-hint">Всего достижений</Text>
-            </div>
-          </div>
+        <div className="ag-selects">
+          <Select aria-label="Тип достижений" value={filterType} onChange={value => { setFilterType(value); setFilterRarity('all'); }}
+            options={[{ value: 'all', label: 'Все типы' }, { value: 'random', label: 'Случайные' }, { value: 'condition', label: 'За условия' }]} />
+          <Select aria-label="Редкость достижений" value={filterRarity} disabled={filterType === 'condition'}
+            onChange={value => { setFilterRarity(value); if (value !== 'all') setFilterType('random'); }}
+            options={[{ value: 'all', label: 'Любая редкость' }, { value: 'common', label: 'Обычные' }, { value: 'rare', label: 'Редкие' }, { value: 'legendary', label: 'Легендарные' }]} />
         </div>
       </div>
 
-      <div className="achievement-gallery-legend">
-        <span className="achievement-legend-item">
-          <span className="achievement-legend-dot achievement-legend-dot--current" />
-          За последний тест
-        </span>
-        <span className="achievement-legend-item">
-          <span className="achievement-legend-dot achievement-legend-dot--total" />
-          Получено ранее
-        </span>
-        <span className="achievement-legend-item">
-          <span className="achievement-legend-lock"><LockOutlined /></span>
-          Не получено
-        </span>
+      <div className="ag-collection-heading">
+        <h2>Коллекция</h2><span aria-live="polite">Показано {filteredAchievements.length} из {totalCount}</span>
       </div>
-
-      {/* Filters */}
-      <div className="achievement-gallery-filters">
-        <div className="achievement-gallery-filter-row">
-          <span className="achievement-gallery-filter-label">Статус:</span>
-          <Segmented
-            options={[
-              { label: 'Все', value: 'all' },
-              { label: `Получено (${earnedCountTotal})`, value: 'earned' },
-              { label: `Не получено (${totalCount - earnedCountTotal})`, value: 'locked' },
-            ]}
-            value={filterStatus}
-            onChange={setFilterStatus}
-          />
-        </div>
-
-        <div className="achievement-gallery-filter-row">
-          <span className="achievement-gallery-filter-label">Тип:</span>
-          <Segmented
-            options={[
-              { label: 'Все', value: 'all' },
-              { label: 'Случайные', value: 'random' },
-              { label: 'За условия', value: 'condition' },
-            ]}
-            value={filterType}
-            onChange={setFilterType}
-          />
-        </div>
-
-        {filterType === 'random' && (
-          <div className="achievement-gallery-filter-row">
-            <span className="achievement-gallery-filter-label">Редкость:</span>
-            <Segmented
-              options={[
-                { label: 'Все', value: 'all' },
-                { label: 'Обычные', value: 'common' },
-                { label: 'Редкие', value: 'rare' },
-                { label: 'Легендарные', value: 'legendary' },
-              ]}
-              value={filterRarity}
-              onChange={setFilterRarity}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Grid */}
-      {filteredAchievements.length === 0 ? (
-        <Empty description="Нет достижений" />
-      ) : (
+      {filteredAchievements.length === 0 ? <Empty description="Нет достижений по выбранным фильтрам" /> : (
         <div className="achievement-grid">
           {filteredAchievements.map(achievement => {
-            const isInLastAttempt = lastAttemptEarnedIds.has(achievement.id);
-            const isEarnedTotal = totalEarnedIds.has(achievement.id);
+            const earned = totalEarnedIds.has(achievement.id);
+            const current = earned && lastAttemptEarnedIds.has(achievement.id);
             return (
-              <div key={achievement.id} className="achievement-gallery-item">
-                {!isEarnedTotal && (
-                  <span className="achievement-earned-lock" title="Не получено">
-                    <LockOutlined />
-                  </span>
-                )}
-                {isEarnedTotal && isInLastAttempt && (
-                  <span className="achievement-earned-dot achievement-earned-dot--current" title="За последний тест" />
-                )}
-                {isEarnedTotal && !isInLastAttempt && (
-                  <span className="achievement-earned-dot achievement-earned-dot--total" title="Получено ранее" />
-                )}
-                <AchievementBadge
-                  achievement={achievement}
-                  size="medium"
-                  showDetails={true}
-                  locked={!isEarnedTotal}
-                />
-              </div>
+              <article key={achievement.id} className={`ag-card${earned ? ' ag-card--earned' : ''}${current ? ' ag-card--current' : ''}`}>
+                <span className="ag-card-status">{earned ? <CheckCircleFilled aria-hidden="true" /> : <LockOutlined aria-hidden="true" />}{statusOf(achievement)}</span>
+                <AchievementBadge achievement={achievement} size="medium" showDetails locked={!earned} />
+                <button type="button" className="ag-card-open" onClick={() => openPreview(achievement)}
+                  aria-label={`Рассмотреть достижение «${achievement.title}»`} aria-haspopup="dialog" />
+              </article>
             );
           })}
         </div>
       )}
+      <Modal open={!!preview} centered footer={null} onCancel={() => setPreview(null)} width={480}
+        title={preview ? `Достижение · ${preview.title}` : 'Достижение'} rootClassName="achievement-preview" destroyOnHidden>
+        {preview && <div className="ag-preview-content" style={palette}>
+          <div className="ag-preview-image">
+            {preview.icon && !previewImageFailed
+              ? <img src={`/achievements/${preview.icon}`} alt={preview.title} onError={() => setPreviewImageFailed(true)} />
+              : <TrophyOutlined aria-label="Изображение достижения недоступно" />}
+          </div>
+          <p className="ag-preview-status">{statusOf(preview)}</p>
+          {preview.description && <p>{preview.description}</p>}
+          {preview.type === 'random' && <span className={`ag-preview-rarity ag-preview-rarity--${preview.rarity}`}>
+            {({ common: 'Обычный', rare: 'Редкий', legendary: 'Легендарный' })[preview.rarity]}
+          </span>}
+        </div>}
+      </Modal>
     </div>
   );
 };
