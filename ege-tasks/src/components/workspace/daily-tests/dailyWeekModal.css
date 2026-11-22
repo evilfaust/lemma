@@ -1,0 +1,80 @@
+.daily-week-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  padding: 20px 24px 0;
+  overflow: hidden;
+}
+.daily-week-modal .ant-modal-header { flex-shrink: 0; margin-bottom: 18px; padding-right: 28px; }
+.daily-week-modal .ant-modal-title { font-size: 20px; line-height: 1.3; }
+.daily-week-modal .ant-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.daily-week-modal .ant-modal-close { width: 44px; height: 44px; top: 8px; right: 8px; }
+.daily-week-modal .ant-modal-footer { flex-shrink: 0; margin-top: 18px; border-top: 1px solid var(--dw-border); padding: 14px 0; }
+.dw-subtitle { font-size: 13px; font-weight: 400; color: var(--dw-muted); margin: 4px 0 0; }
+.daily-week-modal h3 { font-size: 15px; font-weight: 600; margin: 0; color: inherit; }
+.dw-source { display: grid; gap: 14px; }
+.dw-source .ant-segmented-group { flex-wrap: wrap; gap: 4px; }
+.dw-source .ant-segmented-item { min-height: 34px; }
+.dw-source .ant-segmented-item-label { white-space: normal; display: flex; align-items: center; justify-content: center; min-height: 34px; line-height: 1.3; padding-block: 6px; }
+.dw-bank-fields { display: grid; grid-template-columns: minmax(0, 2.5fr) repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.dw-field { display: grid; gap: 6px; min-width: 0; font-size: 13px; align-content: start; }
+.dw-field > .ant-select, .dw-field > .ant-picker, .dw-field > .ant-input-number { width: 100%; }
+.daily-week-modal small, .dw-hint { font-size: 12px; color: var(--dw-muted); line-height: 1.5; }
+.dw-hint { margin: 0; }
+.dw-options, .dw-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+/* Не наследуем прежний grid для каждого label, включая checkbox-wrapper. */
+.daily-week-modal .ant-checkbox-wrapper { display: inline-flex; align-items: baseline; margin-inline-start: 0; }
+.dw-options .dw-inline { gap: 4px; }
+.dw-help { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border: 0; border-radius: 4px; color: var(--dw-muted); background: transparent; cursor: help; }
+.dw-help:focus-visible { outline: 2px solid var(--accent, #2B4BFF); outline-offset: 2px; }
+.dw-editor-config { display: grid; grid-template-columns: minmax(0, 1fr) 190px; align-items: start; gap: 10px 20px; }
+.dw-editor-config p { margin: 0; font-size: 13px; }
+.dw-editor-config > small { grid-column: 1 / -1; }
+.dw-schedule { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--dw-border); }
+.dw-schedule-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.dw-monday { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.dw-monday .ant-picker { width: 155px; }
+.dw-days { background: transparent; border: 0; }
+.dw-days > .ant-collapse-item { border: 1px solid var(--dw-border); border-radius: 8px !important; margin-top: 8px; overflow: hidden; }
+.dw-days > .ant-collapse-item:first-child { margin-top: 0; }
+.dw-days > .ant-collapse-item > .ant-collapse-header { align-items: center; padding: 10px 12px; }
+.dw-days .ant-collapse-content { border: 0; }
+.dw-days .ant-collapse-content > .ant-collapse-content-box { padding: 4px 16px 14px; }
+.dw-day-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
+.dw-day-heading .ant-tag { margin: 0; }
+.dw-day-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 36px; min-height: 40px; border-radius: 6px; background: var(--bg-sunken, #F3F4F6); }
+.dw-day-tile small { font-size: 10px; }
+.dw-day-tile b { line-height: 1.2; font-size: 16px; }
+.dw-day-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dw-day-copy strong { display: block; text-transform: capitalize; font-size: 13px; font-weight: 600; }
+.dw-day-copy small { display: block; }
+.dw-day-fields { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dw-full { grid-column: 1 / -1; }
+.dw-recipients { display: grid; gap: 6px; }
+.dw-recipients .ant-select { width: 100%; }
+.dw-add-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.dw-add-row > span { font-size: 12px; color: var(--dw-muted); }
+.dw-load { margin-top: 18px; border-color: var(--dw-border); border-radius: 8px; background: transparent; }
+.dw-load-hint { color: var(--dw-muted); font-size: 12px; margin-left: 12px; display: inline-block; }
+.dw-load-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.dw-load-tags .ant-tag { margin: 0; }
+.dw-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.dw-footer > span { color: var(--dw-muted); font-size: 12px; flex: 1 1 240px; }
+@media (max-width: 700px) {
+  .daily-week-modal .ant-modal-content { padding: 16px 16px 0; max-height: calc(100dvh - 24px); }
+  .dw-bank-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dw-bank-fields > :first-child { grid-column: 1 / -1; }
+  .dw-day-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dw-day-fields > .dw-field:first-child { grid-column: 1 / -1; }
+  .dw-editor-config { grid-template-columns: 1fr; }
+  .dw-monday { flex-wrap: wrap; }
+}
+@media (max-width: 440px) {
+  .dw-day-fields { grid-template-columns: 1fr; }
+  .dw-footer .ant-space { width: 100%; justify-content: flex-end; }
+  .dw-load-hint { display: block; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .daily-week-modal .ant-collapse-content { transition: none !important; animation: none !important; }
+}

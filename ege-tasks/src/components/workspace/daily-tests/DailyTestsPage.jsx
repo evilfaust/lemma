@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Spin, Table, Tabs, Tag, theme } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Spin, Table, Tabs, Tag, theme } from 'antd';
 import { CalendarOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -11,12 +11,13 @@ import DailyReviewTools from './DailyReviewTools';
 import DailyCreditTools from './DailyCreditTools';
 import DailySeriesTools from './DailySeriesTools';
 import DailySeriesMenu from './DailySeriesMenu';
+import DailyWeekModal from './DailyWeekModal';
 import DailyAttemptTools from './DailyAttemptTools';
 import './dailyTests.css';
 
 const DailyTestVariantEditor = lazy(() => import('./DailyTestVariantEditor'));
 const DailyCoverage = lazy(() => import('./DailyCoverage'));
-const DailyGeneratorConfig = lazy(() => import('./DailyGeneratorConfig'));
+
 const DailyTestsAnalytics = lazy(() => import('./DailyTestsAnalytics'));
 
 const colorFor = state => ({ submitted: 'green', submitted_late: 'gold', overdue: 'red', started: 'blue', available: 'cyan', awaiting_review: 'purple' }[state]);
@@ -26,33 +27,6 @@ function Status({ test, assignment, now }) {
   const state = dailyStatus(test, assignment, now);
   const label = !assignment ? ({ available: 'Приём открыт', overdue: 'Приём открыт · срок прошёл', closed: 'Приём закрыт' }[state] || DAILY_LABELS[state]) : DAILY_LABELS[state];
   return <Tag color={colorFor(state)}>{label}</Tag>;
-}
-
-function DraftFields({ item, onChange, works, students, showWork = true }) {
-  const change = (name, value) => onChange({ ...item, [name]: value });
-  const replacing = !!item.source_work && item.work !== item.source_work;
-  const workLabel = replacing ? 'Работа для замены состава' : item.content_origin === 'bank' ? 'Работа-образец'
-    : item.content_origin === 'editor' ? 'Исходная работа / образец' : 'Сохранённая работа';
-  return <div className="edt-draft-fields">
-    <label>Название<Input aria-label="Название теста" value={item.title} maxLength={200} onChange={e => change('title', e.target.value)} /></label>
-    {showWork && <label>{workLabel}<Select aria-label={workLabel} showSearch optionFilterProp="label" value={item.work || undefined}
-      placeholder="Полный вариант базового ЕГЭ" options={works.map(work => ({ value: work.id, label: work.title }))} onChange={value => change('work', value)} />
-      {replacing ? <small className="edt-muted">При сохранении задания выбранной работы заменят текущий состав теста.</small>
-        : item.content_origin === 'bank' ? <small className="edt-muted"><Tag color="blue">По образцу</Tag>Ученики получат отдельный тест с подобранными заданиями. Указанная работа служит образцом.</small>
-        : item.content_origin === 'editor' ? <small className="edt-muted">Состав теста сохранён отдельно и мог быть изменён в редакторе ЕДТ.</small> : null}
-    </label>}
-    <label>Открытие, МСК<DatePicker aria-label="Открытие теста" showTime={{ format: 'HH:mm' }} format="DD.MM.YYYY HH:mm" allowClear={false}
-      value={dailyMoscow(item.opens_at)} onChange={value => value && change('opens_at', pickerIso(value))} /></label>
-    <label>Срок сдачи, МСК<DatePicker aria-label="Срок сдачи теста" showTime={{ format: 'HH:mm' }} format="DD.MM.YYYY HH:mm" allowClear={false}
-      value={dailyMoscow(item.deadline)} onChange={value => value && change('deadline', pickerIso(value))} /></label>
-    <Checkbox checked={!!item.strict_deadline} onChange={e => change('strict_deadline', e.target.checked)}>Закрыть приём по сроку</Checkbox>
-    <div className="edt-recipients">
-      <Checkbox checked={item.recipients == null} onChange={e => change('recipients', e.target.checked ? null : students.map(student => student.id))}>Весь класс</Checkbox>
-      {item.recipients != null && <Select aria-label="Получатели теста" mode="multiple" showSearch optionFilterProp="label" placeholder="Выберите учеников"
-        value={item.recipients} onChange={value => change('recipients', value)} options={students.map(student => ({ value: student.id, label: student.name }))} />}
-      <small className="edt-muted">{item.recipients == null ? 'Состав будет зафиксирован при публикации' : `Выбрано учеников: ${item.recipients.length}`}</small>
-    </div>
-  </div>;
 }
 
 export default function DailyTestsPage() {
@@ -327,58 +301,18 @@ export default function DailyTestsPage() {
     <Drawer title={editor?.test.title || 'Редактор варианта ЕДТ'} open={!!editor} onClose={closeEditor} closable={!editorSaving} width="100%" destroyOnClose maskClosable={false} keyboard={false}>
       {editor && <Suspense fallback={<Spin />}><DailyTestVariantEditor key={editor.test.id} data={editor} onSavingChange={setEditorSaving} onSaved={() => { setEditor(null); load(); }} /></Suspense>}
     </Drawer>
-    <Modal title={editId ? 'Даты и получатели' : 'Подготовить неделю'} open={!!drafts} width={850} onCancel={() => !busy && setDrafts(null)} onOk={saveDrafts} confirmLoading={busy} okText={!editId && editorMode && series?.exam_type === 'base' ? "Создать черновики недели" : "Сохранить черновики"}>
-      {!editId && <>
-        <Segmented value={editorMode && series?.exam_type === 'base' ? 'editor' : !generate ? 'saved' : mixed ? 'mixed' : 'generate'} onChange={mode => { setEditorMode(mode === 'editor'); setGenerate(mode !== 'saved'); setMixed(mode === 'mixed'); }}
-          options={[...(series?.exam_type === 'base' ? [{ value: 'editor', label: 'Редактор базы' }] : []), { value: 'generate', label: 'Подобрать из банка' }, { value: 'saved', label: 'Из сохранённых работ' }, ...(series?.exam_type === 'base' ? [{ value: 'mixed', label: 'Банк и генераторы' }] : [])]} />
-        {editorMode && series?.exam_type === 'base' && <div className="edt-draft"><p>Для каждого дня появится отдельный черновик. Откройте «Собрать вариант», подберите первый вариант и при необходимости создайте похожие в знакомом редакторе базы.</p><label>Вариантов на класс<InputNumber aria-label="Вариантов на класс" min={1} max={30} precision={0} value={variantCount} onChange={v => setVariantCount(v || 1)} /></label><p className="edt-muted">По умолчанию один общий вариант на день. Задания можно исправлять и заменять до публикации.</p></div>}
-        {generate && !(editorMode && series?.exam_type === 'base') && <div className="edt-draft-fields edt-draft">
-          <label>Работа-образец<Select aria-label="Работа-образец" showSearch optionFilterProp="label" value={templateWork || undefined} onChange={setTemplateWork}
-            options={works.map(work => ({ value: work.id, label: work.title }))} placeholder="Полный вариант базы, задающий состав" /></label>
-          <label>Вариантов на каждый тест<InputNumber aria-label="Вариантов на тест" min={1} max={10} value={variantCount} onChange={setVariantCount} /></label>
-          <label>Не повторять задачи последних дней<InputNumber aria-label="Период без повторов" min={0} max={365} value={avoidDays} onChange={setAvoidDays} /></label>
-          <div><Checkbox checked={sameDifficulty} onChange={e => setSameDifficulty(e.target.checked)}>Сложность как в образце</Checkbox>
-            <Checkbox checked={sameSubtopics} onChange={e => setSameSubtopics(e.target.checked)}>Только подтемы образца</Checkbox></div>
-          <Checkbox checked={avoidModels} onChange={e => setAvoidModels(e.target.checked)}>Исключать похожие модели с другими числами</Checkbox>
-          <small className="edt-muted">Модель сравнивается по тексту без чисел. При нехватке разных условий пакет не сохранится.</small>
-          {mixed && <Suspense fallback={<Spin />}><DailyGeneratorConfig work={templateWork} config={generatorConfig} onChange={setGeneratorConfig} /></Suspense>}
-          <p className="edt-muted">Задачи подбираются из банка без повторов внутри пакета. Учитываются недавние черновики и выдачи класса, включая прошлый учебный год. При нехватке подходящих задач пакет не сохраняется.</p>
-        </div>}
-      </>}
-      {!editId && <label>Понедельник недели <DatePicker aria-label="Понедельник недели" value={monday ? dailyMoscow(`${monday}T00:00:00+03:00`) : null} allowClear={false} format="DD.MM.YYYY"
-        disabledDate={day => day.day() !== 1} onChange={day => { if (!day) return; const value = day.format('YYYY-MM-DD'); setMonday(value);
-          const shift = dailyMoscow(`${value}T00:00:00+03:00`).diff(dailyMoscow(`${monday}T00:00:00+03:00`), 'day');
-          setDrafts(prev => prev.map(item => ({ ...item, opens_at: pickerIso(dailyMoscow(item.opens_at).add(shift, 'day')),
-            deadline: pickerIso(dailyMoscow(item.deadline).add(shift, 'day')), title: `ЕДТ · ${dailyMoscow(item.opens_at).add(shift, 'day').format('DD.MM')}` }))); }} /></label>}
-      <p>{editId ? 'Здесь можно изменить название, даты и получателей. Задания теста открываются отдельно кнопкой «Редактировать варианты» в расписании.' : editorMode && series?.exam_type === 'base' ? 'Сначала создайте даты недели. Затем соберите, проверьте и сохраните варианты каждого дня перед публикацией.' : generate ? 'Образец задаёт номера ЕГЭ и ограничения. После подбора просмотрите все варианты и опубликуйте тесты.' : 'Выберите сохранённую работу для каждого дня. После сохранения просмотрите варианты и опубликуйте тесты.'}</p>
-      {drafts?.map((item, i) => <div className="edt-draft" key={item.id}>
-        {!editId && <div className="edt-draft-heading"><b>Тест {i + 1}</b><Button size="small" danger disabled={busy || drafts.length === 1}
-          onClick={() => setDrafts(prev => prev.filter(old => old.id !== item.id))}>Убрать из недели</Button></div>}
-        <DraftFields item={item} works={works} students={students} showWork={(!!editId && !!item.work) || (!editId && !generate)}
-          onChange={next => setDrafts(prev => prev.map((old, index) => index === i ? next : old))} />
-      </div>)}
-      {!editId && drafts && <>
-        <Button icon={<PlusOutlined aria-hidden="true" />} disabled={busy || drafts.length >= (generate && !(editorMode && series?.exam_type === 'base') ? 6 : 12)} onClick={() => setDrafts(prev => {
-          const last = [...prev].sort((a, b) => Date.parse(a.opens_at) - Date.parse(b.opens_at)).at(-1);
-          const opens = dailyMoscow(last.opens_at).add(1, 'day');
-          return [...prev, { id: dailyRecordId(), title: `ЕДТ · ${opens.format('DD.MM')}`, opens_at: pickerIso(opens),
-            deadline: pickerIso(dailyMoscow(last.deadline).add(1, 'day')), strict_deadline: false, recipients: null }];
-        })}>Добавить тест</Button>
-        <p className="edt-muted">Обычно — три теста. Для дополнительной практики добавьте тест и выберите нужных учеников; для меньшей нагрузки исключите ученика из отдельных тестов.</p>
-      </>}
-      {drafts && <div className="edt-load-summary"><b>Нагрузка после сохранения</b><p className="edt-muted">Число действующих назначений и черновиков в датах пакета, включая эту подготовку. Освобождения и отмены исключены.</p>
-        {students.map(student => {
-          const days = drafts.map(item => dailyMoscow(item.opens_at).format('YYYY-MM-DD')).sort();
-          const from = days[0], to = days.at(-1);
-          const existing = data.tests.filter(test => !drafts.some(item => item.id === test.id) && test.state !== 'cancelled'
-            && dailyMoscow(test.opens_at).format('YYYY-MM-DD') >= from && dailyMoscow(test.opens_at).format('YYYY-MM-DD') <= to
-            && (test.state === 'draft' ? test.recipients == null || test.recipients.includes(student.id)
-              : data.assignments.some(a => a.test === test.id && a.student === student.id && !a.exempt))).length;
-          const count = existing + drafts.filter(item => item.recipients == null || item.recipients.includes(student.id)).length;
-          return <Tag key={student.id}>{student.name}: {count}</Tag>;
-        })}
-      </div>}
-    </Modal>
+    {drafts && <DailyWeekModal editId={editId} drafts={drafts} setDrafts={setDrafts} series={series}
+      students={students} works={works} tests={data.tests} assignments={data.assignments} busy={busy} monday={monday}
+      mode={editorMode && series?.exam_type === 'base' ? 'editor' : !generate ? 'saved' : mixed ? 'mixed' : 'generate'}
+      onModeChange={mode => { setEditorMode(mode === 'editor'); setGenerate(mode !== 'saved'); setMixed(mode === 'mixed'); }}
+      config={{ templateWork, variantCount, avoidDays, sameDifficulty, sameSubtopics, avoidModels, generatorConfig }}
+      onConfigChange={(field, value) => ({ templateWork: setTemplateWork, variantCount: setVariantCount, avoidDays: setAvoidDays,
+        sameDifficulty: setSameDifficulty, sameSubtopics: setSameSubtopics, avoidModels: setAvoidModels, generatorConfig: setGeneratorConfig })[field](value)}
+      onMondayChange={day => { if (!day) return; const value = day.format('YYYY-MM-DD'); setMonday(value);
+        const shift = dailyMoscow(`${value}T00:00:00+03:00`).diff(dailyMoscow(`${monday}T00:00:00+03:00`), 'day');
+        setDrafts(prev => prev.map(item => ({ ...item, opens_at: pickerIso(dailyMoscow(item.opens_at).add(shift, 'day')),
+          deadline: pickerIso(dailyMoscow(item.deadline).add(shift, 'day')), title: `ЕДТ · ${dailyMoscow(item.opens_at).add(shift, 'day').format('DD.MM')}` })));
+      }} onCancel={() => !busy && setDrafts(null)} onSave={saveDrafts} />}
     <Modal open={!!addTest} title={`Добавить учеников · ${addTest?.title || ''}`} onCancel={() => !busy && setAddTest(null)} confirmLoading={busy}
       okText="Назначить тест" okButtonProps={{ disabled: !addStudents.length }} onOk={() => mutate('add_participants', {
         id: addTest.id, students: addStudents, deadline: addDeadline ? pickerIso(addDeadline) : '',

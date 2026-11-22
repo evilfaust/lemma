@@ -143,6 +143,8 @@ describe('учительский учёт ЕДТ', () => {
   it('позволяет добавить дополнительный тест и убрать лишний из недели', async () => {
     render(<App><DailyTestsPage /></App>);
     fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
+    document.querySelectorAll('.dw-days [role="button"][aria-expanded="false"]').forEach(header => fireEvent.click(header));
+    fireEvent.click(screen.getByRole('button', { name: /Нагрузка учеников/ }));
     expect(screen.getAllByRole('textbox', { name: 'Название теста' })).toHaveLength(3);
     expect(screen.getByText('Петров Пётр: 3')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Добавить тест/ }));
@@ -219,4 +221,54 @@ describe('учительский учёт ЕДТ', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Создать черновик' }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('retake', expect.objectContaining({ assignment: 'assignment', id: expect.stringMatching(/^[a-f0-9]{15}$/) })));
   });
+});
+
+it('подготовка из сохранённых работ сохраняет выбор в каждой раскрываемой карточке', async () => {
+  api.manageDailyTests.mockResolvedValue({ tests: [] });
+  render(<App><DailyTestsPage /></App>);
+  fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Из сохранённых работ' }));
+  const headers = [...document.querySelectorAll('.dw-days .ant-collapse-header')];
+  for (let i = 0; i < headers.length; i++) {
+    if (headers[i].getAttribute('aria-expanded') !== 'true') fireEvent.click(headers[i]);
+    const panel = headers[i].closest('.ant-collapse-item');
+    fireEvent.mouseDown(within(panel).getByRole('combobox', { name: 'Сохранённая работа' }));
+    const dropdown = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+    fireEvent.click(within(dropdown).getByText('Полная база', { selector: '.ant-select-item-option-content' }));
+    fireEvent.click(headers[i]);
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновики' }));
+  await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(1));
+  const [action, body] = api.manageDailyTests.mock.calls[0];
+  expect(action).toBe('prepare'); expect(body.items).toHaveLength(3);
+  expect(body.items.every(item => item.work === 'work')).toBe(true);
+});
+
+it('смена понедельника сдвигает все даты с сохранением ID и индивидуальных получателей', async () => {
+  api.manageDailyTests.mockRejectedValue(new Error('Проверка без записи'));
+  render(<App><DailyTestsPage /></App>);
+  fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Весь класс' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Создать черновики недели' }));
+  await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(1));
+  const first = api.manageDailyTests.mock.calls[0][1];
+  const monday = screen.getByRole('textbox', { name: 'Понедельник недели' });
+  const before = new Date(first.items[0].opens_at); before.setUTCDate(before.getUTCDate() + 7);
+  const iso = before.toISOString().slice(0, 10);
+  fireEvent.click(monday);
+  let cell = document.querySelector(`[title="${iso}"]`);
+  if (!cell) {
+    fireEvent.click(document.querySelector('.ant-picker-header-next-btn'));
+    cell = await screen.findByTitle(iso);
+  }
+  fireEvent.click(cell);
+  fireEvent.click(screen.getByRole('button', { name: 'Создать черновики недели' }));
+  await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(2));
+  const second = api.manageDailyTests.mock.calls[1][1];
+  expect(second.items.map(item => item.id)).toEqual(first.items.map(item => item.id));
+  second.items.forEach((item, i) => {
+    expect(Date.parse(item.opens_at) - Date.parse(first.items[i].opens_at)).toBe(7 * 86400000);
+    expect(Date.parse(item.deadline) - Date.parse(first.items[i].deadline)).toBe(7 * 86400000);
+  });
+  expect(second.items[0].recipients).toEqual(['student', 'second']);
 });
