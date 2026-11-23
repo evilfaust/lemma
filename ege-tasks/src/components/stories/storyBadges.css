@@ -1,0 +1,18 @@
+.story-badge { display:inline-grid; place-items:center; flex-shrink:0; width:76px; height:76px; border-radius:22px; color:#855613; background:linear-gradient(135deg,#fff4d4,#f0ce78); border:1px solid #d3a54a; box-shadow:inset 0 1px 1px #fff9,0 5px 14px #a97c1620; font-size:34px; }
+.story-badge--special { color:#f6da9b; background:linear-gradient(135deg,#3a356d,#25213d); border-color:#bea364; }
+.story-badge--small { width:32px; height:32px; border-radius:10px; font-size:17px; }
+.story-award-collection { margin:26px 0; }
+.story-award-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
+.story-award-heading h2 { font-size:19px; margin:0; }
+.story-award-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+.story-award-card { border:1px solid var(--story-border,#dce0ed); background:var(--story-surface,#fff); color:var(--story-ink,#242638); padding:18px 12px; border-radius:16px; font:inherit; display:flex; align-items:center; flex-direction:column; gap:12px; text-align:center; cursor:pointer; min-height:170px; }
+.story-award-card:focus-visible { outline:3px solid #8194ff; outline-offset:3px; }
+.story-award-card small { font-size:12px; opacity:.8; }
+.story-award-detail { display:flex; flex-direction:column; align-items:center; text-align:center; gap:15px; padding:20px; }
+.story-board { display:grid; gap:12px; }
+.story-board-row { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--story-border,#484c5c); }
+.story-board-row.is-me { font-weight:650; }
+.story-board-rank { width:25px; flex-shrink:0; }
+.story-board-person { flex:1; min-width:0; }
+.story-board-icons { display:flex; gap:5px; flex-wrap:wrap; margin-top:7px; }
+.story-board-points { font-variant-numeric:tabular-nums; }

@@ -9,7 +9,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import {
   FileTextOutlined, FileSearchOutlined, BookOutlined, FileAddOutlined, ThunderboltOutlined,
   UploadOutlined, ImportOutlined, DatabaseOutlined, SolutionOutlined, EditOutlined,
-  TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined,
+  TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined, PlayCircleOutlined,
   SnippetsOutlined, FolderOutlined, CompassOutlined, UnorderedListOutlined, CheckSquareOutlined,
   FormOutlined, QrcodeOutlined, PictureOutlined, HeatMapOutlined,
   BranchesOutlined, CreditCardOutlined, RadarChartOutlined, KeyOutlined,
@@ -146,6 +146,7 @@ const { Header, Content, Sider } = Layout;
 // Версия приложения (впекается при сборке из package.json через vite define)
 /* global __APP_VERSION__ */
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
+const StoriesPage = lazy(() => import('./components/workspace/stories/StoriesPage'));
 const SIDER_COLLAPSED_KEY = 'lemma-sider-collapsed';
 
 // ── Route path constants ────────────────────────────────────────────────────
@@ -157,6 +158,7 @@ export const R = {
   GROUP_ROLLOVER:      '/app/groups/rollover',
   GROUP_DETAIL:        '/app/groups/:groupId',
   JOURNAL:             '/app/journal',
+  STORIES:             '/app/stories',
   KTP:                 '/app/ktp',
   KTP_EDITOR:          '/app/ktp/:courseId',
   CALENDAR:            '/app/calendar',
@@ -294,6 +296,7 @@ const ROUTE_META = [
   { re: /^\/app\/groups\/[^/]+$/, menuKey: 'groups', menuGroup: 'workspace-group', title: 'Группа' },
   { re: /^\/app\/groups$/,        menuKey: 'groups', menuGroup: 'workspace-group', title: 'Классы и группы' },
   { re: /^\/app\/journal$/,       menuKey: 'journal', menuGroup: 'workspace-group', title: 'Журнал' },
+  { re: /^\/app\/stories$/, menuKey: 'stories', menuGroup: 'workspace-group', title: 'Сторис' },
   { re: /^\/app\/ktp\/[^/]+$/,    menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП' },
   { re: /^\/app\/ktp$/,           menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП — планирование' },
   { re: /^\/app\/calendar$/,      menuKey: 'calendar', menuGroup: 'workspace-group', title: 'Календарь' },
@@ -413,6 +416,7 @@ const MENU_KEY_PATH = {
   today:                    R.TODAY,
   groups:                   R.GROUPS,
   journal:                  R.JOURNAL,
+  stories:                  R.STORIES,
   ktp:                      R.KTP,
   calendar:                 R.CALENDAR,
   notes:                    R.NOTES,
@@ -749,6 +753,7 @@ function AppLayout() {
         { key: 'calendar', icon: <CalendarOutlined />, label: 'Календарь' },
         { key: 'ktp', icon: <SnippetsOutlined />, label: 'КТП' },
         { key: 'journal', icon: <SolutionOutlined />, label: 'Журнал' },
+        { key: 'stories', icon: <PlayCircleOutlined />, label: 'Сторис', section: 'workspace', editOnly: true },
         { key: 'notes', icon: <FileTextOutlined />, label: 'Заметки' },
         { key: 'todos', icon: <CheckSquareOutlined />, label: 'Дела' },
         { key: 'materials', icon: <FolderOutlined />, label: 'Библиотека' },
@@ -1101,6 +1106,9 @@ function App() {
               <Route path={R.GROUPS}        element={<GroupManager />} />
               <Route path={R.GROUP_DETAIL}  element={<GroupDetail />} />
               <Route path={R.JOURNAL}       element={<GradeJournal />} />
+              <Route element={<ProtectedRoute requireSection="workspace" requireEdit />}>
+                <Route path={R.STORIES} element={<StoriesPage />} />
+              </Route>
               <Route path={R.KTP}           element={<KtpList />} />
               <Route path={R.KTP_EDITOR}    element={<KtpEditor />} />
               <Route path={R.CALENDAR}      element={<TeacherCalendar />} />

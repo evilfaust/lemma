@@ -40,8 +40,10 @@ import { stereoApi } from './pb/stereo.js';
 import { calendarFeedApi } from './pb/calendarFeed.js';
 import { labIntervalsApi } from './pb/labIntervals.js';
 import { dailyTestsApi } from './pb/dailyTests.js';
+import { storiesApi } from './pb/stories.js';
 
 export const api = {
+  ...storiesApi,
   ...resultsApi,
   ...dailyTestsApi,
   ...labIntervalsApi,

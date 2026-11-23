@@ -1,0 +1,40 @@
+import { pb } from './client';
+import { PB_BASE_URL } from '../pocketbaseUrl';
+
+const root = '/api/lemma/stories';
+async function blob(path, { signal } = {}) {
+  const response = await fetch(PB_BASE_URL + path, { signal, headers: { Authorization: pb.authStore.token }, cache: 'no-store', credentials: 'omit' });
+  if (!response.ok) {
+    const error = new Error(response.status === 404 ? 'Сторис или файл больше недоступны' : 'Не удалось загрузить файл');
+    error.status = response.status; throw error;
+  }
+  return response.blob();
+}
+export const storiesApi = {
+  getStoryManagement(story = '') { return pb.send(`${root}/manage`, { method: 'GET', query: story ? { story } : {}, cache: 'no-store' }); },
+  saveStorySettings(data) { return pb.send(`${root}/settings`, { method: 'POST', body: data }); },
+  saveStory(data, media, poster) {
+    const body = new FormData(); body.append('metadata', JSON.stringify(data));
+    if (media) body.append('media', media); if (poster) body.append('poster', poster);
+    return pb.send(`${root}/story`, { method: 'POST', body });
+  },
+  manageStory(action, story) { return pb.send(`${root}/manage`, { method: 'POST', body: { action, id: story.id, revision: story.revision } }); },
+  getMyStories() { return pb.send(`${root}/my`, { method: 'GET', cache: 'no-store' }); },
+  submitStory({ story, kind, answer = '', comment = '', photos = [], revision = 0 }) {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({ story, kind, answer, comment, revision })) body.append(key, String(value));
+    for (const photo of photos) body.append('photos', photo);
+    return pb.send(`${root}/submit`, { method: 'POST', body });
+  },
+  reviewStorySubmission(submission, status, feedback = '') { return pb.send(`${root}/review`, { method: 'POST', body: { id: submission.id, revision: submission.revision, status, feedback } }); },
+  giveStoryAward(data) { return pb.send(`${root}/award`, { method: 'POST', body: data }); },
+  getMyStoryAwards() { return pb.send(`${root}/awards`, { method: 'GET', cache: 'no-store' }); },
+  getStoryBoard(id, season = '') { return pb.send(`${root}/board/${encodeURIComponent(id)}`, { method: 'GET', query: season ? { season } : {}, cache: 'no-store' }); },
+  getStoryMedia(story, field = 'media', options) {
+    if (!['media', 'poster'].includes(field) || !story[field]) return Promise.reject(new Error('Медиафайл отсутствует'));
+    return blob(`${root}/file/${encodeURIComponent(story.id)}/${field}/${encodeURIComponent(story[field])}`, options);
+  },
+  getStorySolution(submission, filename, options) {
+    return blob(`${root}/solution/${encodeURIComponent(submission.id)}/${encodeURIComponent(filename)}`, options);
+  },
+};

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { Spin, Progress, Select, Empty, Modal, theme } from 'antd';
 import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
@@ -6,6 +6,7 @@ import { getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds } from '../../uti
 import AchievementBadge from './AchievementBadge';
 
 import './achievementGallery.css';
+const StoryAwardCollection = lazy(() => import('../stories/StoryAwardCollection'));
 
 /**
  * Галерея всех достижений студента
@@ -191,6 +192,7 @@ const AchievementGallery = ({ studentSession }) => {
           })}
         </div>
       )}
+      <Suspense fallback={null}><StoryAwardCollection /></Suspense>
       <Modal open={!!preview} centered footer={null} onCancel={() => setPreview(null)} width={480}
         title={preview ? `Достижение · ${preview.title}` : 'Достижение'} rootClassName="achievement-preview" destroyOnHidden>
         {preview && <div className="ag-preview-content" style={palette}>

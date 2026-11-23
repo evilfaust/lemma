@@ -1,0 +1,164 @@
+// Только временная синтетическая БД и loopback. Ни одного обращения к VPS.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import net from 'node:net';
+
+const dir = await mkdtemp(join(tmpdir(), 'lemma-stories-'));
+const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
+await mkdir(migrations); await mkdir(hooks);
+await copyFile(new URL('../pb_migrations/1791700000_stories_pilot.js', import.meta.url), join(migrations, '1791700000_stories_pilot.js'));
+for (const name of ['stories.pb.js', 'stories_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
+await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));`);
+await writeFile(join(migrations, '1700000000_fixture.js'), `
+migrate(app => {
+ const text = name => ({ name, type: 'text' });
+ const bool = name => ({ name, type: 'bool' });
+ const rel = (name, collection, maxSelect=1) => ({ name, type:'relation', collectionId:app.findCollectionByNameOrId(collection).id, maxSelect });
+ const col = (name,fields,type='base') => app.save(new Collection({name,fields,type}));
+ const seed = (name,id,data,auth=false) => {const r=new Record(app.findCollectionByNameOrId(name));r.load({...data,id});if(auth){r.set('email',id+'@example.com');r.setPassword('Stories-Synthetic-2026');}app.save(r);};
+ col('teachers',[text('name'),text('role'),{name:'allowed_sections',type:'json'}],'auth');
+ for(const [id,role,sections] of [['teacher00000001','editor',['workspace']],['teacher00000002','editor',['workspace']],['teacher00000003','viewer',['workspace']],['teacher00000004','editor',['tasks']]])seed('teachers',id,{role,name:id,allowed_sections:sections},true);
+ col('teaching_groups',[text('name'),text('kind'),text('year'),text('prev_group'),bool('archived'),bool('completed'),rel('owner','teachers'),rel('co_teachers','teachers',10)]);
+ seed('teaching_groups','group0000000001',{name:'Пилот',owner:'teacher00000001'});
+ seed('teaching_groups','group0000000002',{name:'Не включён',owner:'teacher00000001'});
+ seed('teaching_groups','group0000000003',{name:'Чужой',owner:'teacher00000002'});
+ seed('teaching_groups','group0000000004',{name:'Следующий год',owner:'teacher00000001',prev_group:'group0000000001'});
+ col('students',[text('name'),text('status'),bool('external'),rel('teaching_group','teaching_groups')],'auth');
+ seed('students','student00000001',{name:'Саша',status:'active',teaching_group:'group0000000001'},true);
+ seed('students','student00000002',{name:'Чужой ученик',status:'active',teaching_group:'group0000000002'},true);
+ seed('students','student00000003',{name:'Аня',status:'active',teaching_group:'group0000000002'},true);
+ seed('students','student00000004',{name:'Переведённый',status:'active',teaching_group:'group0000000004'},true);
+ col('group_memberships',[rel('student','students'),rel('group','teaching_groups'),text('status')]);
+ seed('group_memberships','member000000001',{student:'student00000003',group:'group0000000001',status:'active'});
+ seed('group_memberships','member000000002',{student:'student00000004',group:'group0000000001',status:'transferred'});
+ col('course_members',[rel('student','students'),rel('course','teaching_groups'),bool('active')]);
+ col('audit_log',['teacher_id','teacher_name','action','collection_name','record_id','record_summary'].map(text));
+});
+`);
+const socket = net.createServer(); socket.listen(0, '127.0.0.1'); await once(socket, 'listening');
+const address = '127.0.0.1:' + socket.address().port; await new Promise(resolve => socket.close(resolve));
+const server = spawn(process.env.POCKETBASE_BIN || '/opt/homebrew/bin/pocketbase', ['serve', '--http', address, '--dir', join(dir, 'data'), '--migrationsDir', migrations, '--hooksDir', hooks], { stdio: ['ignore', 'pipe', 'pipe'] });
+let logs = '', startError, checks = 0;
+server.on('error', e => { startError = e; }); server.stdout.on('data', x => { logs += x; }); server.stderr.on('data', x => { logs += x; });
+const base = 'http://' + address, root = '/api/lemma/stories';
+async function req(path, token, method = 'GET', body, expected = 200) {
+ const headers = token ? { Authorization: token } : {};
+ if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
+ const res = await fetch(base + path, { method, headers, body });
+ const out = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.arrayBuffer();
+ assert.equal(res.status, expected, method + ' ' + path + ': ' + JSON.stringify(out)); checks++; return out;
+}
+const login = async (collection, id) => (await req('/api/collections/' + collection + '/auth-with-password', '', 'POST', { identity: id + '@example.com', password: 'Stories-Synthetic-2026' })).token;
+const png = new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYrQAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' });
+const metadata = extra => ({ title: 'Найди x', caption: 'Ответ числом', expires_at: new Date(Date.now() + 86400000).toISOString(), groups: ['group0000000001'], answer_enabled: true, solution_enabled: true, expected_answer: '6,25', reward_key: 'orbit', award_mode: 'either', points: 10, revision: 0, sound_enabled: false, ...extra });
+const draftForm = data => { const f = new FormData(); f.append('metadata', JSON.stringify(metadata(data))); f.append('media', png, 'task.png'); return f; };
+const answer = (story, revision, value) => { const f = new FormData(); f.append('story', story.id); f.append('kind', 'answer'); f.append('revision', String(revision)); f.append('answer', value); return f; };
+const solution = (story, revision = 0) => { const f = new FormData(); f.append('story', story.id); f.append('kind', 'solution'); f.append('revision', String(revision)); f.append('photos', png, 'solution.png'); return f; };
+try {
+ for (let i = 0; i < 100; i++) { if (startError) throw startError; if (server.exitCode !== null) throw new Error('PocketBase остановился'); try { if ((await fetch(base + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+ const [t, other, viewer, noWorkspace, s, outsider, extraMember, transferred] = await Promise.all([
+  login('teachers', 'teacher00000001'), login('teachers', 'teacher00000002'), login('teachers', 'teacher00000003'), login('teachers', 'teacher00000004'),
+  login('students', 'student00000001'), login('students', 'student00000002'), login('students', 'student00000003'), login('students', 'student00000004'),
+ ]);
+ await req(root + '/manage', '', 'GET', undefined, 401);
+ await req(root + '/manage', viewer, 'GET', undefined, 403);
+ await req(root + '/manage', noWorkspace, 'GET', undefined, 403);
+ const initial = await req(root + '/manage', t);
+ assert.deepEqual(initial.settings, { enabled: false, groups: [], revision: 0 });
+ assert.equal(initial.groups.find(g => g.id === 'group0000000001').count, 2);
+ assert.equal((await req(root + '/my', s)).items.length, 0);
+ const forgedImage = new FormData(); forgedImage.append('metadata', JSON.stringify(metadata()));
+ forgedImage.append('media', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/png' }), 'fake.png');
+ await req(root + '/story', t, 'POST', forgedImage, 400);
+ const draft = await req(root + '/story', t, 'POST', draftForm());
+ const manage = (action, story, token=t, status=200) => req(root + '/manage', token, 'POST', { action, id: story.id, revision: story.revision }, status);
+ await manage('publish', draft, t, 400);
+ await manage('publish', draft, other, 404);
+ await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000003'], revision: 0 }, 403);
+ const enabled = await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000001'], revision: 0 });
+ await req(root + '/settings', t, 'POST', { enabled: true, groups: [], revision: 0 }, 400);
+ const story = await manage('publish', draft);
+ assert.equal(story.recipients_count, 2);
+ assert.equal((await req(root + '/my', s)).items[0].id, story.id);
+ assert.equal((await req(root + '/my', extraMember)).items.length, 1);
+ assert.equal((await req(root + '/my', outsider)).items.length, 0);
+ assert.equal((await req(root + '/my', transferred)).items.length, 0);
+ const studentStory = (await req(root + '/my', s)).items[0];
+ for (const field of ['expected_answer', 'recipients', 'groups', 'owner']) assert.equal(field in studentStory, false, 'Leaked ' + field);
+ const media = `${root}/file/${story.id}/media/${story.media}`;
+ await req(media, s); await req(media, outsider, 'GET', undefined, 404); await req(media, other, 'GET', undefined, 404);
+ await req('/api/collections/stories/records/' + story.id, s, 'GET', undefined, 403);
+ await req('/api/files/stories/' + story.id + '/' + story.media, s, 'GET', undefined, 404);
+ await req(root + '/submit', outsider, 'POST', answer(story, 0, '6.25'), 404);
+ const wrong = await req(root + '/submit', s, 'POST', answer(story, 0, '3')); assert.equal(wrong.status, 'incorrect');
+ await req(root + '/submit', s, 'POST', answer(story, 0, '6.25'), 400);
+ const correct = await req(root + '/submit', s, 'POST', answer(story, 1, '6.25')); assert.equal(correct.status, 'correct');
+ await req(root + '/submit', s, 'POST', answer(story, 2, '6.25'), 400);
+ assert.equal((await req(root + '/awards', s)).items.length, 1);
+ const submitted = await req(root + '/submit', s, 'POST', solution(story)); assert.equal(submitted.status, 'pending');
+ const file = `${root}/solution/${submitted.id}/${submitted.photos[0]}`;
+ await req(file, s); await req(file, t); await req(file, outsider, 'GET', undefined, 404);
+ await req(root + '/review', viewer, 'POST', { id: submitted.id, revision: 1, status: 'correct' }, 403);
+ await req(root + '/review', other, 'POST', { id: submitted.id, revision: 1, status: 'correct' }, 404);
+ const reviewed = await req(root + '/review', t, 'POST', { id: submitted.id, revision: 1, status: 'correct', feedback: 'Хорошее решение' });
+ assert.equal((await req(root + '/awards', s)).items.length, 1, 'Duplicate base award');
+ await req(root + '/review', t, 'POST', { id: submitted.id, revision: 1, status: 'incorrect' }, 400);
+ const special = { story: story.id, student: 'student00000001', key: 'eureka', note: 'Красивый способ' };
+ await req(root + '/award', t, 'POST', special); await req(root + '/award', t, 'POST', special);
+ assert.equal((await req(root + '/awards', s)).items.length, 2);
+ const peer = await req(root + '/submit', extraMember, 'POST', answer(story, 0, '6.25'));
+ assert.equal(peer.status, 'correct');
+ const board = await req(root + '/board/' + story.id, s);
+ assert.equal(board.items.length, 2); assert.equal(board.items[0].rank, 1); assert.equal(board.items[1].rank, 1);
+ assert.equal(board.items[0].points, 10, 'Special awards must not affect score');
+ assert.equal('answer' in board.items[0], false);
+ const disabled = await req(root + '/settings', t, 'POST', { enabled: false, groups: ['group0000000001'], revision: enabled.revision });
+ assert.equal((await req(root + '/my', s)).items.length, 0);
+ await req(media, s, 'GET', undefined, 404); await req(file, s, 'GET', undefined, 404);
+ await req(root + '/board/' + story.id, s, 'GET', undefined, 404);
+ await req(root + '/submit', extraMember, 'POST', solution(story), 404);
+ assert.equal((await req(root + '/awards', s)).items.length, 2, 'Disabling must preserve awards');
+ await req('/test/student/student00000001', t, 'DELETE', undefined, 400);
+ assert.equal((await req(root + '/manage', t)).submissions.length, 3, 'Disabling must preserve submissions');
+ await req(root + '/review', t, 'POST', { id: submitted.id, revision: reviewed.revision, status: 'incorrect' });
+ assert.equal((await req(root + '/awards', s)).items.length, 2, 'Correct answer still grants base award');
+ await req(root + '/review', t, 'POST', { id: correct.id, revision: correct.revision, status: 'incorrect' });
+ assert.equal((await req(root + '/awards', s)).items.length, 1, 'Changed review revokes base award');
+ await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000001'], revision: disabled.revision });
+ const expiredDraft = await req(root + '/story', t, 'POST', draftForm({ expires_at: new Date(Date.now() + 1500).toISOString(), expected_answer: '', award_mode: 'solution' }));
+ const expiring = await manage('publish', expiredDraft);
+ const lateReview = await req(root + '/submit', s, 'POST', solution(expiring));
+ await new Promise(r => setTimeout(r, 1600));
+ await req(root + '/submit', extraMember, 'POST', solution(expiring), 404);
+ await req(`${root}/file/${expiring.id}/media/${expiring.media}`, s, 'GET', undefined, 404);
+ await req(root + '/review', t, 'POST', { id: lateReview.id, revision: lateReview.revision, status: 'correct' });
+ assert((await req(root + '/awards', s)).items.some(a => a.story === expiring.id), 'Review after expiry');
+ await manage('close', story);
+ await req(media, s, 'GET', undefined, 404);
+ assert.equal((await req(root + '/my', s)).items.length, 0);
+ const deniedVideo = new FormData();
+ deniedVideo.append('metadata', JSON.stringify(metadata({ duration: 61 })));
+ deniedVideo.append('media', new Blob([Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex')], { type: 'video/mp4' }), 'clip.mp4');
+ deniedVideo.append('poster', png, 'cover.png');
+ await req(root + '/story', t, 'POST', deniedVideo, 400);
+ const video = new FormData();
+ video.append('metadata', JSON.stringify(metadata({ duration: 11, sound_enabled: true })));
+ video.append('media', new Blob([Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex')], { type: 'video/mp4' }), 'clip.mp4');
+ video.append('poster', png, 'cover.png');
+ const videoStory = await req(root + '/story', t, 'POST', video);
+ assert.equal(videoStory.media_kind, 'video'); assert.equal(videoStory.duration, 11); assert(videoStory.poster);
+ const concurrentDraft = await req(root + '/story', t, 'POST', draftForm({ expected_answer: '24' }));
+ const concurrentStory = await manage('publish', concurrentDraft);
+ const simultaneous = await Promise.all([1, 2].map(async () => {
+   const response = await fetch(base + root + '/submit', { method: 'POST', headers: { Authorization: s }, body: answer(concurrentStory, 0, '24') });
+   await response.arrayBuffer(); checks++; return response.status;
+ }));
+ assert.deepEqual(simultaneous.sort(), [200, 400], 'Parallel sends must not overwrite an accepted answer');
+ assert.equal((await req(root + '/awards', s)).items.filter(a => a.story === concurrentStory.id).length, 1);
+ console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
+} catch (error) { console.error(logs.slice(-6000)); throw error; }
+finally { server.kill('SIGTERM'); if (server.exitCode === null) await once(server, 'exit'); await rm(dir, { recursive: true, force: true }); }

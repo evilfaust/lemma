@@ -1,0 +1,41 @@
+/// <reference path="../pb_data/types.d.ts" />
+routerAdd('GET', '/api/lemma/stories/manage', e => {
+  e.response.header().set('Cache-Control', 'private, no-store');
+  return e.json(200, require(`${__hooks}/stories_lib.js`).teacherData(e.app, e.auth, e.request.url.query().get('story')));
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/lemma/stories/settings', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).saveSettings(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/lemma/stories/story', e => e.json(200, require(`${__hooks}/stories_lib.js`).saveStory(e)), $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/lemma/stories/manage', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).manage(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/lemma/stories/review', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).review(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('teachers'));
+routerAdd('POST', '/api/lemma/stories/award', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).specialAward(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('teachers'));
+routerAdd('GET', '/api/lemma/stories/my', e => {
+  e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).myData(e.app, e.auth));
+}, $apis.requireAuth('students'));
+routerAdd('POST', '/api/lemma/stories/submit', e => e.json(200, require(`${__hooks}/stories_lib.js`).submit(e)), $apis.requireAuth('students'));
+routerAdd('GET', '/api/lemma/stories/awards', e => {
+  e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).myAwards(e.app, e.auth));
+}, $apis.requireAuth('students'));
+routerAdd('GET', '/api/lemma/stories/board/{id}', e => {
+  e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).board(e.app, e.auth, e.request.pathValue('id'), e.request.url.query().get('season')));
+}, $apis.requireAuth('students'));
+routerAdd('GET', '/api/lemma/stories/file/{id}/{field}/{filename}', e => require(`${__hooks}/stories_lib.js`).serveFile(e), $apis.requireAuth('teachers', 'students'));
+routerAdd('GET', '/api/lemma/stories/solution/{id}/{filename}', e => require(`${__hooks}/stories_lib.js`).serveFile(e, true), $apis.requireAuth('teachers', 'students'));
+
+// Пока пилот не имеет отдельного сценария слияния истории, не допускаем
+// осиротевших решений/наград при удалении ученика, включая внутренний merge.
+onRecordDelete(e => {
+  for (const collection of ['story_submissions', 'story_awards']) {
+    if (e.app.findRecordsByFilter(collection, 'student = {:s}', '', 1, 0, { s: e.record.id }).length) {
+      throw new BadRequestError('У ученика есть история сторис. Удаление или слияние аккаунта требует отдельного переноса этой истории.');
+    }
+  }
+  return e.next();
+}, 'students');

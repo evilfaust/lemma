@@ -10,6 +10,7 @@ export const STUDENT_REGRESSIONS = [
   'studentDailyTests.test.jsx', 'studentDrillTest.test.jsx', 'studentTaskOrder.test.jsx',
   'studentRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
+  'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js',
 ];
 const MANIFEST = 'student-release-source.json';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');

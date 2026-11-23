@@ -17,6 +17,7 @@ import { useStereoFeed, LiveRoomCards, TeacherMaterials, hasTeacherMaterials } f
 import { InstallAppCard, useInstallAction } from '../../student/pwa/InstallApp';
 import './studentHome.css';
 import StudentIntervalFeed from '../lab/interval/StudentIntervalFeed';
+import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 
 // Формулы в тексте задания — отдельным чанком (v3.9.374): ради одного
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
@@ -221,6 +222,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
               {(name || '?').trim().charAt(0).toUpperCase()}
             </button>
           </Dropdown>
+          <StudentStoryLauncher studentId={student.id} />
         </div>
       </header>
 
