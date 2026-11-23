@@ -90,7 +90,7 @@ describe('вкладка «Уроки»: неделя', () => {
     render(<StudentCoursePortal student={{ id: 's1' }} />);
     expect(await screen.findByText('Тема среды')).toBeTruthy();
     expect(screen.getByText('5–11 октября')).toBeTruthy();
-    expect(screen.getByText('📌 Сделать к этому уроку')).toBeTruthy();
+    expect(screen.getByText('Сделать к этому уроку')).toBeTruthy();
     // У среды отметка ДЗ, у понедельника — нет (там ДЗ задано, а не сдаётся)
     expect(screen.getByLabelText(/среда, 7 октября: уроков: 1, есть ДЗ/)).toBeTruthy();
     expect(screen.getByLabelText(/понедельник, 5 октября: уроков: 1$/)).toBeTruthy();

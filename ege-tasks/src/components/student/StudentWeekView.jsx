@@ -1,12 +1,12 @@
 import { Button } from 'antd';
-import { LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { LeftOutlined, RightOutlined, ReadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
 import { dayKey, dayMarks, weekDays, weekLabel, weekStart } from '../../utils/studentWeek';
 
 /**
  * Календарь «неделя» в «Моих уроках» ученика (v3.9.292): полоса из семи дней
- * с отметками (точка — урок, оранжевая — к этому дню есть ДЗ) и уроки
+ * с отметками (точка — урок, книга — к этому дню есть ДЗ) и уроки
  * выбранного дня под ней. Карточку урока рисует вызывающий (`renderLesson`) —
  * та же, что в виде «списком».
  */
@@ -17,6 +17,7 @@ export default function StudentWeekView({ day, onDay, lessonsMap, hw, renderLess
   const selKey = dayKey(day);
   const thisWeek = weekStart(day).isSame(weekStart(today), 'day');
   const list = lessonsMap.get(selKey) || [];
+  const hasCancelled = days.some(d => dayMarks(lessonsMap.get(dayKey(d)), hw.incoming).cancelled);
 
   return (
     <div className="sw">
@@ -53,16 +54,21 @@ export default function StudentWeekView({ day, onDay, lessonsMap, hw, renderLess
               aria-label={`${d.locale('ru').format('dddd, D MMMM')}: ${title}`} onClick={() => onDay(d)}>
               <span className="sw-dow">{d.locale('ru').format('dd')}</span>
               <span className="sw-num">{d.format('D')}</span>
-              <span className="sw-dots">
+              <span className="sw-dots" aria-hidden="true">
                 {Array.from({ length: Math.min(m.lessons, 3) }, (_, i) => <i key={i} className="sw-dot" />)}
-                {!m.lessons && m.cancelled > 0 && <i className="sw-dot sw-dot--off" />}
-                {m.homework && <i className="sw-dot sw-dot--hw" />}
+                {m.cancelled > 0 && <span className="sw-cancelled-mark">×</span>}
+                {m.homework && <ReadOutlined className="sw-homework-mark" />}
               </span>
             </button>
           );
         })}
       </div>
 
+      <div className="sw-legend" aria-label="Обозначения календаря">
+        <span><i className="sw-dot" aria-hidden="true" /> Урок</span>
+        <span><ReadOutlined aria-hidden="true" /> ДЗ</span>
+        {hasCancelled && <span><span aria-hidden="true">×</span> Отменён</span>}
+      </div>
       <div className="sw-day-title">
         {day.locale('ru').format('dddd, D MMMM')}
         {loading && <span className="sw-loading"> · загружаю…</span>}

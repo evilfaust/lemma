@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Empty, Segmented, Spin } from 'antd';
+import { Button, Empty, Segmented, Spin, theme } from 'antd';
 import {
   DownloadOutlined, LinkOutlined, PlayCircleOutlined, VideoCameraOutlined, FormOutlined, CheckCircleFilled,
   ClockCircleOutlined, ReadOutlined, RightOutlined, FundProjectionScreenOutlined, LockOutlined,
@@ -15,6 +15,8 @@ import { retakeLabel } from '../../utils/attemptRetake';
 import StudentWeekView from './StudentWeekView';
 import MathRenderer from '../MathRenderer';
 import './StudentCoursePortal.css';
+import './studentLessonsCalm.css';
+import StudentLessonHomework, { StudentLessonItems } from './StudentLessonHomework';
 
 /**
  * «Мои уроки» в кабинете ученика (v3.9.291; до этого — «Мои курсы»).
@@ -90,12 +92,13 @@ function ResultBadge({ res }) {
  * Строка пункта: нажимается вся (на телефоне не надо целиться в кнопку),
  * справа — метка действия «Решать ›». Без ссылки — просто строка.
  */
-function ItemLine({ icon, title, status, action, primary, href, external, onClick, tone }) {
+function ItemLine({ icon, title, fullTitle, hint, status, action, primary, href, external, onClick, tone }) {
   const body = (
     <>
       <span className={`sc-item-icon${tone ? ` is-${tone}` : ''}`}>{icon}</span>
       <span className="sc-item-body">
-        <span className="sc-item-title">{title}</span>
+        <span className="sc-item-title" title={fullTitle || title}>{title}</span>
+        {hint && <span className="sc-item-kind">{hint}</span>}
         {status}
       </span>
       {action && (
@@ -117,7 +120,9 @@ function ItemLine({ icon, title, status, action, primary, href, external, onClic
   return <div className="sc-item">{body}</div>;
 }
 
-function ItemRow({ item, meta, when, results = NO_RESULTS }) {
+function ItemRow({ item, meta, when, displayTitle, results = NO_RESULTS }) {
+  const hint = item.kind === 'show' ? 'Условия · решать в тетради'
+    : item.kind === 'file' ? 'Файл к уроку' : item.kind === 'paper' ? 'Писали на бумаге' : null;
   const res = itemResult(item, results.attempts);
   const label = resultLabel(item, res);
   const openResult = res.state === 'done' && results.onOpenAttempt && res.attempt
@@ -136,18 +141,18 @@ function ItemRow({ item, meta, when, results = NO_RESULTS }) {
     if (finished && res.retake && item.session_id) {
       // Ещё попытка (v3.9.380): строка ведёт в выдачу, разбор — там же
       line = (
-        <ItemLine icon={<CheckCircleFilled />} tone="done" title={item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
           action={res.retake.kind === 'issued' ? 'Начать попытку' : 'Пересдать'} primary
           href={`/student/${item.session_id}`} />
       );
     } else if (finished) {
       line = (
-        <ItemLine icon={<CheckCircleFilled />} tone="done" title={item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
           action={openResult ? 'Подробнее' : null} onClick={openResult} />
       );
     } else {
       line = (
-        <ItemLine icon={<PlayCircleOutlined />} title={item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<PlayCircleOutlined />} title={displayTitle || item.title || 'Работа'} status={status}
           action={item.session_id ? (res.state === 'started' ? 'Продолжить' : 'Решать') : null} primary
           href={item.session_id ? `/student/${item.session_id}` : null} />
       );
@@ -155,19 +160,19 @@ function ItemRow({ item, meta, when, results = NO_RESULTS }) {
   } else if (item.kind === 'paper') {
     // Писали на бумаге (v3.9.358): решать нечего — только результат.
     line = (
-      <ItemLine icon={res.state === 'done' ? <FormOutlined /> : <LockOutlined />} title={item.title || 'Работа'}
+      <ItemLine fullTitle={item.title} hint={hint} icon={res.state === 'done' ? <FormOutlined /> : <LockOutlined />} title={displayTitle || item.title || 'Работа'}
         status={status} action={openResult ? 'Подробнее' : null} onClick={openResult} />
     );
   } else if (item.kind === 'show') {
     // Работа в режиме показа (v3.9.306): только условия, решают в тетради.
     // geometry — работа по геометрии (/w/<id>, v3.9.308), иначе обычная (/r/<id>).
     line = (
-      <ItemLine icon={<ReadOutlined />} title={item.title || 'Задания'} action={item.work_id ? 'Открыть' : null}
+      <ItemLine fullTitle={item.title} hint={hint} icon={<ReadOutlined />} title={displayTitle || item.title || 'Задания'} action={item.work_id ? 'Открыть' : null}
         href={item.work_id ? `/student/${item.geometry ? 'w' : 'r'}/${item.work_id}` : null} />
     );
   } else if (item.kind === 'file') {
     line = (
-      <ItemLine icon={<DownloadOutlined />} title={item.title || 'Материал'} action={item.file_url ? 'Открыть' : null}
+      <ItemLine fullTitle={item.title} hint={hint} icon={<DownloadOutlined />} title={displayTitle || item.title || 'Материал'} action={item.file_url ? 'Открыть' : null}
         href={item.file_url || null} external />
     );
   } else {
@@ -192,12 +197,13 @@ function timeRange(pub, d) {
 // материалы (для удобства), результаты (работы на бумаге). Когда сдавать —
 // подписью у пункта: на уроке / ДЗ к этому уроку / ДЗ к следующему.
 const SECTIONS = [
-  { key: 'required', head: '✅ Обязательно', cls: 'sc-block--required' },
-  { key: 'materials', head: '📎 Материалы', cls: 'sc-block--materials' },
-  { key: 'results', head: '📊 Результаты', cls: 'sc-block--results' },
+  { key: 'required', head: 'Обязательно', cls: 'sc-block--required' },
+  { key: 'materials', head: 'Материалы', cls: 'sc-block--materials' },
+  { key: 'results', head: 'Результаты', cls: 'sc-block--results' },
 ];
 
 function LessonBody({ lesson, hw, results }) {
+  const [expanded, setExpanded] = useState(() => results?.focusLessonId === lesson.id);
   const items = Array.isArray(lesson.items) ? lesson.items : [];
   const incoming = hw.incoming.get(lesson.id) || [];
   if (!incoming.length && !items.length) {
@@ -210,20 +216,14 @@ function LessonBody({ lesson, hw, results }) {
     if (it.role === 'homework') return 'ДЗ к этому уроку';
     return 'на уроке';
   };
-  return (
+  const body = (
     <>
       {incoming.length > 0 && (
         <div className="sc-block sc-block--due">
-          <div className="sc-block-head">📌 Сделать к этому уроку</div>
-          {incoming.map(({ item, from }, i) => (
-            <ItemRow
-              key={`in${i}`}
-              item={item}
-              results={results}
-              when={itemRequired(item) ? '' : 'по желанию'}
-              meta={`задано на уроке ${shortDate(from)}`}
-            />
-          ))}
+          <div className="sc-block-head">Сделать к этому уроку</div>
+          <StudentLessonItems key={`${lesson.id}:incoming`} entries={incoming} renderItem={({ item, from }, title) => <ItemRow
+            item={item} displayTitle={title} results={results} when={itemRequired(item) ? '' : 'по желанию'}
+            meta={`задано на уроке ${shortDate(from)}`} />} />
         </div>
       )}
       {SECTIONS.map((sec) => {
@@ -234,36 +234,41 @@ function LessonBody({ lesson, hw, results }) {
             <div className="sc-block-head">
               {sec.head}
             </div>
-            {list.map((it, i) => <ItemRow key={`${sec.key}${i}`} item={it} when={whenOf(it)} results={results} />)}
+            <StudentLessonItems key={`${lesson.id}:${sec.key}`} entries={list.map(item => ({ item, from: lesson }))}
+              renderItem={({ item }, title) => <ItemRow item={item} displayTitle={title} when={whenOf(item)} results={results} />} />
           </div>
         );
       })}
     </>
   );
+  const count = incoming.length + items.length;
+  return count > 4 ? <details className="sl-lesson-details" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+    <summary>Задания и материалы · {count}</summary>{body}
+  </details> : body;
 }
 
 function GroupChip({ group }) {
   if (!group) return null;
-  return <span className="sc-group-chip">{group.kind === 'course' ? '🎓' : '📘'} {group.name}</span>;
+  return <span className="sc-group-chip">{group.name}</span>;
 }
 
 // Компактная карточка занятия (расписание/прошедшие).
-function LessonCard({ lesson, hw, dimmed, group, results }) {
+function LessonCard({ lesson, hw, dimmed, group, results, showDate = true }) {
   const d = dateOf(lesson);
   const cancelled = lesson.status === 'cancelled';
-  const until = dimmed || cancelled ? '' : untilLabel(lesson, d);
+  const until = cancelled ? '' : untilLabel(lesson, d);
   return (
     <div className={`sc-card${dimmed ? ' sc-card--dim' : ''}${cancelled ? ' sc-card--cancel' : ''}`}>
       {/* Дата — только в шапке: материалы ниже идут на всю ширину карточки. */}
       <div className="sc-card-head">
-        <div className="sc-date">
+        {showDate && <div className="sc-date">
           <span className="sc-date-day">{d ? d.format('D') : '—'}</span>
           <span className="sc-date-mon">{d ? d.format('MMM') : ''}</span>
-        </div>
+        </div>}
         <div className="sc-card-main">
           <div className="sc-card-top">
             <span className="sc-card-title">{lesson.title || 'Урок'}</span>
-            <span className="sc-card-time"><ClockCircleOutlined /> {timeRange(lesson, d)}</span>
+            {until && <span className="sl-lesson-state">{until === 'Завершилось' ? 'Завершён' : until}</span>}
           </div>
           {(group || cancelled) && (
             <div className="sc-card-sub">
@@ -271,7 +276,7 @@ function LessonCard({ lesson, hw, dimmed, group, results }) {
               {cancelled && <span className="sc-cancel-note">Урок отменён</span>}
             </div>
           )}
-          {until && <div className="sc-card-until">{until}</div>}
+          <div className="sc-card-time"><ClockCircleOutlined aria-hidden="true" /> {timeRange(lesson, d)}</div>
         </div>
       </div>
       <LessonBody lesson={lesson} hw={hw} results={results} />
@@ -316,26 +321,8 @@ function NextLessonHero({ lesson, hw, group, results }) {
 
 // Лента «Домашнее задание»: всё обязательное, что сделать, по сроку.
 // ДЗ «для удобства» (справочный файл к ДЗ) остаётся в карточке урока.
-function HomeworkFeed({ feed, groupOf, results }) {
-  if (!feed.length) return null;
-  return (
-    <section className="sc-hw-feed">
-      <div className="sc-section-title">🏠 Домашнее задание</div>
-      {feed.map(({ item, from, due }, i) => {
-        let when;
-        if (!due) when = 'к следующему уроку — дата уточняется';
-        else if (due.id === from.id && !dayjs(from.date_plan).isAfter(dayjs())) {
-          when = `задано на уроке ${shortDate(from)}`;
-        }
-        else when = `к уроку ${shortDate(due)}`;
-        const g = groupOf(from);
-        return <ItemRow key={i} item={item} results={results} meta={g ? `${when} · ${g.name}` : when} />;
-      })}
-    </section>
-  );
-}
-
-export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
+export default function StudentCoursePortal({ student, onOpenAttempt = null, initialLesson = null }) {
+  const { token } = theme.useToken();
   const [data, setData] = useState(undefined); // undefined — грузим, null — хук недоступен
   const [loaded, setLoaded] = useState(null);  // загруженное окно { from, to } в мс
   const [extending, setExtending] = useState(false);
@@ -404,7 +391,8 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
   const groupOf = (l) => (groups.length > 1 ? groupsById.get(l.group) : null);
   const hw = useMemo(() => resolveHomework(lessons, (l) => l.items), [lessons]);
   const feed = useMemo(() => homeworkFeed(lessons).filter(({ item }) => itemRequired(item)), [lessons]);
-  const results = useMemo(() => ({ attempts, onOpenAttempt }), [attempts, onOpenAttempt]);
+  const results = useMemo(() => ({ attempts, onOpenAttempt, focusLessonId: initialLesson?.id }),
+    [attempts, onOpenAttempt, initialLesson?.id]);
   const byDay = useMemo(() => lessonsByDay(lessons), [lessons]);
 
   if (data === undefined) return <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>;
@@ -444,12 +432,14 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
   const courses = groups.filter((g) => g.kind === 'course' && (g.conference_url || g.board_url));
 
   return (
-    <div className="sc-portal">
-      <h2 className="sc-portal-title"><ReadOutlined /> Мои уроки</h2>
+    <div className="sc-portal sc-portal--calm" style={{ '--sl-text': token.colorText, '--sl-muted': token.colorTextSecondary,
+      '--sl-surface': token.colorBgContainer, '--sl-border': token.colorBorderSecondary, '--sl-accent': token.colorPrimary,
+      '--sl-accent-text': token.colorPrimaryText, '--sl-soft': token.colorPrimaryBg, '--sl-hover': token.colorFillAlter }}>
+      <h1 className="sc-portal-title">Уроки</h1>
 
       {courses.map((course) => (
         <div key={course.id} className="sc-course-head">
-          <div className="sc-course-name">🎓 {course.name}</div>
+          <div className="sc-course-name">{course.name}</div>
           <div className="sc-course-links">
             {course.conference_url && (
               <Button size="small" className="sc-btn" icon={<LinkOutlined />} href={course.conference_url} target="_blank">
@@ -465,7 +455,9 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
         </div>
       ))}
 
-      <HomeworkFeed feed={feed} groupOf={groupOf} results={results} />
+      <StudentLessonHomework feed={feed} groupsById={groupsById} renderItem={({ item }, title) => <ItemRow item={item} displayTitle={title} results={results} />} />
+
+      <div className="sl-schedule-heading"><h2>Расписание</h2>
 
       <Segmented
         className="sc-view-switch"
@@ -473,7 +465,7 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
         value={view}
         onChange={changeView}
         options={[{ value: 'week', label: 'Неделя' }, { value: 'list', label: 'Списком' }]}
-      />
+      /></div>
 
       {view === 'week' && (
         <StudentWeekView
@@ -483,7 +475,7 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null }) {
           hw={hw}
           loading={extending}
           renderLesson={(l) => (
-            <LessonCard key={l.id} lesson={l} hw={hw} group={groupOf(l)} results={results} dimmed={dayjs(l.date_plan).isBefore(today)} />
+            <LessonCard key={l.id} lesson={l} showDate={false} hw={hw} group={groupOf(l)} results={results} dimmed={dayjs(l.date_plan).isBefore(today)} />
           )}
         />
       )}
