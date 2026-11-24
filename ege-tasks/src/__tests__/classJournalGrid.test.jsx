@@ -18,6 +18,7 @@ const apiMock = vi.hoisted(() => ({
   deleteJournalColumn: vi.fn(),
   getWorks: vi.fn(),
   getJournalLessons: vi.fn(),
+  getSessionsByIds: vi.fn(),
   getJournalAttendance: vi.fn(),
   getJournalColumnsByLesson: vi.fn(),
   getLesson: vi.fn(),
@@ -178,6 +179,7 @@ beforeEach(() => {
   apiMock.saveJournalMark.mockImplementation(async (entry) => ({ id: 'new', col: entry.colId, student: entry.studentId, value: entry.value, comment: entry.comment }));
   apiMock.createJournalColumn.mockImplementation(async (data) => ({ id: 'c9', owner: 't1', created: '9', ...data }));
   apiMock.getJournalLessons.mockResolvedValue([]);
+  apiMock.getSessionsByIds.mockResolvedValue([]);
   apiMock.getJournalAttendance.mockResolvedValue([]);
   apiMock.getJournalColumnsByLesson.mockResolvedValue([]);
   apiMock.getJournalBlocks.mockResolvedValue([]);
@@ -277,6 +279,38 @@ const lesson = {
 };
 
 describe('ClassJournal — колонка урока', () => {
+  it('находит урок по материалу, загружает посещаемость и сохраняет связь при правке клетки', async () => {
+    apiMock.getJournalColumns.mockResolvedValue([]);
+    apiMock.getJournalMarks.mockResolvedValue([]);
+    apiMock.getJournalLessons.mockResolvedValue([{ ...lesson, materials: [{ type: 'work', id: 'w1' }] }]);
+    apiMock.getJournalAttendance.mockResolvedValue([{ lesson: 'L1', student: 's2', status: 'absent' }]);
+    const { container } = renderScreen();
+    await screen.findByText('Борисов Илья');
+    expect(apiMock.getJournalAttendance).toHaveBeenCalledWith(['L1']);
+    expect(container.querySelector('td[data-r="1"][data-c="0"]').textContent).toBe('н');
+    expect(container.querySelector('td[data-r="0"][data-c="0"]').textContent).toBe('80%');
+    expect(apiMock.createJournalColumn).not.toHaveBeenCalled();
+    fireEvent.mouseDown(container.querySelector('td[data-r="1"][data-c="0"]'));
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '9' });
+    const input = container.querySelector('td[data-r="1"][data-c="0"] input');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(apiMock.createJournalColumn).toHaveBeenCalled());
+    expect(apiMock.createJournalColumn.mock.calls[0][0]).toMatchObject({
+      group: 'g1', work: 'w1', lesson: 'L1', ref: { journalLessonMode: 'auto' },
+    });
+  });
+
+  it('при двух уроках не загружает их посещаемость и не выбирает один по дате', async () => {
+    apiMock.getJournalColumns.mockResolvedValue([]);
+    apiMock.getJournalLessons.mockResolvedValue(['L1', 'L2'].map(id => ({
+      ...lesson, id, materials: [{ type: 'work', id: 'w1' }],
+    })));
+    const { container } = renderScreen();
+    await screen.findByText('Борисов Илья');
+    expect(apiMock.getJournalAttendance).toHaveBeenCalledWith([]);
+    expect(container.querySelector('[aria-label="колонка урока"]')).toBeNull();
+  });
+
   it('отсутствовавший на уроке получает «н» сам, колонка помечена уроком', async () => {
     apiMock.getJournalColumns.mockResolvedValue([
       { id: 'c1', group: 'g1', owner: 't1', source: 'manual', title: 'Интенсив', date: '2026-09-18 12:00:00.000Z', scale: 'points', max_score: 5, lesson: 'L1', created: '1' },

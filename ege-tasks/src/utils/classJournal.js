@@ -37,6 +37,7 @@
 // отметка, поэтому текст.
 
 import { collectAcademicYears, parseAcademicYear } from './academicYear';
+import { journalLessonCandidates } from './journalLessonLinks';
 
 export const ABSENT = 'н';
 export const WAIT = 'w';
@@ -745,7 +746,9 @@ export function onlineStatus(col, agg, { now = new Date(), assigned = false } = 
  * blocks — интенсивы класса (`journal_blocks`): их колонки идут подряд, от
  * первого дня интенсива, зачёт и итог — в конце (`compareColumns`).
  */
-export function mergeColumns(stored = [], online = new Map(), { sessionDeadlines = new Map(), blocks = [] } = {}) {
+export function mergeColumns(stored = [], online = new Map(), {
+  sessionDeadlines = new Map(), blocks = [], lessons = [], groupId = '', sessions = new Map(),
+} = {}) {
   const out = [];
   const used = new Set();
 
@@ -834,6 +837,18 @@ export function mergeColumns(stored = [], online = new Map(), { sessionDeadlines
       created: '',
       record: null,
     });
+  }
+
+  const candidates = journalLessonCandidates(out, lessons, groupId, sessions);
+  for (const col of out) {
+    if (!['work', 'session'].includes(col.source)) continue;
+    const mode = col.ref?.journalLessonMode;
+    col.lessonMode = mode === 'manual' || (col.lessonId && mode !== 'auto') ? 'manual' : 'auto';
+    if (col.lessonMode === 'manual') continue;
+    const matches = candidates.get(col.key) || [];
+    const lesson = matches.length === 1 ? matches[0] : null;
+    col.lessonId = lesson?.id || '';
+    if (lesson) col.day = lessonDay(lesson) || col.day;
   }
 
   const blocksById = new Map(blocks.map((b) => [b.id, b]));

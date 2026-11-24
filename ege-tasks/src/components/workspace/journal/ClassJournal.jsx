@@ -25,6 +25,7 @@ import {
   suggestAttestationPeriod, suggestAttestationTitle,
 } from '../../../utils/classJournal';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
+import { journalLessonSessionIds } from '../../../utils/journalLessonLinks';
 import { EmptyState } from '../ui';
 import JournalGrid from './JournalGrid';
 import JournalColumnModal, { lessonOptionLabel } from './JournalColumnModal';
@@ -226,13 +227,20 @@ export default function ClassJournal() {
       const withAccount = students.filter((s) => !s.external).map((s) => s.id);
       const assignedWorks = stored.filter((c) => c.source === 'work' && c.work).map((c) => c.work);
       const assignedSessions = stored.filter((c) => c.source === 'session' && c.session).map((c) => c.session);
-      const lessonIds = [...new Set(stored.map((c) => c.lesson).filter(Boolean))];
-      const [attempts, deadlines, attendance] = await Promise.all([
+      const [attempts, deadlines] = await Promise.all([
         api.getJournalAttempts(withAccount, window)
           .catch(() => { onlineFailed = true; return []; }),
         api.getJournalWorkDeadlines(assignedWorks, assignedSessions).catch(() => new Map()),
-        api.getJournalAttendance(lessonIds).catch(() => []),
       ]);
+      const sessions = new Map(attempts.map(a => a.expand?.session).filter(Boolean).map(s => [s.id, s]));
+      const missingSessions = journalLessonSessionIds(stored, lessons).filter(id => !sessions.has(id));
+      if (missingSessions.length) {
+        const rows = await api.getSessionsByIds(missingSessions);
+        for (const session of rows) sessions.set(session.id, session);
+      }
+      const linkedColumns = mergeColumns(stored, collectOnline(attempts).columns, { lessons, groupId: gid, sessions });
+      const lessonIds = [...new Set(linkedColumns.map(c => c.lessonId).filter(Boolean))];
+      const attendance = await api.getJournalAttendance(lessonIds).catch(() => []);
       if (seq !== loadSeq.current) return;
 
       serverIds.current = new Map(marks.map((m) => [markKey(m.col, m.student), m.id]));
@@ -240,7 +248,7 @@ export default function ClassJournal() {
       queues.current = new Map();
       materializing.current = new Map();
       setData({
-        groupId: gid, group, students, columns: stored, marks, attempts, deadlines, lessons, attendance, missing,
+        groupId: gid, group, students, columns: stored, marks, attempts, deadlines, lessons, sessions, attendance, missing,
         blocks, blocksMissing: blocksMissing || missing,
       });
       if (onlineFailed) message.warning('Онлайн-результаты не загрузились — показаны только ручные колонки');
@@ -273,12 +281,15 @@ export default function ClassJournal() {
   const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
   const blocksById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const allColumns = useMemo(
-    () => mergeColumns(data?.columns || [], online.columns, { sessionDeadlines: data?.deadlines || new Map(), blocks })
+    () => mergeColumns(data?.columns || [], online.columns, {
+      sessionDeadlines: data?.deadlines || new Map(), blocks,
+      lessons: data?.lessons || [], groupId: data?.groupId, sessions: data?.sessions,
+    })
       // Подпись урока — для подсказки в шапке колонки.
       .map((c) => (c.lessonId
         ? { ...c, lessonLabel: lessonOptionLabel(lessonsById.get(c.lessonId)) || 'урок календаря' }
         : c)),
-    [data?.columns, data?.deadlines, online, lessonsById, blocks],
+    [data?.columns, data?.deadlines, data?.lessons, data?.groupId, data?.sessions, online, lessonsById, blocks],
   );
   const hiddenCount = useMemo(() => allColumns.filter((c) => c.hidden).length, [allColumns]);
   const months = useMemo(
@@ -411,6 +422,9 @@ export default function ClassJournal() {
           group: gid,
           title: col.title,
           date: toStoredDate(col.day),
+          ...(['work', 'session'].includes(col.source) ? {
+            lesson: col.lessonId || '', ref: { ...col.ref, journalLessonMode: col.lessonMode || 'auto' },
+          } : {}),
           source: col.source,
           ...(col.workId ? { work: col.workId } : { session: col.sessionId }),
           weight: 1,

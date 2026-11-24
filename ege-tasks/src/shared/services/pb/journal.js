@@ -190,7 +190,7 @@ export const journalApi = {
     return pb.collection('lessons').getFullList({
       filter: parts.join(' && '),
       sort: 'date_plan',
-      fields: 'id,title,date_plan,date_fact,time_slot,status,group',
+      fields: 'id,title,date_plan,date_fact,time_slot,status,group,materials',
     });
   },
 

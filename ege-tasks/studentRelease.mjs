@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +8,7 @@ export const STUDENT_ORIGIN = 'https://student.oipav.ru';
 export const STUDENT_REGRESSIONS = [
   'studentDrawingTheme.test.jsx', 'studentAvatarUpload.test.jsx',
   'studentDailyTests.test.jsx', 'studentDrillTest.test.jsx', 'studentTaskOrder.test.jsx',
-  'studentRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
+  'studentRelease.test.js', 'verifyRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
   'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js',
   'studentLessonsRedesign.test.jsx', 'studentWeek.test.jsx', 'studentLessons.test.js',
@@ -94,6 +94,38 @@ export function checkStudentRelease(root, liveReleaseId, built = false) {
   return manifest;
 }
 
+// Повторный запуск того же набора в неизменной релизной копии не нужен.
+// Отпечаток охватывает ВСЕ исходники/тесты/настройки и установленные зависимости.
+export function regressionFingerprint(root) {
+  const installed = join(root, 'ege-tasks/node_modules/.package-lock.json');
+  if (!existsSync(installed)) return null; // нет сведений о зависимостях — запускаем всегда
+  return sha(JSON.stringify({ source: sourceHashes(root), node: process.version,
+    dependencies: sha(readFileSync(installed)), tests: STUDENT_REGRESSIONS, root: resolve(root) }));
+}
+
+export function runStudentRegressions(root, { force = false, run = spawnSync } = {}) {
+  requireRegressions(root);
+  const fingerprint = regressionFingerprint(root);
+  const directory = join(root, 'ege-tasks/node_modules/.cache/lemma-release');
+  const receipt = join(directory, 'student-regressions.json');
+  let cached;
+  try { cached = json(receipt); } catch { /* первый запуск или неполная запись */ }
+  if (!force && fingerprint && cached?.fingerprint === fingerprint && cached?.passed === true) {
+    return { cached: true, status: 0 };
+  }
+  rmSync(receipt, { force: true });
+  const result = run('npm', ['test', '--', ...STUDENT_REGRESSIONS.map(p => `src/__tests__/${p}`)],
+    { cwd: join(root, 'ege-tasks'), stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) return { cached: false, status: result.status ?? 1 };
+  requireThat(regressionFingerprint(root) === fingerprint, 'Исходники или зависимости изменились во время тестов');
+  if (fingerprint) {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(receipt, JSON.stringify({ fingerprint, passed: true, checkedAt: new Date().toISOString() }) + '\n');
+  }
+  return { cached: false, status: 0 };
+}
+
 const ownPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === ownPath) {
   const root = fileURLToPath(new URL('../', import.meta.url));
@@ -108,11 +140,9 @@ if (process.argv[1] && resolve(process.argv[1]) === ownPath) {
       const result = checkStudentRelease(root, first, second === '--built');
       console.log(`Исходники ${result.version} совпадают с сохранённым составом; основа ${first}`);
     } else if (command === 'test') {
-      requireRegressions(root);
-      const result = spawnSync('npm', ['test', '--', ...STUDENT_REGRESSIONS.map(p => `src/__tests__/${p}`)],
-        { cwd: join(root, 'ege-tasks'), stdio: 'inherit' });
-      if (result.error) throw result.error;
-      process.exitCode = result.status ?? 1;
+      const result = runStudentRegressions(root, { force: first === '--force' });
+      if (result.cached) console.log('Обязательные тесты уже прошли для этих исходников и зависимостей — повтор не нужен');
+      process.exitCode = result.status;
     } else throw new Error('Команды: seal, check, test');
   } catch (error) {
     console.error(`Выкладка ученика остановлена: ${error.message}`);

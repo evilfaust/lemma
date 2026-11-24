@@ -97,6 +97,7 @@ export default function JournalColumnModal({
   // Урок подставлен сам (по дате), а не выбран учителем: такой можно заменить
   // при смене даты. Выбранный руками не трогаем.
   const lessonAuto = useRef(false);
+  const lessonChanged = useRef(false);
   // Название, подставленное из урока: сменили урок — меняем и его, если
   // учитель не переписал.
   const autoTitle = useRef('');
@@ -117,6 +118,7 @@ export default function JournalColumnModal({
     let block = column ? (column.blockId || undefined) : undefined;
     let role = column?.role || 'work';
     lessonAuto.current = false;
+    lessonChanged.current = false;
     autoTitle.current = '';
     blockAuto.current = false;
     if (isNew && presetBlock) {
@@ -185,6 +187,7 @@ export default function JournalColumnModal({
   // Выбрали урок — дата колонки = день урока, название — из урока, если его
   // не переписывали.
   const onLessonChange = (id) => {
+    lessonChanged.current = true;
     lessonAuto.current = false;
     const l = id ? (lessonById.get(id) || (presetLesson?.id === id ? presetLesson : null)) : null;
     if (!l) return;
@@ -285,6 +288,9 @@ export default function JournalColumnModal({
     if (online) data.assigned = !!v.assigned;
     // Пустая строка снимает привязку к уроку у существующей колонки.
     if (v.lesson || !isNew) data.lesson = v.lesson || '';
+    if (online && ['work', 'session'].includes(column?.source)) {
+      data.ref = { ...column.ref, journalLessonMode: lessonChanged.current ? 'manual' : (column.lessonMode || 'manual') };
+    }
     if (blocksEnabled && (v.block || !isNew)) {
       data.block = v.block || '';
       data.role = v.block ? (v.role || 'work') : '';

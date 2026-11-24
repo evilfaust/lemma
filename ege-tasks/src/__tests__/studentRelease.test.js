@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkStudentRelease, sealStudentRelease, STUDENT_ORIGIN, STUDENT_REGRESSIONS } from '../../studentRelease.mjs';
+import { checkStudentRelease, sealStudentRelease, runStudentRegressions, STUDENT_ORIGIN, STUDENT_REGRESSIONS } from '../../studentRelease.mjs';
 
 const temporary = [];
 afterEach(() => temporary.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })));
@@ -27,6 +27,36 @@ function fixture() {
 }
 
 describe('защита ученического релиза от отката опубликованных функций', () => {
+  it('не повторяет успешные тесты; изменение кода, зависимостей и --force требуют нового прогона', () => {
+    const { release } = fixture();
+    mkdirSync(join(release, 'ege-tasks/node_modules'), { recursive: true });
+    const lock = join(release, 'ege-tasks/node_modules/.package-lock.json');
+    writeFileSync(lock, '{}');
+    let calls = 0;
+    const run = () => { calls++; return { status: 0 }; };
+    expect(runStudentRegressions(release, { run }).cached).toBe(false);
+    expect(runStudentRegressions(release, { run }).cached).toBe(true);
+    expect(calls).toBe(1);
+    writeFileSync(join(release, 'ege-tasks/src/task.jsx'), 'правка');
+    expect(runStudentRegressions(release, { run }).cached).toBe(false);
+    writeFileSync(lock, '{"changed":true}');
+    expect(runStudentRegressions(release, { run }).cached).toBe(false);
+    expect(runStudentRegressions(release, { run, force: true }).cached).toBe(false);
+    expect(calls).toBe(4);
+  });
+  it('не использует неуспешный прогон и обнаруживает правку во время тестов', () => {
+    const { release } = fixture();
+    mkdirSync(join(release, 'ege-tasks/node_modules'), { recursive: true });
+    writeFileSync(join(release, 'ege-tasks/node_modules/.package-lock.json'), '{}');
+    expect(runStudentRegressions(release, { run: () => ({ status: 1 }) }).status).toBe(1);
+    expect(runStudentRegressions(release, { run: () => ({ status: 0 }) }).cached).toBe(false);
+    expect(() => runStudentRegressions(release, { force: true, run: () => {
+      writeFileSync(join(release, 'ege-tasks/src/task.jsx'), 'параллельная правка'); return { status: 0 };
+    } })).toThrow(/во время тестов/);
+    expect(runStudentRegressions(release, { run: () => ({ status: 0 }) }).cached).toBe(false);
+    expect(runStudentRegressions(release, { force: true, run: () => ({ status: 1 }) }).status).toBe(1);
+    expect(runStudentRegressions(release, { run: () => ({ status: 0 }) }).cached).toBe(false);
+  });
   it('не принимает учительскую базу вместо ученического production', () => {
     const { baseline, release, put } = fixture();
     put('published-verification.json', { origin: 'https://l.oipav.ru', htmlMatches: true,
