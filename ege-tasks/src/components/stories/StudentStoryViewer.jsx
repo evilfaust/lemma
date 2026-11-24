@@ -85,7 +85,10 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
     try {
       const result = await api.submitStory({ story: story.id, kind: composer, answer, comment, photos, revision: currentSubmission?.revision || 0 });
       setLocal(previous => ({ ...previous, [`${story.id}-${composer}`]: result }));
-      setNotice(result.status === 'correct' ? (story.award_mode === 'solution' && composer === 'answer' ? 'Ответ верный. Для награды пришли решение.' : `Верно! Твоя награда — «${STORY_REWARDS[story.reward_key]?.title}».`) : result.status === 'incorrect' ? (result.attempts < 2 ? 'Пока неверно. Осталась одна попытка.' : 'Попытки закончились.') : 'Отправлено учителю на проверку');
+      setNotice(result.status === 'correct' ? (story.scoring_mode === 'cumulative'
+        ? `Верно! +${Math.max(0, result.points_delta || 0)} баллов.${result.unlocked_artifacts?.length ? ` Получен артефакт: ${result.unlocked_artifacts.map(a => a.title).join(', ')}.` : story.solution_enabled && composer === 'answer' ? ` За принятое решение — ещё ${story.solution_points} баллов.` : ''}`
+        : story.award_mode === 'solution' && composer === 'answer' ? 'Ответ верный. Для награды пришли решение.' : `Верно! Твоя награда — «${STORY_REWARDS[story.reward_key]?.title}».`)
+        : result.status === 'incorrect' ? (result.attempts < 2 ? 'Пока неверно. Осталась одна попытка.' : 'Попытки закончились.') : 'Отправлено учителю на проверку');
       setComposer(''); setAnswer(''); setComment(''); setPhotos([]); await onRefresh().catch(() => {});
     } catch (err) { setError(storyError(err)); if ([401, 403, 404].includes(err?.status)) onRefresh().catch(() => {}); }
     finally { setBusy(false); }
@@ -109,7 +112,9 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
         {(!loaded || asset.error || broken) && <span className="ssv-loading" role="status">{asset.error || (broken ? 'Не удалось показать медиафайл' : 'Загружаем сторис…')}</span>}
         {!composer && <><button type="button" className="ssv-prev" disabled={index === 0} onClick={() => navigate(-1)} aria-label="Предыдущая сторис"><LeftOutlined aria-hidden="true" /></button><button type="button" className="ssv-next" onClick={() => navigate(1)} aria-label="Следующая сторис"><RightOutlined aria-hidden="true" /></button></>}
       </div>
-      <div className="ssv-caption"><p>{story.caption}</p><span className="ssv-reward"><StoryBadge rewardKey={story.reward_key} small />{STORY_REWARDS[story.reward_key]?.title} · {story.points} очков</span></div>
+      <div className="ssv-caption"><p>{story.caption}</p><span className="ssv-reward">{story.scoring_mode === 'cumulative'
+        ? <>{story.answer_enabled ? `Ответ: ${story.answer_points}` : ''}{story.answer_enabled && story.solution_enabled ? ' · ' : ''}{story.solution_enabled ? `Решение: ${story.answer_points + story.solution_points}` : ''} баллов{story.earned_points ? ` · Получено ${story.earned_points}` : ''}</>
+        : <><StoryBadge rewardKey={story.reward_key} small />{STORY_REWARDS[story.reward_key]?.title} · {story.points} очков</>}</span></div>
       <footer className="ssv-footer" aria-hidden={Boolean(composer)}><div className="ssv-extra-actions"><button type="button" onClick={() => setBoard(true)} disabled={Boolean(composer)}><TrophyOutlined aria-hidden="true" /> Доска почёта</button>{story.media_kind === 'video' && story.sound_enabled && <button type="button" aria-label={muted ? 'Включить звук' : 'Выключить звук'} aria-pressed={!muted} onClick={() => setMuted(v => !v)}><SoundOutlined aria-hidden="true" /> {muted ? 'Без звука' : 'Со звуком'}</button>}</div>
         {closed ? <p role="status">Приём ответов завершён</p> : <div className="ssv-answer-actions">{story.answer_enabled && <button type="button" data-story-compose="answer" onClick={() => openComposer('answer')}><MessageOutlined aria-hidden="true" /> Отправить ответ</button>}{story.solution_enabled && <button type="button" data-story-compose="solution" onClick={() => openComposer('solution')}><CameraOutlined aria-hidden="true" /> Отправить решение</button>}</div>}
       </footer>

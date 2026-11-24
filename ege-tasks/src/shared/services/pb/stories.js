@@ -28,6 +28,15 @@ export const storiesApi = {
   },
   reviewStorySubmission(submission, status, feedback = '') { return pb.send(`${root}/review`, { method: 'POST', body: { id: submission.id, revision: submission.revision, status, feedback } }); },
   giveStoryAward(data) { return pb.send(`${root}/award`, { method: 'POST', body: data }); },
+  saveStoryArtifact(data, image) {
+    const body = new FormData(); body.append('metadata', JSON.stringify(data));
+    if (image) body.append('image', image);
+    return pb.send(`${root}/artifact`, { method: 'POST', body });
+  },
+  getStoryArtifactImage(artifact, options) {
+    if (!artifact?.image) return Promise.reject(new Error('Изображение артефакта отсутствует'));
+    return blob(`${root}/artifact-file/${encodeURIComponent(artifact.id)}/${encodeURIComponent(artifact.image)}`, options);
+  },
   getMyStoryAwards() { return pb.send(`${root}/awards`, { method: 'GET', cache: 'no-store' }); },
   getStoryBoard(id, season = '') { return pb.send(`${root}/board/${encodeURIComponent(id)}`, { method: 'GET', query: season ? { season } : {}, cache: 'no-store' }); },
   getStoryMedia(story, field = 'media', options) {

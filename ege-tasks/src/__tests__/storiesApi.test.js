@@ -4,6 +4,16 @@ vi.mock('../shared/services/pb/client', () => ({ pb }));
 import { storiesApi } from '../shared/services/pb/stories';
 afterEach(() => { vi.unstubAllGlobals(); pb.send.mockReset(); });
 describe('защищённый API сторис', () => {
+  it('сохраняет артефакт и картинку одним запросом и скачивает её с авторизацией', async () => {
+    const image=new File(['photo'],'artifact.png',{type:'image/png'});
+    storiesApi.saveStoryArtifact({id:'artifact',revision:2,title:'Новая легенда',threshold:60,active:true},image);
+    const [path,{body}]=pb.send.mock.calls[0]; expect(path).toMatch(/\/artifact$/);
+    expect(JSON.parse(body.get('metadata'))).toMatchObject({revision:2,threshold:60}); expect(body.get('image')).toBe(image);
+    const fetchMock=vi.fn().mockResolvedValue({ok:true,blob:async()=>image}); vi.stubGlobal('fetch',fetchMock);
+    await storiesApi.getStoryArtifactImage({id:'artifact',image:'a b.png'});
+    expect(fetchMock.mock.calls[0][0]).toContain('/artifact-file/artifact/a%20b.png');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('synthetic-token');
+  });
   it('скачивает файл с Authorization и без токена в URL', async () => {
     const blob = new Blob(['photo'], { type: 'image/png' });
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => blob }); vi.stubGlobal('fetch', fetchMock);

@@ -6,12 +6,18 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import { ARTIFACT_ART } from '../../ege-tasks/src/utils/storyArtifacts.js';
 
 const dir = await mkdtemp(join(tmpdir(), 'lemma-stories-'));
 const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
 await mkdir(migrations); await mkdir(hooks);
 await copyFile(new URL('../pb_migrations/1791700000_stories_pilot.js', import.meta.url), join(migrations, '1791700000_stories_pilot.js'));
-for (const name of ['stories.pb.js', 'stories_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
+await copyFile(new URL('../pb_migrations/1791800000_story_artifacts.js', import.meta.url), join(migrations, '1791800000_story_artifacts.js'));
+await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app => {
+ const s=new Record(app.findCollectionByNameOrId('stories')); s.load({owner:'teacher00000002',title:'Старая история',state:'closed',groups:['group0000000003'],recipients:['student00000002'],media_kind:'image',reward_key:'orbit',award_mode:'either',points:40}); app.save(s);
+ const a=new Record(app.findCollectionByNameOrId('story_awards')); a.load({story:s.id,student:'student00000002',student_name:'Чужой ученик',key:'orbit',points:40,awarded_at:new Date().toISOString()}); app.save(a);
+});`);
+for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));`);
 await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
@@ -69,6 +75,11 @@ try {
  await req(root + '/manage', noWorkspace, 'GET', undefined, 403);
  const initial = await req(root + '/manage', t);
  assert.deepEqual(initial.settings, { enabled: false, groups: [], revision: 0 });
+ assert.equal(initial.artifacts.length, 15);
+ assert.deepEqual(initial.artifacts.map(a=>a.key).sort(),Object.keys(ARTIFACT_ART).sort(),'Every seeded artifact has its agreed illustration');
+ assert.deepEqual(initial.artifacts.map(a => a.threshold), [30,60,100,150,210,280,360,450,550,660,800,950,1120,1310,1500]);
+ const legacyCollection = (await req(root + '/awards', outsider)).collections[0];
+ assert.equal(legacyCollection.points, 40); assert.equal(legacyCollection.artifacts.filter(a => a.unlocked).length, 1, 'Migration opens artifacts using unchanged historical points');
  assert.equal(initial.groups.find(g => g.id === 'group0000000001').count, 2);
  assert.equal((await req(root + '/my', s)).items.length, 0);
  const forgedImage = new FormData(); forgedImage.append('metadata', JSON.stringify(metadata()));
@@ -159,6 +170,73 @@ try {
  }));
  assert.deepEqual(simultaneous.sort(), [200, 400], 'Parallel sends must not overwrite an accepted answer');
  assert.equal((await req(root + '/awards', s)).items.filter(a => a.story === concurrentStory.id).length, 1);
+ // Новая накопительная модель. Баллы вычисляет только сервер, не отправитель.
+ const before = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001').points;
+ const cumulativeDraft = await req(root + '/story', t, 'POST', draftForm({ scoring_mode:'cumulative', answer_points:10, solution_points:20, expected_answer:'24', points:99999 }));
+ assert.equal(cumulativeDraft.points, 30);
+ const cumulative = await manage('publish', cumulativeDraft);
+ const short = await req(root + '/submit', s, 'POST', answer(cumulative, 0, '24'));
+ assert.equal(short.points_delta, 10); assert.equal(short.story_points, 10);
+ const proof = await req(root + '/submit', s, 'POST', solution(cumulative));
+ assert.equal(proof.points_delta, 0, 'Sending a photo is not an accepted solution');
+ const accepted = await req(root + '/review', t, 'POST', { id:proof.id, revision:proof.revision, status:'correct' });
+ assert.equal(accepted.points_delta, 20); assert.equal(accepted.story_points, 30);
+ const again = await req(root + '/review', t, 'POST', { id:proof.id, revision:accepted.revision, status:'correct' });
+ assert.equal(again.points_delta, 0);
+ let collection = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001');
+ assert.equal(collection.points, before + 30); assert.equal(collection.artifacts[0].unlocked, true);
+ assert.equal((await req(root + '/awards', s)).items.filter(a => a.story === cumulative.id).length, 1);
+ const onlyProof = await req(root + '/submit', extraMember, 'POST', solution(cumulative));
+ const full = await req(root + '/review', t, 'POST', { id:onlyProof.id, revision:onlyProof.revision, status:'correct' });
+ assert.equal(full.points_delta, 30, 'A solution alone earns the full amount');
+ const lateAnswer = await req(root + '/submit', extraMember, 'POST', answer(cumulative, 0, '24'));
+ assert.equal(lateAnswer.points_delta, 0, 'An answer after an accepted solution does not add points');
+ const cumulativeBoard = await req(root + '/board/' + cumulative.id, s);
+ assert.equal(cumulativeBoard.items.find(i => i.id === 'student00000001').points, before + 30);
+ assert.equal(cumulativeBoard.items.flatMap(i => i.awards).some(a => a.key === 'story_points'), false);
+ // Каталоги независимы, чтение не создаёт персональных копий.
+ const artifactForm = (data, image=true) => { const f=new FormData(); f.append('metadata',JSON.stringify({revision:0,...data})); if(image) f.append('image',png,'artifact.png'); return f; };
+ const seed = initial.artifacts[0];
+ const changedSeed = await req(root + '/artifact', t, 'POST', artifactForm({ ...seed, threshold:999, title:'Моё семя' }, false));
+ assert.notEqual(changedSeed.id, seed.id);
+ assert.equal((await req(root + '/manage', other)).artifacts[0].title, 'Семя рассвета');
+ collection = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001');
+ assert.equal(collection.artifacts.find(a => a.key === seed.key).unlocked, true, 'Raising the threshold keeps previously earned artifacts');
+ await req(root + '/artifact', t, 'POST', artifactForm({ ...seed, title:'Старое окно' }, false), 400);
+ await req(root + '/artifact', other, 'POST', artifactForm({ ...changedSeed }, false), 404);
+ await req(root + '/artifact', viewer, 'POST', artifactForm({ title:'Запрещено',threshold:1,active:true }), 403);
+ await req(root + '/artifact', t, 'POST', artifactForm({ title:'Без изображения',threshold:1,active:true },false), 400);
+ await req(root + '/artifact', t, 'POST', artifactForm({ title:'Дробный порог',threshold:1.5,active:true }), 400);
+ const forgedArtifact = artifactForm({title:'SVG',threshold:1,active:true},false);
+ forgedArtifact.append('image',new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],{type:'image/png'}),'fake.png');
+ await req(root + '/artifact',t,'POST',forgedArtifact,400);
+ const custom = await req(root + '/artifact', t, 'POST', artifactForm({ title:'Авторский артефакт', description:'Легенда',threshold:before+30,active:true,owner:'teacher00000002',builtin_key:'forged' }));
+ assert.equal(custom.builtin_key,''); assert(custom.image);
+ assert.equal((await req(root + '/manage', t)).artifacts.length,16);
+ assert.equal((await req(root + '/manage', other)).artifacts.length,15);
+ collection=(await req(root + '/awards',s)).collections.find(c=>c.owner==='teacher00000001');
+ assert.equal(collection.artifacts.find(a=>a.key===custom.key).unlocked,true,'New qualifying artifact is awarded retroactively');
+ const customFile=`${root}/artifact-file/${custom.id}/${custom.image}`;
+ await req(customFile,s); await req(customFile,t); await req(customFile,outsider,'GET',undefined,404); await req(customFile,other,'GET',undefined,404);
+ await req('/api/collections/story_artifacts/records/'+custom.id,s,'GET',undefined,403);
+ await req('/api/files/story_artifacts/'+custom.id+'/'+custom.image,s,'GET',undefined,404);
+ const archived=await req(root+'/artifact',t,'POST',artifactForm({...custom,active:false},false));
+ collection=(await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001');
+ assert.equal(collection.artifacts.find(a=>a.key===custom.key).unlocked,true,'Archiving preserves earned artifact');
+ const reverted=await req(root+'/review',t,'POST',{id:proof.id,revision:again.revision,status:'incorrect'});
+ assert.equal(reverted.points_delta,-20); assert.equal(reverted.story_points,10);
+ collection=(await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001');
+ assert.equal(collection.artifacts.some(a=>a.key===custom.key),false,'Correcting points revokes insufficient archived unlock');
+ const restored=await req(root+'/review',t,'POST',{id:proof.id,revision:reverted.revision,status:'correct'});
+ assert.equal(restored.points_delta,20);
+ collection=(await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001');
+ assert.equal(collection.artifacts.find(a=>a.key===custom.key).unlocked,true,'Restoring valid points restores prior unlock');
+ const unlocked=(await req(root+'/manage',t)).artifact_unlocks;
+ assert.equal(unlocked.filter(a=>a.key===custom.key&&a.student_name==='Саша').length,1);
+ await req(root+'/artifact',t,'POST',artifactForm({...archived,active:true,threshold:before+31},false));
+ assert.equal((await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001').artifacts.find(a=>a.key===custom.key).unlocked,true);
+ await req(root+'/story',t,'POST',draftForm({scoring_mode:'cumulative',answer_points:10.5,solution_points:20}),400);
+ console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }
 finally { server.kill('SIGTERM'); if (server.exitCode === null) await once(server, 'exit'); await rm(dir, { recursive: true, force: true }); }

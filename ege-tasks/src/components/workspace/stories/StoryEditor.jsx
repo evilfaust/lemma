@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select, Space, Spin } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Space, Spin } from 'antd';
 import { api } from '../../../shared/services/pocketbase';
 import { STORY_REWARDS, moscowInput, prepareStoryMedia, storyError } from '../../../utils/stories';
 import { StoryImage, useStoryAsset } from '../../stories/StoryAssets';
@@ -15,7 +15,8 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
   const [saved, setSaved] = useState(initial || null);
   const [values, setValues] = useState(() => ({ title: initial?.title || '', caption: initial?.caption || '', groups: initial?.groups || [],
     expires: moscowInput(initial?.expires_at), answer_enabled: initial?.answer_enabled ?? true, solution_enabled: initial?.solution_enabled ?? true,
-    expected_answer: initial?.expected_answer || '', reward_key: initial?.reward_key || 'orbit', award_mode: initial?.award_mode || 'either', points: initial?.points || 10, sound_enabled: initial?.sound_enabled ?? true }));
+    expected_answer: initial?.expected_answer || '', reward_key: initial?.reward_key || 'orbit', award_mode: initial?.award_mode || 'either', points: initial?.points || 10, sound_enabled: initial?.sound_enabled ?? true,
+    answer_points: initial?.scoring_mode === 'cumulative' ? initial.answer_points : 10, solution_points: initial?.scoring_mode === 'cumulative' ? initial.solution_points : 20 }));
   const [prepared, setPrepared] = useState(null), [preview, setPreview] = useState('');
   const [preparing, setPreparing] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [dirty, setDirty] = useState(false);
   const sequence = useRef(0);
@@ -40,9 +41,10 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
     setBusy(true); setError('');
     try {
       if (!values.title.trim() || !values.expires) throw new Error('Укажите название и срок');
+      if ([values.answer_points, values.solution_points].some(value => !Number.isInteger(value) || value < 1 || value > 100)) throw new Error('Баллы за ответ и решение — целые числа от 1 до 100');
       if (!saved && !prepared) throw new Error('Добавьте фото или короткое видео');
       const { expires, ...fields } = values;
-      const draft = await api.saveStory({ ...fields, id: saved?.id || '', revision: saved?.revision || 0,
+      const draft = await api.saveStory({ ...fields, scoring_mode: 'cumulative', id: saved?.id || '', revision: saved?.revision || 0,
         expires_at: new Date(expires + ':00+03:00').toISOString(), duration: prepared?.duration ?? saved?.duration ?? 0 }, prepared?.file, prepared?.poster);
       setSaved(draft); setPrepared(null); setDirty(false);
       if (publish) await api.manageStory('publish', draft);
@@ -68,12 +70,14 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
       <Form.Item label="Принимать"><Space direction="vertical"><Checkbox checked={values.answer_enabled} onChange={e => set('answer_enabled', e.target.checked)}>Короткий ответ</Checkbox><Checkbox checked={values.solution_enabled} onChange={e => set('solution_enabled', e.target.checked)}>Фотографии решения с комментарием</Checkbox></Space></Form.Item>
       {values.answer_enabled && <Form.Item label="Верный короткий ответ · необязательно" extra="Если заполнено — автоматическая проверка, две попытки. Иначе ответ проверяет учитель. Запятая и точка равнозначны."><Input value={values.expected_answer} maxLength={100} onChange={e => set('expected_answer', e.target.value)} /></Form.Item>}
       <Form.Item label="Звук"><Checkbox checked={values.sound_enabled} onChange={e => set('sound_enabled', e.target.checked)}>Разрешить исходную аудиодорожку</Checkbox><p className="stories-muted">Просмотр начинается без звука. Ученик включает его сам.</p></Form.Item>
-      <Form.Item label="Награда"><Select value={values.reward_key} onChange={value => set('reward_key', value)} options={Object.entries(STORY_REWARDS).map(([value, reward]) => ({ value, label: reward.title }))} /></Form.Item>
-      <Form.Item label="Условие награды"><Select value={values.award_mode} onChange={value => set('award_mode', value)} options={[{ value: 'either', label: 'Верный ответ или решение' }, { value: 'solution', label: 'Только подтверждённое решение' }]} /></Form.Item>
-      <Form.Item label="Очки"><Select value={values.points} onChange={value => set('points', value)} options={[10, 20, 30].map(value => ({ value, label: String(value) }))} /></Form.Item>
+      {readonly && initial.scoring_mode !== 'cumulative' ? <Alert type="info" message={`Прежние условия: ${STORY_REWARDS[values.reward_key]?.title || 'Награда'} · ${values.points} баллов`} description={values.award_mode === 'solution' ? 'Только за подтверждённое решение' : 'За верный ответ или решение'} /> : <>
+        <Form.Item label="Баллы за верный ответ" htmlFor="story-answer-points"><InputNumber id="story-answer-points" value={values.answer_points} min={1} max={100} precision={0} onChange={value => set('answer_points', value)} /></Form.Item>
+        <Form.Item label="Дополнительно за принятое решение" htmlFor="story-solution-points" extra={`За полное верное решение сразу — ${(values.answer_points || 0) + (values.solution_points || 0)} баллов, даже без отдельного ответа. Повторные отправки баллы не умножают.`}><InputNumber id="story-solution-points" value={values.solution_points} min={1} max={100} precision={0} onChange={value => set('solution_points', value)} /></Form.Item>
+        <p className="stories-muted">Баллы открывают артефакты из вкладки «Награды». Начисление за решение происходит после проверки учителем.</p>
+      </>}
     </Form><aside className="stories-editor-preview"><span className="stories-muted">Предпросмотр медиа</span><div className="stories-preview-media">
       {preview ? (prepared.media_kind === 'video' ? <video src={preview} controls playsInline muted /> : <img src={preview} alt="Новая сторис" />) : saved ? <SavedMedia story={saved} /> : <span>Добавьте фотографию или видео</span>}
-    </div><p>{values.caption}</p><p className="stories-muted">Награда: {STORY_REWARDS[values.reward_key]?.title}</p><p className="stories-muted">Групп получателей: {allowedGroups.length}. Точный состав фиксируется сервером при публикации без дублей.</p>
+    </div><p>{values.caption}</p><p className="stories-muted">{readonly && initial.scoring_mode !== 'cumulative' ? `Награда: ${STORY_REWARDS[values.reward_key]?.title}` : `Ответ: ${values.answer_points} баллов · решение: ещё ${values.solution_points}`}</p><p className="stories-muted">Групп получателей: {allowedGroups.length}. Точный состав фиксируется сервером при публикации без дублей.</p>
       {saved?.poster && <div className="stories-cover-preview"><StoryImage record={saved} field="poster" alt="Обложка" /></div>}
     </aside></div>
   </Drawer>;

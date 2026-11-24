@@ -91,7 +91,8 @@ function storyView(row, isTeacher = false) {
     media_kind: row.getString('media_kind'), media: row.getString('media'), poster: row.getString('poster'), duration: row.getInt('duration'),
     sound_enabled: row.getBool('sound_enabled'), expires_at: row.getString('expires_at'), published_at: row.getString('published_at'),
     answer_enabled: row.getBool('answer_enabled'), solution_enabled: row.getBool('solution_enabled'), answer_attempt_limit: row.getString('expected_answer') ? 2 : 5,
-    reward_key: row.getString('reward_key'), award_mode: row.getString('award_mode'), points: row.getInt('points'), revision: row.getInt('revision') };
+    reward_key: row.getString('reward_key'), award_mode: row.getString('award_mode'), points: row.getInt('points'), revision: row.getInt('revision'),
+    scoring_mode: row.getString('scoring_mode') || 'legacy', answer_points: row.getInt('answer_points'), solution_points: row.getInt('solution_points') };
   if (isTeacher) Object.assign(view, { groups: row.getStringSlice('groups'), expected_answer: row.getString('expected_answer'), recipients_count: json(row, 'recipients', []).length });
   return view;
 }
@@ -108,7 +109,10 @@ function teacherData(app, auth, storyId) {
   teacher(auth);
   const groups = rows(app, 'teaching_groups').filter(g => canGroup(auth, g)).map(g => ({ id: g.id, name: g.getString('name'), year: g.getString('year'), count: roster(app, g).length }));
   if (storyId) owned(app, auth, storyId);
+  const artifacts = require(`${__hooks}/story_artifacts_lib.js`);
   return { settings: settingsView(settings(app, auth.id)), groups, rewards: REWARDS,
+    artifacts: artifacts.catalog(app, auth.id).map(artifacts.view),
+    artifact_unlocks: rows(app, 'story_artifact_unlocks', 'owner = {:o} && revoked = false', { o: auth.id }, '-awarded_at').map(a => ({ id: a.id, key: a.getString('artifact_key'), student_name: record(app, 'students', a.getString('student')).getString('name'), threshold: a.getInt('threshold'), awarded_at: a.getString('awarded_at') })),
     stories: rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => storyView(s, true)),
     submissions: rows(app, 'story_submissions', storyId ? 'story = {:s} && story.owner = {:o}' : 'story.owner = {:o}', { s: storyId || '', o: auth.id }, '-submitted_at').map(s => submissionView(s, true)),
     awards: rows(app, 'story_awards', 'story.owner = {:o} && revoked = false', { o: auth.id }).map(a => ({ ...awardView(a), student: a.getString('student'), student_name: a.getString('student_name') })) };
@@ -142,14 +146,18 @@ function saveStory(e) {
     const expires = Date.parse(body.expires_at);
     if (!Number.isFinite(expires)) throw new BadRequestError('Укажите срок доступности');
     if (!body.answer_enabled && !body.solution_enabled) throw new BadRequestError('Выберите способ отправки');
-    if (!Object.prototype.hasOwnProperty.call(REWARDS, body.reward_key) || !['either', 'solution'].includes(body.award_mode)) throw new BadRequestError('Выберите награду и условие её получения');
-    if (body.award_mode === 'solution' && !body.solution_enabled) throw new BadRequestError('Для этой награды нужен приём решений');
-    if (![10, 20, 30].includes(Number(body.points))) throw new BadRequestError('Выберите 10, 20 или 30 очков');
+    const cumulative = body.scoring_mode === 'cumulative';
+    if (!cumulative && (!Object.prototype.hasOwnProperty.call(REWARDS, body.reward_key) || !['either', 'solution'].includes(body.award_mode))) throw new BadRequestError('Выберите награду и условие её получения');
+    if (!cumulative && body.award_mode === 'solution' && !body.solution_enabled) throw new BadRequestError('Для этой награды нужен приём решений');
+    if (!cumulative && ![10, 20, 30].includes(Number(body.points))) throw new BadRequestError('Выберите 10, 20 или 30 очков');
+    const answerPoints = body.answer_points === undefined ? 10 : Number(body.answer_points), solutionPoints = body.solution_points === undefined ? 20 : Number(body.solution_points);
+    if (cumulative && [answerPoints, solutionPoints].some(n => !Number.isInteger(n) || n < 1 || n > 100)) throw new BadRequestError('Баллы за ответ и решение — целые числа от 1 до 100');
     const wasNew = !row;
     if (!row) row = new Record(app.findCollectionByNameOrId('stories'));
     row.load({ owner: e.auth.id, title: text(body.title, 200, true), caption: text(body.caption || '', 2000), groups: selected,
       state: 'draft', expires_at: new Date(expires).toISOString(), answer_enabled: body.answer_enabled === true, solution_enabled: body.solution_enabled === true,
-      expected_answer: text(body.expected_answer || '', 100), reward_key: body.reward_key, award_mode: body.award_mode, points: Number(body.points),
+      expected_answer: text(body.expected_answer || '', 100), reward_key: cumulative ? 'spark' : body.reward_key, award_mode: cumulative ? 'either' : body.award_mode,
+      points: cumulative ? answerPoints + solutionPoints : Number(body.points), scoring_mode: cumulative ? 'cumulative' : 'legacy', answer_points: answerPoints, solution_points: solutionPoints,
       sound_enabled: body.sound_enabled === true, revision: Number(body.revision) + 1 });
     if (media.length) {
       const name = String(media[0].originalName || media[0].name || '').toLowerCase();
@@ -184,18 +192,26 @@ function myData(app, auth) {
   const stories = memberships.length ? rows(app, 'stories', 'state = "published" && expires_at > {:now}', { now: new Date().toISOString() }, '-published_at')
     .filter(row => allowed(app, auth, row, true, Date.now(), memberships)) : [];
   return { items: stories.map(row => ({ ...storyView(row), teacher_name: record(app, 'teachers', row.getString('owner')).getString('name') || 'Твой учитель',
+    earned_points: rows(app, 'story_awards', 'story = {:s} && student = {:u} && special = false && revoked = false', { s: row.id, u: auth.id }).reduce((sum, a) => sum + a.getInt('points'), 0),
     submissions: rows(app, 'story_submissions', 'story = {:s} && student = {:u}', { s: row.id, u: auth.id }).map(s => submissionView(s)) })), server_time: new Date().toISOString() };
 }
 function normalizeAnswer(value) { return String(value).trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.').replace(/[−–]/g, '-'); }
 function syncAward(app, story, authStudent, teacherId = '') {
   const submissions = rows(app, 'story_submissions', 'story = {:s} && student = {:u}', { s: story.id, u: authStudent.id });
-  const correct = submissions.some(s => s.getString('status') === 'correct' && (story.getString('award_mode') !== 'solution' || s.getString('kind') === 'solution'));
+  const cumulative = story.getString('scoring_mode') === 'cumulative';
+  const solution = submissions.some(s => s.getString('status') === 'correct' && s.getString('kind') === 'solution');
+  const answer = submissions.some(s => s.getString('status') === 'correct' && s.getString('kind') === 'answer');
+  const points = cumulative ? (solution ? story.getInt('answer_points') + story.getInt('solution_points') : answer ? story.getInt('answer_points') : 0) : story.getInt('points');
+  const correct = cumulative ? points > 0 : submissions.some(s => s.getString('status') === 'correct' && (story.getString('award_mode') !== 'solution' || s.getString('kind') === 'solution'));
   let award = rows(app, 'story_awards', 'story = {:s} && student = {:u} && special = false', { s: story.id, u: authStudent.id })[0];
-  if (!award && !correct) return;
+  const before = award && !award.getBool('revoked') ? award.getInt('points') : 0;
+  if (!award && !correct) return { points_delta: 0, story_points: 0, unlocked_artifacts: [] };
   if (!award) award = new Record(app.findCollectionByNameOrId('story_awards'));
   award.load({ story: story.id, student: authStudent.id, student_name: authStudent.getString('name'), story_title: story.getString('title'),
-    key: story.getString('reward_key'), special: false, revoked: !correct, points: story.getInt('points'), awarded_at: award.getString('awarded_at') || new Date().toISOString(), awarded_by: teacherId });
+    key: cumulative ? 'story_points' : story.getString('reward_key'), special: false, revoked: !correct, points, awarded_at: award.getString('awarded_at') || new Date().toISOString(), awarded_by: teacherId });
   app.save(award);
+  const progress = require(`${__hooks}/story_artifacts_lib.js`).syncProgress(app, story.getString('owner'), authStudent.id);
+  return { points_delta: (correct ? points : 0) - before, story_points: correct ? points : 0, unlocked_artifacts: progress.unlocked };
 }
 function submit(e) {
   student(e.auth);
@@ -221,7 +237,7 @@ function submit(e) {
     row.load({ story: story.id, student: e.auth.id, student_name: e.auth.getString('name'), kind, answer, comment: text(commentValue, 2000),
       status, feedback: '', reviewer: '', reviewed_at: automatic ? new Date().toISOString() : '', submitted_at: new Date().toISOString(), attempts: attempts + 1, revision: Number(body.revision) + 1 });
     if (kind === 'solution') row.set('photos', photos);
-    app.save(row); syncAward(app, story, e.auth); result = submissionView(row);
+    app.save(row); const score = syncAward(app, story, e.auth); result = { ...submissionView(row), ...score };
   });
   return result;
 }
@@ -231,8 +247,8 @@ function review(app, auth, body) {
   revision(row, body.revision);
   if (!['correct', 'incorrect', 'clarify'].includes(body.status)) throw new BadRequestError('Укажите результат проверки');
   row.load({ status: body.status, feedback: text(body.feedback || '', 1000), reviewer: auth.id, reviewed_at: new Date().toISOString(), revision: row.getInt('revision') + 1 });
-  app.save(row); syncAward(app, story, record(app, 'students', row.getString('student')), auth.id);
-  audit(app, auth, row, 'Проверка сторис: ' + body.status); return submissionView(row, true);
+  app.save(row); const score = syncAward(app, story, record(app, 'students', row.getString('student')), auth.id);
+  audit(app, auth, row, 'Проверка сторис: ' + body.status); return { ...submissionView(row, true), ...score };
 }
 function specialAward(app, auth, body) {
   const story = owned(app, auth, body.story);
@@ -245,7 +261,7 @@ function specialAward(app, auth, body) {
     key: body.key, special: true, points: 0, note: text(body.note || '', 500, true), awarded_at: new Date().toISOString(), awarded_by: auth.id });
   audit(app, auth, award, 'Особая награда: ' + body.key, 'create'); return awardView(award);
 }
-function myAwards(app, auth) { student(auth); return { rewards: REWARDS, items: rows(app, 'story_awards', 'student = {:s} && revoked = false', { s: auth.id }, '-awarded_at').map(awardView) }; }
+function myAwards(app, auth) { student(auth); return { rewards: REWARDS, items: rows(app, 'story_awards', 'student = {:s} && revoked = false', { s: auth.id }, '-awarded_at').map(awardView), collections: require(`${__hooks}/story_artifacts_lib.js`).collections(app, auth) }; }
 function board(app, auth, id, month) {
   const source = studentStory(app, auth, id, false);
   const seasonOf = row => new Date(Date.parse(row.getString('published_at')) + 3 * 3600000).toISOString().slice(0, 7);
@@ -262,7 +278,7 @@ function board(app, auth, id, month) {
     }
     for (const a of rows(app, 'story_awards', 'story = {:s} && revoked = false', { s: story.id })) {
       const item = result.get(a.getString('student')); if (!item) continue;
-      item.points += a.getInt('points'); item.awards.push({ key: a.getString('key'), title: a.getString('story_title'), special: a.getBool('special') });
+      item.points += a.getInt('points'); if (a.getString('key') !== 'story_points') item.awards.push({ key: a.getString('key'), title: a.getString('story_title'), special: a.getBool('special') });
     }
   }
   const items = [...result.values()].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'ru'));
@@ -290,4 +306,5 @@ function serveFile(e, submissionFile = false) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, specialAward, myAwards, board, serveFile, normalizeAnswer };
+module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, specialAward, myAwards, board, serveFile, normalizeAnswer,
+  rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups };
