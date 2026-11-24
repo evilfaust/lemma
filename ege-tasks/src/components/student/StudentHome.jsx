@@ -214,15 +214,16 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             className="student-theme-toggle"
             onClick={onToggleTheme}
             title={isDark ? 'Светлая тема' : 'Тёмная тема'}
+            aria-label={isDark ? 'Светлая тема' : 'Тёмная тема'}
           >
-            {isDark ? <SunOutlined /> : <MoonOutlined />}
+            {isDark ? <SunOutlined aria-hidden="true" /> : <MoonOutlined aria-hidden="true" />}
           </button>
+          <StudentStoryLauncher studentId={student.id} />
           <Dropdown menu={menu} trigger={['click']} placement="bottomRight">
             <button type="button" className="sh-avatar" title="Профиль" aria-label="Профиль">
               {(name || '?').trim().charAt(0).toUpperCase()}
             </button>
           </Dropdown>
-          <StudentStoryLauncher studentId={student.id} />
         </div>
       </header>
 
