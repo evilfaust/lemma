@@ -149,6 +149,12 @@ describe('изображения и сообщение о начислении',
     expect(first.readUInt32BE(16)/first.readUInt32BE(20)).toBe(3/2);
     expect(second.readUInt32BE(16)).toBe(second.readUInt32BE(20));
   });
+  it('публикует иллюстрации штатным ученическим скриптом до HTML и версии',()=>{
+    const script=readFileSync('../raspberry/deploy-student-to-vps.sh','utf8');
+    const art=script.indexOf('"$DIST/artifacts/"'), page=script.indexOf('"$DIST/student.html"');
+    expect(art).toBeGreaterThan(0); expect(script).toContain('"$VPS_HOST:$VPS_FRONTEND_DIR/artifacts/"');
+    expect(page).toBeGreaterThan(art);
+  });
   it('показывает серверные баллы и открытый артефакт после верного ответа',async()=>{
     api.submitStory.mockResolvedValue({status:'correct',revision:1,attempts:1,points_delta:10,story_points:10,unlocked_artifacts:[artifact]});
     const story={id:'story',state:'published',expires_at:'2099-01-01T00:00:00Z',media:'task.png',media_kind:'image',answer_enabled:true,solution_enabled:true,answer_points:10,solution_points:20,scoring_mode:'cumulative',submissions:[]};
