@@ -13,9 +13,6 @@ routerAdd('POST', '/api/lemma/stories/manage', e => {
 routerAdd('POST', '/api/lemma/stories/review', e => {
   let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).review(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
 }, $apis.requireAuth('teachers'));
-routerAdd('POST', '/api/lemma/stories/award', e => {
-  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).specialAward(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
-}, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/lemma/stories/artifact', e => e.json(200, require(`${__hooks}/story_artifacts_lib.js`).save(e)), $apis.requireAuth('teachers'));
 routerAdd('GET', '/api/lemma/stories/artifact-file/{id}/{filename}', e => require(`${__hooks}/story_artifacts_lib.js`).serve(e), $apis.requireAuth('teachers', 'students'));
 routerAdd('GET', '/api/lemma/stories/my', e => {

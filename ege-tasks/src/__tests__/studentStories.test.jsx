@@ -54,7 +54,7 @@ describe('ответ и решение в ученическом просмот�
     fireEvent.change(screen.getByLabelText('Ответ'), { target: { value: '6,25' } });
     fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));
     await waitFor(() => expect(api.submitStory).toHaveBeenCalledWith({ story: story.id, kind: 'answer', answer: '6,25', comment: '', photos: [], revision: 0 }));
-    expect(await screen.findByText(/Твоя награда/)).toBeInTheDocument(); expect(onRefresh).toHaveBeenCalled();
+    expect(await screen.findByText(/Верно!.*баллов/)).toBeInTheDocument(); expect(onRefresh).toHaveBeenCalled();
   });
   it('сохраняет введённый ответ при ошибке отправки', async () => {
     api.submitStory.mockRejectedValue(new Error('Нет связи')); setup();
@@ -100,10 +100,12 @@ describe('постоянная отдельная коллекция', () => {
     await waitFor(() => expect(api.getMyStoryAwards).toHaveBeenCalled());
     expect(container.textContent).not.toContain('Награды за сторис');
   });
-  it('показывает награду даже без активных сторис и разрешает рассмотреть её', async () => {
+  it('не возвращает старые значки, даже если их прислал прежний API', async () => {
     api.getMyStoryAwards.mockResolvedValue({ items: [{ id: 'award', key: 'eureka', special: true, story_title: 'Найди x', note: 'Красивое доказательство', points: 0, story: story.id }] });
     render(<App><StoryAwardCollection /></App>);
-    fireEvent.click(await screen.findByRole('button', { name: /Эврика.*Найди x/ }));
-    expect(await screen.findByText('Красивое доказательство')).toBeInTheDocument(); expect(api.getMyStories).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.getMyStoryAwards).toHaveBeenCalled());
+    expect(screen.queryByText('Эврика')).not.toBeInTheDocument();
+    expect(screen.queryByText('Награды за сторис')).not.toBeInTheDocument();
+    expect(api.getMyStories).not.toHaveBeenCalled();
   });
 });

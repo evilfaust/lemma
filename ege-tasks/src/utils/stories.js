@@ -1,11 +1,3 @@
-export const STORY_REWARDS = {
-  orbit: { title: 'Орбита', description: 'За верное решение геометрической задачи', icon: 'orbit' },
-  spark: { title: 'Искра', description: 'За верный ответ на вызов учителя', icon: 'spark' },
-  eureka: { title: 'Эврика', description: 'За красивую и неожиданную идею', icon: 'eureka' },
-  detective: { title: 'Детектив', description: 'За найденную ошибку или закономерность', icon: 'detective' },
-  architect: { title: 'Архитектор', description: 'За ясное и полное доказательство', icon: 'architect' },
-  master: { title: 'Печать мастера', description: 'Особая отметка учителя', icon: 'master' },
-};
 export const STORY_STATUS = { pending: 'На проверке', correct: 'Верно', incorrect: 'Неверно', clarify: 'Нужно уточнение' };
 export function storyDate(value) {
   const raw = String(value || '').replace(' ', 'T');

@@ -1,0 +1,6 @@
+.story-board { display:grid; gap:12px; }
+.story-board-row { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--story-border,#484c5c); }
+.story-board-row.is-me { font-weight:650; }
+.story-board-rank { width:25px; flex-shrink:0; }
+.story-board-person { flex:1; min-width:0; }
+.story-board-points { font-variant-numeric:tabular-nums; }

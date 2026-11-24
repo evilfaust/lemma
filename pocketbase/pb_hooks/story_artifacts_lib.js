@@ -32,17 +32,23 @@ function syncProgress(app, owner, student) {
   }
   return { total, unlocked };
 }
-function ownerHistory(app, student, owner) {
-  const { rows, allowed } = core();
-  if (rows(app, 'story_awards', 'student = {:s} && story.owner = {:o}', { s: student.id, o: owner }).length
-    || rows(app, 'story_artifact_unlocks', 'student = {:s} && owner = {:o}', { s: student.id, o: owner }).length) return true;
-  return rows(app, 'stories', 'owner = {:o} && state != "draft"', { o: owner }).some(story => allowed(app, student, story, false));
+function collectionAccess(app, student, owner, memberships) {
+  const { settings, memberGroups, record, teacher, canGroup } = core();
+  const access = settings(app, owner), groups = memberships || memberGroups(app, student);
+  if (!access?.getBool('enabled') || !groups.length) return false;
+  let auth;
+  try { auth = record(app, 'teachers', owner); teacher(auth); } catch { return false; }
+  return access.getStringSlice('groups').some(id => {
+    if (!groups.includes(id)) return false;
+    try { return canGroup(auth, record(app, 'teaching_groups', id)); } catch { return false; }
+  });
 }
 function collections(app, student) {
-  const { rows, record, allowed, memberGroups } = core(), owners = new Set(), memberships = memberGroups(app, student);
-  for (const a of rows(app, 'story_awards', 'student = {:s}', { s: student.id })) owners.add(record(app, 'stories', a.getString('story')).getString('owner'));
-  for (const a of rows(app, 'story_artifact_unlocks', 'student = {:s}', { s: student.id })) owners.add(a.getString('owner'));
-  for (const story of rows(app, 'stories', 'state != "draft"')) if (allowed(app, student, story, false, Date.now(), memberships)) owners.add(story.getString('owner'));
+  const { rows, record, memberGroups } = core(), owners = new Set(), memberships = memberGroups(app, student);
+  for (const access of rows(app, 'story_settings', 'enabled = true')) {
+    const owner = access.getString('owner');
+    if (collectionAccess(app, student, owner, memberships)) owners.add(owner);
+  }
   return [...owners].sort().map(owner => {
     const points = totalPoints(app, owner, student.id), teacher = record(app, 'teachers', owner);
     const unlocks = new Map(rows(app, 'story_artifact_unlocks', 'owner = {:o} && student = {:s} && revoked = false', { o: owner, s: student.id }).map(a => [a.getString('artifact_key'), a]));
@@ -85,7 +91,7 @@ function save(e) {
 function serve(e) {
   const { record, teacher, student } = core(), row = record(e.app, 'story_artifacts', e.request.pathValue('id'));
   if (e.auth?.collection().name === 'teachers') { teacher(e.auth); if (row.getString('owner') && row.getString('owner') !== e.auth.id) throw new NotFoundError(); }
-  else { student(e.auth); if (!row.getString('owner') || !ownerHistory(e.app, e.auth, row.getString('owner'))) throw new NotFoundError(); }
+  else { student(e.auth); if (!row.getString('owner') || !collectionAccess(e.app, e.auth, row.getString('owner'))) throw new NotFoundError(); }
   const filename = e.request.pathValue('filename');
   if (!filename || /[\\/]/.test(filename) || row.getString('image') !== filename) throw new NotFoundError();
   const fs = e.app.newFilesystem();

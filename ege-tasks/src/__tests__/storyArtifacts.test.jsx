@@ -4,7 +4,7 @@ import { App } from 'antd';
 import { readFileSync } from 'node:fs';
 import { ARTIFACT_ART, artifactProgress } from '../utils/storyArtifacts';
 
-const api = vi.hoisted(() => ({ getMyStoryAwards:vi.fn(), getAuthStudent:vi.fn(), getStoryArtifactImage:vi.fn(), saveStoryArtifact:vi.fn(), saveStory:vi.fn(), getMyStories:vi.fn(), submitStory:vi.fn(), getStoryMedia:vi.fn() }));
+const api = vi.hoisted(() => ({ getMyStoryAwards:vi.fn(), getAuthStudent:vi.fn(), getStoryArtifactImage:vi.fn(), saveStoryArtifact:vi.fn(), saveStory:vi.fn(), manageStory:vi.fn(), getMyStories:vi.fn(), submitStory:vi.fn(), getStoryMedia:vi.fn() }));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
 vi.mock('../student/pwa/useAppUpdate', () => ({ useBlockAppReload:vi.fn() }));
 import StoryAwardCollection from '../components/stories/StoryAwardCollection';
@@ -30,39 +30,59 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('накопительная коллекция ученика', () => {
   it('показывает будущие предметы и недостающие баллы до первой награды', async () => {
     render(<App><StoryAwardCollection /></App>);
-    expect(await screen.findByText('Реликвии Леммы')).toBeInTheDocument();
+    expect(await screen.findByText('Артефакты')).toBeInTheDocument();
     expect(screen.getByText('20 баллов')).toBeInTheDocument();
     expect(screen.getByText(/Получено 0 из 2/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:/Впереди.*Семя рассвета/}));
     expect(await screen.findByText('Внутри спит открытие')).toBeInTheDocument();
     expect(screen.getByText(/Откроется на 30 баллах/)).toBeInTheDocument();
   });
-  it('сохраняет яркую иллюстрацию будущего предмета, различает статус текстом', async () => {
+  it('показывает неполученные предметы серыми, сохраняя текстовый статус и серый крупный просмотр', async () => {
     const {container}=render(<App><StoryAwardCollection /></App>);
-    await screen.findByText('Реликвии Леммы');
+    await screen.findByText('Артефакты');
     expect(container.querySelector('.artifact-image--atlas').style.backgroundPosition).toBe('0% 0%');
+    expect(container.querySelectorAll('.artifact-card--locked')).toHaveLength(2);
+    const css=readFileSync('src/components/stories/artifacts.css','utf8');
+    expect(css).toMatch(/\.artifact-card--locked \.artifact-image, \.artifact-detail--locked \.artifact-image\s*\{\s*filter:grayscale\(1\)/);
+    fireEvent.click(screen.getByRole('button',{name:/Впереди.*Семя рассвета/}));
+    expect(document.querySelector('.artifact-detail--locked')).toBeInTheDocument();
     expect(api.getMyStories).not.toHaveBeenCalled();
   });
   it('обновляет полученный артефакт при возвращении в приложение и не показывает баллы как старый значок', async () => {
-    render(<App><StoryAwardCollection /></App>); await screen.findByText('Реликвии Леммы');
+    render(<App><StoryAwardCollection /></App>); await screen.findByText('Артефакты');
     api.getMyStoryAwards.mockResolvedValue({items:[{id:'points',key:'story_points',points:30}],collections:[{...collection(),points:30,artifacts:[{...artifact,unlocked:true,awarded_at:'2026-11-24T09:00:00Z'},second]}]});
     await act(async()=>window.dispatchEvent(new Event('focus')));
     expect(await screen.findByText(/Получено 1 из 2/)).toBeInTheDocument();
     expect(screen.queryByText('Награды за сторис')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.artifact-card--unlocked')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button',{name:/Получено.*Семя рассвета/}));
     expect(await screen.findByText('Получено 24.11.2026')).toBeInTheDocument();
+    expect(document.querySelector('.artifact-detail--locked')).not.toBeInTheDocument();
   });
-  it('разделяет накопления разных учителей и сохраняет прежние награды', async () => {
+  it('разделяет накопления разных учителей и полностью скрывает прежние значки', async () => {
     api.getMyStoryAwards.mockResolvedValue({items:[{id:'old',key:'eureka',story_title:'Старая задача',special:true}],collections:[collection(),{...collection(),owner:'teacher2',teacher_name:'Анна',points:40}]});
     render(<App><StoryAwardCollection /></App>);
     expect(await screen.findByText(/Мария · Получено/)).toBeInTheDocument();
-    expect(screen.getByText(/Анна · Получено/)).toBeInTheDocument(); expect(screen.getByText('Эврика')).toBeInTheDocument();
+    expect(screen.getByText(/Анна · Получено/)).toBeInTheDocument(); expect(screen.queryByText('Эврика')).not.toBeInTheDocument(); expect(screen.queryByText('Награды за сторис')).not.toBeInTheDocument();
+  });
+  it('убирает коллекцию и открытый просмотр после отзыва доступа, восстанавливает после включения', async () => {
+    render(<App><StoryAwardCollection /></App>); await screen.findByText('Артефакты');
+    fireEvent.click(screen.getByRole('button',{name:/Впереди.*Семя рассвета/}));
+    expect(await screen.findByText('Внутри спит открытие')).toBeInTheDocument();
+    api.getMyStoryAwards.mockResolvedValue({items:[{id:'old',key:'orbit'}],collections:[]});
+    await act(async()=>window.dispatchEvent(new Event('focus')));
+    await waitFor(()=>expect(screen.queryByText('Артефакты')).not.toBeInTheDocument());
+    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText('Орбита')).not.toBeInTheDocument();
+    api.getMyStoryAwards.mockResolvedValue({collections:[collection()]});
+    await act(async()=>window.dispatchEvent(new Event('focus')));
+    expect(await screen.findByText('Артефакты')).toBeInTheDocument();
   });
   it('показывает ошибку с повтором, затем восстанавливает коллекцию', async () => {
     api.getMyStoryAwards.mockRejectedValueOnce(new Error('Нет связи'));
     render(<App><StoryAwardCollection /></App>);
     fireEvent.click(await screen.findByRole('button',{name:'Повторить'}));
-    expect(await screen.findByText('Реликвии Леммы')).toBeInTheDocument();
+    expect(await screen.findByText('Артефакты')).toBeInTheDocument();
   });
   it('считает промежуток до следующего порога и завершённую коллекцию',()=>{
     expect(artifactProgress({...collection(),points:45,artifacts:[{...artifact,unlocked:true},second]})).toMatchObject({remaining:15,percent:50});
@@ -131,6 +151,44 @@ describe('баллы в редакторе сторис',()=>{
     setup(); fireEvent.change(screen.getByLabelText('Баллы за верный ответ'),{target:{value:''}});
     fireEvent.click(screen.getByRole('button',{name:'Сохранить черновик'}));
     expect(await screen.findByText('Баллы за ответ и решение — целые числа от 1 до 100')).toBeInTheDocument(); expect(api.saveStory).not.toHaveBeenCalled();
+  });
+});
+describe('редактирование опубликованной сторис', () => {
+  const publication = {id:'published',revision:7,state:'published',title:'Исходное название',caption:'Исходная подпись',media:'task.png',media_kind:'image',expires_at:'2099-01-01T00:00:45Z',groups:['group1'],recipients_count:2,expected_answer:'24',answer_enabled:true,solution_enabled:true,scoring_mode:'cumulative',answer_points:15,solution_points:25,sound_enabled:false};
+  const setup = (initial=publication) => { const onSaved=vi.fn(); render(<App><StoryEditor initial={initial} groups={[{id:'group1',name:'Класс',count:3}]} settings={{enabled:false,groups:[]}} onClose={vi.fn()} onSaved={onSaved} /></App>); return onSaved; };
+  it('сохраняет правку публикации с ревизией без повторной публикации и потери точности срока', async () => {
+    api.saveStory.mockResolvedValue({...publication,revision:8}); const onSaved=setup();
+    fireEvent.change(screen.getByDisplayValue('Исходное название'),{target:{value:'Новое название'}});
+    fireEvent.change(screen.getByDisplayValue('Исходная подпись'),{target:{value:'Новая подпись'}});
+    fireEvent.click(screen.getByRole('checkbox',{name:'Разрешить исходную аудиодорожку'}));
+    expect(screen.getByRole('checkbox',{name:'Короткий ответ'})).toBeDisabled();
+    expect(screen.getByLabelText('Баллы за верный ответ')).toBeDisabled();
+    expect(screen.getByDisplayValue('24')).toBeDisabled();
+    expect(screen.queryByRole('button',{name:'Сохранить и опубликовать'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Сохранить изменения'}));
+    await waitFor(()=>expect(api.saveStory).toHaveBeenCalledWith({id:'published',revision:7,title:'Новое название',caption:'Новая подпись',sound_enabled:true,expires_at:publication.expires_at,duration:0},undefined,undefined));
+    expect(api.manageStory).not.toHaveBeenCalled(); expect(onSaved).toHaveBeenCalled();
+  });
+  it('даёт изменить срок завершённой сторис, не переоткрывая её', async () => {
+    api.saveStory.mockResolvedValue({...publication,state:'closed',revision:8}); setup({...publication,state:'closed'});
+    fireEvent.change(screen.getByDisplayValue('2099-01-01T03:00'),{target:{value:'2099-01-02T18:30'}});
+    fireEvent.click(screen.getByRole('button',{name:'Сохранить изменения'}));
+    await waitFor(()=>expect(api.saveStory).toHaveBeenCalledWith(expect.objectContaining({expires_at:'2099-01-02T15:30:00.000Z'}),undefined,undefined));
+    expect(api.manageStory).not.toHaveBeenCalled();
+  });
+  it('сохраняет введённую правку при конфликте ревизии', async () => {
+    api.saveStory.mockRejectedValue(new Error('Данные изменились')); setup();
+    fireEvent.change(screen.getByDisplayValue('Исходное название'),{target:{value:'Моя правка'}});
+    fireEvent.click(screen.getByRole('button',{name:'Сохранить изменения'}));
+    expect(await screen.findByText('Данные изменились')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Моя правка')).toBeEnabled();
+  });
+  it('редактирует старую публикацию без перевода её начислений в новый режим', async () => {
+    api.saveStory.mockResolvedValue({...publication,scoring_mode:'legacy'}); setup({...publication,scoring_mode:'legacy',points:10});
+    expect(screen.getByText('Прежние условия: 10 баллов')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Сохранить изменения'}));
+    await waitFor(()=>expect(api.saveStory).toHaveBeenCalled());
+    expect(api.saveStory.mock.calls[0][0]).not.toHaveProperty('scoring_mode');
   });
 });
 describe('изображения и сообщение о начислении',()=>{

@@ -27,7 +27,6 @@ export const storiesApi = {
     return pb.send(`${root}/submit`, { method: 'POST', body });
   },
   reviewStorySubmission(submission, status, feedback = '') { return pb.send(`${root}/review`, { method: 'POST', body: { id: submission.id, revision: submission.revision, status, feedback } }); },
-  giveStoryAward(data) { return pb.send(`${root}/award`, { method: 'POST', body: data }); },
   saveStoryArtifact(data, image) {
     const body = new FormData(); body.append('metadata', JSON.stringify(data));
     if (image) body.append('image', image);

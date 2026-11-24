@@ -13,6 +13,7 @@
 .artifact-progress small { display:block; margin-top:6px; color:var(--artifact-muted); }
 .artifact-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(155px,1fr)); gap:16px; }
 .artifact-card { display:flex; flex-direction:column; min-width:0; text-align:left; gap:8px; color:inherit; background:var(--artifact-surface); border:1px solid var(--artifact-border); border-radius:14px; padding:10px; cursor:pointer; font:inherit; transition:border-color .15s ease; }
+.artifact-card--locked .artifact-image, .artifact-detail--locked .artifact-image { filter:grayscale(1); }
 .artifact-card:hover { border-color:var(--artifact-accent); }
 .artifact-card:focus-visible { outline:3px solid var(--artifact-accent); outline-offset:3px; }
 .artifact-card b { font-size:14px; line-height:1.4; overflow-wrap:anywhere; }

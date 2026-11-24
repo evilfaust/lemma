@@ -35,7 +35,7 @@ migrate(app => {
  seed('teaching_groups','group0000000004',{name:'Следующий год',owner:'teacher00000001',prev_group:'group0000000001'});
  col('students',[text('name'),text('status'),bool('external'),rel('teaching_group','teaching_groups')],'auth');
  seed('students','student00000001',{name:'Саша',status:'active',teaching_group:'group0000000001'},true);
- seed('students','student00000002',{name:'Чужой ученик',status:'active',teaching_group:'group0000000002'},true);
+ seed('students','student00000002',{name:'Чужой ученик',status:'active',teaching_group:'group0000000003'},true);
  seed('students','student00000003',{name:'Аня',status:'active',teaching_group:'group0000000002'},true);
  seed('students','student00000004',{name:'Переведённый',status:'active',teaching_group:'group0000000004'},true);
  col('group_memberships',[rel('student','students'),rel('group','teaching_groups'),text('status')]);
@@ -78,6 +78,8 @@ try {
  assert.equal(initial.artifacts.length, 15);
  assert.deepEqual(initial.artifacts.map(a=>a.key).sort(),Object.keys(ARTIFACT_ART).sort(),'Every seeded artifact has its agreed illustration');
  assert.deepEqual(initial.artifacts.map(a => a.threshold), [30,60,100,150,210,280,360,450,550,660,800,950,1120,1310,1500]);
+ assert.deepEqual((await req(root + '/awards', outsider)).collections, [], 'History alone cannot expose a disabled collection');
+ const legacySettings = await req(root + '/settings', other, 'POST', { enabled: true, groups: ['group0000000003'], revision: 0 });
  const legacyCollection = (await req(root + '/awards', outsider)).collections[0];
  assert.equal(legacyCollection.points, 40); assert.equal(legacyCollection.artifacts.filter(a => a.unlocked).length, 1, 'Migration opens artifacts using unchanged historical points');
  assert.equal(initial.groups.find(g => g.id === 'group0000000001').count, 2);
@@ -85,6 +87,7 @@ try {
  const forgedImage = new FormData(); forgedImage.append('metadata', JSON.stringify(metadata()));
  forgedImage.append('media', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/png' }), 'fake.png');
  await req(root + '/story', t, 'POST', forgedImage, 400);
+ const ledger = async () => (await req(root + '/manage', t)).awards.filter(a => a.student === 'student00000001');
  const draft = await req(root + '/story', t, 'POST', draftForm());
  const manage = (action, story, token=t, status=200) => req(root + '/manage', token, 'POST', { action, id: story.id, revision: story.revision }, status);
  await manage('publish', draft, t, 400);
@@ -92,6 +95,8 @@ try {
  await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000003'], revision: 0 }, 403);
  const enabled = await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000001'], revision: 0 });
  await req(root + '/settings', t, 'POST', { enabled: true, groups: [], revision: 0 }, 400);
+ assert.equal((await req(root + '/awards', s)).collections.length, 1, 'Enabled class sees the collection before any publication');
+ assert.deepEqual((await req(root + '/awards', transferred)).collections, [], 'Next-year class has no automatic access');
  const story = await manage('publish', draft);
  assert.equal(story.recipients_count, 2);
  assert.equal((await req(root + '/my', s)).items[0].id, story.id);
@@ -109,18 +114,19 @@ try {
  await req(root + '/submit', s, 'POST', answer(story, 0, '6.25'), 400);
  const correct = await req(root + '/submit', s, 'POST', answer(story, 1, '6.25')); assert.equal(correct.status, 'correct');
  await req(root + '/submit', s, 'POST', answer(story, 2, '6.25'), 400);
- assert.equal((await req(root + '/awards', s)).items.length, 1);
+ assert.equal((await ledger()).length, 1);
  const submitted = await req(root + '/submit', s, 'POST', solution(story)); assert.equal(submitted.status, 'pending');
  const file = `${root}/solution/${submitted.id}/${submitted.photos[0]}`;
  await req(file, s); await req(file, t); await req(file, outsider, 'GET', undefined, 404);
  await req(root + '/review', viewer, 'POST', { id: submitted.id, revision: 1, status: 'correct' }, 403);
  await req(root + '/review', other, 'POST', { id: submitted.id, revision: 1, status: 'correct' }, 404);
  const reviewed = await req(root + '/review', t, 'POST', { id: submitted.id, revision: 1, status: 'correct', feedback: 'Хорошее решение' });
- assert.equal((await req(root + '/awards', s)).items.length, 1, 'Duplicate base award');
+ assert.equal((await ledger()).length, 1, 'Duplicate base award');
  await req(root + '/review', t, 'POST', { id: submitted.id, revision: 1, status: 'incorrect' }, 400);
  const special = { story: story.id, student: 'student00000001', key: 'eureka', note: 'Красивый способ' };
- await req(root + '/award', t, 'POST', special); await req(root + '/award', t, 'POST', special);
- assert.equal((await req(root + '/awards', s)).items.length, 2);
+ await req(root + '/award', t, 'POST', special, 404);
+ assert.equal((await ledger()).length, 1);
+ assert.deepEqual((await req(root + '/awards', s)).items, [], 'Old badges are not returned');
  const peer = await req(root + '/submit', extraMember, 'POST', answer(story, 0, '6.25'));
  assert.equal(peer.status, 'correct');
  const board = await req(root + '/board/' + story.id, s);
@@ -132,13 +138,14 @@ try {
  await req(media, s, 'GET', undefined, 404); await req(file, s, 'GET', undefined, 404);
  await req(root + '/board/' + story.id, s, 'GET', undefined, 404);
  await req(root + '/submit', extraMember, 'POST', solution(story), 404);
- assert.equal((await req(root + '/awards', s)).items.length, 2, 'Disabling must preserve awards');
+ assert.equal((await ledger()).length, 1, 'Disabling must preserve points');
+ assert.deepEqual((await req(root + '/awards', s)).collections, [], 'Disabling hides the complete collection even with history');
  await req('/test/student/student00000001', t, 'DELETE', undefined, 400);
  assert.equal((await req(root + '/manage', t)).submissions.length, 3, 'Disabling must preserve submissions');
  await req(root + '/review', t, 'POST', { id: submitted.id, revision: reviewed.revision, status: 'incorrect' });
- assert.equal((await req(root + '/awards', s)).items.length, 2, 'Correct answer still grants base award');
+ assert.equal((await ledger()).length, 1, 'Correct answer still grants points');
  await req(root + '/review', t, 'POST', { id: correct.id, revision: correct.revision, status: 'incorrect' });
- assert.equal((await req(root + '/awards', s)).items.length, 1, 'Changed review revokes base award');
+ assert.equal((await ledger()).length, 0, 'Changed review revokes points');
  await req(root + '/settings', t, 'POST', { enabled: true, groups: ['group0000000001'], revision: disabled.revision });
  const expiredDraft = await req(root + '/story', t, 'POST', draftForm({ expires_at: new Date(Date.now() + 1500).toISOString(), expected_answer: '', award_mode: 'solution' }));
  const expiring = await manage('publish', expiredDraft);
@@ -147,8 +154,8 @@ try {
  await req(root + '/submit', extraMember, 'POST', solution(expiring), 404);
  await req(`${root}/file/${expiring.id}/media/${expiring.media}`, s, 'GET', undefined, 404);
  await req(root + '/review', t, 'POST', { id: lateReview.id, revision: lateReview.revision, status: 'correct' });
- assert((await req(root + '/awards', s)).items.some(a => a.story === expiring.id), 'Review after expiry');
- await manage('close', story);
+ assert((await ledger()).some(a => a.story === expiring.id), 'Review after expiry');
+ const originalClosed = await manage('close', story);
  await req(media, s, 'GET', undefined, 404);
  assert.equal((await req(root + '/my', s)).items.length, 0);
  const deniedVideo = new FormData();
@@ -177,7 +184,7 @@ try {
    await response.arrayBuffer(); checks++; return response.status;
  }));
  assert.deepEqual(simultaneous.sort(), [200, 400], 'Parallel sends must not overwrite an accepted answer');
- assert.equal((await req(root + '/awards', s)).items.filter(a => a.story === concurrentStory.id).length, 1);
+ assert.equal((await ledger()).filter(a => a.story === concurrentStory.id).length, 1);
  // Новая накопительная модель. Баллы вычисляет только сервер, не отправитель.
  const before = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001').points;
  const cumulativeDraft = await req(root + '/story', t, 'POST', draftForm({ scoring_mode:'cumulative', answer_points:10, solution_points:20, expected_answer:'24', points:99999 }));
@@ -193,7 +200,7 @@ try {
  assert.equal(again.points_delta, 0);
  let collection = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001');
  assert.equal(collection.points, before + 30); assert.equal(collection.artifacts[0].unlocked, true);
- assert.equal((await req(root + '/awards', s)).items.filter(a => a.story === cumulative.id).length, 1);
+ assert.equal((await ledger()).filter(a => a.story === cumulative.id).length, 1);
  const onlyProof = await req(root + '/submit', extraMember, 'POST', solution(cumulative));
  const full = await req(root + '/review', t, 'POST', { id:onlyProof.id, revision:onlyProof.revision, status:'correct' });
  assert.equal(full.points_delta, 30, 'A solution alone earns the full amount');
@@ -244,6 +251,43 @@ try {
  await req(root+'/artifact',t,'POST',artifactForm({...archived,active:true,threshold:before+31},false));
  assert.equal((await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001').artifacts.find(a=>a.key===custom.key).unlocked,true);
  await req(root+'/story',t,'POST',draftForm({scoring_mode:'cumulative',answer_points:10.5,solution_points:20}),400);
+ // Правка опубликованного материала с уже принятыми ответами не меняет результат.
+ const editForm = (story, extra={}, media=false) => { const f=new FormData(); f.append('metadata',JSON.stringify({id:story.id,revision:story.revision,title:story.title,caption:story.caption,expires_at:story.expires_at,sound_enabled:story.sound_enabled,...extra})); if(media) f.append('media',png,'edited.png'); return f; };
+ const beforeEdit = await req(root+'/manage',t);
+ const edited = await req(root+'/story',t,'POST',editForm(cumulative,{title:'Уточнённое название',caption:'Уточнённая подпись',expires_at:new Date(Date.now()+172800000).toISOString(),sound_enabled:true,
+   groups:['group0000000003'],recipients:['student00000002'],state:'draft',published_at:'',answer_enabled:false,solution_enabled:false,expected_answer:'999',scoring_mode:'legacy',points:999,answer_points:99,solution_points:99},true));
+ assert.equal(edited.state,'published'); assert.equal(edited.published_at,cumulative.published_at);
+ assert.equal(edited.title,'Уточнённое название'); assert.equal(edited.caption,'Уточнённая подпись'); assert.equal(edited.sound_enabled,true); assert.notEqual(edited.media,cumulative.media);
+ assert.deepEqual(edited.groups,cumulative.groups); assert.equal(edited.recipients_count,cumulative.recipients_count);
+ for(const field of ['answer_enabled','solution_enabled','expected_answer','scoring_mode','points','answer_points','solution_points']) assert.equal(edited[field],cumulative[field], 'Publication freezes '+field);
+ const afterEdit=await req(root+'/manage',t);
+ assert.deepEqual(afterEdit.submissions,beforeEdit.submissions); assert.deepEqual(afterEdit.awards,beforeEdit.awards); assert.deepEqual(afterEdit.artifact_unlocks,beforeEdit.artifact_unlocks);
+ const editedStudent=(await req(root+'/my',s)).items.find(item=>item.id===edited.id); assert.equal(editedStudent.caption,'Уточнённая подпись'); assert.equal(editedStudent.media,edited.media);
+ await req(`${root}/file/${edited.id}/media/${edited.media}`,s);
+ await req(`${root}/file/${edited.id}/media/${cumulative.media}`,s,'GET',undefined,404);
+ await req(root+'/story',t,'POST',editForm(cumulative,{title:'Старое окно'}),400);
+ await req(root+'/story',other,'POST',editForm(edited),404); await req(root+'/story',viewer,'POST',editForm(edited),403);
+ const closed=await manage('close',edited);
+ const closedEdited=await req(root+'/story',t,'POST',editForm(closed,{title:'Правка закрытой'}));
+ assert.equal(closedEdited.state,'closed'); assert.equal((await req(root+'/my',s)).items.some(item=>item.id===closed.id),false);
+ const legacyEdited=await req(root+'/story',t,'POST',editForm(originalClosed,{title:'Правка старой публикации'}));
+ assert.equal(legacyEdited.scoring_mode,'legacy'); assert.equal(legacyEdited.points,story.points); assert.equal(legacyEdited.state,'closed');
+ // Доступ отзывается и к накоплениям, и к персональному файлу; данные сохраняются.
+ let access=(await req(root+'/manage',t)).settings;
+ access=await req(root+'/settings',t,'POST',{...access,groups:[]});
+ assert.deepEqual((await req(root+'/awards',s)).collections, []);
+ await req(customFile,s,'GET',undefined,404);
+ await req(root+'/settings',t,'POST',{...access,groups:['group0000000001']});
+ assert.equal((await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001').points,collection.points);
+ await req(customFile,s);
+ assert.equal((await req(root+'/awards',outsider)).collections[0].owner,'teacher00000002','Owners remain isolated');
+ const historical=(await req(root+'/manage',other)).stories[0];
+ const historicalEdited=await req(root+'/story',other,'POST',editForm(historical,{title:'Правка архивной истории',expires_at:new Date(Date.now()+86400000).toISOString()},true));
+ assert.equal(historicalEdited.points,40); assert.equal(historicalEdited.state,'closed'); assert.equal(historicalEdited.scoring_mode,'legacy');
+ assert.equal(historicalEdited.answer_enabled,false); assert.equal(historicalEdited.solution_enabled,false);
+ await req(root+'/settings',other,'POST',{...legacySettings,enabled:false});
+ assert.deepEqual((await req(root+'/awards',outsider)).collections, []);
+ assert.equal((await req(root+'/manage',other)).awards[0].points,40,'Legacy points survive hiding');
  console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }

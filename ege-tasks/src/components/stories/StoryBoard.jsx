@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { api } from '../../shared/services/pocketbase';
 import { storyError } from '../../utils/stories';
-import StoryBadge from './StoryBadge';
+import './storyBoard.css';
 
 export default function StoryBoard({ storyId, studentId }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
@@ -17,7 +17,6 @@ export default function StoryBoard({ storyId, studentId }) {
     {!data.items.length && <Empty description="Участников пока нет" />}
     {data.items.map(item => <div key={item.id} className={`story-board-row${item.id === studentId ? ' is-me' : ''}`}>
       <span className="story-board-rank">{item.rank}</span><div className="story-board-person">{item.name}{item.id === studentId ? ' · ты' : ''}
-        <div className="story-board-icons">{item.awards.map((award, i) => <span key={i} title={`${data.rewards[award.key]?.title || award.key} · ${award.title}`}><StoryBadge rewardKey={award.key} special={award.special} small /></span>)}</div>
       </div><span className="story-board-points">{item.points} очков</span>
     </div>)}
   </div>;
