@@ -9,7 +9,27 @@ import net from 'node:net';
 const dir = await mkdtemp(join(tmpdir(), 'lemma-rno-'));
 const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
 await mkdir(migrations); await mkdir(hooks);
-await copyFile(new URL('../pb_migrations/1791900000_work_remediation.js', import.meta.url), join(migrations, '1791900000_work_remediation.js'));
+for (const name of ['1791900000_work_remediation.js', '1795800000_apply_work_remediation.js']) {
+  await copyFile(new URL('../pb_migrations/' + name, import.meta.url), join(migrations, name));
+}
+// Повторное выполнение переноса не должно затереть последующую проверку.
+await copyFile(new URL('../pb_migrations/1795800000_apply_work_remediation.js', import.meta.url), join(migrations, '1795800001_reapply_fixture.js'));
+await writeFile(join(migrations, '1795799999_legacy_fixture.js'), `
+migrate(app => {
+  const task = new Record(app.findCollectionByNameOrId('tasks')); task.set('answer', '0,5'); app.save(task);
+  const session = new Record(app.findCollectionByNameOrId('work_sessions')); session.set('work', 'legacy'); session.set('is_open', true); app.save(session);
+  for (const applied of [false, true]) {
+    const attempt = new Record(app.findCollectionByNameOrId('attempts'));
+    attempt.set('session', session.id); attempt.set('status', 'submitted'); attempt.set('score', 0); attempt.set('total', 1);
+    attempt.set('device_id', applied ? 'already-applied' : 'legacy'); app.save(attempt);
+    const answer = new Record(app.findCollectionByNameOrId('attempt_answers'));
+    answer.set('attempt', attempt.id); answer.set('task', task.id); answer.set('answer_raw', applied ? 'teacher' : '9'); app.save(answer);
+    attempt.set('remediation', { submitted_at: '2026-11-24', original_score: 0, score: 1, total: 1, applied,
+      answers: { [task.id]: { answer_raw: '0,5', is_correct: true } },
+      original_answers: { [task.id]: { answer_raw: '9', is_correct: false } } }); app.save(attempt);
+  }
+});
+`);
 for (const name of ['work_remediation.pb.js', 'work_remediation_lib.js', 'work_answer_check_lib.js', 'session_deadline_lib.js', 'session_deadline.pb.js']) {
   await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 }
@@ -26,7 +46,7 @@ migrate(app => {
   const tasks = new Collection({ name: 'tasks', type: 'base', ...rules, fields: [text('answer')] }); app.save(tasks);
   const sessions = new Collection({ name: 'work_sessions', type: 'base', ...rules, fields: [text('work'), text('mc_test'), text('trig_mc_test'), bool('is_open'), bool('results_hidden'), bool('strict_deadline'), text('deadline')] }); app.save(sessions);
   const attempts = new Collection({ name: 'attempts', type: 'base', ...rules, fields: [rel('session', sessions), rel('student', students), text('device_id'), text('status'), num('score'), num('total'), text('started_at'), text('submitted_at'), num('duration_seconds')] }); app.save(attempts);
-  app.save(new Collection({ name: 'attempt_answers', type: 'base', ...rules, fields: [rel('attempt', attempts), rel('task', tasks), text('answer_raw'), bool('is_correct')] }));
+  app.save(new Collection({ name: 'attempt_answers', type: 'base', ...rules, fields: [rel('attempt', attempts), rel('task', tasks), text('answer_raw'), num('answer_normalized'), bool('is_correct')] }));
   for (const [col, name] of [[teachers, 'teacher'], [students, 'student'], [students, 'outsider']]) {
     const r = new Record(col); r.setEmail(name + '@example.com'); r.setPassword('testpass123'); app.save(r);
   }
@@ -54,6 +74,15 @@ try {
   }
   assert(ready);
   const [teacher, student, outsider] = await Promise.all([auth('teachers', 'teacher'), auth('students', 'student'), auth('students', 'outsider')]);
+  const migrated = (await req(col('attempts'), teacher.token)).items;
+  const legacy = migrated.find(a => a.device_id === 'legacy'), already = migrated.find(a => a.device_id === 'already-applied');
+  assert.equal(legacy.score, 1); assert.equal(legacy.remediation.applied, true);
+  assert.equal(legacy.remediation.original_score, 0);
+  const migratedAnswers = (await req(col('attempt_answers'), teacher.token)).items;
+  assert.equal(migratedAnswers.find(a => a.attempt === legacy.id).answer_raw, '0,5');
+  assert.equal(migratedAnswers.find(a => a.attempt === legacy.id).answer_normalized, 0.5);
+  assert.equal(already.score, 0);
+  assert.equal(migratedAnswers.find(a => a.attempt === already.id).answer_raw, 'teacher');
   const create = (name, body) => req(col(name), teacher.token, 'POST', body);
   const patch = (name, id, body) => req(col(name) + '/' + id, teacher.token, 'PATCH', body);
   const tasks = await Promise.all(['3', '$\\frac{1}{2}$', '7'].map(answer => create('tasks', { answer })));
@@ -76,8 +105,24 @@ try {
   assert.equal(result.original_score, 1); assert.equal(result.score, 2); assert.equal(result.fixed, 1);
   assert.equal(result.answers[tasks[1].id].is_correct, true); assert.equal(result.answers[tasks[2].id].is_correct, false);
   const after = await req(col('attempts') + '/' + f.attempt.id, teacher.token);
-  for (const key of ['score', 'total', 'status', 'submitted_at']) assert.equal(after[key], f.attempt[key]);
-  for (const a of f.answers) assert.deepEqual(await req(col('attempt_answers') + '/' + a.id, teacher.token), a);
+  assert.equal(after.score, 2); assert.equal(after.remediation.applied, true);
+  for (const key of ['total', 'status', 'submitted_at', 'duration_seconds']) assert.equal(after[key], f.attempt[key]);
+  for (const a of f.answers) {
+    const current = await req(col('attempt_answers') + '/' + a.id, teacher.token);
+    const retry = result.answers[a.task];
+    assert.equal(current.answer_raw, retry ? retry.answer_raw : a.answer_raw);
+    assert.equal(current.is_correct, retry ? retry.is_correct : a.is_correct);
+    assert.equal(result.original_answers[a.task].answer_raw, a.answer_raw);
+    assert.equal(result.original_answers[a.task].is_correct, a.is_correct);
+  }
+  // Старый клиент не может перезаписать завершённую РНО.
+  await req(col('attempts') + '/' + f.attempt.id, student.token, 'PATCH', { score: 999 }, 403);
+  await req(col('attempt_answers') + '/' + f.answers[1].id, student.token, 'PATCH', { answer_raw: '999' }, 403);
+  await req(col('attempt_answers') + '/' + f.answers[1].id, student.token, 'DELETE', undefined, 404);
+  // Учитель правит текущий ответ, снимки обеих сдач сохраняются.
+  await patch('attempt_answers', f.answers[1].id, { answer_raw: 'учитель', is_correct: false });
+  const reviewed = await patch('attempts', f.attempt.id, { score: 1 });
+  assert.equal(reviewed.score, 1); assert.deepEqual(reviewed.remediation, result);
   await req(f.path, student.token, 'POST', f.body, 400);
   await req(col('attempts') + '/' + f.attempt.id, student.token, 'PATCH', { remediation: null }, 403);
   await req(col('attempts') + '/' + f.attempt.id, teacher.token, 'PATCH', { remediation: { score: 999 } }, 403);
@@ -102,7 +147,7 @@ try {
   const race = await fixture();
   const responses = await Promise.all([1, 2].map(() => fetch(base + race.path, { method: 'POST', headers: { Authorization: 'Bearer ' + student.token, 'Content-Type': 'application/json' }, body: JSON.stringify(race.body) })));
   assert.deepEqual(responses.map(r => r.status).sort(), [200, 400]); checks += 2;
-  console.log('РНО: ' + checks + ' HTTP-проверок пройдено; исходные ответы и баллы сохранены.');
+  console.log('РНО: ' + checks + ' HTTP-проверок пройдено; текущий результат РНО и неизменяемая история проверены.');
 } catch (error) {
   console.error(logs.split('\n').filter(line => !line.includes('/#/pbinstal/')).slice(-30).join('\n')); throw error;
 } finally {

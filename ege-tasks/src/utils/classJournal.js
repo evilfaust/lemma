@@ -38,6 +38,7 @@
 
 import { collectAcademicYears, parseAcademicYear } from './academicYear';
 import { journalLessonCandidates } from './journalLessonLinks';
+import { currentScore, remediationOf } from './workRemediation';
 
 export const ABSENT = 'н';
 export const WAIT = 'w';
@@ -629,7 +630,7 @@ function sessionTitle(s) {
   return e.work?.title || s?.student_title || e.mc_test?.title || e.trig_mc_test?.title || 'Работа';
 }
 
-const attemptPct = (a) => (a?.total ? (a.score || 0) / a.total : (a?.score || 0) / 1e6);
+const attemptPct = (a) => (a?.total ? currentScore(a) / a.total : currentScore(a) / 1e6);
 
 /**
  * Попытки учеников класса → онлайн-колонки и их клетки.
@@ -713,20 +714,23 @@ export function onlineStatus(col, agg, { now = new Date(), assigned = false } = 
   if (agg?.best) {
     const a = agg.best;
     const s = agg.bestSession || {};
-    const pct = a.total ? Math.round(((a.score || 0) * 100) / a.total) : null;
+    const score = currentScore(a);
+    const pct = a.total ? Math.round((score * 100) / a.total) : null;
     const late = !!(s.deadline && a.submitted_at && a.submitted_at > s.deadline);
     const ps = Number(s.passing_score) || 0;
     let kind = late ? 'late' : 'passed';
-    const parts = [`${a.score ?? 0}${a.total ? ` из ${a.total}` : ''}`];
+    const parts = [`${score}${a.total ? ` из ${a.total}` : ''}`];
+    const remediation = remediationOf(a);
+    if (remediation) parts.push(`первоначально ${remediation.original_score} из ${remediation.total}; после РНО ${remediation.score} из ${remediation.total}`);
     if (ps >= 1) {
-      const pass = (a.score || 0) >= ps;
+      const pass = score >= ps;
       if (!pass) kind = 'failed';
       parts.push(pass ? 'зачёт' : `незачёт (порог ${ps})`);
     }
     if (a.submitted_at) parts.push(`сдано ${fmt(a.submitted_at)}`);
     if (late) parts.push('после срока');
     if (a.source === 'scan') parts.push('бумажный бланк');
-    return { kind, pct, score: a.score ?? 0, total: a.total || 0, tip: parts.join(' · ') };
+    return { kind, pct, score, total: a.total || 0, tip: parts.join(' · ') };
   }
   if (agg?.started) return { kind: 'in_progress', pct: null, tip: 'Начал, но не сдал' };
   const deadline = assigned ? col?.deadline : col?.classDeadline;

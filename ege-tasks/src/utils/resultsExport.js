@@ -1,6 +1,6 @@
 import { DEFAULT_THRESHOLDS, gradeFromPercent } from './classJournal';
 import { drillAnswerRows } from './drillTest';
-import { remediationOf, remediationScore, remediationAnswer } from './workRemediation';
+import { remediationOf, remediationScore, remediationAnswer, currentScore, currentAnswer, originalAnswer } from './workRemediation';
 
 /**
  * Выгрузка результатов работы в Excel (v3.9.321) — чистая логика без React и
@@ -51,7 +51,7 @@ export function pickBestAttempts(attempts) {
 
 function percentOf(a) {
   const total = Number(a?.total) || 0;
-  return total > 0 ? (Number(a?.score) || 0) / total : 0;
+  return total > 0 ? (Number(currentScore(a)) || 0) / total : 0;
 }
 
 /** Номер задания (с 1) по id задачи — из порядка варианта, как у ученика. */
@@ -116,9 +116,9 @@ export function attemptItems(attempt, answers, mcTest) {
     if (!pos) return;
     out.push({
       position: pos,
-      correct: !!a.is_correct,
+      correct: !!currentAnswer(attempt, a).is_correct,
       given: remediationAnswer(attempt, a) ?? choiceLetter(a.answer_raw == null ? '' : String(a.answer_raw), isChoice),
-      remediationCorrect: remediationOf(attempt)?.answers?.[a.task]?.is_correct,
+      originalCorrect: remediationOf(attempt)?.answers?.[a.task] ? !!originalAnswer(attempt, a).is_correct : undefined,
     });
   });
   return out.sort((x, y) => x.position - y.position);
@@ -159,7 +159,7 @@ export function buildResultsTable({
   const rows = list.map((a) => {
     const items = {};
     for (const it of attemptItems(a, answersByAttempt[a.id], mcTest)) items[it.position] = it;
-    const score = Number(a.score) || 0;
+    const score = Number(currentScore(a)) || 0;
     const total = Number(a.total) || 0;
     const pct = total > 0 ? Math.round((score / total) * 100) : null;
     return {
@@ -248,7 +248,7 @@ export function resultsSheets(table, meta = {}, options = {}) {
 
   const out = [];
   out.push([cell(meta.title || 'Результаты работы', 'title')]);
-  const sub = [meta.subtitle, `Учеников: ${summary.count}`, rows.some(r => String(r.displayScore).includes('/')) ? 'Через /: первоначально / после РНО. Сводка, % и оценки — по первоначальному результату.' : ''].filter(Boolean).join(' · ');
+  const sub = [meta.subtitle, `Учеников: ${summary.count}`, rows.some(r => String(r.displayScore).includes('/')) ? 'Через /: первоначально / текущий результат после РНО. Сводка, % и оценки — по текущему результату.' : ''].filter(Boolean).join(' · ');
   out.push([cell(sub, 'muted')]);
   out.push([]);
   const headerRow = out.length;
@@ -260,7 +260,7 @@ export function resultsSheets(table, meta = {}, options = {}) {
     line.push(cell(r.variant === '' ? '' : Number(r.variant) || r.variant, 'cellCenter'), cell(r.date, 'cellCenter'));
     for (let p = 1; p <= taskCols; p++) {
       const it = r.items[p];
-      line.push(cell(it ? (it.remediationCorrect === undefined ? (it.correct ? 1 : 0) : `${it.correct ? 1 : 0} / ${it.remediationCorrect ? 1 : 0}`) : '', 'cellCenter'));
+      line.push(cell(it ? (it.originalCorrect === undefined ? (it.correct ? 1 : 0) : `${it.originalCorrect ? 1 : 0} / ${it.correct ? 1 : 0}`) : '', 'cellCenter'));
     }
     line.push(cell(r.displayScore ?? r.score, 'cellCenter'), cell(r.total || '', 'cellCenter'), cell(r.pct ?? '', 'cellCenter'));
     if (withGrade) line.push(cell(r.grade ?? '', 'cellCenter'));
@@ -334,7 +334,7 @@ function answersSheet(table, meta, showSession, labels) {
   for (let p = 1; p <= taskCount; p++) head.push(String(p));
   const out = [
     [cell(`${meta.title || 'Результаты работы'} — ответы учеников`, 'title')],
-    [cell('Ответ, который записан у ученика; неверные отмечены знаком «✗».', 'muted')],
+    [cell('Текущие ответы; неверные отмечены знаком «✗». При РНО через /: первоначальный / текущий ответ.', 'muted')],
     [],
     head.map((h) => cell(h, 'header')),
   ];
@@ -346,7 +346,7 @@ function answersSheet(table, meta, showSession, labels) {
       const it = r.items[p];
       if (!it) { line.push(cell('', 'cellCenter')); continue; }
       const given = it.given === '' ? '—' : it.given;
-      line.push(cell(it.remediationCorrect !== undefined ? `${given} (${it.correct ? '✓' : '✗'} / ${it.remediationCorrect ? '✓' : '✗'})` : it.correct ? given : `${given} ✗`, 'cellCenter'));
+      line.push(cell(it.originalCorrect !== undefined ? `${given} (${it.originalCorrect ? '✓' : '✗'} / ${it.correct ? '✓' : '✗'})` : it.correct ? given : `${given} ✗`, 'cellCenter'));
     }
     out.push(line);
   });

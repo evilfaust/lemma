@@ -8,6 +8,8 @@ import { drillAttemptRows } from '../../utils/drillTest';
 import { visibleResultAttempts } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { averageAttemptDuration, formatAttemptDuration, getAttemptTiming } from '../../utils/attemptTiming';
+import RemediationAnswerHistory from './RemediationAnswerHistory';
+import { currentAnswer, currentScore, remediationOf } from '../../utils/workRemediation';
 
 const PB_URL = PB_BASE_URL;
 
@@ -114,7 +116,8 @@ const TopicBar = ({ title, percent, correct, total }) => {
 // Детальный просмотр одной попытки
 // ==========================================
 const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
-  const pct = attempt.total ? Math.round((attempt.score / attempt.total) * 100) : 0;
+  answers = answers.map(a => currentAnswer(attempt, a));
+  const pct = attempt.total ? Math.round((currentScore(attempt) / attempt.total) * 100) : 0;
   const scoreClass = pct >= 70 ? 'good' : pct >= 40 ? 'ok' : 'bad';
   const workTitle = studentWorkTitle(attempt.expand?.session);
   const date = new Date(attempt.submitted_at || attempt.created);
@@ -138,7 +141,7 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
         </div>
         <div className={`sp-detail-score sp-detail-score--${scoreClass}`}>
           <span className="sp-detail-score-pct">{pct}%</span>
-          <span className="sp-detail-score-raw">{attempt.score}/{attempt.total}</span>
+          <span className="sp-detail-score-raw">{currentScore(attempt)}/{attempt.total}</span>
         </div>
       </div>
 
@@ -201,13 +204,13 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
                     />
                   )}
                   <div className="sp-answer-responses">
-                    <span className={`sp-answer-user-answer sp-answer-user-answer--${answer.is_correct ? 'correct' : 'wrong'}`}>
+                    {remediationOf(attempt)?.answers[answer.task] ? <RemediationAnswerHistory attempt={attempt} answer={answer} /> : <span className={`sp-answer-user-answer sp-answer-user-answer--${answer.is_correct ? 'correct' : 'wrong'}`}>
                       {answer.is_correct ? <CheckOutlined /> : <CloseOutlined />}
                       {' '}Ваш ответ:{' '}
                       {answer.givenLatex
                         ? <MathRenderer text={`$${answer.givenLatex}$`} inline />
                         : <strong>{answer.answer_raw || '—'}</strong>}
-                    </span>
+                    </span>}
                   </div>
                 </div>
               </div>
@@ -260,7 +263,7 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
         allAtts = allAtts.filter(a => a.status === 'submitted' || a.status === 'corrected');
         // Результаты, закрытые учителем (v3.9.321), в прогресс не идут — ни в
         // историю, ни в средние: баллы откроются вместе с выдачей.
-        allAtts = visibleResultAttempts(allAtts);
+        allAtts = visibleResultAttempts(allAtts).map(a => ({ ...a, score: currentScore(a) }));
         allAtts.sort((a, b) => new Date(b.created) - new Date(a.created));
 
         setAllAttempts(allAtts);

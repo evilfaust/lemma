@@ -3,25 +3,27 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import TeacherResultsDashboard from '../components/worksheet/TeacherResultsDashboard';
 const api = vi.hoisted(() => ({ getAttemptsBySession: vi.fn(), getSession: vi.fn(), getSessionsByIds: vi.fn(),
-  getAttemptAnswers: vi.fn(), updateSession: vi.fn() }));
+  getAttemptAnswers: vi.fn(), getAchievements: vi.fn(), updateSession: vi.fn() }));
 vi.mock('../services/pocketbase', () => ({ api }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
 vi.mock('../components/worksheet/ClassRemediationModal', () => ({ default: () => null }));
 const session = { id: 's1', work: 'w1', is_open: true, allow_remediation: false };
-beforeEach(() => { vi.clearAllMocks(); api.getSession.mockResolvedValue(session); api.getSessionsByIds.mockResolvedValue([session]); });
+beforeEach(() => { vi.clearAllMocks(); api.getAchievements.mockResolvedValue([]); api.getSession.mockResolvedValue(session); api.getSessionsByIds.mockResolvedValue([session]); });
 afterEach(cleanup);
 describe('учитель: РНО в результатах', () => {
   it('показывает оба балла и оба ответа, включая пустой ответ РНО', async () => {
-    api.getAttemptsBySession.mockResolvedValue([{ id: 'a1', session: 's1', student_name: 'Ученик', status: 'submitted', score: 0, total: 2,
-      remediation: { submitted_at: '2026-11-24', original_score: 0, score: 1, answers: { t1: { answer_raw: '5', is_correct: true }, t2: { answer_raw: '', is_correct: false } } },
+    api.getAttemptsBySession.mockResolvedValue([{ id: 'a1', session: 's1', student_name: 'Ученик', status: 'submitted', score: 1, total: 2,
+      remediation: { applied: true, submitted_at: '2026-11-24', original_score: 0, score: 1,
+        original_answers: { t1: { answer_raw: '3', is_correct: false }, t2: { answer_raw: '4', is_correct: false } },
+        answers: { t1: { answer_raw: '5', is_correct: true }, t2: { answer_raw: '', is_correct: false } } },
       expand: { variant: { tasks: ['t1', 't2'], number: 1 } } }]);
-    api.getAttemptAnswers.mockResolvedValue([{ id: 'ans1', task: 't1', answer_raw: '3', is_correct: false }, { id: 'ans2', task: 't2', answer_raw: '4', is_correct: false }]);
+    api.getAttemptAnswers.mockResolvedValue([{ id: 'ans1', task: 't1', answer_raw: '5', is_correct: true }, { id: 'ans2', task: 't2', answer_raw: '', is_correct: false }]);
     render(<App><TeacherResultsDashboard sessionId="s1" /></App>);
     expect(await screen.findByText('0 / 1 из 2')).toBeInTheDocument();
     fireEvent.click(document.querySelector('.ant-table-row-expand-icon'));
     expect(await screen.findByText('3 / 5')).toBeInTheDocument();
     expect(screen.getByText('4 / (пусто)')).toBeInTheDocument();
-    expect(screen.getByText('/ РНО: верно')).toBeInTheDocument();
+    expect(screen.getAllByText('· после РНО')).toHaveLength(2);
   });
   it('обновляет выключатель РНО на месте после сохранения', async () => {
     api.getAttemptsBySession.mockResolvedValue([]); api.updateSession.mockResolvedValue({ ...session, allow_remediation: true });

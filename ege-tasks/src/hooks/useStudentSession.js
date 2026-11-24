@@ -460,7 +460,10 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null) {
   const attemptsLeft = retryEnabled ? Math.max(0, maxAttempts - attemptsUsed) : 0;
 
   // Лучшая (по баллу) завершённая попытка — итоговая для зачёта.
-  const finishedAttempts = myAttempts.filter(a => a.status && a.status !== 'started');
+  // Сдача РНО обновляет текущую попытку сразу, список опрашивается позже.
+  // Зачёт должен обновиться в том же рендере, что и основной результат.
+  const finishedAttempts = myAttempts.map(a => a.id === attempt?.id ? { ...a, ...attempt } : a)
+    .filter(a => a.status && a.status !== 'started');
   const bestAttempt = finishedAttempts.length
     ? finishedAttempts.reduce((best, a) => {
         if (!best) return a;

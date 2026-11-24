@@ -6,7 +6,8 @@ import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import AchievementBadge from './AchievementBadge';
 import StudentRemediation from './StudentRemediation';
-import { remediationAnswer } from '../../utils/workRemediation';
+import { currentScore, currentAnswer, remediationOf } from '../../utils/workRemediation';
+import RemediationAnswerHistory from './RemediationAnswerHistory';
 import { drillResultAnswers, drillGivenOption } from '../../utils/drillTest';
 import { sessionResultsHidden, HIDDEN_RESULTS_NOTE } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
@@ -53,17 +54,21 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
       setLoading(false);
       return;
     }
+    let cancelled = false;
     const load = async () => {
       setLoading(true);
       const answers = await api.getAttemptAnswers(attempt.id);
-      setAttemptAnswers(answers);
-      setLoading(false);
+      if (!cancelled) { setAttemptAnswers(answers); setLoading(false); }
     };
     load();
-  }, [attempt?.id, attempt?.status, drillAnswers]);
+    return () => { cancelled = true; };
+  }, [attempt?.id, attempt?.status, attempt?.score, attempt?.remediation?.submitted_at, drillAnswers]);
 
-  const wrongAnswers = attemptAnswers.filter(a => !a.is_correct);
-  const score = attempt?.score || 0;
+  const currentAnswers = attemptAnswers.map(a => currentAnswer(attempt, a));
+  const remediation = remediationOf(attempt);
+  const wrongAnswers = currentAnswers.filter(a => !a.is_correct);
+  const reviewAnswers = remediation ? currentAnswers.filter(a => remediation.answers[a.task] || !a.is_correct) : wrongAnswers;
+  const score = currentScore(attempt);
   const total = attempt?.total || tasks.length;
   const percentage = total > 0 ? (score / total) * 100 : 0;
   const scoreClass = percentage >= 70 ? 'good' : percentage >= 40 ? 'ok' : 'bad';
@@ -230,7 +235,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
 
       {/* Зачёт / попытки */}
       {(passingScore > 0 || (retryEnabled && !issuedAttempt)) && (() => {
-        const bestScore = bestAttempt?.score ?? score;
+        const bestScore = bestAttempt?.id === attempt?.id ? score : bestAttempt ? currentScore(bestAttempt) : score;
         const bestTotal = bestAttempt?.total ?? total;
         const passed = passingScore > 0 && bestScore >= passingScore;
         const shortfall = Math.max(0, passingScore - bestScore);
@@ -338,13 +343,14 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
         </>
       )}
 
-      <StudentRemediation key={attempt.id} studentSession={studentSession} wrongAnswers={wrongAnswers} onActiveChange={setRemediating} />
+      <StudentRemediation key={attempt.id} studentSession={studentSession} wrongAnswers={wrongAnswers} onActiveChange={setRemediating}
+        onSubmitted={result => setAttemptAnswers(rows => rows.map(a => result.answers[a.task] ? { ...a, ...result.answers[a.task] } : a))} />
 
       {/* Список ошибочных задач */}
-      {wrongAnswers.length > 0 && !remediating && (
+      {reviewAnswers.length > 0 && !remediating && (
         <>
-          <div className="student-result-errors-title">Ошибочные задачи</div>
-          {wrongAnswers.map((answer, i) => {
+          <div className="student-result-errors-title">{remediation ? 'Ответы после РНО' : 'Ошибочные задачи'}</div>
+          {reviewAnswers.map((answer, i) => {
             const task = tasks.find(t => t.id === answer.task) || answer.expand?.task;
             if (!task) return null;
             const taskIndex = tasks.findIndex(t => t.id === answer.task);
@@ -357,10 +363,10 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
               ? drillGivenOption(task, answer.given)
               : (mcOptions && !isNaN(selectedIndex) ? mcOptions[selectedIndex] : null);
             const mcOptionText = selectedOption ? selectedOption.text : null;
-            const displayAnswer = remediationAnswer(attempt, answer) ?? mcOptionText ?? (answer.answer_raw || '(пусто)');
+            const displayAnswer = mcOptionText ?? (answer.answer_raw || '(пусто)');
             const isMcAnswer = mcOptionText !== null;
             return (
-              <div key={answer.id} className="error-task" style={{ animationDelay: `${0.08 * i}s` }}>
+              <div key={answer.id} className={`error-task${answer.is_correct ? ' remediation-fixed' : ''}`} style={{ animationDelay: `${0.08 * i}s` }}>
                 <div className="task-number">Задача {taskNumber}</div>
                 <div className="task-statement">
                   <MathRenderer text={task.statement_md} />
@@ -368,12 +374,12 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
                     <img src={task.image_url || `${PB_URL}/api/files/tasks/${task.id}/${task.image}`} alt="" style={{ maxWidth: '100%', marginTop: 8, borderRadius: 12 }} />
                   )}
                 </div>
-                <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                {remediation?.answers[answer.task] ? <RemediationAnswerHistory attempt={attempt} answer={answer} /> : <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Text type="secondary">Ваш ответ: </Text>
                   <span className="wrong-badge">
                     {isMcAnswer ? <MathRenderer text={`$${displayAnswer}$`} /> : displayAnswer}
                   </span>
-                </div>
+                </div>}
               </div>
             );
           })}

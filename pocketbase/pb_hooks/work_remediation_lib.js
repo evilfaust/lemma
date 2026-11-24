@@ -40,23 +40,47 @@ function submit(app, auth, id, device, body, now = Date.now()) {
       if (checked.isCorrect) fixed++;
       responses[task] = { answer_raw: raw, is_correct: checked.isCorrect };
     }
-    // Исходные поля ответа/попытки не меняются. Снимок сохраняет обе оценки,
-    // даже если учитель позже исправит исходный результат вручную.
+    // Снимок неизменяемый; обычные поля становятся текущим результатом для
+    // журнала, прогресса, аналитики и последующей ручной проверки учителем.
     const originalAnswers = {};
     for (const row of rows) originalAnswers[row.getString('task')] = { answer_raw: row.getString('answer_raw'), is_correct: row.getBool('is_correct') };
     result = { submitted_at: new Date(now).toISOString(), original_score: attempt.getFloat('score'),
       total: attempt.getInt('total'), score: rows.filter(row => row.getBool('is_correct')).length + fixed,
-      fixed, answers: responses, original_answers: originalAnswers };
+      fixed, answers: responses, original_answers: originalAnswers, applied: true };
+    for (const row of wrong) {
+      const response = responses[row.getString('task')];
+      row.set('answer_raw', response.answer_raw);
+      row.set('is_correct', response.is_correct);
+      const normalized = checker.normalizeAnswer(response.answer_raw);
+      row.set('answer_normalized', Number.isFinite(normalized) ? normalized : 0);
+      tx.save(row);
+    }
+    attempt.set('score', result.score);
     attempt.set('remediation', result);
     tx.save(attempt);
   });
-  return { remediation: result };
+  return { remediation: result, score: result.score };
 }
 // Поле заполняет только транзакционный endpoint, включая учителя.
 function guard(e) {
   if (e.record.getString('remediation') !== e.record.original().getString('remediation')) {
     throw new ForbiddenError('РНО отправляется отдельной командой');
   }
+  if (!e.hasSuperuserAuth() && e.auth?.collection().name !== 'teachers'
+    && json(e.record.original(), 'remediation')?.submitted_at
+    && ['score', 'total', 'status', 'session', 'variant'].some(key => e.record.getString(key) !== e.record.original().getString(key))) {
+    throw new ForbiddenError('После РНО результат меняет только учитель');
+  }
   return e.next();
 }
-module.exports = { submit, guard };
+function guardAnswer(e) {
+  if (e.hasSuperuserAuth() || e.auth?.collection().name === 'teachers') return e.next();
+  for (const row of [e.record, e.record.original()]) {
+    const id = row.getString('attempt');
+    if (id && json(e.app.findRecordById('attempts', id), 'remediation')?.submitted_at) {
+      throw new ForbiddenError('После РНО ответы меняет только учитель');
+    }
+  }
+  return e.next();
+}
+module.exports = { submit, guard, guardAnswer };

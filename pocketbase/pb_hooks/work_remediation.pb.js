@@ -6,3 +6,6 @@ routerAdd('POST', '/api/lemma/attempts/{id}/remediation', e => {
 });
 onRecordCreateRequest(e => require(`${__hooks}/work_remediation_lib.js`).guard(e), 'attempts');
 onRecordUpdateRequest(e => require(`${__hooks}/work_remediation_lib.js`).guard(e), 'attempts');
+onRecordCreateRequest(e => require(`${__hooks}/work_remediation_lib.js`).guardAnswer(e), 'attempt_answers');
+onRecordUpdateRequest(e => require(`${__hooks}/work_remediation_lib.js`).guardAnswer(e), 'attempt_answers');
+onRecordDeleteRequest(e => require(`${__hooks}/work_remediation_lib.js`).guardAnswer(e), 'attempt_answers');

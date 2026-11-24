@@ -25,7 +25,7 @@ describe('ученическая РНО', () => {
     fireEvent.click(screen.getByText('Отправить РНО'));
     await waitFor(() => expect(s.setAttempt).toHaveBeenCalled());
     expect(api.submitWorkRemediation).toHaveBeenCalledWith('attempt', { t2: '0,5', t3: '' });
-    expect(s.setAttempt.mock.calls[0][0](s.attempt)).toEqual({ ...s.attempt, remediation });
+    expect(s.setAttempt.mock.calls[0][0](s.attempt)).toEqual({ ...s.attempt, score: 2, remediation });
   });
   it.each([{ allow_remediation: false }, { is_open: false }, { results_hidden: true }, { strict_deadline: true, deadline: '2020-01-01' }, { mc_test: 'mc' }])('блокирует РНО: %j', async extra => {
     show(session(extra));
@@ -43,10 +43,13 @@ describe('ученическая РНО', () => {
   });
   it('показывает оба результата и больше не предлагает РНО', async () => {
     const s = session(); s.attempt.remediation = { submitted_at: '2026-11-24', original_score: 1, total: 3, score: 2, fixed: 1,
-      answers: { t2: { answer_raw: '0,5', is_correct: true } } };
+      answers: { t2: { answer_raw: '0,5', is_correct: true } }, original_answers: { t2: { answer_raw: '2', is_correct: false } } };
     show(s);
     expect(await screen.findByText('Работа над ошибками сдана')).toBeInTheDocument();
-    expect(screen.getByText('2 / 0,5')).toBeInTheDocument();
+    expect(screen.getByText('0,5')).toBeInTheDocument();
+    expect(screen.getByText('2 из 3')).toBeInTheDocument();
+    expect(screen.getByText('0,5').closest('del')).toBeNull();
+    expect(screen.getByText('0,5').closest('.error-task')).toHaveClass('remediation-fixed');
     expect(screen.queryByText('Начать работу над ошибками')).toBeNull();
   });
   it('переключатель сохраняет настройку выдачи', async () => {

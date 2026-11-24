@@ -7,7 +7,7 @@ import MathRenderer from '../MathRenderer';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 
-export default function StudentRemediation({ studentSession, wrongAnswers, onActiveChange }) {
+export default function StudentRemediation({ studentSession, wrongAnswers, onActiveChange, onSubmitted }) {
   const { attempt, session, setAttempt } = studentSession;
   const [active, setActive] = useState(false), [answers, setAnswers] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -33,7 +33,8 @@ export default function StudentRemediation({ studentSession, wrongAnswers, onAct
     lock.current = true; setBusy(true); setError('');
     try {
       const data = await api.submitWorkRemediation(attempt.id, Object.fromEntries(rows.map(a => [a.task, answers[a.task] || ''])));
-      setAttempt(prev => prev?.id === attempt.id ? { ...prev, remediation: data.remediation } : prev);
+      onSubmitted?.(data.remediation);
+      setAttempt(prev => prev?.id === attempt.id ? { ...prev, score: data.score ?? data.remediation.score, remediation: data.remediation } : prev);
       try { localStorage.removeItem(key); } catch { /* приватный режим */ }
       setActive(false);
     } catch (err) { setError(err.response?.message || err.message || 'Не удалось отправить РНО'); }
@@ -44,7 +45,7 @@ export default function StudentRemediation({ studentSession, wrongAnswers, onAct
   if (!available) return null;
   return <section aria-label="Работа над ошибками" style={{ marginBlock: 16 }}>
     <Typography.Title level={4}>Работа над ошибками</Typography.Title>
-    <p>Можно один раз отправить новые ответы на ошибочные задания. Первоначальный результат сохранится.</p>
+    <p>Можно один раз отправить новые ответы на ошибочные задания. После сдачи РНО они учитываются в результате, журнале и прогрессе. Первоначальные ответы сохраняются для сравнения.</p>
     {!active ? <Button size="large" block onClick={() => setActive(true)}>Начать работу над ошибками</Button> : <>
       {rows.map(a => {
         const task = studentSession.tasks.find(t => t.id === a.task) || a.expand?.task;

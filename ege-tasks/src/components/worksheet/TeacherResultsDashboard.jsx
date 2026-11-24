@@ -615,7 +615,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       width: 100,
       render: (_, record) => {
         if (record.status === 'started') return <Text type="secondary">—</Text>;
-        return <Text strong title={remediationOf(record) ? 'Первоначальный балл / балл после РНО' : undefined}>
+        return <Text strong title={remediationOf(record) ? 'Первоначальный балл / текущий балл после РНО (с учётом проверки учителя)' : undefined}>
           {remediationOf(record) ? `${remediationScore(record)} из ${record.total}` : `${record.score} / ${record.total}`}
         </Text>;
       },
@@ -826,7 +826,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         title: 'Результат',
         key: 'is_correct',
         width: 120,
-        render: (_, a) => <><ResultCorrectness correct={a.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleAcceptAnswer(a, record.id)} onReject={() => handleRejectAnswer(a, record.id)} /><span>{record.remediation?.answers?.[a.task] && ` / РНО: ${record.remediation.answers[a.task].is_correct ? 'верно' : 'неверно'}`}</span></>,
+        render: (_, a) => <><ResultCorrectness correct={a.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleAcceptAnswer(a, record.id)} onReject={() => handleRejectAnswer(a, record.id)} /><span>{record.remediation?.answers?.[a.task] && ' · после РНО'}</span></>,
       },
     ];
 

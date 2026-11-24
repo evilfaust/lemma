@@ -1495,6 +1495,14 @@
   border-radius: 6px;
 }
 
+.remediation-answer-history { margin-top: 10px; display: grid; gap: 8px; }
+.remediation-original { color: var(--student-text-secondary, #666); font-size: 0.9em; }
+.remediation-incorrect { color: #cf1322; font-weight: 600; }
+.student-app .error-task.remediation-fixed { border-color: #b7eb8f; border-left-color: #52c41a; }
+.student-theme-dark .error-task.remediation-fixed { border-color: #3f6629 !important; border-left-color: #73d13d !important; background: rgba(82, 196, 26, 0.06) !important; }
+.student-theme-dark .remediation-original { color: #bfbfbf; }
+.student-theme-dark .remediation-incorrect { color: #ff7875; }
+
 .student-app .wrong-badge {
   color: #ff4d4f;
   font-weight: 700;
