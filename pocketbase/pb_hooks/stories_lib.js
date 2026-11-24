@@ -189,7 +189,8 @@ function manage(app, auth, body) {
 function myData(app, auth) {
   student(auth);
   const memberships = memberGroups(app, auth);
-  const stories = memberships.length ? rows(app, 'stories', 'state = "published" && expires_at > {:now}', { now: new Date().toISOString() }, '-published_at')
+  // PB хранит дату с пробелом: ISO с T исключал ещё открытые сторис текущего дня.
+  const stories = memberships.length ? rows(app, 'stories', 'state = "published" && expires_at > {:now}', { now: new Date().toISOString().replace('T', ' ') }, '-published_at')
     .filter(row => allowed(app, auth, row, true, Date.now(), memberships)) : [];
   return { items: stories.map(row => ({ ...storyView(row), teacher_name: record(app, 'teachers', row.getString('owner')).getString('name') || 'Твой учитель',
     earned_points: rows(app, 'story_awards', 'story = {:s} && student = {:u} && special = false && revoked = false', { s: row.id, u: auth.id }).reduce((sum, a) => sum + a.getInt('points'), 0),

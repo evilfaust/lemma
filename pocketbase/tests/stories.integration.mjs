@@ -164,6 +164,14 @@ try {
  assert.equal(videoStory.media_kind, 'video'); assert.equal(videoStory.duration, 11); assert(videoStory.poster);
  const concurrentDraft = await req(root + '/story', t, 'POST', draftForm({ expected_answer: '24' }));
  const concurrentStory = await manage('publish', concurrentDraft);
+ // Срок в текущий UTC-день: в БД PocketBase дата с пробелом, не с T.
+ // Завтрашний срок не выявлял ошибку лексикографического сравнения времени.
+ const todayExpiry = new Date(); todayExpiry.setUTCHours(23,59,59,999);
+ const todayDraft = await req(root+'/story',t,'POST',draftForm({expires_at:todayExpiry.toISOString()}));
+ const todayStory = await manage('publish',todayDraft);
+ assert((await req(root+'/my',s)).items.some(item=>item.id===todayStory.id),'A story expiring later today must remain visible');
+ await manage('close',todayStory);
+ assert(!(await req(root+'/my',s)).items.some(item=>item.id===todayStory.id),'A closed same-day story must remain hidden');
  const simultaneous = await Promise.all([1, 2].map(async () => {
    const response = await fetch(base + root + '/submit', { method: 'POST', headers: { Authorization: s }, body: answer(concurrentStory, 0, '24') });
    await response.arrayBuffer(); checks++; return response.status;
