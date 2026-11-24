@@ -12,7 +12,7 @@ export const STUDENT_REGRESSIONS = [
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
   'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js', 'storyArtifacts.test.jsx',
   'studentLessonsRedesign.test.jsx', 'studentWeek.test.jsx', 'studentLessons.test.js',
-  'lessonClassmates.test.jsx', 'attemptRetake.test.jsx',
+  'lessonClassmates.test.jsx', 'attemptRetake.test.jsx', 'studentRemediation.test.jsx',
 ];
 const MANIFEST = 'student-release-source.json';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
