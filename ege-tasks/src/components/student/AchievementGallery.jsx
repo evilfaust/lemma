@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Spin, Progress, Select, Empty, Modal, theme } from 'antd';
 import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
@@ -14,6 +14,16 @@ const StoryAwardCollection = lazy(() => import('../stories/StoryAwardCollection'
 const AchievementGallery = ({ studentSession }) => {
   const { attempt } = studentSession;
   const { token } = theme.useToken();
+  const artifactSection = useRef(null);
+  const [artifactsAvailable, setArtifactsAvailable] = useState(false);
+  const scrollToArtifacts = () => {
+    artifactSection.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+    artifactSection.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    const key = `lemma-artifacts-jump:${api.getAuthStudent()?.id}`;
+    if (artifactsAvailable && sessionStorage.getItem(key)) { sessionStorage.removeItem(key); scrollToArtifacts(); }
+  }, [artifactsAvailable]);
   const [preview, setPreview] = useState(null);
   const [previewImageFailed, setPreviewImageFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -129,8 +139,11 @@ const AchievementGallery = ({ studentSession }) => {
   return (
     <div className="achievement-gallery achievement-gallery--collection" style={palette}>
       <header className="ag-header">
-        <h1>Достижения</h1>
-        <p>Твоя коллекция побед</p>
+        <div><h1>Достижения</h1><p>Твоя коллекция побед</p></div>
+        <button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
+          aria-label="Артефакты" aria-describedby={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>
+          <span>Артефакты</span><small id={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>{artifactsAvailable ? 'К коллекции ↓' : 'Пока недоступны'}</small>
+        </button>
       </header>
 
       <section className="ag-summary" aria-label="Прогресс коллекции">
@@ -192,7 +205,9 @@ const AchievementGallery = ({ studentSession }) => {
           })}
         </div>
       )}
-      <Suspense fallback={null}><StoryAwardCollection /></Suspense>
+      <div ref={artifactSection} className="ag-artifacts-section" tabIndex={-1} aria-label="Коллекция артефактов">
+        <Suspense fallback={null}><StoryAwardCollection onAccessChange={setArtifactsAvailable} /></Suspense>
+      </div>
       <Modal open={!!preview} centered footer={null} onCancel={() => setPreview(null)} width={480}
         title={preview ? `Достижение · ${preview.title}` : 'Достижение'} rootClassName="achievement-preview" destroyOnHidden>
         {preview && <div className="ag-preview-content" style={palette}>

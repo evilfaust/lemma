@@ -13,12 +13,14 @@ const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
 await mkdir(migrations); await mkdir(hooks);
 await copyFile(new URL('../pb_migrations/1791700000_stories_pilot.js', import.meta.url), join(migrations, '1791700000_stories_pilot.js'));
 await copyFile(new URL('../pb_migrations/1791800000_story_artifacts.js', import.meta.url), join(migrations, '1791800000_story_artifacts.js'));
+await copyFile(new URL('../pb_migrations/1795700000_story_reward_receipts.js', import.meta.url), join(migrations, '1795700000_story_reward_receipts.js'));
 await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app => {
  const s=new Record(app.findCollectionByNameOrId('stories')); s.load({owner:'teacher00000002',title:'Старая история',state:'closed',groups:['group0000000003'],recipients:['student00000002'],media_kind:'image',reward_key:'orbit',award_mode:'either',points:40}); app.save(s);
  const a=new Record(app.findCollectionByNameOrId('story_awards')); a.load({story:s.id,student:'student00000002',student_name:'Чужой ученик',key:'orbit',points:40,awarded_at:new Date().toISOString()}); app.save(a);
 });`);
 for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
-await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));`);
+await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
+routerAdd('POST','/test/expire-receipts',e=>{const expired=new Date(Date.now()-86400000).toISOString();for(const [name,field] of [['story_artifact_unlocks','seen_at'],['story_awards','notice_seen_at']]){for(const row of e.app.findRecordsByFilter(name,field+' != \"\"')){row.set(field,expired);e.app.save(row);}}return e.json(200,{expired});},$apis.requireAuth('teachers'));`);
 await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
  const text = name => ({ name, type: 'text' });
@@ -200,6 +202,27 @@ try {
  assert.equal(again.points_delta, 0);
  let collection = (await req(root + '/awards', s)).collections.find(c => c.owner === 'teacher00000001');
  assert.equal(collection.points, before + 30); assert.equal(collection.artifacts[0].unlocked, true);
+ const receiptArtifact = collection.artifacts.find(a=>a.unlocked);
+ const receiptNotice = collection.notices.find(n=>n.story===cumulative.id);
+ assert.equal(receiptArtifact.seen_at,''); assert.equal(receiptNotice.points,20); assert.equal(receiptNotice.seen_at,'');
+ const receiptBody={unlock_ids:[receiptArtifact.unlock_id],notice_ids:[receiptNotice.id]};
+ await req(root+'/awards/seen',outsider,'POST',receiptBody,404);
+ await req(root+'/awards/seen',t,'POST',receiptBody,403);
+ await req(root+'/awards/seen',s,'POST',{unlock_ids:'bad'},400);
+ const receipt=(await req(root+'/awards/seen',s,'POST',receiptBody)).collections.find(c=>c.owner===collection.owner);
+ const seenAt=receipt.artifacts.find(a=>a.key===receiptArtifact.key).seen_at;
+ assert(seenAt); assert(receipt.notices.find(n=>n.id===receiptNotice.id).seen_at);
+ const receiptAgain=(await req(root+'/awards/seen',s,'POST',receiptBody)).collections.find(c=>c.owner===collection.owner);
+ assert.equal(receiptAgain.artifacts.find(a=>a.key===receiptArtifact.key).seen_at,seenAt,'Repeated viewing never extends the 24-hour receipt');
+ assert.equal(receiptAgain.points,collection.points,'Viewing never awards extra points');
+ assert.equal((await req(root+'/awards',s)).collections.find(c=>c.owner===collection.owner).artifacts.find(a=>a.key===receiptArtifact.key).seen_at,seenAt,'A second client reads the saved receipt');
+ const {expired}=await req('/test/expire-receipts',t,'POST',{});
+ const expiredCollection=(await req(root+'/awards',s)).collections.find(c=>c.owner===collection.owner);
+ assert.equal(expiredCollection.notices.some(n=>n.id===receiptNotice.id),false,'Viewed point notices expire after 24 hours');
+ const oldReceipt=(await req(root+'/awards/seen',s,'POST',receiptBody)).collections.find(c=>c.owner===collection.owner);
+ assert.equal(Date.parse(oldReceipt.artifacts.find(a=>a.key===receiptArtifact.key).seen_at),Date.parse(expired),'Reopening an expired receipt does not revive its card');
+
+
  assert.equal((await ledger()).filter(a => a.story === cumulative.id).length, 1);
  const onlyProof = await req(root + '/submit', extraMember, 'POST', solution(cumulative));
  const full = await req(root + '/review', t, 'POST', { id:onlyProof.id, revision:onlyProof.revision, status:'correct' });
@@ -242,6 +265,7 @@ try {
  assert.equal(reverted.points_delta,-20); assert.equal(reverted.story_points,10);
  collection=(await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001');
  assert.equal(collection.artifacts.some(a=>a.key===custom.key),false,'Correcting points revokes insufficient archived unlock');
+ assert.equal(collection.notices.some(n=>n.id===receiptNotice.id),false,'Correcting points removes the old congratulation');
  const restored=await req(root+'/review',t,'POST',{id:proof.id,revision:reverted.revision,status:'correct'});
  assert.equal(restored.points_delta,20);
  collection=(await req(root+'/awards',s)).collections.find(c=>c.owner==='teacher00000001');

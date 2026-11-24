@@ -23,6 +23,12 @@ describe('защищённый API сторис', () => {
     expect(url).toContain('/api/lemma/stories/file/story/media/a%20b.png'); expect(url).not.toContain('synthetic-token');
     expect(options.headers).toEqual({ Authorization: 'synthetic-token' }); expect(options.cache).toBe('no-store'); expect(options.signal).toBe(controller.signal);
   });
+  it('сохраняет просмотр через ученический API без времени и суммы от клиента', () => {
+    storiesApi.seeStoryAwards(['unlock'], ['notice']);
+    expect(pb.send).toHaveBeenCalledWith('/api/lemma/stories/awards/seen', {
+      method:'POST', body:{unlock_ids:['unlock'],notice_ids:['notice']},
+    });
+  });
   it('сохраняет HTTP-статус отзыва доступа для удаления картинки', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
     await expect(storiesApi.getStorySolution({ id: 'submission' }, 'a.png')).rejects.toMatchObject({ status: 404 });

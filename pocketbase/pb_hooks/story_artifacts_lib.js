@@ -53,9 +53,29 @@ function collections(app, student) {
     const points = totalPoints(app, owner, student.id), teacher = record(app, 'teachers', owner);
     const unlocks = new Map(rows(app, 'story_artifact_unlocks', 'owner = {:o} && student = {:s} && revoked = false', { o: owner, s: student.id }).map(a => [a.getString('artifact_key'), a]));
     const artifacts = catalog(app, owner).filter(a => a.getBool('active') || unlocks.has(a.getString('key'))).map(a => ({ ...view(a), unlocked: unlocks.has(a.getString('key')),
-      earned_threshold: unlocks.get(a.getString('key'))?.getInt('threshold') ?? null, awarded_at: unlocks.get(a.getString('key'))?.getString('awarded_at') || '' }));
-    return { owner, teacher_name: teacher.getString('name') || 'Твой учитель', points, artifacts };
+      earned_threshold: unlocks.get(a.getString('key'))?.getInt('threshold') ?? null, awarded_at: unlocks.get(a.getString('key'))?.getString('awarded_at') || '',
+      unlock_id: unlocks.get(a.getString('key'))?.id || '', seen_at: unlocks.get(a.getString('key'))?.getString('seen_at') || '' }));
+    const notices = rows(app, 'story_awards', 'story.owner = {:o} && student = {:s} && revoked = false && notice_points > 0', { o: owner, s: student.id })
+      .filter(a => !a.getString('notice_seen_at') || Date.parse(a.getString('notice_seen_at')) + 86400000 > Date.now())
+      .map(a => ({ id: a.id, story: a.getString('story'), story_title: a.getString('story_title'), points: a.getInt('notice_points'), seen_at: a.getString('notice_seen_at') }));
+    return { owner, teacher_name: teacher.getString('name') || 'Твой учитель', points, artifacts, notices };
   });
+}
+function seen(app, auth, body) {
+  const { student, record } = core(); student(auth);
+  const unlockIds = body.unlock_ids ?? [], noticeIds = body.notice_ids ?? [];
+  if (![unlockIds, noticeIds].every(ids => Array.isArray(ids) && ids.length <= 500 && ids.every(id => typeof id === 'string' && /^[a-z0-9]{15}$/.test(id)))) throw new BadRequestError('Некорректный список наград');
+  const now = new Date().toISOString();
+  for (const [name, ids, field] of [['story_artifact_unlocks', unlockIds, 'seen_at'], ['story_awards', noticeIds, 'notice_seen_at']]) {
+    for (const id of new Set(ids)) {
+      const row = record(app, name, id);
+      const owner = name === 'story_awards' ? record(app, 'stories', row.getString('story')).getString('owner') : row.getString('owner');
+      if (row.getString('student') !== auth.id || row.getBool('revoked') || !collectionAccess(app, auth, owner)) throw new NotFoundError();
+      // Повторный просмотр, в том числе с другого устройства, не продлевает сутки.
+      if (!row.getString(field)) { row.set(field, now); app.save(row); }
+    }
+  }
+  return { collections: collections(app, auth), server_time: now };
 }
 function save(e) {
   const { teacher, text, record, revision, uploaded, rows, audit } = core(); teacher(e.auth);
@@ -101,4 +121,4 @@ function serve(e) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { catalog, view, totalPoints, syncProgress, collections, save, serve };
+module.exports = { catalog, view, totalPoints, syncProgress, collections, seen, save, serve };

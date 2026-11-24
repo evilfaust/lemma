@@ -2,42 +2,39 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Progress, theme } from 'antd';
 import { CheckCircleOutlined, LockOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
+import useStoryAwards from '../../hooks/useStoryAwards';
 import { storyDate, storyError } from '../../utils/stories';
 import { artifactProgress } from '../../utils/storyArtifacts';
 import ArtifactImage from './ArtifactImage';
 
-export default function StoryAwardCollection() {
+export default function StoryAwardCollection({ onAccessChange }) {
   const { token } = theme.useToken();
-  const [data, setData] = useState({ collections: [] }), [selected, setSelected] = useState(null);
-  const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const student = api.getAuthStudent?.();
+  const { collections, error: loadError, refresh, markSeen } = useStoryAwards(student?.id);
+  const [selected, setSelected] = useState(null), [viewError, setViewError] = useState('');
+  const error = viewError || (loadError ? storyError(loadError) : '');
+  useEffect(() => { onAccessChange?.(collections.length > 0); }, [collections, onAccessChange]);
+  useEffect(() => { setSelected(null); setViewError(''); }, [student?.id]);
   useEffect(() => {
-    setData({ collections: [] }); setSelected(null); setError('');
-    if (!student?.id || typeof api.getMyStoryAwards !== 'function') return undefined;
-    let active = true, generation = 0;
-    function load() {
-      const sequence = ++generation;
-      api.getMyStoryAwards().then(value => { if (active && generation === sequence) {
-        const collections = value.collections || [];
-        setData({ collections }); setError('');
-        setSelected(previous => {
-          if (!previous) return null;
-          const collection = collections.find(item => item.owner === previous.collection.owner);
-          const artifact = collection?.artifacts.find(item => item.key === previous.artifact.key);
-          return artifact ? { collection, artifact } : null;
-        });
-      } })
-        .catch(e => { if (active && generation === sequence) setError(storyError(e)); });
+    setSelected(previous => {
+      if (!previous) return null;
+      const collection = collections.find(item => item.owner === previous.collection.owner);
+      const artifact = collection?.artifacts.find(item => item.key === previous.artifact.key);
+      return artifact && (!previous.artifact.unlocked || artifact.unlocked) ? { collection, artifact } : null;
+    });
+  }, [collections]);
+  const open = async (artifact, collection) => {
+    setSelected({ artifact, collection }); setViewError('');
+    if (artifact.unlocked && artifact.unlock_id && !artifact.seen_at) {
+      try { await markSeen([artifact.unlock_id]); } catch (e) { setViewError(storyError(e)); }
     }
-    load(); window.addEventListener('focus', load);
-    return () => { active = false; window.removeEventListener('focus', load); };
-  }, [student?.id, retry]);
+  };
   const palette = { '--artifact-surface': token.colorBgContainer, '--artifact-border': token.colorBorderSecondary, '--artifact-ink': token.colorText,
     '--artifact-muted': token.colorTextSecondary, '--artifact-soft': token.colorFillAlter, '--artifact-accent': token.colorPrimary };
   if (!student?.id) return null;
   return <>
-    {error && <Alert type="info" message="Не удалось загрузить коллекцию сторис" description={error} action={<Button onClick={() => setRetry(n => n + 1)}>Повторить</Button>} />}
-    {data.collections.map(collection => {
+    {error && <Alert type="info" message="Не удалось загрузить коллекцию сторис" description={error} action={<Button onClick={() => { setViewError(''); refresh(); }}>Повторить</Button>} />}
+    {collections.map(collection => {
       const { next, remaining, percent } = artifactProgress(collection), received = collection.artifacts.filter(a => a.unlocked).length;
       return <section key={collection.owner} className="artifact-collection" style={palette}>
         <header className="artifact-collection-header"><div><h2>Артефакты</h2><p>{collection.teacher_name} · Получено {received} из {collection.artifacts.length}</p></div><div className="artifact-total">{collection.points} <small>баллов</small></div></header>
@@ -47,8 +44,8 @@ export default function StoryAwardCollection() {
           <small>Баллы за ответы и принятые решения накапливаются между месяцами.</small>
         </div>
         <div className="artifact-grid">{collection.artifacts.map(artifact => <button type="button" key={artifact.key} className={`artifact-card${artifact.unlocked ? ' artifact-card--unlocked' : ' artifact-card--locked'}`}
-          onClick={() => { setSelected({ artifact, collection }); }}>
-          <ArtifactImage artifact={artifact} decorative /><span className="artifact-card-status">{artifact.unlocked ? <><CheckCircleOutlined aria-hidden="true" /> Получено</> : <><LockOutlined aria-hidden="true" /> Впереди</>}</span>
+          onClick={() => open(artifact, collection)}>
+          <ArtifactImage artifact={artifact} decorative /><span className="artifact-card-status">{artifact.unlocked ? <><CheckCircleOutlined aria-hidden="true" /> {artifact.unlock_id && !artifact.seen_at ? 'Новое' : 'Получено'}</> : <><LockOutlined aria-hidden="true" /> Впереди</>}</span>
           <b>{artifact.title}</b><small>{artifact.unlocked ? 'Рассмотреть артефакт' : `${artifact.threshold} баллов · ещё ${Math.max(0, artifact.threshold - collection.points)}`}</small>
         </button>)}</div>
       </section>;

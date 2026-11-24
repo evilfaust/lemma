@@ -10,7 +10,7 @@ export const STUDENT_REGRESSIONS = [
   'studentDailyTests.test.jsx', 'studentDrillTest.test.jsx', 'studentTaskOrder.test.jsx',
   'studentRelease.test.js', 'verifyRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
-  'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js', 'storyArtifacts.test.jsx', 'studentHeaderActions.test.jsx',
+  'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js', 'storyArtifacts.test.jsx', 'storyRewardNotifications.test.jsx', 'studentHeaderActions.test.jsx',
   'studentLessonsRedesign.test.jsx', 'studentWeek.test.jsx', 'studentLessons.test.js',
   'lessonClassmates.test.jsx', 'attemptRetake.test.jsx', 'studentRemediation.test.jsx',
 ];

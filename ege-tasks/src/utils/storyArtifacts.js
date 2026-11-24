@@ -1,3 +1,15 @@
+import { storyDate } from './stories.js';
+
+export function recentStoryRewards(collections, now = Date.now()) {
+  const recent = seen => !seen || storyDate(seen) + 86400000 > now;
+  return collections.map(collection => {
+    const artifacts = collection.artifacts.filter(a => a.unlocked && a.unlock_id && recent(a.seen_at));
+    const notices = (collection.notices || []).filter(n => recent(n.seen_at));
+    return { collection, artifacts, notices, points: notices.reduce((sum, n) => sum + n.points, 0),
+      unseen: artifacts.some(a => !a.seen_at) || notices.some(n => !n.seen_at) };
+  }).filter(card => card.artifacts.length || card.notices.length);
+}
+
 // Индексы в двух равномерных атласах. Названия, легенды и пороги приходят с сервера.
 export const ARTIFACT_ART = {
   dawn_seed: ['first', 0], impossible_compass: ['first', 1], infinity_knot: ['first', 2],

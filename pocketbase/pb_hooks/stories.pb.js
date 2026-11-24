@@ -22,6 +22,10 @@ routerAdd('POST', '/api/lemma/stories/submit', e => e.json(200, require(`${__hoo
 routerAdd('GET', '/api/lemma/stories/awards', e => {
   e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).myAwards(e.app, e.auth));
 }, $apis.requireAuth('students'));
+routerAdd('POST', '/api/lemma/stories/awards/seen', e => {
+  e.response.header().set('Cache-Control', 'private, no-store');
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/story_artifacts_lib.js`).seen(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('students'));
 routerAdd('GET', '/api/lemma/stories/board/{id}', e => {
   e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).board(e.app, e.auth, e.request.pathValue('id'), e.request.url.query().get('season')));
 }, $apis.requireAuth('students'));

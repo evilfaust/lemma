@@ -23,6 +23,7 @@ import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
 // Пока чанк едет, текст виден как есть.
 const MathRenderer = lazy(() => import('../MathRenderer'));
+const StoryRewardCards = lazy(() => import('../stories/StoryRewardCards'));
 
 /**
  * Главная вошедшего ученика (v3.9.316) — лента «что делать», блоки по
@@ -228,6 +229,9 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
       </header>
 
       <InstallAppCard />
+      <Suspense fallback={null}><StoryRewardCards key={student.id} studentId={student.id} onOpenCollection={() => {
+        sessionStorage.setItem(`lemma-artifacts-jump:${student.id}`, '1'); go('gallery');
+      }} /></Suspense>
       <StudentIntervalFeed key={student.id} studentId={student.id} onPresence={setHasLabIntervals} />
 
       {/* Пока едут уроки и попытки, лента пуста — без крутилки казалось, что

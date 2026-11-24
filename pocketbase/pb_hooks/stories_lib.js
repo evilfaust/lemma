@@ -208,6 +208,8 @@ function syncAward(app, story, authStudent, teacherId = '') {
   if (!award) award = new Record(app.findCollectionByNameOrId('story_awards'));
   award.load({ story: story.id, student: authStudent.id, student_name: authStudent.getString('name'), story_title: story.getString('title'),
     key: 'story_points', special: false, revoked: !correct, points, awarded_at: award.getString('awarded_at') || new Date().toISOString(), awarded_by: teacherId });
+  const delta = (correct ? points : 0) - before;
+  if (delta !== 0) award.load({ notice_at: teacherId && delta > 0 ? new Date().toISOString() : '', notice_points: teacherId && delta > 0 ? delta + (!award.getString('notice_seen_at') ? award.getInt('notice_points') : 0) : 0, notice_seen_at: '' });
   app.save(award);
   const progress = require(`${__hooks}/story_artifacts_lib.js`).syncProgress(app, story.getString('owner'), authStudent.id);
   return { points_delta: (correct ? points : 0) - before, story_points: correct ? points : 0, unlocked_artifacts: progress.unlocked };
@@ -249,7 +251,7 @@ function review(app, auth, body) {
   app.save(row); const score = syncAward(app, story, record(app, 'students', row.getString('student')), auth.id);
   audit(app, auth, row, 'Проверка сторис: ' + body.status); return { ...submissionView(row, true), ...score };
 }
-function myAwards(app, auth) { student(auth); return { items: [], collections: require(`${__hooks}/story_artifacts_lib.js`).collections(app, auth) }; }
+function myAwards(app, auth) { student(auth); return { items: [], collections: require(`${__hooks}/story_artifacts_lib.js`).collections(app, auth), server_time: new Date().toISOString() }; }
 function board(app, auth, id, month) {
   const source = studentStory(app, auth, id, false);
   const seasonOf = row => new Date(Date.parse(row.getString('published_at')) + 3 * 3600000).toISOString().slice(0, 7);

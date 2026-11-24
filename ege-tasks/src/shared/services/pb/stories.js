@@ -37,6 +37,7 @@ export const storiesApi = {
     return blob(`${root}/artifact-file/${encodeURIComponent(artifact.id)}/${encodeURIComponent(artifact.image)}`, options);
   },
   getMyStoryAwards() { return pb.send(`${root}/awards`, { method: 'GET', cache: 'no-store' }); },
+  seeStoryAwards(unlock_ids = [], notice_ids = []) { return pb.send(`${root}/awards/seen`, { method: 'POST', body: { unlock_ids, notice_ids } }); },
   getStoryBoard(id, season = '') { return pb.send(`${root}/board/${encodeURIComponent(id)}`, { method: 'GET', query: season ? { season } : {}, cache: 'no-store' }); },
   getStoryMedia(story, field = 'media', options) {
     if (!['media', 'poster'].includes(field) || !story[field]) return Promise.reject(new Error('Медиафайл отсутствует'));
