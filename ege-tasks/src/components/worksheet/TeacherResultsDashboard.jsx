@@ -12,6 +12,8 @@ import { hiddenState } from '../../utils/resultsVisibility';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import ResultsExportModal from './ResultsExportModal';
 import AttemptsSetting from './AttemptsSetting';
+import RemediationSetting from './RemediationSetting';
+import { remediationOf, remediationScore, remediationAnswer } from '../../utils/workRemediation';
 import AttemptTiming from './AttemptTiming';
 import RetakeModal from './RetakeModal';
 import { retakeCandidates } from '../../utils/attemptRetake';
@@ -158,7 +160,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
   // месте и сообщаем панели выдачи (там тот же выключатель).
   const handleAttemptsSaved = (updated) => {
     const byId = new Map((updated || []).map((s) => [s.id, s]));
-    setSessionRecords((prev) => prev.map((s) => (byId.has(s.id) ? { ...s, max_attempts: byId.get(s.id).max_attempts } : s)));
+    setSessionRecords((prev) => prev.map((s) => (byId.has(s.id) ? { ...s, ...byId.get(s.id) } : s)));
     onSessionsChange?.(updated || []);
   };
 
@@ -613,7 +615,9 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       width: 100,
       render: (_, record) => {
         if (record.status === 'started') return <Text type="secondary">—</Text>;
-        return <Text strong>{record.score} / {record.total}</Text>;
+        return <Text strong title={remediationOf(record) ? 'Первоначальный балл / балл после РНО' : undefined}>
+          {remediationOf(record) ? `${remediationScore(record)} из ${record.total}` : `${record.score} / ${record.total}`}
+        </Text>;
       },
     },
     {
@@ -806,7 +810,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
           const chosen = options && a.answer_raw !== '' && a.answer_raw != null ? options[Number(a.answer_raw)] : null;
 
 
-          return <ResultAnswerEditor inline type={options ? 'choice' : 'short'} choices={options} originalValue={a.answer_raw || ''} canEdit={canEdit && (!isChoice || !!options)} display={options ? <ResultGiven value={chosen?.text || a.answer_raw} latex={!!chosen} /> : undefined} value={answerEdit?.id === a.id ? answerEdit.value : a.answer_raw || ''}
+          return <ResultAnswerEditor inline type={options ? 'choice' : 'short'} choices={options} originalValue={a.answer_raw || ''} canEdit={canEdit && (!isChoice || !!options)} display={remediationAnswer(record, a) ?? (options ? <ResultGiven value={chosen?.text || a.answer_raw} latex={!!chosen} /> : undefined)} value={answerEdit?.id === a.id ? answerEdit.value : a.answer_raw || ''}
             editing={answerEdit?.id === a.id} label="Исправленный ответ" busy={answerSaving}
             onChange={value => setAnswerEdit({ id: a.id, value })} onStart={() => setAnswerEdit({ id: a.id, value: a.answer_raw || '' })}
             onSave={() => handleSaveAnswerEdit(a, record.id, options)} onCancel={() => setAnswerEdit(null)} />;
@@ -822,7 +826,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
         title: 'Результат',
         key: 'is_correct',
         width: 120,
-        render: (_, a) => <ResultCorrectness correct={a.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleAcceptAnswer(a, record.id)} onReject={() => handleRejectAnswer(a, record.id)} />,
+        render: (_, a) => <><ResultCorrectness correct={a.is_correct} canEdit={canEdit} busy={answerSaving} onAccept={() => handleAcceptAnswer(a, record.id)} onReject={() => handleRejectAnswer(a, record.id)} /><span>{record.remediation?.answers?.[a.task] && ` / РНО: ${record.remediation.answers[a.task].is_correct ? 'верно' : 'неверно'}`}</span></>,
       },
     ];
 
@@ -870,7 +874,7 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
             </Tooltip>
           )}
           {canEdit && sessionRecords.length > 0 && (
-            <AttemptsSetting sessions={sessionRecords} onSaved={handleAttemptsSaved} />
+            <Space wrap><AttemptsSetting sessions={sessionRecords} onSaved={handleAttemptsSaved} /><RemediationSetting sessions={sessionRecords} onSaved={handleAttemptsSaved} /></Space>
           )}
           {canEdit && hasRetakeCandidates && (
             <Tooltip title="Новая попытка с другим вариантом — только тем, у кого лучший результат ниже порога">

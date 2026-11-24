@@ -39,4 +39,4 @@ function guard(e, creating, now = Date.now()) {
   }
   return e.next();
 }
-module.exports = { guard };
+module.exports = { guard, assertIntake };

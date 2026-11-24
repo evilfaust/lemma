@@ -5,6 +5,8 @@ import MathRenderer from '../MathRenderer';
 import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import AchievementBadge from './AchievementBadge';
+import StudentRemediation from './StudentRemediation';
+import { remediationAnswer } from '../../utils/workRemediation';
 import { drillResultAnswers, drillGivenOption } from '../../utils/drillTest';
 import { sessionResultsHidden, HIDDEN_RESULTS_NOTE } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
@@ -26,6 +28,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
   const [attemptAnswers, setAttemptAnswers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
+  const [remediating, setRemediating] = useState(false);
   const [resolvedAchievement, setResolvedAchievement] = useState(null);
   const [resolvedUnlocked, setResolvedUnlocked] = useState([]);
 
@@ -335,8 +338,10 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
         </>
       )}
 
+      <StudentRemediation key={attempt.id} studentSession={studentSession} wrongAnswers={wrongAnswers} onActiveChange={setRemediating} />
+
       {/* Список ошибочных задач */}
-      {wrongAnswers.length > 0 && (
+      {wrongAnswers.length > 0 && !remediating && (
         <>
           <div className="student-result-errors-title">Ошибочные задачи</div>
           {wrongAnswers.map((answer, i) => {
@@ -352,7 +357,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
               ? drillGivenOption(task, answer.given)
               : (mcOptions && !isNaN(selectedIndex) ? mcOptions[selectedIndex] : null);
             const mcOptionText = selectedOption ? selectedOption.text : null;
-            const displayAnswer = mcOptionText ?? (answer.answer_raw || '(пусто)');
+            const displayAnswer = remediationAnswer(attempt, answer) ?? mcOptionText ?? (answer.answer_raw || '(пусто)');
             const isMcAnswer = mcOptionText !== null;
             return (
               <div key={answer.id} className="error-task" style={{ animationDelay: `${0.08 * i}s` }}>

@@ -58,7 +58,7 @@ function ordinaryRows(app, auth, source, selected) {
       session: s.id, work: source.kind === 'work' ? source.id : '', source_id: source.id,
       student: a.getString('student'), student_name: a.getString('student_name') || people.get(a.getString('student')) || 'Без имени',
       title: s.getString('student_title') || source.title, source_title: source.title, state: finished ? 'submitted' : 'started', grading_state: known ? 'graded' : finished ? 'incomplete' : 'pending',
-      score: known ? score : null, max_score: max > 0 ? max : null, submitted_at: a.getString('submitted_at'),
+      remediation: lib.json(a, 'remediation', null), score: known ? score : null, max_score: max > 0 ? max : null, submitted_at: a.getString('submitted_at'),
       variant: source.kind === 'work' ? variants.get(a.getString('variant')) || '' : a.get('mc_variant') || '', variant_id: a.getString('variant'), entry_mode: 'legacy',
       results_hidden: s.getBool('results_hidden'), group_ids: s.getStringSlice('groups'), group_names: s.getStringSlice('groups').map(id => groups.get(id)).filter(Boolean),
       execution: 'ordinary:' + a.id, link: { kind: 'session', id: s.id, attempt: a.id },

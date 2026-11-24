@@ -15,6 +15,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../services/pocketbase';
 import ResultWorkspace from '../results/ResultWorkspace';
 import AttemptsSetting from './AttemptsSetting';
+import RemediationSetting from './RemediationSetting';
 import SessionGroupsSelect from './SessionGroupsSelect';
 import './SessionPanel.css';
 import { isGenericTitle } from '../../utils/studentWorkTitle';
@@ -279,6 +280,12 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
             />
           </div>
 
+          {workId && <div className="session-panel__field-row">
+            <Text type="secondary" className="session-panel__field-label">Работа над ошибками</Text>
+            <RemediationSetting compact sessions={[session]}
+              onSaved={list => list[0] && setSession(prev => ({ ...prev, ...list[0] }))} />
+          </div>}
+
           {/* Проходной балл */}
           <div className="session-panel__field-row">
             <Text type="secondary" className="session-panel__field-label">Проходной балл</Text>
@@ -423,7 +430,7 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
       <Divider style={{ margin: '4px 0 0' }}>Результаты учеников</Divider>
       <ResultWorkspace
         sessionId={session.id}
-        sessionsVersion={session.max_attempts}
+        sessionsVersion={`${session.max_attempts}:${session.allow_remediation}`}
         onSessionsChange={(list) => list[0] && setSession((prev) => ({ ...prev, ...list[0] }))}
       />
     </div>

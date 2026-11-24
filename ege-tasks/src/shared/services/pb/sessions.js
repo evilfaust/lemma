@@ -206,7 +206,11 @@ export const sessionsApi = {
       if ('strict_deadline' in data && updated.strict_deadline !== data.strict_deadline) {
         throw new Error('Не удалось сохранить строгий срок: требуется миграция 1789800000');
       }
+      if ('allow_remediation' in data && updated.allow_remediation !== data.allow_remediation) {
+        throw new Error('Не удалось сохранить РНО: требуется обновление сервера');
+      }
       const changes = [];
+      if ('allow_remediation' in data) changes.push(data.allow_remediation ? 'РНО разрешена' : 'РНО отключена');
       if ('deadline' in data) changes.push(updated.deadline ? `Срок сдачи: ${updated.deadline}` : 'Срок сдачи снят');
       if ('is_open' in data) changes.push(updated.is_open ? 'Приём открыт' : 'Приём закрыт');
       if (changes.length) _logAudit('update', 'work_sessions', id, changes.join(' · '));

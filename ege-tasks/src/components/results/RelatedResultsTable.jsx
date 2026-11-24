@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Alert, Button, Input, Modal, Select, Space, Spin, Table, Tag } from 'antd';
 import { dailyPerformedDate } from '../../utils/dailyTests';
 import { resultRows, resultsCsv, resultTableData, resultState, RESULT_SOURCES } from '../../utils/resultAdapters';
+import { remediationOf, remediationScore } from '../../utils/workRemediation';
 import { downloadXlsx } from '../../utils/xlsxWriter';
 const TeacherResultsDashboard = lazy(() => import('../worksheet/TeacherResultsDashboard'));
 export default function RelatedResultsTable({ rows: input, title = 'Связанные результаты' }) {
@@ -26,7 +27,7 @@ export default function RelatedResultsTable({ rows: input, title = 'Связан
       { title: 'Ученик', dataIndex: 'student_name' }, { title: 'Класс', render: (_, a) => a.group_names.join(', ') || '—' }, { title: 'Выдача', dataIndex: 'title' },
       { title: 'Источник', render: (_, a) => <>{RESULT_SOURCES[a.source]}{a.credit_kind && ' · зачёт'}{a.entry_mode === 'score' && ' · только общий балл'}{a.results_hidden && <Tag>Скрыто от ученика</Tag>}</> },
       { title: 'Вариант', render: (_, a) => a.variant || '—' }, { title: 'Выполнено', render: (_, a) => a.state === 'submitted' ? dailyPerformedDate(a) : '—' },
-      { title: 'Результат', render: (_, a) => a.percent === null ? resultState(a) : <>{`${a.score}/${a.max_score} · ${a.percent}%`}{(a.exempt || ['draft', 'cancelled'].includes(a.test_state)) && <Tag>{resultState(a)}</Tag>}</> },
+      { title: 'Результат', render: (_, a) => a.percent === null ? resultState(a) : <>{`${remediationOf(a) ? `${remediationScore(a)} из ${a.max_score}` : `${a.score}/${a.max_score}`} · ${a.percent}%`}{(a.exempt || ['draft', 'cancelled'].includes(a.test_state)) && <Tag>{resultState(a)}</Tag>}</> },
       { title: 'Действия', render: (_, a) => a.link.kind === 'session' ? <Button type="link" onClick={() => setDetail(a.link)}>Открыть выполнение</Button> : <Space direction="vertical"><a href={`/app/daily-tests?series=${a.link.series}&assignment=${a.link.id}`}>Открыть выполнение</a>{a.group_ids?.[0] && <a href={`/app/journal?group=${a.group_ids[0]}`}>В журнал</a>}</Space> },
     ]} />
     <Modal open={!!detail} width="95%" title="Исходное выполнение" footer={null} onCancel={() => setDetail(null)} destroyOnHidden>

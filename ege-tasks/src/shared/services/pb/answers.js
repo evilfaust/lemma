@@ -1,4 +1,4 @@
-import { pb, _logAudit } from './client.js';
+import { pb, _logAudit, studentDeviceId } from './client.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { getFullListByOr } from './chunked.js';
@@ -10,6 +10,12 @@ import { mapLimit } from '../../utils/mapLimit.js';
 const ANSWER_WRITE_CONCURRENCY = 4;
 
 export const answersApi = {
+  async submitWorkRemediation(attemptId, answers) {
+    return pb.send(`/api/lemma/attempts/${encodeURIComponent(attemptId)}/remediation`, {
+      method: 'POST', query: { device: studentDeviceId() }, body: { answers },
+    });
+  },
+
   // ============ ОТВЕТЫ НА ЗАДАЧИ (ATTEMPT ANSWERS) ============
 
   async createAttemptAnswer(data) {

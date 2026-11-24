@@ -1,3 +1,4 @@
+import { remediationScore } from './workRemediation';
 export const RESULT_SOURCES = { daily: 'ЕДТ', paper: 'Бумажный ввод', ordinary: 'Обычная выдача', scan: 'Сканированный бланк', mc: 'Тест с выбором', drill: 'Тренировка', trig: 'Тригонометрия' };
 export function resultRows(rows) {
   return rows.map(a => {
@@ -21,7 +22,7 @@ const completeness = a => ({ score: 'Только общий балл', marks: '
 export function resultTableData(rows) {
   const header = ['Ученик', 'Класс', 'Источник', 'Выдача', 'Вариант', 'Состояние', 'Балл', 'Максимум', 'Процент', 'Полнота', 'Выполнено', 'Точность даты', 'Зафиксировано', 'Своевременность', 'Видимость', 'Выполнение', 'Примечание'];
   return { header, rows: rows.map(a => [a.student_name, a.group_names?.join(', ') || '', RESULT_SOURCES[a.source], a.title, a.variant, resultState(a),
-    a.percent === null ? '' : a.score, a.max_score ?? '', a.percent ?? '', completeness(a),
+    a.percent === null ? '' : remediationScore(a), a.max_score ?? '', a.percent ?? '', completeness(a),
     a.time_precision === 'unknown' ? '' : a.performed_at || a.submitted_at || '', ({ unknown: 'Неизвестна', day: 'День', exact: 'Дата и время' })[a.time_precision] || 'Прежняя запись',
     a.graded_at || '', ({ on_time: 'Вовремя', late: 'После срока' })[a.timeliness] || 'Не уточнена', a.results_hidden ? 'Скрыто от ученика' : 'По правилам исходной выдачи', a.execution, a.content_note || '']) };
 }

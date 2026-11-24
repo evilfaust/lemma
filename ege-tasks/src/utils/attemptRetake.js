@@ -121,6 +121,6 @@ export function retakeLabel(r) {
  */
 export function sessionSettingsChanged(prev, next) {
   if (!prev || !next) return !!next && prev !== next;
-  return ['max_attempts', 'passing_score', 'is_open', 'results_hidden', 'deadline', 'strict_deadline']
+  return ['max_attempts', 'passing_score', 'is_open', 'results_hidden', 'deadline', 'strict_deadline', 'allow_remediation']
     .some((k) => (prev[k] ?? null) !== (next[k] ?? null));
 }

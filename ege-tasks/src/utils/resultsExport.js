@@ -1,5 +1,6 @@
 import { DEFAULT_THRESHOLDS, gradeFromPercent } from './classJournal';
 import { drillAnswerRows } from './drillTest';
+import { remediationOf, remediationScore, remediationAnswer } from './workRemediation';
 
 /**
  * Выгрузка результатов работы в Excel (v3.9.321) — чистая логика без React и
@@ -116,7 +117,8 @@ export function attemptItems(attempt, answers, mcTest) {
     out.push({
       position: pos,
       correct: !!a.is_correct,
-      given: choiceLetter(a.answer_raw == null ? '' : String(a.answer_raw), isChoice),
+      given: remediationAnswer(attempt, a) ?? choiceLetter(a.answer_raw == null ? '' : String(a.answer_raw), isChoice),
+      remediationCorrect: remediationOf(attempt)?.answers?.[a.task]?.is_correct,
     });
   });
   return out.sort((x, y) => x.position - y.position);
@@ -168,6 +170,7 @@ export function buildResultsTable({
       date: formatDate(a.submitted_at || a.created),
       items,
       score,
+      displayScore: remediationScore(a),
       total,
       pct,
       grade: pct == null ? null : gradeFromPercent((score / total) * 100, thresholds),
@@ -245,7 +248,7 @@ export function resultsSheets(table, meta = {}, options = {}) {
 
   const out = [];
   out.push([cell(meta.title || 'Результаты работы', 'title')]);
-  const sub = [meta.subtitle, `Учеников: ${summary.count}`].filter(Boolean).join(' · ');
+  const sub = [meta.subtitle, `Учеников: ${summary.count}`, rows.some(r => String(r.displayScore).includes('/')) ? 'Через /: первоначально / после РНО. Сводка, % и оценки — по первоначальному результату.' : ''].filter(Boolean).join(' · ');
   out.push([cell(sub, 'muted')]);
   out.push([]);
   const headerRow = out.length;
@@ -257,9 +260,9 @@ export function resultsSheets(table, meta = {}, options = {}) {
     line.push(cell(r.variant === '' ? '' : Number(r.variant) || r.variant, 'cellCenter'), cell(r.date, 'cellCenter'));
     for (let p = 1; p <= taskCols; p++) {
       const it = r.items[p];
-      line.push(cell(it ? (it.correct ? 1 : 0) : '', 'cellCenter'));
+      line.push(cell(it ? (it.remediationCorrect === undefined ? (it.correct ? 1 : 0) : `${it.correct ? 1 : 0} / ${it.remediationCorrect ? 1 : 0}`) : '', 'cellCenter'));
     }
-    line.push(cell(r.score, 'cellCenter'), cell(r.total || '', 'cellCenter'), cell(r.pct ?? '', 'cellCenter'));
+    line.push(cell(r.displayScore ?? r.score, 'cellCenter'), cell(r.total || '', 'cellCenter'), cell(r.pct ?? '', 'cellCenter'));
     if (withGrade) line.push(cell(r.grade ?? '', 'cellCenter'));
     out.push(line);
   });
@@ -343,7 +346,7 @@ function answersSheet(table, meta, showSession, labels) {
       const it = r.items[p];
       if (!it) { line.push(cell('', 'cellCenter')); continue; }
       const given = it.given === '' ? '—' : it.given;
-      line.push(cell(it.correct ? given : `${given} ✗`, 'cellCenter'));
+      line.push(cell(it.remediationCorrect !== undefined ? `${given} (${it.correct ? '✓' : '✗'} / ${it.remediationCorrect ? '✓' : '✗'})` : it.correct ? given : `${given} ✗`, 'cellCenter'));
     }
     out.push(line);
   });

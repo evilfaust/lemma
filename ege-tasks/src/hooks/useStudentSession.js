@@ -404,7 +404,8 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null) {
           const achChanged = fresh.achievement !== attempt.achievement
             || JSON.stringify(fresh.unlocked_achievements) !== JSON.stringify(attempt.unlocked_achievements)
             || fresh.status !== attempt.status
-            || fresh.score !== attempt.score;
+            || fresh.score !== attempt.score
+            || JSON.stringify(fresh.remediation) !== JSON.stringify(attempt.remediation);
           if (achChanged) {
             setAttempt(prev => ({ ...prev, ...fresh, issueNumber: prev?.issueNumber }));
           }
