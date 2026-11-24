@@ -12,7 +12,7 @@ import {
   TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined, PlayCircleOutlined,
   SnippetsOutlined, FolderOutlined, CompassOutlined, UnorderedListOutlined, CheckSquareOutlined,
   FormOutlined, QrcodeOutlined, PictureOutlined, HeatMapOutlined,
-  BranchesOutlined, CreditCardOutlined, RadarChartOutlined, KeyOutlined,
+  BranchesOutlined, RadarChartOutlined, KeyOutlined,
   FunctionOutlined, AppstoreOutlined, BulbOutlined, MenuOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
   CalculatorOutlined, ExperimentOutlined, LineChartOutlined, FieldNumberOutlined,
@@ -78,7 +78,6 @@ const PlanimEditor = lazy(() => import('./components/planim/PlanimEditor'));
 const TDFManager = lazy(() => import('./components/tdf/TDFManager'));
 const TDFEditor = lazy(() => import('./components/tdf/TDFEditor'));
 const TDFVariantBuilder = lazy(() => import('./components/tdf/TDFVariantBuilder'));
-const TDFFlashcards = lazy(() => import('./components/tdf/TDFFlashcards'));
 const FormulaSheetGenerator = lazy(() => import('./components/FormulaSheetGenerator'));
 const QRWorksheetGenerator = lazy(() => import('./components/QRWorksheetGenerator'));
 const PixelArtWorksheet = lazy(() => import('./components/PixelArtWorksheet'));
@@ -316,7 +315,6 @@ const ROUTE_META = [
   // ТДФ (detail)
   { re: /^\/app\/tdf\/sets\/[^/]+\/edit/,      menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Редактор конспекта' },
   { re: /^\/app\/tdf\/sets\/[^/]+\/variants/,  menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Варианты' },
-  { re: /^\/app\/tdf\/sets\/[^/]+\/flashcards/, menuKey: 'tdf-flashcards', menuGroup: 'tdf-group', title: 'ТДФ — Карточки-флипы' },
   // Теория (detail + editor)
   { re: /^\/app\/theory\/articles\/new$/,          menuKey: 'theory-editor',  menuGroup: 'theory', title: 'Теория — Новая статья',  noMargin: true },
   { re: /^\/app\/theory\/articles\/[^/]+\/edit$/,  menuKey: 'theory-editor',  menuGroup: 'theory', title: 'Теория — Редактор',       noMargin: true },
@@ -455,7 +453,6 @@ const MENU_KEY_PATH = {
   'geometry-stereo':        R.GEOMETRY_STEREO,
   'geometry-planim':        R.GEOMETRY_PLANIM,
   tdf:                      R.TDF,
-  'tdf-flashcards':         R.TDF,   // открывает список наборов; карточки — через TDFManager
   'formula-sheet':          R.FORMULA_SHEET,
   'trig-mixed':             R.TRIG_MIXED,
   'unit-circle':            R.UNIT_CIRCLE,
@@ -611,7 +608,6 @@ function TDFPage() {
     <TDFManager
       onOpenEditor={(id) => navigate(route(R.TDF_EDITOR, { setId: id }))}
       onOpenVariants={(id) => navigate(route(R.TDF_VARIANTS, { setId: id }))}
-      onOpenFlashcards={(id) => navigate(route(R.TDF_FLASHCARDS, { setId: id }))}
     />
   );
 }
@@ -619,20 +615,16 @@ function TDFPage() {
 function TDFEditorRoute() {
   const { setId } = useParams();
   const navigate = useNavigate();
-  return <TDFEditor setId={setId} onBack={() => navigate(R.TDF)} />;
+  return <TDFEditor setId={setId} onBack={() => navigate(R.TDF)} onOpenVariants={() => navigate(route(R.TDF_VARIANTS, { setId }))} />;
 }
 
 function TDFVariantsRoute() {
   const { setId } = useParams();
   const navigate = useNavigate();
-  return <TDFVariantBuilder setId={setId} onBack={() => navigate(R.TDF)} />;
+  return <TDFVariantBuilder setId={setId} onBack={() => navigate(R.TDF)} onOpenMaterial={() => navigate(route(R.TDF_EDITOR, { setId }))} />;
 }
 
-function TDFFlashcardsRoute() {
-  const { setId } = useParams();
-  const navigate = useNavigate();
-  return <TDFFlashcards setId={setId} onBack={() => navigate(R.TDF)} />;
-}
+
 
 function TheoryPage() {
   const navigate = useNavigate();
@@ -815,7 +807,6 @@ function AppLayout() {
       key: 'tdf-group', icon: <FormOutlined />, label: 'ТДФ', section: 'tdf',
       children: [
         { key: 'tdf',           icon: <UnorderedListOutlined />, label: 'Наборы' },
-        { key: 'tdf-flashcards', icon: <CreditCardOutlined />,  label: 'Карточки' },
         { key: 'formula-sheet', icon: <FunctionOutlined />,     label: 'Листы формул' },
       ],
     },
@@ -1161,7 +1152,7 @@ function App() {
 
               {/* ТДФ — viewer тоже видит */}
               <Route path={R.TDF}          element={<TDFPage />} />
-              <Route path={R.TDF_FLASHCARDS} element={<TDFFlashcardsRoute />} />
+              <Route path={R.TDF_FLASHCARDS} element={<Navigate to={R.TDF} replace />} />
               <Route path={R.FORMULA_SHEET}  element={<FormulaSheetGenerator />} />
 
               {/* Тригонометрия */}

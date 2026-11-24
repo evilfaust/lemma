@@ -5,13 +5,14 @@ import {
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined,
-  UnorderedListOutlined, CreditCardOutlined, FormOutlined, SearchOutlined,
+  UnorderedListOutlined, FormOutlined, SearchOutlined,
   CopyOutlined, MoreOutlined,
 } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { useAuth } from '../../contexts/AuthContext';
 import { WorkspacePageHeader, EmptyState, Chip } from '../workspace/ui';
 import { tdfStats, tdfComposition } from './tdfTypes';
+import TDFSheetFlow from './TDFSheetFlow';
 import './tdf.css';
 
 const plural = (n, forms) => {
@@ -38,11 +39,11 @@ function readiness(stats) {
     : { ok: true, text: 'всё заполнено' };
 }
 
-function SetRow({ set, stats, variants, canEdit, canDelete, onOpenEditor, onOpenVariants, onOpenFlashcards, onEdit, onDuplicate, onDelete }) {
+function SetRow({ set, stats, variants, canEdit, canDelete, onOpenEditor, onOpenVariants, onPreview, onEdit, onDuplicate, onDelete }) {
   const composition = tdfComposition(stats);
   const status = readiness(stats);
   const stop = (e) => e.stopPropagation();
-  const primary = () => (canEdit ? onOpenEditor(set.id) : onOpenFlashcards?.(set.id));
+  const primary = () => (canEdit ? onOpenEditor(set.id) : onPreview?.(set.id));
 
   const menu = {
     items: [
@@ -97,7 +98,7 @@ function SetRow({ set, stats, variants, canEdit, canDelete, onOpenEditor, onOpen
       <div className="tdf-item__actions" onClick={stop}>
         {canEdit && (
           <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenEditor(set.id)}>
-            Конспект
+            Составить ТДФ
           </Button>
         )}
         {canEdit && (
@@ -107,11 +108,7 @@ function SetRow({ set, stats, variants, canEdit, canDelete, onOpenEditor, onOpen
             </Button>
           </Tooltip>
         )}
-        <Tooltip title="Карточки-флипы для самопроверки">
-          <Button size="small" icon={<CreditCardOutlined />} onClick={() => onOpenFlashcards?.(set.id)}>
-            Карточки
-          </Button>
-        </Tooltip>
+        {!canEdit && <Button size="small" icon={<FileTextOutlined />} onClick={() => onPreview(set.id)}>Материал и печать</Button>}
         {canEdit && (
           <Dropdown menu={menu} trigger={['click']}>
             <Button size="small" type="text" icon={<MoreOutlined />} />
@@ -134,8 +131,15 @@ function SetRow({ set, stats, variants, canEdit, canDelete, onOpenEditor, onOpen
   );
 }
 
-export default function TDFManager({ onOpenEditor, onOpenVariants, onOpenFlashcards }) {
+export default function TDFManager({ onOpenEditor, onOpenVariants }) {
   const { canEdit, canDelete } = useAuth();
+  const [preview, setPreview] = useState(null);
+  const onPreview = async (id) => {
+    try {
+      const [tdfSet, items] = await Promise.all([api.getTdfSet(id), api.getTdfItems(id)]);
+      setPreview({ tdfSet, items });
+    } catch { message.error('Не удалось открыть материал'); }
+  };
   const [overview, setOverview] = useState({ sets: [], itemsBySet: {}, variantsBySet: {} });
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -266,6 +270,8 @@ export default function TDFManager({ onOpenEditor, onOpenVariants, onOpenFlashca
     ? 'Загружаем наборы…'
     : `${totals.sets} ${plural(totals.sets, SETS)} · ${totals.items} ${plural(totals.items, ITEMS)} · ${totals.variants} ${plural(totals.variants, VARIANTS)} опроса`;
 
+  if (preview) return <TDFSheetFlow {...preview} initialMode="etalon" onBack={() => setPreview(null)} />;
+
   return (
     <div style={{ padding: 24 }}>
       <WorkspacePageHeader
@@ -310,7 +316,7 @@ export default function TDFManager({ onOpenEditor, onOpenVariants, onOpenFlashca
       ) : sets.length === 0 ? (
         <EmptyState
           title="Наборов ТДФ пока нет"
-          description="Набор — это конспект по теме: теоремы, определения и формулы с чертежами. Из него собираются бланки устного опроса и карточки для самопроверки."
+          description="Составьте ТДФ по теме: формулировки, формулы, таблицы и чертежи. Подготовьте печатный эталон, варианты письменного опросника и бумажные карточки."
           cta={canEdit ? 'Создать первый набор' : undefined}
           ctaIcon={<PlusOutlined />}
           onCta={openCreate}
@@ -341,7 +347,7 @@ export default function TDFManager({ onOpenEditor, onOpenVariants, onOpenFlashca
                   canDelete={canDelete}
                   onOpenEditor={onOpenEditor}
                   onOpenVariants={onOpenVariants}
-                  onOpenFlashcards={onOpenFlashcards}
+                  onPreview={onPreview}
                   onEdit={openEdit}
                   onDuplicate={handleDuplicate}
                   onDelete={handleDelete}

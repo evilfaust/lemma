@@ -1,0 +1,7 @@
+.tdf-drawing { min-width: 0; max-width: 100%; }
+.tdf-drawing img, .tdf-drawing svg {
+  display: block; max-width: 100%; max-height: var(--tdf-drawing-max, 60mm);
+  height: auto; object-fit: contain; margin-inline: auto;
+}
+.tdf-drawing .mr-figure { margin: 0 !important; }
+.tdf-drawing p { margin: 0; }

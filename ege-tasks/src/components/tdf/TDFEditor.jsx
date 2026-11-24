@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Button, Space, Spin, message, Tooltip, Popconfirm, Dropdown,
+  Button, Space, Spin, message, Tooltip, Popconfirm, Dropdown, Segmented,
 } from 'antd';
 import {
   ArrowLeftOutlined, PlusOutlined, EditOutlined, DeleteOutlined,
   PrinterOutlined, HolderOutlined, LineOutlined, DownOutlined,
   PlusCircleOutlined, ImportOutlined, FileTextOutlined, CreditCardOutlined,
-  TableOutlined, ProfileOutlined,
+  TableOutlined, ProfileOutlined, UnorderedListOutlined, ArrowUpOutlined, ArrowDownOutlined,
 } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import TDFItemModal from './TDFItemModal';
@@ -17,6 +17,8 @@ import TDFRosterPrint from './TDFRosterPrint';
 import TDFSheetFlow from './TDFSheetFlow';
 import TDFCopyItemsModal from './TDFCopyItemsModal';
 import TdfText from './TdfText';
+import TdfDrawing from './TdfDrawing';
+import { tdfDrawing, tdfHasDrawing } from '../../utils/tdfContent';
 import { WorkspacePageHeader, EmptyState, Chip } from '../workspace/ui';
 import { tdfStats, tdfComposition, tdfTypeShort, tdfTypeTone, tdfTypeLabel } from './tdfTypes';
 import './tdf.css';
@@ -48,7 +50,8 @@ function StatBar({ stats }) {
   );
 }
 
-export default function TDFEditor({ setId, onBack }) {
+export default function TDFEditor({ setId, onBack, onOpenVariants }) {
+  const [workspaceView, setWorkspaceView] = useState('sheet');
   const [tdfSet, setTdfSet] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -57,6 +60,7 @@ export default function TDFEditor({ setId, onBack }) {
   const [editingItem, setEditingItem] = useState(null);
   const [insertAfterIndex, setInsertAfterIndex] = useState(null);
   const [printMode, setPrintMode] = useState(null); // null | 'sheet' | 'etalon' | 'cards' | 'roster'
+  const [reordering, setReordering] = useState(false);
   const [dragIdx, setDragIdx] = useState(null);
   const [dragOverIdx, setDragOverIdx] = useState(null);
 
@@ -97,8 +101,10 @@ export default function TDFEditor({ setId, onBack }) {
       const newItems = [...items];
       newItems.splice(insertAfterIndex + 1, 0, savedItem);
       await reorderItems(newItems);
+    } else if (isNew) {
+      setItems(prev => [...prev, savedItem]);
     } else {
-      await loadData();
+      setItems(prev => prev.map(it => it.id === savedItem.id ? savedItem : it));
     }
     setItemModalOpen(false);
   };
@@ -135,7 +141,8 @@ export default function TDFEditor({ setId, onBack }) {
    * одной строки переписывало весь набор (21 PATCH на наборе из 21 пункта).
    */
   const reorderItems = async (newItems) => {
-    const prevOrders = Object.fromEntries(items.map((it, idx) => [it.id, idx]));
+    setReordering(true);
+    const prevOrders = Object.fromEntries(items.map((it, idx) => [it.id, it.order ?? idx]));
     const ordered = newItems.map((item, idx) => ({ ...item, order: idx }));
     setItems(ordered);
     try {
@@ -143,7 +150,17 @@ export default function TDFEditor({ setId, onBack }) {
     } catch {
       message.error('Порядок не сохранился');
       loadData();
+    } finally {
+      setReordering(false);
     }
+  };
+
+  const moveItem = async (idx, offset) => {
+    const next = [...items];
+    const target = idx + offset;
+    if (reordering || target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    await reorderItems(next);
   };
 
   // Drag & Drop
@@ -210,7 +227,7 @@ export default function TDFEditor({ setId, onBack }) {
   });
 
   const dragProps = (idx) => ({
-    draggable: true,
+    draggable: !reordering,
     onDragStart: () => onDragStart(idx),
     onDragOver: (e) => onDragOver(e, idx),
     onDragEnd,
@@ -220,15 +237,16 @@ export default function TDFEditor({ setId, onBack }) {
   let num = 0;
 
   return (
-    <div style={{ padding: 24, maxWidth: 1440, margin: '0 auto' }}>
-      <WorkspacePageHeader
+    <div className="tdf-workspace">
+      <div className="no-print"><WorkspacePageHeader
         icon={<FileTextOutlined />}
         accent="violet"
         title={tdfSet?.title || 'Конспект'}
-        subtitle={`Эталонный конспект${tdfSet?.class_number ? ` · ${tdfSet.class_number} класс` : ''}`}
+        subtitle={`Подготовка материала к печати${tdfSet?.class_number ? ` · ${tdfSet.class_number} класс` : ''}`}
         extra={
-          <Space wrap>
+          <Space wrap className="no-print">
             <Button icon={<ArrowLeftOutlined />} onClick={onBack}>К наборам</Button>
+            {onOpenVariants && <Button icon={<UnorderedListOutlined />} onClick={onOpenVariants}>Варианты опросника</Button>}
             <Button icon={<ImportOutlined />} onClick={() => setCopyModalOpen(true)}>
               Скопировать пункты
             </Button>
@@ -244,9 +262,9 @@ export default function TDFEditor({ setId, onBack }) {
             </Dropdown>
           </Space>
         }
-      />
+      /></div>
 
-      {items.length > 0 && <StatBar stats={stats} />}
+      <div className="no-print">{items.length > 0 && <StatBar stats={stats} />}</div>
 
       {items.length === 0 ? (
         <EmptyState
@@ -261,6 +279,28 @@ export default function TDFEditor({ setId, onBack }) {
           </Button>
         </EmptyState>
       ) : (
+        <div className="tdf-workspace__body">
+          <aside className="tdf-outline no-print" aria-label="Структура ТДФ">
+            <div className="tdf-outline__title">Структура материала</div>
+            <div className="tdf-workspace-hint">Выберите пункт для редактирования. Порядок можно менять стрелками или перетаскиванием в списке.</div>
+            {items.map((it, idx) => (
+              <div className={`tdf-outline__row${it.is_section_header ? ' tdf-outline__row--section' : ''}`} key={it.id}>
+                <button className="tdf-outline__name" onClick={() => openEdit(it)}>
+                  {!it.is_section_header && <span>{items.slice(0, idx + 1).filter(x => !x.is_section_header).length}.</span>}
+                  <MathText text={it.is_section_header ? it.section_title : (it.name || 'Без названия')} />
+                </button>
+                <div className="tdf-outline__actions">
+                  <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={reordering || idx === 0} aria-label={`Поднять ${it.name || it.section_title}`} onClick={() => moveItem(idx, -1)} />
+                  <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={reordering || idx === items.length - 1} aria-label={`Опустить ${it.name || it.section_title}`} onClick={() => moveItem(idx, 1)} />
+                  <Dropdown menu={addMenu(idx)} trigger={['click']}><Button size="small" type="text" icon={<PlusOutlined />} aria-label="Добавить после" /></Dropdown>
+                </div>
+              </div>
+            ))}
+            <Dropdown menu={addMenu(items.length - 1)} trigger={['click']}><Button block icon={<PlusOutlined />}>Добавить</Button></Dropdown>
+          </aside>
+          <main className="tdf-workspace__main">
+            <div className="tdf-workspace__switch no-print"><Segmented value={workspaceView} onChange={setWorkspaceView} options={[{ value: 'sheet', label: 'Лист и оформление' }, { value: 'items', label: 'Список пунктов' }]} /></div>
+            {workspaceView === 'sheet' ? <TDFSheetFlow embedded initialMode="etalon" tdfSet={tdfSet} items={items} onEditItem={openEdit} /> : (
         <div className="tdf-rows">
           {items.map((item, idx) => {
             const over = dragOverIdx === idx;
@@ -320,9 +360,9 @@ export default function TDFEditor({ setId, onBack }) {
                 </div>
 
                 <div className="tdf-row__aside">
-                  {item.drawing_image
-                    ? <img src={api.getTdfItemDrawingUrl(item)} alt="чертёж" className="tdf-row__thumb" />
-                    : <span className="tdf-row__missing">без чертежа</span>}
+                  {tdfDrawing(item).exists
+                    ? <TdfDrawing item={item} widthMm={45} maxHeightMm={35} />
+                    : !tdfHasDrawing(item) && <span className="tdf-row__missing">без чертежа</span>}
                   {item.short_notation_md
                     ? <div className="tdf-row__notation"><TdfText md={item.short_notation_md} seed={item.id} /></div>
                     : <span className="tdf-row__missing">без краткой записи</span>}
@@ -354,6 +394,9 @@ export default function TDFEditor({ setId, onBack }) {
               <Button icon={<PlusOutlined />}>Добавить в конец <DownOutlined /></Button>
             </Dropdown>
           </div>
+        </div>
+            )}
+          </main>
         </div>
       )}
 

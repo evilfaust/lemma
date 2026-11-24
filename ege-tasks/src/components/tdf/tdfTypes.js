@@ -9,6 +9,8 @@
  * раздела). Цветных Ant-тегов в разделе больше нет.
  */
 
+import { tdfHasDrawing } from '../../utils/tdfContent';
+
 export const TDF_TYPES = [
   { value: 'theorem',          label: 'Теорема',       short: 'Теор.',  tone: 'blue'    },
   { value: 'definition',       label: 'Определение',   short: 'Опр.',   tone: 'teal'    },
@@ -67,7 +69,7 @@ export function tdfStats(items = []) {
   for (const item of real) {
     const key = item.type || 'unknown';
     byType[key] = (byType[key] || 0) + 1;
-    if (item.drawing_image) withDrawing++;
+    if (tdfHasDrawing(item)) withDrawing++;
     if ((item.short_notation_md || '').trim()) withNotation++;
     if ((item.formulation_md || '').trim()) withFormulation++;
   }

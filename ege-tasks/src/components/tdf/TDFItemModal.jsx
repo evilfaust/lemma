@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Modal, Form, Input, Select, Switch, Tabs, Button, Space, Upload, message,
-  Divider, Typography, Alert, Segmented,
+  Divider, Typography, Alert, Segmented, Collapse, InputNumber, Popconfirm,
 } from 'antd';
 import {
   UploadOutlined, DeleteOutlined, ScissorOutlined,
@@ -9,7 +9,6 @@ import {
 } from '@ant-design/icons';
 import CropModal from '../shared/CropModal';
 import { api } from '../../services/pocketbase';
-import MathRenderer from '../../shared/components/MathRenderer';
 import GeoGebraApplet from '../GeoGebraApplet';
 import LatexField from '../shared/LatexField';
 import useFieldInserts from '../../hooks/useFieldInserts';
@@ -19,6 +18,11 @@ import { TDF_TYPE_OPTIONS } from './tdfTypes';
 import TdfText from './TdfText';
 import MathText from '../shared/MathText';
 import TDFMarkupToolbar from './TDFMarkupToolbar';
+import FieldInsertToolbar from '../shared/FieldInsertToolbar';
+import TDFItemBody from './TDFItemBody';
+import TdfDrawing from './TdfDrawing';
+import { tdfItemLayout } from '../../utils/tdfContent';
+import './TDFSheetFlow.css';
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -70,11 +74,17 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
   const [previewMode, setPreviewMode] = useState('etalon');
   const formulationRef = useRef(null);
   const notationRef = useRef(null);
+  const drawingRef = useRef(null);
+  const controlRef = useRef(null);
+  const [drawingMd, setDrawingMd] = useState('');
+  const [controlMd, setControlMd] = useState('');
   // Вставки в поля пункта: разметка ТДФ + общие конструкторы (график,
   // таблица, числовая прямая, планиметрия) — тот же хук, что у задач.
   const inserts = useFieldInserts({
     form,
     fields: {
+      drawing_md: { ref: drawingRef, setPreview: setDrawingMd },
+      drawing_control_md: { ref: controlRef, setPreview: setControlMd },
       formulation_md: { ref: formulationRef, setPreview: setFormulationPreview },
       short_notation_md: { ref: notationRef, setPreview: setNotationPreview },
     },
@@ -99,6 +109,15 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
 
   useEffect(() => {
     if (!open) return;
+    let alive = true;
+    setDrawingFile(null);
+    setCtrlFile(null);
+    ggbApiPrepRef.current = null;
+    ggbApiCtrlRef.current = null;
+    setDrawingDataUrl(item?.drawing_image ? api.getTdfItemDrawingUrl(item) : null);
+    setCtrlDataUrl(item?.drawing_image_control ? api.getTdfItemControlDrawingUrl(item) : null);
+    setDrawingMd(item?.drawing_md || '');
+    setControlMd(item?.drawing_control_md || '');
 
     if (item) {
       const isHeader = !!item.is_section_header;
@@ -114,6 +133,9 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
         formulation_md:         item.formulation_md || '',
         short_notation_md:      item.short_notation_md || '',
         formula_control_hidden: item.formula_control_hidden ?? true,
+        drawing_md: item.drawing_md || '',
+        drawing_control_md: item.drawing_control_md || '',
+        print_layout: tdfItemLayout(item),
       });
       setFormulationPreview(item.formulation_md || '');
       setNotationPreview(item.short_notation_md || '');
@@ -125,8 +147,8 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       // Prep PNG
       if (item.drawing_image) {
         remoteToDataUrl(api.getTdfItemDrawingUrl(item))
-          .then(dataUrl => { setDrawingDataUrl(dataUrl); })
-          .catch(() => setDrawingDataUrl(api.getTdfItemDrawingUrl(item)));
+          .then(dataUrl => { if (alive) setDrawingDataUrl(dataUrl); })
+          .catch(() => { if (alive) setDrawingDataUrl(api.getTdfItemDrawingUrl(item)); });
       } else {
         setDrawingDataUrl(null);
       }
@@ -134,8 +156,8 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       // Control PNG
       if (item.drawing_image_control) {
         remoteToDataUrl(api.getTdfItemControlDrawingUrl(item))
-          .then(dataUrl => { setCtrlDataUrl(dataUrl); })
-          .catch(() => setCtrlDataUrl(api.getTdfItemControlDrawingUrl(item)));
+          .then(dataUrl => { if (alive) setCtrlDataUrl(dataUrl); })
+          .catch(() => { if (alive) setCtrlDataUrl(api.getTdfItemControlDrawingUrl(item)); });
       } else {
         setCtrlDataUrl(null);
       }
@@ -143,7 +165,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       setIsSectionHeader(false);
       setItemType(null);
       form.resetFields();
-      form.setFieldValue('formula_control_hidden', true);
+      form.setFieldsValue({ formula_control_hidden: true, print_layout: tdfItemLayout(null) });
       setFormulationPreview('');
       setNotationPreview('');
       setDrawingDataUrl(null); setDrawingFile(null);
@@ -153,6 +175,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
     }
     setActiveTab('fields');
     setDrawingSubTab('prep');
+    return () => { alive = false; };
   }, [open, item]);
 
   // ── Prep handlers ─────────────────────────────────────────────────────────
@@ -228,7 +251,8 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
   // ── Save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
     try {
-      const values = await form.validateFields();
+      await form.validateFields();
+      const values = form.getFieldsValue(true);
       setSaving(true);
 
       const formData = new FormData();
@@ -236,11 +260,14 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
         tdf_set:           setId,
         is_section_header: !!values.is_section_header,
         order:             item?.order ?? nextOrder,
+        print_layout: JSON.stringify(tdfItemLayout({ print_layout: values.print_layout })),
       };
 
       if (values.is_section_header) {
         fields.section_title = values.section_title || '';
       } else {
+        fields.drawing_md = values.drawing_md || '';
+        fields.drawing_control_md = values.drawing_control_md || '';
         fields.type              = values.type || '';
         fields.name              = values.name || '';
         fields.question_md       = values.question_md || '';
@@ -262,7 +289,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
 
       // GeoGebra XML — сохраняем для обоих чертежей, чтобы их можно было
       // открыть и продолжить редактировать
-      if (values.type === 'geometry_formula') {
+      {
         if (ggbApiPrepRef.current?.getBase64) {
           const b64 = await getGgbBase64(ggbApiPrepRef.current);
           if (b64) formData.append('geogebra_base64', b64);
@@ -348,7 +375,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="Workflow контрольного чертежа"
+          message="Подготовка заготовки для опросника"
           description={
             <>
               1. Нажмите <b>«Загрузить эталонный чертёж»</b> — копия из GeoGebra подготовки появится здесь.<br />
@@ -420,13 +447,13 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
         items={[
           {
             key: 'prep',
-            label: '🟢 Подготовка (полный чертёж)',
+            label: 'Эталон (полный чертёж)',
             forceRender: true,
             children: prepSubTab,
           },
           {
             key: 'ctrl',
-            label: '🔴 Контроль (частичный чертёж)',
+            label: 'Опросник (заготовка чертежа)',
             forceRender: true,
             children: ctrlSubTab,
           },
@@ -435,52 +462,22 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
     );
   };
 
-  // ── Standard single drawing panel ─────────────────────────────────────────
-  const renderSingleDrawingPanel = () => (
-    <div>
-      {drawingDataUrl && (
-        <div style={{ marginBottom: 16, textAlign: 'center' }}>
-          <img src={drawingDataUrl} alt="чертёж"
-            style={{ maxWidth: '100%', maxHeight: 80, border: '1px solid #f0f0f0', borderRadius: 4 }} />
-          <div style={{ marginTop: 8 }}>
-            <Space>
-              <Button icon={<ScissorOutlined />} onClick={() => setCropPrepOpen(true)}>Кадрировать</Button>
-              <Button danger icon={<DeleteOutlined />} onClick={() => { setDrawingDataUrl(null); setDrawingFile(null); }}>
-                Удалить чертёж
-              </Button>
-            </Space>
-          </div>
-        </div>
-      )}
-      <Divider orientation="left">Загрузить изображение</Divider>
-      <Upload accept="image/png,image/jpeg,image/webp" beforeUpload={handleUploadPrep} showUploadList={false}>
-        <Button icon={<UploadOutlined />}>Выбрать файл (PNG/JPG)</Button>
-      </Upload>
-      <Divider orientation="left">Нарисовать в GeoGebra</Divider>
-      <GeoGebraApplet
-        appName="geometry"
-        readOnly={false}
-        initialBase64={prepInitialBase64}
-        onApiReady={onPrepApiReady}
-        height={appletHeight}
-      />
-      {ggbApiPrepRef.current && (
-        <div style={{ marginTop: 8 }}>
-          <Button icon={<CameraOutlined />} onClick={handleSavePrepPng} loading={savingPrepPng} type="primary">
-            Сохранить PNG из GeoGebra
-          </Button>
-        </div>
-      )}
-      <CropModal open={cropPrepOpen} onCancel={() => setCropPrepOpen(false)}
-        onCropped={handleCroppedPrep} imageUrl={drawingDataUrl}
-        title="Кадрирование чертежа" emptyMessage="Нет изображения" messageApi={message} />
-    </div>
-  );
-
   // ── Живой предпросмотр пункта (эталон / с пропусками) ─────────────────────
-  const showLivePreview = !isSectionHeader && !isGeoFormula;
+  const showLivePreview = !isSectionHeader;
+  const layoutValue = Form.useWatch('print_layout', { form, preserve: true });
+  const hideFormulaValue = Form.useWatch('formula_control_hidden', { form, preserve: true });
   const nameValue = Form.useWatch('name', form);
   const hasGaps = tdfHasGaps(formulationPreview) || tdfHasGaps(notationPreview);
+  const previewItem = {
+    ...item, id: item?.id || 'draft', type: itemType,
+    formulation_md: formulationPreview, short_notation_md: notationPreview,
+    formula_control_hidden: hideFormulaValue,
+    drawing_md: drawingMd, drawing_control_md: controlMd,
+    drawing_image: drawingDataUrl ? 'preview' : '',
+    drawing_image_control: ctrlDataUrl ? 'preview' : '',
+    _drawingUrl: drawingDataUrl, _controlDrawingUrl: ctrlDataUrl,
+    print_layout: layoutValue,
+  };
   const livePreview = (
     <div className="tdf-item-grid__preview">
       <div className="tdf-item-preview__bar">
@@ -494,16 +491,9 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       </div>
       <div className="tdf-item-preview__sheet">
         {nameValue && <div className="tdf-item-preview__name"><MathText text={nameValue} /></div>}
-        {formulationPreview
-          ? <TdfText md={formulationPreview} mode={previewMode} seed={item?.id || ''} />
-          : <Text type="secondary">Формулировка появится здесь</Text>}
-        {notationPreview && (
-          <div style={{ marginTop: 8 }}>
-            <TdfText md={notationPreview} mode={previewMode} seed={item?.id || ''} />
-          </div>
-        )}
+        <TDFItemBody item={previewItem} view={previewMode} widthMm={100} />
       </div>
-      {previewMode === 'gaps' && !hasGaps && (formulationPreview || notationPreview) && (
+      {previewMode === 'gaps' && !isGeoFormula && !hasGaps && (formulationPreview || notationPreview) && (
         <Alert
           type="info"
           showIcon
@@ -519,7 +509,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
   const tabItems = [
     {
       key: 'fields',
-      label: 'Поля',
+      label: 'Содержание',
       children: (
         <div className={showLivePreview ? 'tdf-item-grid' : undefined}>
         <div className="tdf-item-grid__form">
@@ -548,8 +538,8 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
               </Form.Item>
               <Form.Item
                 name="question_md"
-                label="Вопрос для карточки"
-                extra="Необязательно. Если пусто, карточка спросит по названию («Сформулируйте теорему: …»). Здесь можно задать свою формулировку вопроса — например, «Когда две прямые параллельны?»."
+                label="Вопрос для опросника и печатных карточек"
+                extra="Необязательно. Вместо названия пункта на бланке можно напечатать конкретный вопрос."
               >
                 <Input placeholder="Свой вопрос вместо названия" />
               </Form.Item>
@@ -607,8 +597,32 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       key: 'drawing',
       label: isGeoFormula ? 'Чертежи' : 'Чертёж',
       disabled: isSectionHeader,
-      forceRender: true,
-      children: isGeoFormula ? renderGeometryFormulaDrawing() : renderSingleDrawingPanel(),
+      children: (
+        <div>
+          <div className="tdf-native-drawings">
+            {[
+              { field: 'drawing_md', label: 'Эталонный чертёж', ref: drawingRef, update: setDrawingMd },
+              { field: 'drawing_control_md', label: 'Заготовка для опросника', ref: controlRef, update: setControlMd },
+            ].map(({ field, label, ref, update }) => (
+              <div key={field}>
+                <h3>{label}</h3>
+                <div className="tdf-native-drawings__tools">
+                  <FieldInsertToolbar tools={inserts} field={field} items={['planim', 'stereo', 'plot', 'chart', 'numline']} compact />
+                </div>
+                <Form.Item name={field} label="Чертёж" extra="Создайте рисунок кнопкой редактора. Для правки поставьте курсор внутрь его блока и снова откройте редактор.">
+                  <LatexField ref={ref} rows={8} onTextChange={update} onCaret={inserts.onCaret(field)} placeholder="Планиметрия, стереометрия или график" />
+                </Form.Item>
+                <TdfDrawing item={{ id: 'drawing-preview', drawing_md: field === 'drawing_md' ? drawingMd : controlMd }} widthMm={80} />
+              </div>
+            ))}
+          </div>
+          <Popconfirm title="Заменить заготовку копией эталонного чертежа?" disabled={!controlMd.trim()} onConfirm={() => { form.setFieldValue('drawing_control_md', drawingMd); setControlMd(drawingMd); }}>
+            <Button disabled={!drawingMd.trim()} onClick={() => { if (!controlMd.trim()) { form.setFieldValue('drawing_control_md', drawingMd); setControlMd(drawingMd); } }}>Скопировать эталон в заготовку</Button>
+          </Popconfirm>
+          <p className="tdf-workspace-hint">Эталон и заготовка редактируются независимо. В опросник попадает только заготовка.</p>
+          <Collapse key={`${item?.id || 'new'}:${open}`} items={[{ key: 'legacy', label: 'Изображения и GeoGebra — существующие чертежи, загрузка и кадрирование', children: renderGeometryFormulaDrawing() }]} />
+        </div>
+      ),
     },
     {
       key: 'preview',
@@ -616,59 +630,40 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
       disabled: isSectionHeader,
       children: (
         <div style={{ overflowX: 'auto' }}>
-          {isGeoFormula ? (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: '#fafafa' }}>
-                  {['Подготовка (полный чертёж)', 'Формула', 'Контроль (частичный)'].map(h => (
-                    <th key={h} style={{ border: '1px solid #d9d9d9', padding: '6px 10px', fontWeight: 600 }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', textAlign: 'center' }}>
-                    {drawingDataUrl
-                      ? <img src={drawingDataUrl} alt="подготовка" style={{ maxWidth: 160, maxHeight: 120, objectFit: 'contain' }} />
-                      : <Text type="secondary">—</Text>}
-                  </td>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', verticalAlign: 'top' }}>
-                    <MathRenderer content={notationPreview} />
-                  </td>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', textAlign: 'center' }}>
-                    {ctrlDataUrl
-                      ? <img src={ctrlDataUrl} alt="контроль" style={{ maxWidth: 160, maxHeight: 120, objectFit: 'contain' }} />
-                      : <Text type="secondary">—</Text>}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: '#fafafa' }}>
-                  {['Формулировка', 'Чертёж', 'Краткая запись'].map(h => (
-                    <th key={h} style={{ border: '1px solid #d9d9d9', padding: '6px 10px', fontWeight: 600 }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', verticalAlign: 'top' }}>
-                    <TdfText md={formulationPreview} seed={item?.id || ''} />
-                  </td>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', verticalAlign: 'top', textAlign: 'center' }}>
-                    {drawingDataUrl
-                      ? <img src={drawingDataUrl} alt="чертёж" style={{ maxWidth: 160, maxHeight: 120, objectFit: 'contain' }} />
-                      : <Text type="secondary">—</Text>}
-                  </td>
-                  <td style={{ border: '1px solid #d9d9d9', padding: '8px 10px', verticalAlign: 'top' }}>
-                    <TdfText md={notationPreview} seed={item?.id || ''} />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          )}
+          <table className="tdf-preview-table">
+            <thead><tr>{(isGeoFormula
+              ? ['Подготовка (полный чертёж)', 'Формула', 'Контроль (заготовка)']
+              : ['Формулировка', 'Чертёж', 'Краткая запись']).map(title => <th key={title}>{title}</th>)}
+            </tr></thead>
+            <tbody><tr>
+              <td>{isGeoFormula ? <TdfDrawing item={previewItem} /> : <TdfText md={formulationPreview} seed={item?.id || ''} />}</td>
+              <td>{isGeoFormula ? <TdfText md={notationPreview} seed={item?.id || ''} /> : <TdfDrawing item={previewItem} />}</td>
+              <td>{isGeoFormula ? <TdfDrawing item={previewItem} control /> : <TdfText md={notationPreview} seed={item?.id || ''} />}</td>
+            </tr></tbody>
+          </table>
+        </div>
+      ),
+    },
+    {
+      key: 'layout',
+      label: 'Вёрстка',
+      children: (
+        <div className="tdf-item-grid">
+          <div>
+            {!isSectionHeader && <>
+              <Form.Item name={['print_layout', 'position']} label="Расположение чертежа на листе">
+                <Select options={[{ value: 'right', label: 'Справа от текста' }, { value: 'above', label: 'Над текстом' }, { value: 'below', label: 'Под текстом' }]} />
+              </Form.Item>
+              <Form.Item name={['print_layout', 'drawingPercent']} label="Ширина чертежа, %" extra="Пусто — общий размер, выбранный для листа.">
+                <InputNumber min={20} max={80} step={5} />
+              </Form.Item>
+            </>}
+            <Form.Item name={['print_layout', 'pageBreakBefore']} valuePropName="checked" label="Начинать с новой страницы (лист потоком)">
+              <Switch />
+            </Form.Item>
+            <p className="tdf-workspace-hint">Настройки расположения действуют на листе потоком. Таблица-конспект сохраняет выбранные колонки.</p>
+          </div>
+          {showLivePreview && livePreview}
         </div>
       ),
     },
@@ -680,6 +675,7 @@ export default function TDFItemModal({ open, item, setId, onClose, onSaved, next
         ? (isSectionHeader ? 'Редактировать раздел' : 'Редактировать пункт ТДФ')
         : (isSectionHeader ? 'Новый раздел' : 'Новый пункт ТДФ')}
       open={open}
+      maskClosable={false}
       onCancel={onClose}
       onOk={handleSave}
       confirmLoading={saving}

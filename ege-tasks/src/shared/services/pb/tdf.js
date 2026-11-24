@@ -10,7 +10,7 @@ import { PB_BASE_URL } from '../pocketbaseUrl';
 const ITEM_BRIEF_FIELDS = [
   'id', 'tdf_set', 'order', 'is_section_header', 'section_title', 'type', 'name',
   'formulation_md', 'short_notation_md', 'drawing_image', 'drawing_image_control',
-  'formula_control_hidden', 'question_md', 'updated',
+  'formula_control_hidden', 'question_md', 'drawing_md', 'drawing_control_md', 'print_layout', 'updated',
 ].join(',');
 
 // Текстовые поля пункта — копируются при клонировании как есть.
@@ -18,6 +18,7 @@ const ITEM_TEXT_FIELDS = [
   'is_section_header', 'section_title', 'type', 'name', 'question_md',
   'formulation_md', 'short_notation_md', 'geogebra_base64',
   'geogebra_base64_control', 'geogebra_appname', 'formula_control_hidden',
+  'drawing_md', 'drawing_control_md', 'print_layout',
 ];
 
 export const tdfApi = {
@@ -225,7 +226,7 @@ export const tdfApi = {
         for (const field of ITEM_TEXT_FIELDS) {
           const value = src[field];
           if (value !== undefined && value !== null && value !== '') {
-            formData.append(field, value);
+            formData.append(field, typeof value === 'object' ? JSON.stringify(value) : value);
           }
         }
 

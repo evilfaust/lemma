@@ -2,6 +2,56 @@
    UI-язык workspace/ui (.ws-header, .ws-grid, .ws-tile, .lemma-chip).
    Печать живёт отдельно (TDFPrintView.css, язык движка print-sheet). */
 
+.tdf-workspace { padding: 24px; max-width: 1760px; margin: 0 auto; }
+.tdf-workspace__body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.tdf-workspace__main { min-width: 0; }
+.tdf-workspace__switch { margin-bottom: 12px; }
+.tdf-workspace-hint { font-size: 13px; line-height: 1.5; color: var(--ink-3); margin: 8px 0 14px; }
+.tdf-outline { position: sticky; top: 16px; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--bg-raised); max-height: calc(100vh - 48px); overflow: auto; }
+.tdf-outline__title { font-size: 14px; font-weight: 600; }
+.tdf-outline__row { padding: 6px 0; border-top: 1px solid var(--rule-soft); }
+.tdf-outline__row--section { font-weight: 600; }
+.tdf-outline__name { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 8px 4px; background: none; border: 0; cursor: pointer; text-align: left; color: var(--ink); font: inherit; font-size: 13px; }
+.tdf-outline__name:hover { background: var(--bg-hover); border-radius: 6px; }
+.tdf-outline__name:focus-visible { outline: 2px solid var(--c-violet); outline-offset: 2px; }
+.tdf-outline__actions { display: flex; justify-content: flex-end; }
+.tdf-native-drawings { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.tdf-native-drawings > div { min-width: 0; }
+.tdf-native-drawings__tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tdf-preview-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.tdf-preview-table th, .tdf-preview-table td { border: 1px solid var(--rule); padding: 12px; vertical-align: top; }
+.tdf-preview-table th { background: var(--bg-sunken); font-weight: 600; }
+.tdf-variant-editor { display: grid; grid-template-columns: 270px 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+.tdf-variant-editor__column { min-width: 0; }
+.tdf-variant-editor__scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--rule); border-radius: 8px; padding: 8px; }
+.tdf-variant-editor__item { padding: 10px; border: 1px solid var(--rule-soft); border-radius: 8px; margin-bottom: 8px; }
+.tdf-variant-editor__item-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.tdf-variant-editor__item-head > span { flex: 1; min-width: 0; }
+.tdf-variant-editor__settings { display: flex; flex-direction: column; gap: 8px; }
+.tdf-variant-editor__settings label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.tdf-sheet-preview { min-width: 0; overflow: auto; border: 1px solid var(--rule); border-radius: 12px; }
+.tdf-sheet-preview .tdfs-pages { zoom: 0.65; }
+.tdf-sheet-preview .tdfs-toolbar__row { gap: 8px; }
+.tdf-coverage { margin: 12px 0 20px; overflow: auto; max-height: 340px; border: 1px solid var(--rule); border-radius: 8px; }
+.tdf-coverage table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.tdf-coverage th, .tdf-coverage td { padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); text-align: center; }
+.tdf-coverage th:first-child { text-align: left; min-width: 240px; }
+@media (max-width: 1250px) {
+  .tdf-workspace__body { grid-template-columns: 210px minmax(0, 1fr); gap: 12px; }
+  .tdf-variant-editor { grid-template-columns: 1fr 1fr; }
+  .tdf-variant-editor__preview { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .tdf-workspace { padding: 12px; }
+  .tdf-workspace__body, .tdf-native-drawings, .tdf-variant-editor { grid-template-columns: minmax(0, 1fr); }
+  .tdf-outline { position: static; max-height: 280px; }
+}
+@media print {
+  .tdf-workspace { padding: 0; max-width: none; }
+  .tdf-workspace__body { display: block; }
+  .tdf-sheet-preview .tdfs-pages { zoom: 1; }
+}
+
 /* ── Панель фильтров над сеткой наборов ── */
 .tdf-toolbar {
   display: flex;

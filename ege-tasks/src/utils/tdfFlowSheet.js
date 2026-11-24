@@ -14,6 +14,7 @@
  */
 
 import { PAD, PAGE } from './tdfSheet';
+import { tdfQuestionSettings } from './tdfContent';
 import { tdfItemHasGaps } from './tdfMarkup';
 
 export const FLOW_MODES = ['etalon', 'gaps', 'headers'];
@@ -95,11 +96,15 @@ export function flowContentHeightMm(settings) {
  * Как печатается пункт в выбранном виде листа:
  *   'etalon' — целиком; 'gaps' — с пропусками; 'header' — заголовок + место.
  */
-export function itemView(item, settings) {
+export function itemView(item, settings, itemSettings = {}) {
   const { mode, plainItems } = settings;
   if (mode === 'etalon') return 'etalon';
+  const question = tdfQuestionSettings(itemSettings[item.id]);
+  if (question.mode === 'full') return 'etalon';
+  if (question.mode === 'gaps') return 'gaps';
+  if (question.mode === 'headers' || question.mode === 'drawing') return 'header';
   if (mode === 'headers') return 'header';
-  if (tdfItemHasGaps(item)) return 'gaps';
+  if (item.type === 'geometry_formula' || tdfItemHasGaps(item)) return 'gaps';
   return plainItems === 'header' ? 'header' : 'etalon';
 }
 
@@ -123,11 +128,11 @@ export function hasOwnNumber(name) {
 }
 
 /** Сводка для панели: сколько пунктов в каком виде печатается. */
-export function flowSummary(items, settings) {
+export function flowSummary(items, settings, itemSettings = {}) {
   const out = { etalon: 0, gaps: 0, header: 0 };
   for (const item of items) {
     if (item.is_section_header) continue;
-    out[itemView(item, settings)] += 1;
+    out[itemView(item, settings, itemSettings)] += 1;
   }
   return out;
 }

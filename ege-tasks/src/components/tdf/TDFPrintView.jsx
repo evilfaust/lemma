@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Space } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
-import { api } from '../../services/pocketbase';
 import MathRenderer from '../../shared/components/MathRenderer';
 import TdfText from './TdfText';
+import TdfDrawing from './TdfDrawing';
+import { tdfDrawing } from '../../utils/tdfContent';
 import MathText from '../shared/MathText';
 import PrintFill from '../shared/PrintFill';
 import TDFSheetSettings from './TDFSheetSettings';
@@ -341,9 +342,7 @@ export default function TDFPrintView({ tdfSet, items, mode, variantNumber, varia
     // 🚨 В бланке обычный пункт чертежа НЕ получает — его рисует ученик, это
     // часть ответа. Исключение — гео-формула: там печатается контрольный
     // чертёж (фигура без обозначений), по нему и пишется формула.
-    const drawingUrl = isBlank
-      ? (isGeoFormula ? api.getTdfItemControlDrawingUrl(item) : null)
-      : api.getTdfItemDrawingUrl(item);
+    const hasDrawing = tdfDrawing(item, isBlank).exists;
 
     return (
       <tr key={item.id} ref={refCb} className="tdfp-row" style={rowStyle}>
@@ -375,7 +374,7 @@ export default function TDFPrintView({ tdfSet, items, mode, variantNumber, varia
                   {settings.showType && item.type && (
                     <span className="tdfp-type tdfp-type--inline">{tdfTypeShort(item.type)}</span>
                   )}
-                  <MathText text={item.name || '—'} />
+                  <MathText text={item.question_md || item.name || '—'} />
                 </div>
               </div>
             ) : (
@@ -393,9 +392,9 @@ export default function TDFPrintView({ tdfSet, items, mode, variantNumber, varia
 
         {sheet.showDrawing && (
           <td className="tdfp-cell">
-            {drawingUrl ? (
+            {hasDrawing ? (
               <div className="tdfp-fig">
-                <img src={drawingUrl} alt="" style={{ maxHeight: `${figHeightMm}mm` }} />
+                <TdfDrawing item={item} control={isBlank} maxHeightMm={figHeightMm} widthMm={Math.max(10, columnWidthMm(sheet, 'drawing') - 4)} textPt={settings.orientation === 'portrait' ? 9 : 10} />
               </div>
             ) : isBlank ? (
               writeField('drawing', fieldMm)
@@ -463,8 +462,8 @@ export default function TDFPrintView({ tdfSet, items, mode, variantNumber, varia
               <li key={item.id} className="tdfp-strip__item">
                 <span className="tdfp-strip__num">{i + 1}.</span>
                 <div className="tdfp-strip__fig">
-                  {item.drawing_image_control
-                    ? <img src={api.getTdfItemControlDrawingUrl(item)} alt="" />
+                  {tdfDrawing(item, true).exists
+                    ? <TdfDrawing item={item} control widthMm={45} maxHeightMm={35} />
                     : <div className="tdfp-strip__fig--empty" />}
                 </div>
                 <div className="tdfp-strip__formulas">

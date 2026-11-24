@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Button, Space, Spin, message, Modal, Form, Input, InputNumber,
-  Popconfirm, Checkbox, Divider, Tooltip, Typography,
+  Popconfirm, Checkbox, Divider, Tooltip, Typography, Select, Segmented, Collapse,
 } from 'antd';
 import {
   ArrowLeftOutlined, PlusOutlined, EditOutlined, DeleteOutlined,
   PrinterOutlined, HolderOutlined, UnorderedListOutlined, CopyOutlined,
-  KeyOutlined, ProfileOutlined,
+  KeyOutlined, ProfileOutlined, ArrowUpOutlined, ArrowDownOutlined, FileTextOutlined,
 } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import TDFPrintView from './TDFPrintView';
@@ -14,6 +14,9 @@ import MathText from '../shared/MathText';
 import TDFSheetFlow from './TDFSheetFlow';
 import { WorkspacePageHeader, EmptyState, Chip } from '../workspace/ui';
 import { tdfTypeShort, tdfTypeTone, tdfTypeLabel } from './tdfTypes';
+import { readFlowSettings, normalizeFlowSettings } from '../../utils/tdfFlowSheet';
+import { tdfDrawing, tdfQuestionSettings, tdfVariantSettings, tdfVariantItems } from '../../utils/tdfContent';
+import { tdfItemHasGaps } from '../../utils/tdfMarkup';
 import './tdf.css';
 
 const { Text } = Typography;
@@ -28,7 +31,75 @@ const plural = (n, forms) => {
   return forms[2];
 };
 
-export default function TDFVariantBuilder({ setId, onBack }) {
+const QUESTION_OPTIONS = [
+  { value: 'auto', label: 'Как выбран режим листа' },
+  { value: 'headers', label: 'Вопрос и место для ответа' },
+  { value: 'gaps', label: 'С пропусками' },
+  { value: 'drawing', label: 'Заготовка чертежа и ответ' },
+  { value: 'full', label: 'Целиком — образец' },
+];
+
+function QuestionControls({ item, index, count, question, onChange, onMove, onRemove }) {
+  return (
+    <>
+      <div className="tdf-variant-editor__item-head">
+        <HolderOutlined />
+        <span>{index + 1}. <MathText text={item.name || 'Без названия'} /></span>
+      </div>
+      <Space size={0} style={{ marginBottom: 8 }}>
+        <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={!index}
+          aria-label={`Поднять задание ${index + 1}`} onClick={() => onMove(-1)} />
+        <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === count - 1}
+          aria-label={`Опустить задание ${index + 1}`} onClick={() => onMove(1)} />
+        <Button size="small" type="text" icon={<DeleteOutlined />}
+          aria-label={`Убрать задание ${index + 1}`} onClick={onRemove} />
+      </Space>
+      <div className="tdf-variant-editor__settings">
+        <label>
+          Вид задания
+          <Select aria-label={`Вид задания ${index + 1}`} value={question.mode}
+            onChange={mode => onChange({ mode })} options={QUESTION_OPTIONS} />
+        </label>
+        {['auto', 'headers', 'drawing'].includes(question.mode) && (
+          <label>
+            Место для ответа, мм
+            <InputNumber aria-label={`Место для ответа ${index + 1}`} min={10} max={160} step={5}
+              value={question.answerMm} placeholder="Авто" onChange={answerMm => onChange({ answerMm })} />
+          </label>
+        )}
+        {question.mode === 'drawing' && !tdfDrawing(item, true).exists && (
+          <Text type="warning">Заготовка ещё не добавлена в пункт ТДФ. На листе останется место для ответа.</Text>
+        )}
+        {question.mode === 'gaps' && item.type !== 'geometry_formula' && !tdfItemHasGaps(item) && (
+          <Text type="warning">Пропуски ещё не отмечены: этот пункт напечатается целиком.</Text>
+        )}
+      </div>
+    </>
+  );
+}
+
+function CoverageMatrix({ items, variants }) {
+  return (
+    <div className="tdf-coverage">
+      <table>
+        <thead><tr><th scope="col">Пункт ТДФ</th>{variants.map(v => <th scope="col" key={v.id}>№ {v.number}</th>)}</tr></thead>
+        <tbody>
+          {items.map(item => (
+            <tr key={item.id}>
+              <th scope="row"><MathText text={item.name || 'Без названия'} /></th>
+              {variants.map(v => {
+                const included = (v.item_ids || []).includes(item.id);
+                return <td key={v.id} aria-label={included ? 'Входит' : 'Не входит'}>{included ? '●' : '—'}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function TDFVariantBuilder({ setId, onBack, onOpenMaterial }) {
   const [tdfSet, setTdfSet] = useState(null);
   const [allItems, setAllItems] = useState([]);   // весь конспект, включая заголовки разделов
   const [variants, setVariants] = useState([]);
@@ -37,8 +108,14 @@ export default function TDFVariantBuilder({ setId, onBack }) {
   const [variantModalOpen, setVariantModalOpen] = useState(false);
   const [editingVariant, setEditingVariant] = useState(null);
   const [selectedItemIds, setSelectedItemIds] = useState([]);
+  const [itemSettings, setItemSettings] = useState({});
+  const [sheetSettings, setSheetSettings] = useState(() => readFlowSettings());
+  const [previewKind, setPreviewKind] = useState('headers');
+  const [itemQuery, setItemQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [variantForm] = Form.useForm();
+  const draftNumber = Form.useWatch('number', variantForm);
+  const draftTitle = Form.useWatch('title', variantForm);
   const [dragItemId, setDragItemId] = useState(null);
   const [expanded, setExpanded] = useState(null);   // id раскрытого варианта
 
@@ -88,14 +165,22 @@ export default function TDFVariantBuilder({ setId, onBack }) {
   const openCreateVariant = () => {
     setEditingVariant(null);
     setSelectedItemIds([]);
+    setItemSettings({});
+    setSheetSettings({ ...readFlowSettings(), mode: 'headers' });
+    setItemQuery('');
+    setPreviewKind('headers');
     variantForm.resetFields();
-    variantForm.setFieldsValue({ number: variants.length + 1 });
+    variantForm.setFieldsValue({ number: Math.max(0, ...variants.map(v => v.number || 0)) + 1 });
     setVariantModalOpen(true);
   };
 
   const openEditVariant = (variant) => {
     setEditingVariant(variant);
     setSelectedItemIds(variant.item_ids || []);
+    setItemSettings(tdfVariantSettings(variant.item_ids || [], variant.item_settings));
+    setSheetSettings(normalizeFlowSettings({ ...readFlowSettings(), ...variant.print_settings, mode: variant.print_settings?.mode || 'headers' }));
+    setItemQuery('');
+    setPreviewKind('headers');
     variantForm.setFieldsValue({ number: variant.number, title: variant.title || '' });
     setVariantModalOpen(true);
   };
@@ -103,12 +188,16 @@ export default function TDFVariantBuilder({ setId, onBack }) {
   const handleSaveVariant = async () => {
     try {
       const values = await variantForm.validateFields();
+      if (!selectedItemIds.length) { message.warning('Выберите хотя бы один пункт'); return; }
+      if (variants.some(v => v.id !== editingVariant?.id && v.number === values.number)) { message.warning('Вариант с таким номером уже существует'); return; }
       setSaving(true);
       const data = {
         tdf_set: setId,
         number: values.number,
         title: values.title || '',
         item_ids: selectedItemIds,
+        item_settings: tdfVariantSettings(selectedItemIds, itemSettings),
+        print_settings: normalizeFlowSettings(sheetSettings),
       };
       if (editingVariant) {
         await api.updateTdfVariant(editingVariant.id, data);
@@ -134,6 +223,8 @@ export default function TDFVariantBuilder({ setId, onBack }) {
         number: Math.max(0, ...variants.map(x => x.number || 0)) + 1,
         title: v.title || '',
         item_ids: v.item_ids || [],
+        item_settings: tdfVariantSettings(v.item_ids || [], v.item_settings),
+        print_settings: v.print_settings || {},
       });
       message.success('Вариант скопирован');
       loadData();
@@ -172,12 +263,17 @@ export default function TDFVariantBuilder({ setId, onBack }) {
 
   if (printTarget) {
     const { variant, mode } = printTarget;
-    const variantItems = (variant.item_ids || []).map(id => itemById[id]).filter(Boolean);
-    if (mode === 'sheet') {
+    const variantItems = tdfVariantItems(allItems, variant.item_ids);
+    if (mode === 'sheet' || mode === 'written' || mode === 'written-key') {
       return (
         <TDFSheetFlow
           tdfSet={tdfSet}
           items={variantItems}
+          itemSettings={variant.item_settings}
+          initialSettings={variant.print_settings}
+          initialMode={mode === 'written-key' ? 'etalon' : (variant.print_settings?.mode || 'headers')}
+          fixedMode={mode === 'written-key'}
+          persistSettings={false}
           variantNumber={variant.number}
           variantTitle={variant.title}
           onBack={() => setPrintTarget(null)}
@@ -206,6 +302,7 @@ export default function TDFVariantBuilder({ setId, onBack }) {
         extra={
           <Space wrap>
             <Button icon={<ArrowLeftOutlined />} onClick={onBack}>К наборам</Button>
+            {onOpenMaterial && <Button icon={<FileTextOutlined />} onClick={onOpenMaterial}>Эталонный ТДФ</Button>}
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreateVariant} disabled={realItems.length === 0}>
               Новый вариант
             </Button>
@@ -228,13 +325,18 @@ export default function TDFVariantBuilder({ setId, onBack }) {
       {variants.length === 0 ? (
         <EmptyState
           title="Вариантов ещё нет"
-          description="Вариант — это бланк устного опроса: несколько пунктов конспекта, которые ученик заполняет по памяти. Соседям по парте дают разные варианты."
+          description="Выберите пункты эталона, задайте вид задания и место для письменного ответа. Готовый вариант и ключ печатаются на листах."
           cta={realItems.length ? 'Собрать первый вариант' : undefined}
           ctaIcon={<PlusOutlined />}
           onCta={openCreateVariant}
         />
       ) : (
-        <div className="tdf-list">
+        <>
+        <Collapse className="no-print" items={[{
+          key: 'coverage', label: 'Покрытие материала по вариантам',
+          children: <CoverageMatrix items={realItems} variants={variants} />,
+        }]} />
+        <div className="tdf-list" style={{ marginTop: 16 }}>
           {variants.map(v => {
             const varItems = (v.item_ids || []).map(id => itemById[id]).filter(Boolean);
             const open = expanded === v.id;
@@ -254,20 +356,21 @@ export default function TDFVariantBuilder({ setId, onBack }) {
                   </div>
 
                   <div className="tdf-item__actions" onClick={e => e.stopPropagation()}>
-                    <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'blank' })}>
-                      Бланк ученику
+                    <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'written' })}>
+                      Опросник
                     </Button>
-                    <Tooltip title="Лист потоком на A4: эталон, с пропусками или только заголовки с местом для записи">
-                      <Button size="small" icon={<ProfileOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'sheet' })}>
-                        Лист
+                    <Tooltip title="Прежний бланк-таблица с колонками и настройкой заполнения страницы">
+                      <Button size="small" icon={<ProfileOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'blank' })}>
+                        Бланк-таблица
                       </Button>
                     </Tooltip>
                     <Tooltip title="Тот же состав с формулировками и чертежами — по нему учитель проверяет ответы">
-                      <Button size="small" icon={<KeyOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'key' })}>
+                      <Button size="small" icon={<KeyOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'written-key' })}>
                         Ключ
                       </Button>
                     </Tooltip>
-                    <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditVariant(v)} />
+                    <Tooltip title="Ключ к бланку-таблице"><Button size="small" type="text" icon={<KeyOutlined />} onClick={() => setPrintTarget({ variant: v, mode: 'key' })}>Ключ-таблица</Button></Tooltip>
+                    <Button size="small" type="text" icon={<EditOutlined />} aria-label={`Редактировать вариант ${v.number}`} onClick={() => openEditVariant(v)} />
                     <Tooltip title="Дублировать вариант">
                       <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => handleDuplicateVariant(v)} />
                     </Tooltip>
@@ -301,6 +404,7 @@ export default function TDFVariantBuilder({ setId, onBack }) {
             );
           })}
         </div>
+        </>
       )}
 
       <Modal
@@ -309,9 +413,11 @@ export default function TDFVariantBuilder({ setId, onBack }) {
         onOk={handleSaveVariant}
         onCancel={() => setVariantModalOpen(false)}
         confirmLoading={saving}
+        maskClosable={false}
+        destroyOnHidden
         okText="Сохранить"
         cancelText="Отмена"
-        width={820}
+        width="96vw"
         style={{ top: 20 }}
         styles={{ body: { maxHeight: '80vh', overflowY: 'auto' } }}
       >
@@ -328,97 +434,58 @@ export default function TDFVariantBuilder({ setId, onBack }) {
           Состав варианта — выбрано {selectedItemIds.length}
         </Divider>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          {/* Слева — весь конспект; справа — порядок в бланке */}
-          <div>
-            <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-              Пункты конспекта
-            </Text>
-            <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--rule)', borderRadius: 8, padding: 8 }}>
-              {allItems.map(item => {
-                if (item.is_section_header) {
-                  return (
-                    <div key={item.id} style={{
-                      background: 'var(--bg-sunken)', padding: '4px 8px', margin: '6px 0 4px',
-                      fontSize: 11, fontWeight: 600, letterSpacing: '0.08em',
-                      textTransform: 'uppercase', color: 'var(--ink-2)', borderRadius: 5,
-                    }}>
-                      {item.section_title}
-                    </div>
-                  );
-                }
-                const checked = selectedItemIds.includes(item.id);
-                const used = usage[item.id] || 0;
+        <div className="tdf-variant-editor">
+          <div className="tdf-variant-editor__column">
+            <Text strong>Пункты эталона</Text>
+            <Input.Search aria-label="Поиск пункта" placeholder="Найти пункт" value={itemQuery} onChange={e => setItemQuery(e.target.value)} style={{ margin: '10px 0' }} />
+            <div className="tdf-variant-editor__scroll">
+              {allItems.filter(it => it.is_section_header || !itemQuery.trim() || `${it.name || ''} ${it.formulation_md || ''}`.toLowerCase().includes(itemQuery.trim().toLowerCase())).map(it => it.is_section_header
+                ? <div className="tdf-outline__row--section" key={it.id}>{it.section_title}</div>
+                : <div key={it.id} style={{ padding: '8px 0' }}><Checkbox checked={selectedItemIds.includes(it.id)} onChange={() => toggleItem(it.id)}><MathText text={it.name || 'Без названия'} /></Checkbox>{usage[it.id] > 0 && <Text type="secondary"> ×{usage[it.id]}</Text>}</div>)}
+            </div>
+          </div>
+          <div className="tdf-variant-editor__column">
+            <Text strong>Порядок и вид задания</Text>
+            <p className="tdf-workspace-hint">Эталон не меняется. Эти настройки относятся только к этому варианту и листу потоком.</p>
+            <div className="tdf-variant-editor__scroll">
+              {!selectedItemIds.length && <Text type="secondary">Отметьте пункты слева</Text>}
+              {selectedItemIds.map((id, idx) => {
+                const it = itemById[id];
+                if (!it) return null;
+                const question = tdfQuestionSettings(itemSettings[id]);
+                const patchQuestion = patch => setItemSettings(prev => ({ ...prev, [id]: { ...question, ...patch } }));
+                const move = offset => setSelectedItemIds(prev => {
+                  const next = [...prev];
+                  [next[idx], next[idx + offset]] = [next[idx + offset], next[idx]];
+                  return next;
+                });
                 return (
-                  <div
-                    key={item.id}
-                    onClick={() => toggleItem(item.id)}
-                    style={{
-                      padding: '4px 8px', cursor: 'pointer', borderRadius: 6, marginBottom: 2,
-                      background: checked ? 'var(--accent-soft)' : 'transparent',
-                      display: 'flex', alignItems: 'center', gap: 8,
-                    }}
-                  >
-                    <Checkbox checked={checked} onChange={() => toggleItem(item.id)} onClick={e => e.stopPropagation()} />
-                    {item.type && (
-                      <Chip tone={tdfTypeTone(item.type)} title={tdfTypeLabel(item.type)}>
-                        {tdfTypeShort(item.type)}
-                      </Chip>
-                    )}
-                    <span style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}><MathText text={item.name || '—'} /></span>
-                    {used > 0 && (
-                      <Tooltip title={`Уже входит в ${used} вариант(ов)`}>
-                        <span style={{ fontSize: 11, color: 'var(--ink-4)', fontVariantNumeric: 'tabular-nums' }}>
-                          ×{used}
-                        </span>
-                      </Tooltip>
-                    )}
+                  <div key={id} className="tdf-variant-editor__item" draggable
+                    onDragStart={() => setDragItemId(id)} onDragEnd={() => setDragItemId(null)}
+                    onDragOver={e => e.preventDefault()} onDrop={() => onDrop(id)}>
+                    <QuestionControls item={it} index={idx} count={selectedItemIds.length} question={question}
+                      onChange={patchQuestion} onMove={move} onRemove={() => toggleItem(id)} />
                   </div>
                 );
               })}
             </div>
           </div>
-
-          <div>
-            <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-              Порядок в бланке — перетаскивайте
-            </Text>
-            <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--rule)', borderRadius: 8, padding: 8, minHeight: 100 }}>
-              {selectedItemIds.length === 0 ? (
-                <Text type="secondary" style={{ fontSize: 12.5 }}>Отметьте пункты слева</Text>
-              ) : (
-                selectedItemIds.map((id, idx) => {
-                  const it = itemById[id];
-                  if (!it) return null;
-                  return (
-                    <div
-                      key={id}
-                      draggable
-                      onDragStart={() => setDragItemId(id)}
-                      onDragOver={e => e.preventDefault()}
-                      onDrop={() => onDrop(id)}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '5px 8px', marginBottom: 3, borderRadius: 6,
-                        background: dragItemId === id ? 'var(--accent-soft)' : 'var(--bg-hover)',
-                        border: '1px solid var(--rule-soft)', cursor: 'grab',
-                      }}
-                    >
-                      <HolderOutlined style={{ color: 'var(--ink-4)', flexShrink: 0 }} />
-                      <span style={{ fontSize: 11, color: 'var(--ink-4)', width: 18, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                        {idx + 1}.
-                      </span>
-                      {it.type && (
-                        <Chip tone={tdfTypeTone(it.type)} title={tdfTypeLabel(it.type)}>
-                          {tdfTypeShort(it.type)}
-                        </Chip>
-                      )}
-                      <span style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}><MathText text={it.name || '—'} /></span>
-                      <Button size="small" type="text" icon={<DeleteOutlined />} onClick={() => toggleItem(id)} />
-                    </div>
-                  );
-                })
-              )}
+          <div className="tdf-variant-editor__column tdf-variant-editor__preview">
+            <Text strong>Предпросмотр листов</Text>
+            <div className="tdf-workspace__switch" style={{ marginTop: 10 }}><Segmented value={previewKind} onChange={setPreviewKind} options={[{ value: 'headers', label: 'Опросник' }, { value: 'etalon', label: 'Ключ учителя' }]} /></div>
+            <div className="tdf-sheet-preview">
+              <TDFSheetFlow
+                key={`${editingVariant?.id || 'new'}:${variantModalOpen}:${previewKind}`}
+                embedded allowPrint={false} persistSettings={false}
+                variantNumber={draftNumber} variantTitle={draftTitle}
+                initialSettings={sheetSettings} fixedMode={previewKind === 'etalon'}
+                onSettingsChange={next => setSheetSettings(prev => ({
+                  ...next, mode: previewKind === 'etalon' ? prev.mode : next.mode,
+                }))}
+                tdfSet={tdfSet} items={tdfVariantItems(allItems, selectedItemIds)}
+                itemSettings={itemSettings}
+                initialMode={previewKind === 'etalon' ? 'etalon' : sheetSettings.mode}
+              />
             </div>
           </div>
         </div>

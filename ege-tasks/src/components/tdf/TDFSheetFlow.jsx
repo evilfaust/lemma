@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, Segmented, Space, Switch, Tooltip, Typography } from 'antd';
-import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
-import { api } from '../../services/pocketbase';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Segmented, Space, Switch, Tooltip, Typography } from 'antd';
+import { ArrowLeftOutlined, PrinterOutlined, EditOutlined } from '@ant-design/icons';
+import TDFItemBody from './TDFItemBody';
+import TdfDrawing from './TdfDrawing';
+import { tdfQuestionSettings, paginateTdfFlow } from '../../utils/tdfContent';
 import PrintFill, { PRINT_FILL_TONE_OPTIONS } from '../shared/PrintFill';
 import MathText from '../shared/MathText';
-import TdfText from './TdfText';
 import { tdfTypeLabel } from './tdfTypes';
 import { printPaged } from '../../utils/printPage';
-import { MM_PX, paginateRows, pluralRu } from '../../utils/tdfSheet';
+import { MM_PX, pluralRu } from '../../utils/tdfSheet';
 import {
   FLOW_DRAWING_SHARE, SPACE_FACTORS, TEXT_PT_OPTIONS,
   answerSpaceMm, flowContentHeightMm, flowContentWidthMm, flowSummary, hasOwnNumber,
@@ -49,18 +50,17 @@ function Row({ label, hint, children }) {
  * только заголовки (место для записи по высоте эталона).
  *
  * Двухфазный рендер, как у конспекта: measure-зона шириной с полосу набора →
- * высоты блоков → `paginateRows`. 🚨 Перемер — после `document.fonts.ready`
+ * высоты блоков → `paginateTdfFlow`. 🚨 Перемер — после `document.fonts.ready`
  * и загрузки каждого чертежа (незагруженный <img> имеет высоту 0).
  */
-export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitle, onBack }) {
-  const [settings, setSettings] = useState(() => readFlowSettings());
-  const patch = useCallback((p) => {
-    setSettings(prev => {
-      const next = normalizeFlowSettings({ ...prev, ...p });
-      writeFlowSettings(next);
-      return next;
-    });
-  }, []);
+export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitle, onBack, embedded = false, initialMode, itemSettings = {}, onEditItem, persistSettings = true, initialSettings, onSettingsChange, allowPrint = true, fixedMode = false }) {
+  const [settings, setSettings] = useState(() => normalizeFlowSettings({ ...readFlowSettings(), ...initialSettings, ...(initialMode ? { mode: initialMode } : {}) }));
+  const patch = (p) => {
+    const next = normalizeFlowSettings({ ...settings, ...p });
+    setSettings(next);
+    if (persistSettings) writeFlowSettings(next);
+    onSettingsChange?.(next);
+  };
 
   const widthMm = flowContentWidthMm();
   const measureRef = useRef(null);
@@ -68,15 +68,16 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
   const blockRefs = useRef({});
   const bodyRefs = useRef({});
   const [bump, setBump] = useState(0);
-  const [layout, setLayout] = useState({ key: null, pages: null, spaces: {}, pxPerMm: MM_PX });
+  const [layout, setLayout] = useState({ key: null, pages: null, spaces: {}, oversized: [], pxPerMm: MM_PX });
 
-  const summary = useMemo(() => flowSummary(items, settings), [items, settings]);
+  const summary = useMemo(() => flowSummary(items, settings, itemSettings), [items, settings, itemSettings]);
 
   const measureKey = useMemo(() => [
-    items.map(i => `${i.id}:${i.updated || ''}`).join(','),
+    JSON.stringify(items.map(({ geogebra_base64, geogebra_base64_control, ...content }) => content)), JSON.stringify(itemSettings),
+    tdfSet?.title, tdfSet?.class_number, variantTitle, variantNumber,
     settings.mode, settings.plainItems, settings.spaceFactor, settings.font,
     settings.textPt, settings.drawingSize, settings.showFio, settings.showFooter, settings.showType,
-  ].join('|'), [items, settings]);
+  ].join('|'), [items, settings, itemSettings, tdfSet?.title, tdfSet?.class_number, variantTitle, variantNumber]);
 
   useEffect(() => {
     let alive = true;
@@ -111,24 +112,27 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
       const block = blockRefs.current[item.id];
       if (!block) continue;
       let h = block.offsetHeight;
-      if (!item.is_section_header && itemView(item, settings) === 'header') {
+      if (!item.is_section_header && itemView(item, settings, itemSettings) === 'header') {
         // В measure-зоне у такого пункта нарисован ЭТАЛОН — по нему и место.
         const body = bodyRefs.current[item.id];
         const bodyPx = body ? body.offsetHeight : 0;
-        const space = answerSpaceMm(bodyPx / pxPerMm, settings.spaceFactor);
+        const question = tdfQuestionSettings(itemSettings[item.id]);
+        const space = question.answerMm || answerSpaceMm(bodyPx / pxPerMm, settings.spaceFactor);
         spaces[item.id] = space;
         h = h - bodyPx + space * pxPerMm;
       }
       heights[item.id] = h;
     }
-    const pages = paginateRows(items, heights, bodyCap - headPx, bodyCap);
+    const oversized = items.filter(it => heights[it.id] > bodyCap).map(it => it.name || it.section_title || 'Без названия');
+    const pages = paginateTdfFlow(items, heights, bodyCap - headPx, bodyCap);
 
     setLayout(prev => {
       const same = prev.key === measureKey
         && prev.pages?.length === pages.length
-        && prev.pages.every((p, i) => p.length === pages[i].length)
-        && JSON.stringify(prev.spaces) === JSON.stringify(spaces);
-      return same ? prev : { key: measureKey, pages, spaces, pxPerMm };
+        && prev.pages.every((p, i) => p.map(x => x.id).join(',') === pages[i].map(x => x.id).join(','))
+        && JSON.stringify(prev.spaces) === JSON.stringify(spaces)
+        && JSON.stringify(prev.oversized) === JSON.stringify(oversized);
+      return same ? prev : { key: measureKey, pages, spaces, oversized, pxPerMm };
     });
     // settings входят в measureKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,36 +163,9 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
     </div>
   );
 
-  const drawingUrlFor = (item, view) => {
-    if (view === 'header') return null;
-    if (item.type === 'geometry_formula' && view === 'gaps') {
-      return item.drawing_image_control ? api.getTdfItemControlDrawingUrl(item) : null;
-    }
-    return item.drawing_image ? api.getTdfItemDrawingUrl(item) : null;
-  };
-
-  /** Текст пункта в виде `view` (эталон / с пропусками). */
-  const itemBody = (item, view) => {
-    const mode = view === 'gaps' ? 'gaps' : 'etalon';
-    const url = drawingUrlFor(item, view);
-    const hasText = (item.formulation_md || '').trim() || (item.short_notation_md || '').trim();
-    if (!hasText && !url) return null;
-    return (
-      <div className={`tdfs-item__content${url ? ' tdfs-item__content--fig' : ''}`}>
-        <div className="tdfs-item__text">
-          {(item.formulation_md || '').trim() && <TdfText md={item.formulation_md} mode={mode} seed={item.id} />}
-          {(item.short_notation_md || '').trim() && (
-            <div className="tdfs-item__notation"><TdfText md={item.short_notation_md} mode={mode} seed={item.id} /></div>
-          )}
-        </div>
-        {url && (
-          <div className="tdfs-item__fig" style={{ width: `${drawingShare * 100}%` }}>
-            <img src={url} alt="" />
-          </div>
-        )}
-      </div>
-    );
-  };
+  const itemBody = (item, view) => (
+    <TDFItemBody item={item} view={view} drawingPercent={drawingShare * 100} widthMm={widthMm - 9} textPt={settings.textPt} />
+  );
 
   /**
    * Блок пункта. В measure-зоне (`measure`) у пункта «только заголовок»
@@ -199,24 +176,37 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
       return (
         <div key={item.id} className="tdfs-section" ref={measure ? (el => { blockRefs.current[item.id] = el; }) : undefined}>
           {item.section_title}
+          {!measure && onEditItem && <Button className="no-print" size="small" type="text" icon={<EditOutlined />} aria-label={`Редактировать раздел ${item.section_title}`} onClick={() => onEditItem(item)} />}
         </div>
       );
     }
-    const view = itemView(item, settings);
-    const ownNum = hasOwnNumber(item.name);
+    const view = itemView(item, settings, itemSettings);
+    const displayName = view === 'header' ? (item.question_md || item.name || '') : (item.name || '');
+    const ownNum = hasOwnNumber(displayName);
     const typeLabel = settings.showType && item.type ? `${tdfTypeLabel(item.type)}. ` : '';
     const spaceMm = layout.spaces[item.id];
+    const question = tdfQuestionSettings(itemSettings[item.id]);
+    const withDrawing = view === 'header' && question.mode === 'drawing';
 
     let body;
-    if (view === 'header' && !measure) {
+    if (view === 'header') {
       const h = spaceMm || 20;
       body = (
-        <div className="tdfs-space" style={{ height: `${h}mm` }}>
-          <PrintFill fill={settings.fill} tone={settings.fillTone} heightMm={h} widthMm={widthMm - 10} />
-        </div>
+        <>
+          {withDrawing && <TdfDrawing item={item} control widthMm={60} textPt={settings.textPt} />}
+          {measure ? (
+            <div ref={el => { bodyRefs.current[item.id] = el; }}>
+              {itemBody(item, 'etalon')}
+            </div>
+          ) : (
+            <div className="tdfs-space" style={{ height: `${h}mm` }}>
+              <PrintFill fill={settings.fill} tone={settings.fillTone} heightMm={h} widthMm={widthMm - 10} />
+            </div>
+          )}
+        </>
       );
     } else {
-      body = itemBody(item, view === 'header' ? 'etalon' : view);
+      body = itemBody(item, view);
     }
 
     return (
@@ -227,10 +217,11 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
       >
         <div className="tdfs-item__head">
           {!ownNum && <span className="tdfs-item__num">{num}.</span>}
-          <span className="tdfs-item__name">{typeLabel}<MathText text={item.name || ''} /></span>
+          <span className="tdfs-item__name">{typeLabel}<MathText text={displayName} /></span>
+          {!measure && onEditItem && <Button className="no-print" size="small" type="text" icon={<EditOutlined />} aria-label={`Редактировать ${item.name || 'пункт'}`} onClick={() => onEditItem(item)} /> }
         </div>
         {body && (
-          <div className="tdfs-item__body" ref={measure ? (el => { bodyRefs.current[item.id] = el; }) : undefined}>
+          <div className="tdfs-item__body">
             {body}
           </div>
         )}
@@ -250,7 +241,7 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
   const pages = layout.key === measureKey ? layout.pages : null;
 
   const rootClass = [
-    'tdfs-root',
+    'tdfs-root', embedded ? 'tdfs-root--embedded' : '',
     settings.font === 'serif' ? 'tdfs-root--serif' : '',
   ].filter(Boolean).join(' ');
 
@@ -263,20 +254,21 @@ export default function TDFSheetFlow({ tdfSet, items, variantNumber, variantTitl
   return (
     <div className={rootClass} style={{ '--tdfs-pt': `${settings.textPt}pt` }}>
       <div className="tdfs-toolbar no-print">
+        {layout.oversized.length > 0 && <Alert type="warning" showIcon message="Есть пункты выше страницы" description={`Уменьшите размер текста или чертежа либо разделите пункт: ${layout.oversized.join(' · ')}. Содержимое не обрезается.`} />}
         <div className="tdfs-toolbar__row">
-          <Button icon={<ArrowLeftOutlined />} onClick={onBack}>Назад</Button>
+          {onBack && <Button icon={<ArrowLeftOutlined />} onClick={onBack}>Назад</Button>}
           <span className="tdfs-toolbar__title">
             {MODE_TITLES[settings.mode]}{variantNumber ? ` · вариант ${variantNumber}` : ''}
           </span>
           <span className="tdfs-toolbar__hint">
             {pages ? `${pages.length} ${pluralRu(pages.length, ['лист', 'листа', 'листов'])} A4` : 'считаем раскладку…'}
           </span>
-          <Button type="primary" icon={<PrinterOutlined />} onClick={() => printPaged({ size: 'A4 portrait', margin: '0' })}>
-            Печать
-          </Button>
+          {allowPrint && <Button type="primary" disabled={!items.length || !pages} icon={<PrinterOutlined />} onClick={() => printPaged({ size: 'A4 portrait', margin: '0' })}>
+            Печать / PDF
+          </Button>}
         </div>
         <div className="tdfs-toolbar__row">
-          <Segmented value={settings.mode} onChange={v => patch({ mode: v })} options={MODE_OPTIONS} />
+          {!fixedMode && <Segmented value={settings.mode} onChange={v => patch({ mode: v })} options={MODE_OPTIONS} />}
           {settings.mode === 'gaps' && (
             <Row
               label="Пункты без пропусков:"

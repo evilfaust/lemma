@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Button, Segmented, Space, Switch, Tooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
-import { api } from '../../services/pocketbase';
 import TdfText from './TdfText';
+import TdfDrawing from './TdfDrawing';
+import { tdfDrawing } from '../../utils/tdfContent';
 import MathText from '../shared/MathText';
 import { printPaged } from '../../utils/printPage';
 import { tdfTypeLabel } from './tdfTypes';
@@ -63,7 +64,8 @@ export default function TDFCardsPrint({ tdfSet, items, onBack }) {
     if (!item) {
       return <div key={`empty-${idx}`} className="tdfc-card tdfc-card--empty" style={{ width: `${size.wMm}mm`, height: `${size.hMm}mm` }} />;
     }
-    const figureUrl = settings.showFigure && item.drawing_image ? api.getTdfItemDrawingUrl(item) : null;
+    const control = settings.mode === 'question' && tdfDrawing(item, true).exists;
+    const hasFigure = settings.showFigure && tdfDrawing(item, control).exists;
     const question = (item.question_md || '').trim();
 
     return (
@@ -79,9 +81,9 @@ export default function TDFCardsPrint({ tdfSet, items, onBack }) {
             {question ? <TdfText md={question} seed={item.id} /> : <MathText text={item.name || '—'} />}
           </div>
 
-          {figureUrl && (
+          {hasFigure && (
             <div className="tdfc-fig">
-              <img src={figureUrl} alt="" style={{ maxHeight: `${content.hMm * (settings.mode === 'both' ? 0.3 : 0.5)}mm` }} />
+              <TdfDrawing item={item} control={control} widthMm={content.wMm} textPt={settings.textSize} maxHeightMm={content.hMm * (settings.mode === 'both' ? 0.3 : 0.5)} />
             </div>
           )}
 
