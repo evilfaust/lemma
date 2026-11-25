@@ -2863,6 +2863,84 @@
   }
 }
 
+/* ---- Детальный просмотр попытки: тёмная тема ---- */
+.student-theme-dark .sp-detail-title {
+  color: #f0f0f0 !important;
+}
+
+.student-theme-dark .sp-detail-meta {
+  color: #b8b8cb;
+}
+
+.student-theme-dark .sp-back-btn {
+  background: #29293f;
+  color: #f0f0f0;
+}
+
+.student-theme-dark .sp-back-btn:hover,
+.student-theme-dark .sp-back-btn:active {
+  background: #35354d;
+}
+
+.student-theme-dark .sp-back-btn:focus-visible {
+  outline: 2px solid #a5a5ff;
+  outline-offset: 3px;
+}
+
+.student-theme-dark .sp-detail-summary,
+.student-theme-dark .sp-answer-item {
+  background: #1a1a2e;
+  border-color: #38384f;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+.student-theme-dark .sp-detail-summary-sep {
+  background: #38384f;
+}
+
+.student-theme-dark .sp-answer-statement {
+  color: #e0e0e0;
+}
+
+.student-theme-dark .sp-answer-statement--empty {
+  color: #b8b8cb;
+}
+
+.student-theme-dark .sp-answer-item--correct { border-left-color: #73d13d; }
+.student-theme-dark .sp-answer-item--wrong { border-left-color: #ff7875; }
+
+.student-theme-dark .sp-detail-score--good,
+.student-theme-dark .sp-detail-summary-item--correct {
+  color: #73d13d;
+}
+
+.student-theme-dark .sp-detail-score--ok { color: #ffd666; }
+
+.student-theme-dark .sp-detail-score--bad,
+.student-theme-dark .sp-detail-summary-item--wrong {
+  color: #ff7875;
+}
+
+.student-theme-dark .sp-detail-score-pct,
+.student-theme-dark .sp-detail-score-raw {
+  color: inherit;
+  opacity: 1;
+}
+
+.student-theme-dark .sp-answer-badge--correct,
+.student-theme-dark .sp-answer-user-answer--correct {
+  background: #20351f;
+  border-color: #4b7835;
+  color: #95de64;
+}
+
+.student-theme-dark .sp-answer-badge--wrong,
+.student-theme-dark .sp-answer-user-answer--wrong {
+  background: #3b242f;
+  border-color: #94515b;
+  color: #ff9c99;
+}
+
 /* ---- Моя летняя программа (кабинет ученика) ---- */
 .student-summer {
   max-width: 720px;

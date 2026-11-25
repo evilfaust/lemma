@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 
 export const STUDENT_ORIGIN = 'https://student.oipav.ru';
 export const STUDENT_REGRESSIONS = [
-  'studentDrawingTheme.test.jsx', 'studentAvatarUpload.test.jsx',
+  'studentDrawingTheme.test.jsx', 'studentProgressTheme.test.jsx', 'studentAvatarUpload.test.jsx',
   'studentDailyTests.test.jsx', 'studentDrillTest.test.jsx', 'studentTaskOrder.test.jsx',
   'studentRelease.test.js', 'verifyRelease.test.js', 'dailyTests.test.js', 'dailyTestSummary.test.js',
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
