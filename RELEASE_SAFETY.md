@@ -194,3 +194,9 @@ production и выполняет обязательные тесты до сбо
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.523-student-dark.cwdpibvv/student`.
 Учитель, backend и БД остаются на прежнем состоянии 3.9.522.
 Обязательный ученический набор теперь включает `studentProgressTheme.test.jsx`.
+
+25.11.2026 выпуск 3.9.524 опубликовал backend и оба фронтенда сторис.
+Следующие отдельные основы — teacher `3.9.524-20261125095101` и
+student `3.9.524-20261125095518` из RELEASE_3.9.524.md. Снимок:
+`/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.524-stories.42w6tji_`. Старые данные и доступы сохранены; обязательный ученический
+набор включает storyPresentation.test.jsx. Браузер не запускался.
