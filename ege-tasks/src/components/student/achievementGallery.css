@@ -112,3 +112,5 @@
   .achievement-gallery--collection .ag-card:active .achievement-badge,
   .achievement-gallery--collection .ag-card:hover .achievement-icon { transform: none; }
 }
+
+.ag-story-links { display:flex; flex-wrap:wrap; gap:12px 24px; }

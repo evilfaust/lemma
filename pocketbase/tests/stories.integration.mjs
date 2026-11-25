@@ -18,7 +18,8 @@ await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app =
  const s=new Record(app.findCollectionByNameOrId('stories')); s.load({owner:'teacher00000002',title:'Старая история',state:'closed',groups:['group0000000003'],recipients:['student00000002'],media_kind:'image',reward_key:'orbit',award_mode:'either',points:40}); app.save(s);
  const a=new Record(app.findCollectionByNameOrId('story_awards')); a.load({story:s.id,student:'student00000002',student_name:'Чужой ученик',key:'orbit',points:40,awarded_at:new Date().toISOString()}); app.save(a);
 });`);
-for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
+await copyFile(new URL('../pb_migrations/1795900000_story_presentation_controls.js', import.meta.url), join(migrations, '1795900000_story_presentation_controls.js'));
+for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/expire-receipts',e=>{const expired=new Date(Date.now()-86400000).toISOString();for(const [name,field] of [['story_artifact_unlocks','seen_at'],['story_awards','notice_seen_at']]){for(const row of e.app.findRecordsByFilter(name,field+' != \"\"')){row.set(field,expired);e.app.save(row);}}return e.json(200,{expired});},$apis.requireAuth('teachers'));`);
 await writeFile(join(migrations, '1700000000_fixture.js'), `
@@ -312,6 +313,66 @@ try {
  await req(root+'/settings',other,'POST',{...legacySettings,enabled:false});
  assert.deepEqual((await req(root+'/awards',outsider)).collections, []);
  assert.equal((await req(root+'/manage',other)).awards[0].points,40,'Legacy points survive hiding');
+ // Кадр сохраняется и проверяется сервером на закрытой публикации.
+ const layout = {fit:'contain',scale:1.35,x:25,y:75};
+ const framed=await req(root+'/story',t,'POST',editForm(closedEdited,{media_layout:layout}));
+ assert.deepEqual(framed.media_layout,layout);
+ for(const invalid of [{...layout,scale:0.5},{...layout,scale:3},{...layout,x:-1},{...layout,y:101},{...layout,fit:'fill'},{...layout,scale:'1.3'},null]) await req(root+'/story',t,'POST',editForm(framed,{media_layout:invalid}),400);
+ const controlBody = p => ({student:p.id,revision:p.revision,expected_points:p.points,points:p.points,artifact_overrides:p.artifact_overrides,note:'Синтетическая проверка'});
+ let people=(await req(root+'/manage',t)).participants;
+ let participant=people.find(p=>p.id==='student00000001');
+ assert.equal(participant.points,(await req(root+'/awards',s)).collections[0].points);
+ const originalTotal=participant.points;
+ let ranks=await req(root+'/ranking',s);
+ assert.equal(ranks.collections.length,1);
+ assert(ranks.collections[0].items.some(p=>p.id===participant.id));
+ assert(ranks.collections[0].items.some(p=>p.id==='student00000003'),'Active secondary membership participates');
+ assert(!ranks.collections[0].items.some(p=>p.id==='student00000004'),'Transferred memberships are excluded');
+ assert(!ranks.collections[0].items.some(p=>p.id==='student00000002'),'Other owner is excluded');
+ assert.equal(ranks.collections[0].items.find(p=>p.id===participant.id).points,originalTotal);
+ assert(!('automatic_points' in ranks.collections[0].items[0]));
+ await req(root+'/ranking','','GET',undefined,401);
+ await req(root+'/participant',s,'POST',controlBody(participant),403);
+ for(const forbidden of [viewer,noWorkspace]) await req(root+'/participant',forbidden,'POST',controlBody(participant),403);
+ await req(root+'/participant',other,'POST',controlBody(participant),404);
+ for(const extra of [{points:-1},{points:1.5},{points:1000001},{points:'10'},{note:''},{artifact_overrides:{unknown:'granted'}},{artifact_overrides:{dawn_seed:'invalid'}},{artifact_overrides:[]},{expected_points:originalTotal+1}]) await req(root+'/participant',t,'POST',{...controlBody(participant),...extra},400);
+ const originalPerson=participant;
+ participant=await req(root+'/participant',t,'POST',{...controlBody(participant),points:0,artifact_overrides:{final_crown:'granted',dawn_seed:'revoked'}});
+ assert.equal(participant.points,0); assert.equal(participant.revision,1);
+ assert(participant.artifacts.some(a=>a.key==='final_crown'),'Manual grant ignores threshold');
+ assert(!participant.artifacts.some(a=>a.key==='dawn_seed'),'Manual revocation is persistent');
+ await req(root+'/participant',t,'POST',controlBody(originalPerson),400);
+ let controlledCollection=(await req(root+'/awards',s)).collections[0];
+ assert.equal(controlledCollection.points,0);
+ assert.equal(controlledCollection.artifacts.find(a=>a.key==='final_crown').unlocked,true);
+ assert.equal(controlledCollection.artifacts.find(a=>a.key==='dawn_seed').manual_state,'revoked');
+ ranks=await req(root+'/ranking',s);
+ assert.equal(ranks.collections[0].items.find(p=>p.id===participant.id).points,0);
+ assert(ranks.collections[0].items.find(p=>p.id===participant.id).artifacts.some(a=>a.key==='final_crown'));
+ // Правка автоматического результата не отменяет ручную выдачу и не уводит итог ниже нуля.
+ const correctedAgain=await req(root+'/review',t,'POST',{id:proof.id,revision:restored.revision,status:'incorrect'});
+ controlledCollection=(await req(root+'/awards',s)).collections[0];
+ assert.equal(controlledCollection.points,0);
+ assert.equal(controlledCollection.artifacts.find(a=>a.key==='final_crown').unlocked,true);
+ const regained=await req(root+'/review',t,'POST',{id:proof.id,revision:correctedAgain.revision,status:'correct'});
+ assert.equal(regained.points_delta,20);
+ participant=(await req(root+'/manage',t)).participants.find(p=>p.id===participant.id);
+ participant=await req(root+'/participant',t,'POST',{...controlBody(participant),points:originalTotal,artifact_overrides:{}});
+ assert.equal(participant.adjustment,0);
+ assert(!participant.artifacts.some(a=>a.key==='final_crown'),'Reset restores automatic threshold');
+ assert(participant.artifacts.some(a=>a.key==='dawn_seed'),'Reset restores automatic award');
+ // Два ученика с одинаковым итогом получают одинаковое место, ученик без отправок тоже участвует.
+ let secondPerson=(await req(root+'/manage',t)).participants.find(p=>p.id==='student00000003');
+ await req(root+'/participant',t,'POST',{...controlBody(secondPerson),points:originalTotal});
+ ranks=(await req(root+'/ranking',s)).collections[0].items;
+ assert.equal(ranks.find(p=>p.id===participant.id).rank,ranks.find(p=>p.id==='student00000003').rank);
+ const disabledAccess=(await req(root+'/manage',t)).settings;
+ await req(root+'/settings',t,'POST',{...disabledAccess,enabled:false});
+ assert.deepEqual((await req(root+'/ranking',s)).collections,[]);
+ assert.equal((await req(root+'/manage',t)).participants.find(p=>p.id===participant.id).points,originalTotal);
+ await req(root+'/settings',t,'POST',{...disabledAccess,revision:disabledAccess.revision+1});
+ await req('/api/collections/story_participant_controls/records',s,'GET',undefined,403);
+ await req('/test/student/student00000003',t,'DELETE',undefined,400);
  console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }

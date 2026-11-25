@@ -9,6 +9,7 @@ import './stories.css';
 
 const StoryEditor = lazy(() => import('./StoryEditor'));
 const StoryReview = lazy(() => import('./StoryReview'));
+const StoryParticipants = lazy(() => import('./StoryParticipants'));
 const ArtifactManager = lazy(() => import('./ArtifactManager'));
 const formatDate = value => Number.isFinite(storyDate(value)) ? new Date(storyDate(value)).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short' }) : 'Не задан';
 const initialData = { settings: { enabled: false, groups: [], revision: 0 }, groups: [], stories: [], submissions: [], awards: [] };
@@ -68,6 +69,7 @@ export default function StoriesPage() {
           { title: 'Статус', render: (_, row) => STORY_STATUS[row.status] }, { title: '', render: (_, row) => <Button onClick={() => setReview(row)}>Проверить</Button> },
         ]} />
       </SectionCard> },
+      { key: 'participants', label: 'Участники и рейтинг', children: <Suspense fallback={<Spin />}><StoryParticipants participants={data.participants} artifacts={data.artifacts} onSaved={load} /></Suspense> },
       { key: 'awards', label: 'Награды', children: <><Suspense fallback={<Spin />}><ArtifactManager artifacts={data.artifacts} unlocks={data.artifact_unlocks} onSaved={load} /></Suspense><SectionCard title="Начисленные баллы"><Table rowKey="id" dataSource={data.awards.filter(award => !award.special)} scroll={{ x: 550 }} locale={{ emptyText: 'Начислений пока нет' }} columns={[{ title: 'Ученик', dataIndex: 'student_name' }, { title: 'Начисление', render: (_, row) => 'Баллы за сторис' }, { title: 'Сторис', dataIndex: 'story_title' }, { title: 'Баллы', dataIndex: 'points' }, { title: 'Пояснение', dataIndex: 'note' }]} /></SectionCard></> },
       { key: 'access', label: 'Доступ', children: <div className="stories-access-grid"><SectionCard title="Доступ учеников"><div className="stories-access-master"><div><h3>Показывать сторис ученикам</h3><p>Только в разрешённых ниже группах</p></div><Switch aria-label="Показывать сторис ученикам" checked={data.settings.enabled} disabled={busy || loading} onChange={enabled => settingChange({ enabled })} /></div>
         {data.groups.length ? data.groups.map(group => <div key={group.id} className="stories-access-group"><div><h3>{group.name}</h3><p>{group.year ? group.year + ' · ' : ''}{group.count} уч.</p></div><Switch aria-label={`Доступ: ${group.name}`} checked={data.settings.groups.includes(group.id)} disabled={busy || loading} onChange={checked => toggleGroup(group.id, checked)} /></div>) : <EmptyState title="Нет доступных групп" description="Добавьте тестовую группу в разделе «Классы и группы»." />}

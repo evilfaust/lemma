@@ -166,7 +166,7 @@ describe('редактирование опубликованной сторис
     expect(screen.getByDisplayValue('24')).toBeDisabled();
     expect(screen.queryByRole('button',{name:'Сохранить и опубликовать'})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Сохранить изменения'}));
-    await waitFor(()=>expect(api.saveStory).toHaveBeenCalledWith({id:'published',revision:7,title:'Новое название',caption:'Новая подпись',sound_enabled:true,expires_at:publication.expires_at,duration:0},undefined,undefined));
+    await waitFor(()=>expect(api.saveStory).toHaveBeenCalledWith({id:'published',revision:7,title:'Новое название',caption:'Новая подпись',sound_enabled:true,media_layout:{fit:'cover',scale:1,x:50,y:50},expires_at:publication.expires_at,duration:0},undefined,undefined));
     expect(api.manageStory).not.toHaveBeenCalled(); expect(onSaved).toHaveBeenCalled();
   });
   it('даёт изменить срок завершённой сторис, не переоткрывая её', async () => {

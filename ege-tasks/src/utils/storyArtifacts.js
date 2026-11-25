@@ -19,7 +19,7 @@ export const ARTIFACT_ART = {
   origin_coffer: ['second', 6], constellation_sphere: ['second', 7], final_crown: ['second', 8],
 };
 export function artifactProgress(collection) {
-  const next = collection.artifacts.find(artifact => !artifact.unlocked && artifact.active);
+  const next = collection.artifacts.find(artifact => !artifact.unlocked && artifact.active && artifact.manual_state !== 'revoked');
   const previous = Math.max(0, ...collection.artifacts.filter(a => a.unlocked).map(a => a.earned_threshold ?? a.threshold).filter(threshold => threshold <= collection.points));
   return { next, remaining: next ? Math.max(0, next.threshold - collection.points) : 0,
     percent: next ? Math.min(100, Math.max(0, (collection.points - previous) / Math.max(1, next.threshold - previous) * 100)) : 100 };

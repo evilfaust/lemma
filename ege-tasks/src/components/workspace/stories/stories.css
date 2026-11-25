@@ -48,3 +48,20 @@
 .stories-review-condition img { max-width:100%; max-height:300px; object-fit:contain; }
 @media(max-width:850px) { .stories-publication { flex-wrap:wrap; }.stories-publication-actions { max-width:none; width:100%; }.stories-access-grid { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:650px) { .stories-editor-grid { grid-template-columns:minmax(0,1fr); }.stories-editor-preview { max-width:300px; width:100%; margin:auto; }.stories-editor-footer button { flex:1; min-height:44px; height:auto; white-space:normal; }.stories-reply-filters { margin:10px 0; }.stories-access-group { min-height:64px; } }
+
+.stories-preview-media { position:relative; aspect-ratio:9/19.5; min-height:0; border-radius:24px; isolation:isolate; }
+.stories-preview-media img,.stories-preview-media video { position:absolute; inset:0; width:100%; height:100%; max-height:none; }
+.stories-preview-top,.stories-preview-bottom { position:absolute; left:0; right:0; z-index:1; padding:16px 12px; pointer-events:none; color:#fff; font-size:12px; }
+.stories-preview-top { top:0; background:linear-gradient(#000b,transparent); display:flex; justify-content:space-between; }
+.stories-preview-top>span:first-child { position:absolute; top:8px; left:12px; right:12px; height:2px; background:#fff9; }
+.stories-preview-bottom { bottom:0; background:linear-gradient(transparent,#000d); padding-top:40px; }
+.stories-preview-bottom>span { display:block; border:1px solid #fff7; border-radius:24px; padding:8px; text-align:center; }
+
+.stories-participant-artifacts { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.stories-participant-artifacts>span:not(:first-child) { width:32px; height:32px; overflow:hidden; border-radius:8px; }
+.stories-participant-artifacts .artifact-image { width:100%; height:100%; }
+.stories-participant-override { display:flex; gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--stories-border,#8885); }
+.stories-participant-override>.artifact-image { width:44px; height:44px; flex-shrink:0; border-radius:10px; }
+.stories-participant-override>div:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.stories-participant-override small { display:block; }
+.stories-participant-override .ant-select { min-width:120px; }

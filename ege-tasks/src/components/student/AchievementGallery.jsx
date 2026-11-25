@@ -6,6 +6,7 @@ import { getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds } from '../../uti
 import AchievementBadge from './AchievementBadge';
 
 import './achievementGallery.css';
+const StoryRanking = lazy(() => import('../stories/StoryRanking'));
 const StoryAwardCollection = lazy(() => import('../stories/StoryAwardCollection'));
 
 /**
@@ -14,6 +15,8 @@ const StoryAwardCollection = lazy(() => import('../stories/StoryAwardCollection'
 const AchievementGallery = ({ studentSession }) => {
   const { attempt } = studentSession;
   const { token } = theme.useToken();
+  const [ranking, setRanking] = useState(false);
+  const rankingOpener = useRef(null);
   const artifactSection = useRef(null);
   const [artifactsAvailable, setArtifactsAvailable] = useState(false);
   const scrollToArtifacts = () => {
@@ -136,14 +139,16 @@ const AchievementGallery = ({ studentSession }) => {
     return <div className="ag-loading" role="status" aria-label="Загружаем достижения"><Spin size="large" /></div>;
   }
 
+  if (ranking) return <div className="achievement-gallery" style={palette}><Suspense fallback={<Spin />}><StoryRanking onBack={() => { setRanking(false); requestAnimationFrame(() => rankingOpener.current?.focus()); }} /></Suspense></div>;
+
   return (
     <div className="achievement-gallery achievement-gallery--collection" style={palette}>
       <header className="ag-header">
         <div><h1>Достижения</h1><p>Твоя коллекция побед</p></div>
-        <button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
+        <nav className="ag-story-links" aria-label="Сторис и награды"><button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
           aria-label="Артефакты" aria-describedby={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>
           <span>Артефакты</span><small id={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>{artifactsAvailable ? 'К коллекции ↓' : 'Пока недоступны'}</small>
-        </button>
+        </button><button type="button" ref={rankingOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setRanking(true)} aria-label="Рейтинг участников"><span>Рейтинг</span><small>{artifactsAvailable ? 'Баллы и артефакты →' : 'Пока недоступен'}</small></button></nav>
       </header>
 
       <section className="ag-summary" aria-label="Прогресс коллекции">

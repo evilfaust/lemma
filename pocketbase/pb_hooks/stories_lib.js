@@ -83,6 +83,7 @@ function studentStory(app, auth, id, open = true) { const row = record(app, 'sto
 function storyView(row, isTeacher = false) {
   const view = { id: row.id, title: row.getString('title'), caption: row.getString('caption'), state: row.getString('state'),
     media_kind: row.getString('media_kind'), media: row.getString('media'), poster: row.getString('poster'), duration: row.getInt('duration'),
+    media_layout: json(row, 'media_layout', { fit: 'cover', scale: 1, x: 50, y: 50 }),
     sound_enabled: row.getBool('sound_enabled'), expires_at: row.getString('expires_at'), published_at: row.getString('published_at'),
     answer_enabled: row.getBool('answer_enabled'), solution_enabled: row.getBool('solution_enabled'), answer_attempt_limit: row.getString('expected_answer') ? 2 : 5,
     reward_key: row.getString('reward_key'), award_mode: row.getString('award_mode'), points: row.getInt('points'), revision: row.getInt('revision'),
@@ -105,6 +106,7 @@ function teacherData(app, auth, storyId) {
   if (storyId) owned(app, auth, storyId);
   const artifacts = require(`${__hooks}/story_artifacts_lib.js`);
   return { settings: settingsView(settings(app, auth.id)), groups,
+    participants: require(`${__hooks}/story_participants_lib.js`).teacherParticipants(app, auth),
     artifacts: artifacts.catalog(app, auth.id).map(artifacts.view),
     artifact_unlocks: rows(app, 'story_artifact_unlocks', 'owner = {:o} && revoked = false', { o: auth.id }, '-awarded_at').map(a => ({ id: a.id, key: a.getString('artifact_key'), student_name: record(app, 'students', a.getString('student')).getString('name'), threshold: a.getInt('threshold'), awarded_at: a.getString('awarded_at') })),
     stories: rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => storyView(s, true)),
@@ -157,6 +159,11 @@ function saveStory(e) {
     }
     row.load({ title: text(body.title, 200, true), caption: text(body.caption || '', 2000), expires_at: new Date(expires).toISOString(),
       sound_enabled: body.sound_enabled === true, revision: Number(body.revision) + 1 });
+    if (body.media_layout !== undefined) {
+      const layout = body.media_layout;
+      if (!layout || !['cover', 'contain'].includes(layout.fit) || typeof layout.scale !== 'number' || layout.scale < 1 || layout.scale > 2 || !Number.isFinite(layout.scale) || [layout.x, layout.y].some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100)) throw new BadRequestError('Проверьте масштаб и положение медиа');
+      row.set('media_layout', { fit: layout.fit, scale: layout.scale, x: layout.x, y: layout.y });
+    }
     if (media.length) {
       const name = String(media[0].originalName || media[0].name || '').toLowerCase();
       const kind = /\.(mp4|webm)$/.test(name) ? 'video' : 'image';
@@ -297,4 +304,4 @@ function serveFile(e, submissionFile = false) {
   } finally { fs.close(); }
 }
 module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, board, serveFile, normalizeAnswer,
-  rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup };
+  rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup, roster };

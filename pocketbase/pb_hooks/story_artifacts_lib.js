@@ -12,20 +12,23 @@ function catalog(app, owner) {
 function view(row) { return { id: row.id, key: row.getString('key'), title: row.getString('title'), description: row.getString('description'),
   threshold: row.getInt('threshold'), active: row.getBool('active'), revision: row.getInt('revision'), builtin_key: row.getString('builtin_key'), image: row.getString('image') }; }
 function totalPoints(app, owner, student) {
-  return core().rows(app, 'story_awards', 'story.owner = {:o} && student = {:s} && revoked = false', { o: owner, s: student }).reduce((sum, row) => sum + row.getInt('points'), 0);
+  return Math.max(0, require(`${__hooks}/story_participants_lib.js`).adjustment(app, owner, student) + core().rows(app, 'story_awards', 'story.owner = {:o} && student = {:s} && revoked = false', { o: owner, s: student }).reduce((sum, row) => sum + row.getInt('points'), 0));
 }
 function syncProgress(app, owner, student) {
-  const { rows, create } = core(), total = totalPoints(app, owner, student), unlocked = [];
+  const { rows, create, json } = core(), total = totalPoints(app, owner, student), unlocked = [];
+  const controls = require(`${__hooks}/story_participants_lib.js`).control(app, owner, student);
+  const overrides = controls ? json(controls, 'artifact_overrides', {}) : {};
   const previous = new Map(rows(app, 'story_artifact_unlocks', 'owner = {:o} && student = {:s}', { o: owner, s: student }).map(row => [row.getString('artifact_key'), row]));
   for (const artifact of catalog(app, owner)) {
     let row = previous.get(artifact.getString('key'));
-    const qualifies = artifact.getBool('active') && total >= artifact.getInt('threshold');
+    const manual = overrides[artifact.getString('key')];
+    const qualifies = manual === 'granted' || (manual !== 'revoked' && artifact.getBool('active') && total >= artifact.getInt('threshold'));
     if (!row && qualifies) {
       row = create(app, 'story_artifact_unlocks', { owner, student, artifact_key: artifact.getString('key'), threshold: artifact.getInt('threshold'), awarded_at: new Date().toISOString(), revoked: false });
       unlocked.push(view(artifact));
     } else if (row) {
       const threshold = qualifies ? Math.min(row.getInt('threshold'), artifact.getInt('threshold')) : row.getInt('threshold');
-      const revoked = total < threshold;
+      const revoked = manual === 'revoked' || (manual !== 'granted' && total < threshold);
       if (row.getBool('revoked') && !revoked) unlocked.push(view(artifact));
       if (row.getBool('revoked') !== revoked || row.getInt('threshold') !== threshold) { row.load({ revoked, threshold }); app.save(row); }
     }
@@ -51,8 +54,10 @@ function collections(app, student) {
   }
   return [...owners].sort().map(owner => {
     const points = totalPoints(app, owner, student.id), teacher = record(app, 'teachers', owner);
+    const controls = require(`${__hooks}/story_participants_lib.js`).control(app, owner, student.id);
+    const overrides = controls ? core().json(controls, 'artifact_overrides', {}) : {};
     const unlocks = new Map(rows(app, 'story_artifact_unlocks', 'owner = {:o} && student = {:s} && revoked = false', { o: owner, s: student.id }).map(a => [a.getString('artifact_key'), a]));
-    const artifacts = catalog(app, owner).filter(a => a.getBool('active') || unlocks.has(a.getString('key'))).map(a => ({ ...view(a), unlocked: unlocks.has(a.getString('key')),
+    const artifacts = catalog(app, owner).filter(a => a.getBool('active') || unlocks.has(a.getString('key'))).map(a => ({ ...view(a), manual_state: overrides[a.getString('key')] || '', unlocked: unlocks.has(a.getString('key')),
       earned_threshold: unlocks.get(a.getString('key'))?.getInt('threshold') ?? null, awarded_at: unlocks.get(a.getString('key'))?.getString('awarded_at') || '',
       unlock_id: unlocks.get(a.getString('key'))?.id || '', seen_at: unlocks.get(a.getString('key'))?.getString('seen_at') || '' }));
     const notices = rows(app, 'story_awards', 'story.owner = {:o} && student = {:s} && revoked = false && notice_points > 0', { o: owner, s: student.id })
@@ -103,6 +108,7 @@ function save(e) {
     app.save(row); audit(app, e.auth, row, 'Артефакт: ' + row.getString('title'), existing && !shared ? 'update' : 'create');
     const students = new Set(rows(app, 'story_awards', 'story.owner = {:o}', { o: e.auth.id }).map(a => a.getString('student')));
     for (const a of rows(app, 'story_artifact_unlocks', 'owner = {:o}', { o: e.auth.id })) students.add(a.getString('student'));
+    for (const a of rows(app, 'story_participant_controls', 'owner = {:o}', { o: e.auth.id })) students.add(a.getString('student'));
     for (const id of students) syncProgress(app, e.auth.id, id);
     result = view(row);
   });
@@ -121,4 +127,4 @@ function serve(e) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { catalog, view, totalPoints, syncProgress, collections, seen, save, serve };
+module.exports = { catalog, view, totalPoints, syncProgress, collectionAccess, collections, seen, save, serve };

@@ -58,3 +58,11 @@ export async function prepareStoryMedia(file) {
     return { file, poster: new File([poster], 'story-cover.jpg', { type: 'image/jpeg' }), duration: video ? source.duration : 0, media_kind: video ? 'video' : 'image' };
   } finally { URL.revokeObjectURL(url); }
 }
+
+// Одна геометрия кадра для редактора и ученического просмотра.
+export function storyMediaStyle(layout = {}) {
+  const fit = layout?.fit === 'contain' ? 'contain' : 'cover';
+  const bounded = (value, fallback, min, max) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  const x = bounded(layout?.x, 50, 0, 100), y = bounded(layout?.y, 50, 0, 100);
+  return { objectFit: fit, objectPosition: `${x}% ${y}%`, transform: `scale(${bounded(layout?.scale, 1, 1, 2)})`, transformOrigin: `${x}% ${y}%` };
+}

@@ -35,10 +35,19 @@ routerAdd('GET', '/api/lemma/stories/solution/{id}/{filename}', e => require(`${
 // Пока пилот не имеет отдельного сценария слияния истории, не допускаем
 // осиротевших решений/наград при удалении ученика, включая внутренний merge.
 onRecordDelete(e => {
-  for (const collection of ['story_submissions', 'story_awards', 'story_artifact_unlocks']) {
+  for (const collection of ['story_submissions', 'story_awards', 'story_artifact_unlocks', 'story_participant_controls']) {
     if (e.app.findRecordsByFilter(collection, 'student = {:s}', '', 1, 0, { s: e.record.id }).length) {
       throw new BadRequestError('У ученика есть история сторис. Удаление или слияние аккаунта требует отдельного переноса этой истории.');
     }
   }
   return e.next();
 }, 'students');
+
+routerAdd('GET', '/api/lemma/stories/ranking', e => {
+  e.response.header().set('Cache-Control', 'private, no-store');
+  return e.json(200, require(`${__hooks}/story_participants_lib.js`).ranking(e.app, e.auth));
+}, $apis.requireAuth('students'));
+routerAdd('POST', '/api/lemma/stories/participant', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/story_participants_lib.js`).save(app, e.auth, e.requestInfo().body); });
+  return e.json(200, result);
+}, $apis.requireAuth('teachers'));

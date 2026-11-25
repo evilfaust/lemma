@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Space, Spin } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Space, Spin, Slider, Segmented } from 'antd';
+import { CloseOutlined, PauseOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
-import { moscowInput, prepareStoryMedia, storyError } from '../../../utils/stories';
+import { moscowInput, prepareStoryMedia, storyMediaStyle, storyError } from '../../../utils/stories';
 import { StoryImage, useStoryAsset } from '../../stories/StoryAssets';
 
-function SavedMedia({ story }) {
+function SavedMedia({ story, layout }) {
   const { url, error } = useStoryAsset(story);
   if (error) return <Alert message={error} type="error" />;
   if (!url) return <Spin />;
-  return story.media_kind === 'video' ? <video src={url} controls playsInline muted /> : <img src={url} alt="Предпросмотр сторис" />;
+  return story.media_kind === 'video' ? <video style={storyMediaStyle(layout)} src={url} controls playsInline muted /> : <img style={storyMediaStyle(layout)} src={url} alt="Предпросмотр сторис" />;
 }
 export default function StoryEditor({ initial, groups, settings, onClose, onSaved }) {
   const { modal } = App.useApp();
   const [saved, setSaved] = useState(initial || null);
-  const [values, setValues] = useState(() => ({ title: initial?.title || '', caption: initial?.caption || '', groups: initial?.groups || [],
+  const [values, setValues] = useState(() => ({ media_layout: initial?.media_layout || { fit: 'cover', scale: 1, x: 50, y: 50 }, title: initial?.title || '', caption: initial?.caption || '', groups: initial?.groups || [],
     expires: moscowInput(initial?.expires_at), answer_enabled: initial?.answer_enabled ?? true, solution_enabled: initial?.solution_enabled ?? true,
     expected_answer: initial?.expected_answer || '', reward_key: initial?.reward_key || 'orbit', award_mode: initial?.award_mode || 'either', points: initial?.points || 10, sound_enabled: initial?.sound_enabled ?? true,
     answer_points: initial?.scoring_mode === 'cumulative' ? initial.answer_points : 10, solution_points: initial?.scoring_mode === 'cumulative' ? initial.solution_points : 20 }));
@@ -44,7 +45,7 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
       if (!published && [values.answer_points, values.solution_points].some(value => !Number.isInteger(value) || value < 1 || value > 100)) throw new Error('Баллы за ответ и решение — целые числа от 1 до 100');
       if (!saved && !prepared) throw new Error('Добавьте фото или короткое видео');
       const { expires, ...fields } = values;
-      const content = published ? { title: fields.title, caption: fields.caption, sound_enabled: fields.sound_enabled } : { ...fields, scoring_mode: 'cumulative' };
+      const content = published ? { title: fields.title, caption: fields.caption, sound_enabled: fields.sound_enabled, media_layout: fields.media_layout } : { ...fields, scoring_mode: 'cumulative' };
       const draft = await api.saveStory({ ...content, id: saved?.id || '', revision: saved?.revision || 0,
         expires_at: saved && expires === moscowInput(saved.expires_at) ? saved.expires_at : new Date(expires + ':00+03:00').toISOString(), duration: prepared?.duration ?? saved?.duration ?? 0 }, prepared?.file, prepared?.poster);
       setSaved(draft); setPrepared(null); setDirty(false);
@@ -63,6 +64,12 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
         <input type="file" aria-label="Фото или видео сторис" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" disabled={busy || preparing} onChange={e => { if (e.target.files[0]) selectFile(e.target.files[0]); e.target.value = ''; }} />
         {preparing && <Spin size="small" />} {prepared && <span>{prepared.file.name}</span>}
       </Form.Item>
+      <Form.Item label="Размер медиа" extra="Заполнение обрезает края. Для текста и чертежей можно показать изображение целиком.">
+        <Segmented aria-label="Режим размера медиа" value={values.media_layout.fit} options={[{ value: 'cover', label: 'Заполнить экран' }, { value: 'contain', label: 'Целиком' }]} onChange={fit => set('media_layout', { ...values.media_layout, fit })} />
+      </Form.Item>
+      <Form.Item label={`Масштаб · ${Math.round(values.media_layout.scale * 100)}%`}><Slider ariaLabelForHandle="Масштаб медиа" min={100} max={200} value={Math.round(values.media_layout.scale * 100)} onChange={scale => set('media_layout', { ...values.media_layout, scale: scale / 100 })} /></Form.Item>
+      <Form.Item label="Положение по горизонтали"><Slider ariaLabelForHandle="Положение по горизонтали" min={0} max={100} value={values.media_layout.x} onChange={x => set('media_layout', { ...values.media_layout, x })} /></Form.Item>
+      <Form.Item label="Положение по вертикали"><Slider ariaLabelForHandle="Положение по вертикали" min={0} max={100} value={values.media_layout.y} onChange={y => set('media_layout', { ...values.media_layout, y })} /><Button onClick={() => set('media_layout', { fit: 'cover', scale: 1, x: 50, y: 50 })}>Сбросить кадр</Button></Form.Item>
       <Form.Item label="Подпись для ученика"><Input.TextArea value={values.caption} maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} onChange={e => set('caption', e.target.value)} /></Form.Item>
       <Form.Item label="Кому показать" extra={!settings.enabled ? 'Сторис выключены. Сохраните черновик, затем настройте доступ групп.' : 'Новые ученики не добавляются в опубликованную сторис автоматически.'}>
         <Select disabled={Boolean(published) || busy || preparing} mode="multiple" aria-label="Группы публикации" value={values.groups} onChange={ids => set('groups', ids)} placeholder="Выберите группы" options={groups.map(g => ({ value: g.id, label: `${g.name} · ${g.count} уч.${!settings.groups.includes(g.id) ? ' · доступ выключен' : ''}`, disabled: !settings.enabled || !settings.groups.includes(g.id) }))} />
@@ -77,7 +84,8 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
         <p className="stories-muted">Баллы открывают артефакты из вкладки «Награды». Начисление за решение происходит после проверки учителем.</p>
       </>}
     </Form><aside className="stories-editor-preview"><span className="stories-muted">Предпросмотр медиа</span><div className="stories-preview-media">
-      {preview ? (prepared.media_kind === 'video' ? <video src={preview} controls playsInline muted /> : <img src={preview} alt="Новая сторис" />) : saved ? <SavedMedia story={saved} /> : <span>Добавьте фотографию или видео</span>}
+      {preview ? (prepared.media_kind === 'video' ? <video style={storyMediaStyle(values.media_layout)} src={preview} controls playsInline muted /> : <img style={storyMediaStyle(values.media_layout)} src={preview} alt="Новая сторис" />) : saved ? <SavedMedia story={saved} layout={values.media_layout} /> : <span>Добавьте фотографию или видео</span>}
+      <div className="stories-preview-top" aria-hidden="true"><span /><b>Сторис</b><span><PauseOutlined />　<CloseOutlined /></span></div><div className="stories-preview-bottom" aria-hidden="true"><p>{values.caption || values.title}</p><span>Ответ　·　Решение</span></div>
     </div><p>{values.caption}</p><p className="stories-muted">{published && initial.scoring_mode !== 'cumulative' ? `${values.points} баллов` : `Ответ: ${values.answer_points} баллов · решение: ещё ${values.solution_points}`}</p><p className="stories-muted">{published ? `Получателей: ${saved.recipients_count || 0}. Состав сохранится после редактирования.` : `Групп получателей: ${allowedGroups.length}. Точный состав фиксируется сервером при публикации без дублей.`}</p>
       {saved?.poster && <div className="stories-cover-preview"><StoryImage record={saved} field="poster" alt="Обложка" /></div>}
     </aside></div>

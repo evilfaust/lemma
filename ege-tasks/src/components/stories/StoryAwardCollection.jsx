@@ -39,20 +39,20 @@ export default function StoryAwardCollection({ onAccessChange }) {
       return <section key={collection.owner} className="artifact-collection" style={palette}>
         <header className="artifact-collection-header"><div><h2>Артефакты</h2><p>{collection.teacher_name} · Получено {received} из {collection.artifacts.length}</p></div><div className="artifact-total">{collection.points} <small>баллов</small></div></header>
         <div className="artifact-progress">
-          <p>{next ? <>До «{next.title}» — <strong>{remaining} баллов</strong></> : 'Все артефакты коллекции открыты'}.</p>
-          <Progress percent={Math.round(percent)} showInfo={false} aria-label={next ? `Прогресс до артефакта ${next.title}` : 'Коллекция собрана'} />
+          <p>{next ? <>До «{next.title}» — <strong>{remaining} баллов</strong></> : received === collection.artifacts.length ? 'Все артефакты коллекции открыты' : 'Нет артефактов для автоматического открытия'}.</p>
+          {(next || received === collection.artifacts.length) && <Progress percent={Math.round(percent)} showInfo={false} aria-label={next ? `Прогресс до артефакта ${next.title}` : 'Коллекция собрана'} />}
           <small>Баллы за ответы и принятые решения накапливаются между месяцами.</small>
         </div>
         <div className="artifact-grid">{collection.artifacts.map(artifact => <button type="button" key={artifact.key} className={`artifact-card${artifact.unlocked ? ' artifact-card--unlocked' : ' artifact-card--locked'}`}
           onClick={() => open(artifact, collection)}>
-          <ArtifactImage artifact={artifact} decorative /><span className="artifact-card-status">{artifact.unlocked ? <><CheckCircleOutlined aria-hidden="true" /> {artifact.unlock_id && !artifact.seen_at ? 'Новое' : 'Получено'}</> : <><LockOutlined aria-hidden="true" /> Впереди</>}</span>
-          <b>{artifact.title}</b><small>{artifact.unlocked ? 'Рассмотреть артефакт' : `${artifact.threshold} баллов · ещё ${Math.max(0, artifact.threshold - collection.points)}`}</small>
+          <ArtifactImage artifact={artifact} decorative /><span className="artifact-card-status">{artifact.unlocked ? <><CheckCircleOutlined aria-hidden="true" /> {artifact.unlock_id && !artifact.seen_at ? 'Новое' : 'Получено'}</> : <><LockOutlined aria-hidden="true" /> {artifact.manual_state === 'revoked' ? 'Отозван учителем' : 'Впереди'}</>}</span>
+          <b>{artifact.title}</b><small>{artifact.unlocked ? 'Рассмотреть артефакт' : artifact.manual_state === 'revoked' ? 'Ручное решение учителя' : `${artifact.threshold} баллов · ещё ${Math.max(0, artifact.threshold - collection.points)}`}</small>
         </button>)}</div>
       </section>;
     })}
     <Modal open={Boolean(selected)} title={selected?.artifact.title} footer={null} onCancel={() => setSelected(null)} destroyOnHidden>
       {selected && <div className={`artifact-detail${selected.artifact.unlocked ? '' : ' artifact-detail--locked'}`}><ArtifactImage artifact={selected.artifact} /><h2>{selected.artifact.title}</h2><p>{selected.artifact.description}</p>
-        <small>{selected.artifact.unlocked ? `Получено ${new Date(storyDate(selected.artifact.awarded_at)).toLocaleDateString('ru-RU', { timeZone:'Europe/Moscow' })}` : `Откроется на ${selected.artifact.threshold} баллах. Осталось ${Math.max(0, selected.artifact.threshold - selected.collection.points)}.`}</small><p>{selected.collection.teacher_name}</p></div>}
+        <small>{selected.artifact.unlocked ? `Получено ${new Date(storyDate(selected.artifact.awarded_at)).toLocaleDateString('ru-RU', { timeZone:'Europe/Moscow' })}` : selected.artifact.manual_state === 'revoked' ? 'Отозван учителем.' : `Откроется на ${selected.artifact.threshold} баллах. Осталось ${Math.max(0, selected.artifact.threshold - selected.collection.points)}.`}</small><p>{selected.collection.teacher_name}</p></div>}
     </Modal>
   </>;
 }
