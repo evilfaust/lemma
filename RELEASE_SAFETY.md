@@ -200,3 +200,10 @@ production и выполняет обязательные тесты до сбо
 student `3.9.524-20261125095518` из RELEASE_3.9.524.md. Снимок:
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.524-stories.42w6tji_`. Старые данные и доступы сохранены; обязательный ученический
 набор включает storyPresentation.test.jsx. Браузер не запускался.
+
+01.12.2026 выпуск 3.9.525 опубликовал блок доступной РНО и пояснения учителю.
+Следующие собственные основы — teacher `3.9.525-20261201103441` и
+student `3.9.525-20261201103537` из `RELEASE_3.9.525.md`.
+Снимок: `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.525-remediation-discovery.zvdeiqro`.
+Backend и БД не менялись. Ученический обязательный набор включает
+remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNavigation.test.jsx.
