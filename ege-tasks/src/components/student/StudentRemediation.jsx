@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Typography } from 'antd';
 import { api } from '../../services/pocketbase';
-import { intakeClosedReason } from '../../utils/sessionDeadline';
+import { canRemediateAttempt, remediationBlockReason } from '../../utils/remediationAvailability';
 import { remediationOf } from '../../utils/workRemediation';
 import MathRenderer from '../MathRenderer';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
@@ -16,14 +16,21 @@ export default function StudentRemediation({ studentSession, wrongAnswers, onAct
   const rows = wrongAnswers.map(a => ({ ...a,
     taskNumber: studentSession.tasks.findIndex(t => t.id === a.task) + 1 || a.taskNumber,
   })).sort((a, b) => a.taskNumber - b.taskNumber);
-  const available = session?.work && session.allow_remediation && !session.results_hidden && !intakeClosedReason(session)
-    && !session.mc_test && !session.trig_mc_test && wrongAnswers.length > 0 && !result;
+  const targeted = new URLSearchParams(window.location.search).get('remediation') === attempt.id;
+  const section = useRef(null);
+  const available = canRemediateAttempt(attempt, session) && wrongAnswers.length > 0;
+  useEffect(() => {
+    if (targeted && available) {
+      section.current?.scrollIntoView?.({ block: 'start' });
+      section.current?.focus({ preventScroll: true });
+    }
+  }, [targeted, available]);
   useBlockAppReload(active && available);
   useEffect(() => { onActiveChange?.(active && !!available); }, [active, available, onActiveChange]);
   useEffect(() => {
-    setActive(false); setError('');
+    setActive(targeted); setError('');
     try { setAnswers(JSON.parse(localStorage.getItem(key) || '{}') || {}); } catch { setAnswers({}); }
-  }, [key]);
+  }, [key, targeted]);
   const change = (task, value) => {
     const next = { ...answers, [task]: value }; setAnswers(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* приватный режим */ }
@@ -42,8 +49,9 @@ export default function StudentRemediation({ studentSession, wrongAnswers, onAct
   };
   if (result) return <Alert type="success" showIcon message="Работа над ошибками сдана"
     description={`Первоначально: ${result.original_score} из ${result.total}. После РНО: ${result.score} из ${result.total}. Исправлено ошибок: ${result.fixed}.`} />;
-  if (!available) return null;
-  return <section aria-label="Работа над ошибками" style={{ marginBlock: 16 }}>
+  if (!available) return targeted ? <Alert type="info" showIcon message="Работа над ошибками сейчас недоступна"
+    description={remediationBlockReason(session) || (!session?.allow_remediation ? 'Учитель отключил работу над ошибками.' : 'Нет ошибочных заданий для исправления.')} /> : null;
+  return <section id="work-remediation" ref={section} tabIndex={-1} aria-label="Работа над ошибками" style={{ marginBlock: 16, scrollMarginTop: 16 }}>
     <Typography.Title level={4}>Работа над ошибками</Typography.Title>
     <p>Можно один раз отправить новые ответы на ошибочные задания. После сдачи РНО они учитываются в результате, журнале и прогрессе. Первоначальные ответы сохраняются для сравнения.</p>
     {!active ? <Button size="large" block onClick={() => setActive(true)}>Начать работу над ошибками</Button> : <>

@@ -63,7 +63,7 @@ async function loadMCVariantTasks(mcTest, variantNumber, attemptId, deviceId, au
  * Хук для управления сессией ученика.
  * Загружает сессию, проверяет существующую попытку, назначает вариант.
  */
-export function useStudentSession(sessionId, deviceId, authStudentId = null) {
+export function useStudentSession(sessionId, deviceId, authStudentId = null, remediationAttemptId = null) {
   const [now, setNow] = useState(Date.now);
   const [session, setSession] = useState(null);
   useEffect(() => {
@@ -141,7 +141,14 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null) {
         // (чтобы подхватывать попытки, созданные до логина на этом устройстве).
         const existingAttempts = await getAccessibleAttempts();
         setMyAttempts(existingAttempts);
-        let existingAttempt = existingAttempts[0] || null;
+        let existingAttempt = remediationAttemptId
+          ? existingAttempts.find(a => a.id === remediationAttemptId && ['submitted', 'corrected'].includes(a.status))
+          : existingAttempts[0] || null;
+        if (remediationAttemptId && !existingAttempt) {
+          setError('Не удалось открыть сданную попытку для работы над ошибками. Вернитесь на главную.');
+          setLoading(false);
+          return;
+        }
 
         // Если попытка была создана как гостевая, привязываем ее к студенту.
         if (existingAttempt && authStudentId && !existingAttempt.student) {
@@ -200,7 +207,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null) {
     };
 
     init();
-  }, [sessionId, deviceId, authStudentId, getIssueNumber, getAccessibleAttempts]);
+  }, [sessionId, deviceId, authStudentId, getIssueNumber, getAccessibleAttempts, remediationAttemptId]);
 
   // Загрузка задач варианта в правильном порядке
   const loadVariantTasks = async (variantData) => {

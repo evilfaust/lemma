@@ -1,0 +1,10 @@
+.remediation-offer { padding: 18px; margin-bottom: 10px; }
+.remediation-offer-status { color: var(--sh-accent); font-weight: 600; font-size: 13px; }
+.remediation-offer h3 { margin: 8px 0; color: var(--sh-ink); font-size: 17px; overflow-wrap: anywhere; }
+.remediation-offer p { color: var(--sh-ink-2); margin: 8px 0; line-height: 1.5; }
+.remediation-offer-meta { color: var(--sh-ink-2); font-size: 13px; margin-bottom: 14px; }
+.remediation-offer .ant-btn { min-height: 44px; height: auto; white-space: normal; }
+.remediation-offer .ant-btn span { overflow-wrap: anywhere; }
+.remediation-progress-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.remediation-progress-action .ant-btn { min-height: 44px; height: auto; white-space: normal; }
+@media (max-width: 480px) { .remediation-offer .ant-btn { width: 100%; } }

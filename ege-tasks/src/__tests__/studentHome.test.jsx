@@ -9,6 +9,7 @@ import {
 // Главная ученика (v3.9.316): лента «что делать».
 
 const mockApi = vi.hoisted(() => ({
+  getMyRemediationAttempts: vi.fn().mockResolvedValue([]),
   getMyLessons: vi.fn(),
   getRecentStudentAttempts: vi.fn(),
   getMyStereoFeed: vi.fn(),
@@ -187,6 +188,7 @@ describe('экран главной', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW.toDate());
     Object.values(mockApi).forEach((f) => f.mockReset());
+    mockApi.getMyRemediationAttempts.mockResolvedValue([]);
   });
   afterEach(() => {
     vi.useRealTimers();

@@ -12,6 +12,7 @@ export const STUDENT_REGRESSIONS = [
   'achievementGallery.test.jsx', 'AchievementBadge.test.jsx', 'achievementEngine.test.js',
   'storyPresentation.test.jsx', 'studentStories.test.jsx', 'stories.test.js', 'storiesApi.test.js', 'storyArtifacts.test.jsx', 'storyRewardNotifications.test.jsx', 'studentHeaderActions.test.jsx',
   'studentLessonsRedesign.test.jsx', 'studentWeek.test.jsx', 'studentLessons.test.js',
+  'remediationDiscovery.test.jsx', 'remediationDiscoveryApi.test.js', 'remediationNavigation.test.jsx',
   'lessonClassmates.test.jsx', 'attemptRetake.test.jsx', 'studentRemediation.test.jsx', 'remediationProgress.test.jsx',
 ];
 const MANIFEST = 'student-release-source.json';

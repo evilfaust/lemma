@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { App, Space, Switch, Typography } from 'antd';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/pocketbase';
+import { remediationBlockReason } from '../../utils/remediationAvailability';
 
 export default function RemediationSetting({ sessions = [], onSaved, disabled = false, compact = false }) {
   const { message } = App.useApp();
@@ -21,10 +22,15 @@ export default function RemediationSetting({ sessions = [], onSaved, disabled = 
     } catch (err) { message.error(err.message || 'Не удалось сохранить РНО'); }
     finally { if (updated.length) onSaved?.(updated); lock.current = false; setSaving(false); }
   };
+  const blocked = eligible.filter(s => s.allow_remediation).map(s => remediationBlockReason(s)).filter(Boolean);
   return <Space wrap>
     {!compact && <Typography.Text type="secondary">Работа над ошибками</Typography.Text>}
     <Switch aria-label="Разрешать работу над ошибками" checked={eligible.every(s => s.allow_remediation)}
       disabled={disabled || !canEdit} loading={saving} onChange={save} />
     <Typography.Text type="secondary">{mixed ? 'В выдачах по-разному. ' : ''}Один повторный ответ на ошибочные задания</Typography.Text>
+    {blocked.length > 0 && <Typography.Text type="warning" role="status">
+      {eligible.length > 1 ? 'В части выдач РНО включена, но недоступна ученикам: ' : 'РНО включена, но недоступна ученикам: '}
+      {[...new Set(blocked)].join(' ')} Откройте приём ответов, проверьте срок и видимость результатов в настройках выдачи.
+    </Typography.Text>}
   </Space>;
 }

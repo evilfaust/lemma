@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Spin } from 'antd';
+import { Spin, Button } from 'antd';
 import { LoadingOutlined, RightOutlined, DownOutlined, ArrowLeftOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
@@ -10,6 +10,9 @@ import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { averageAttemptDuration, formatAttemptDuration, getAttemptTiming } from '../../utils/attemptTiming';
 import RemediationAnswerHistory from './RemediationAnswerHistory';
 import { currentAnswer, currentScore, remediationOf } from '../../utils/workRemediation';
+import { useRemediationOffers } from '../../hooks/useRemediationOffers';
+import { remediationLink } from '../../utils/remediationAvailability';
+import './remediationOffers.css';
 
 const PB_URL = PB_BASE_URL;
 
@@ -115,7 +118,7 @@ const TopicBar = ({ title, percent, correct, total }) => {
 // ==========================================
 // Детальный просмотр одной попытки
 // ==========================================
-const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
+const AttemptDetailView = ({ attempt, answers, loading, onBack, remediationAvailable }) => {
   answers = answers.map(a => currentAnswer(attempt, a));
   const pct = attempt.total ? Math.round((currentScore(attempt) / attempt.total) * 100) : 0;
   const scoreClass = pct >= 70 ? 'good' : pct >= 40 ? 'ok' : 'bad';
@@ -144,6 +147,8 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
           <span className="sp-detail-score-raw">{currentScore(attempt)}/{attempt.total}</span>
         </div>
       </div>
+
+      <RemediationAction attempt={attempt} available={remediationAvailable} />
 
       {/* Мини-сводка */}
       {!loading && answers.length > 0 && (
@@ -225,7 +230,19 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack }) => {
 // ==========================================
 // MAIN COMPONENT
 // ==========================================
+function RemediationAction({ attempt, available }) {
+  if (attempt.remediation?.submitted_at) return <div className="remediation-progress-action">РНО сдана</div>;
+  if (!available) return null;
+  return <div className="remediation-progress-action">
+    <span>Доступна работа над ошибками</span>
+    <Button href={remediationLink(attempt)} onClick={event => event.stopPropagation()}>Исправить ошибки</Button>
+  </div>;
+}
+
 function StudentProgressPage({ studentSession, initialAttemptId = null }) {
+  const identity = studentSession?.student?.id || api.getAuthStudent()?.id || 'device';
+  const remediationOffers = useRemediationOffers(identity);
+  const remediationIds = new Set(remediationOffers.attempts.map(a => a.id));
   const [loading, setLoading] = useState(true);
   const [allAttempts, setAllAttempts] = useState([]);
   const [topicStats, setTopicStats] = useState(null);
@@ -474,6 +491,7 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
       return (
         <AttemptDetailView
           attempt={selectedAttempt}
+          remediationAvailable={remediationIds.has(selectedAttempt.id)}
           answers={attemptAnswers}
           loading={answersLoading}
           onBack={closeAttemptDetail}
@@ -597,6 +615,7 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
                     {seconds !== null && ` · До сдачи: ${formatAttemptDuration(seconds)}`}
                     {' · '}{a.score}/{a.total}
                   </div>
+                  <RemediationAction attempt={a} available={remediationIds.has(a.id)} />
                 </div>
                 <div className={`sp-history-score sp-history-score--${scoreClass}`}>
                   {pct}%

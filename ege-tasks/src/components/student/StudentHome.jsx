@@ -16,6 +16,8 @@ import {
 import { useStereoFeed, LiveRoomCards, TeacherMaterials, hasTeacherMaterials } from './StudentStereoFeed';
 import { InstallAppCard, useInstallAction } from '../../student/pwa/InstallApp';
 import './studentHome.css';
+import StudentRemediationOffers from './StudentRemediationOffers';
+import { useRemediationOffers } from '../../hooks/useRemediationOffers';
 import StudentIntervalFeed from '../lab/interval/StudentIntervalFeed';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 
@@ -171,6 +173,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const results = useMemo(() => recentResults(attempts || []), [attempts]);
   const retakes = useMemo(() => retakeOffers(attempts || [], now), [attempts, now]);
 
+  const remediationOffers = useRemediationOffers(student.id);
   const loading = lessonsData === undefined || attempts === undefined;
   const name = addressOf(student) || student.name;
   const className = groups.length === 1 ? groups[0].name : (student.student_class || '');
@@ -181,7 +184,8 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const openTodos = todos.filter((r) => !r.done);
   const shownTodos = todos.slice(0, TODO_SHOW);
   const hiddenTodos = todos.length - shownTodos.length;
-  const nothing = !loading && !hasNow && !groups.length && !results.length
+  const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
+  const nothing = !loading && !remediationOffers.loading && !hasRemediation && !hasNow && !groups.length && !results.length
     && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabIntervals;
 
   const menu = {
@@ -389,6 +393,8 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
           </div>
         </div>
       )}
+
+      <StudentRemediationOffers {...remediationOffers} />
 
       {install.modal}
     </div>

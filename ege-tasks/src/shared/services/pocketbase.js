@@ -15,6 +15,7 @@ import { worksApi } from './pb/works.js';
 import { theoryApi } from './pb/theory.js';
 import { sessionsApi } from './pb/sessions.js';
 import { answersApi } from './pb/answers.js';
+import { remediationApi } from './pb/remediation.js';
 import { achievementsApi } from './pb/achievements.js';
 import { studentsApi } from './pb/students.js';
 import { geometryApi } from './pb/geometry.js';
@@ -55,6 +56,7 @@ export const api = {
   ...theoryApi,
   ...sessionsApi,
   ...answersApi,
+  ...remediationApi,
   ...achievementsApi,
   ...studentsApi,
   ...geometryApi,

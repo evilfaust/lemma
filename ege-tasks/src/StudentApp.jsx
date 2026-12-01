@@ -342,7 +342,8 @@ function StudentScreens() {
     setAuthChecked(true);
   }, []);
 
-  const studentSession = useStudentSession(sessionId, deviceId, student?.id || null);
+  const [remediationAttemptId] = useState(() => new URLSearchParams(window.location.search).get('remediation'));
+  const studentSession = useStudentSession(sessionId, deviceId, student?.id || null, remediationAttemptId);
   const { attempt, session } = studentSession;
   const [viewOverride, setViewOverride] = useState(null); // Для ручной смены экрана (например, галерея)
   // Пароль выдал учитель → «Придумай свой пароль»; «Позже» — до конца вкладки (v3.9.294).
