@@ -345,7 +345,7 @@
        <body>, вне .no-print, и держат экранные координаты (тултип кнопки печати
        с left ~1000px). Любой элемент правее листа включает shrink-to-fit: лист
        печатается в ~60% масштаба, прижатый влево-вверх. Канон движка
-       print-sheet: порталы гасим, документ обрезаем. */
+       print-sheet: порталы гасим, горизонтальное переполнение обрезаем. */
     body:has(.theory-sheet) .ant-tooltip,
     body:has(.theory-sheet) .ant-popover,
     body:has(.theory-sheet) .ant-dropdown,
@@ -366,7 +366,12 @@
         width: 100% !important;
         min-width: 0 !important;
         max-width: 100% !important;
-        overflow: hidden !important;
+        /* Проза переносится браузером: overflow:hidden обрезает последнюю
+           страницу по высоте потока ДО переносов строк таблицы. clip только
+           по X сохраняет защиту от shrink-to-fit, не создавая scroll-контейнер
+           по Y (overflow-x:hidden превратил бы overflow-y:visible в auto). */
+        overflow-x: clip !important;
+        overflow-y: visible !important;
         background: #fff !important;
     }
 

@@ -53,3 +53,16 @@ describe('печать теории — шапка темы «Лист» не р
     expect(m[1]).toMatch(/page-break-inside:\s*avoid/);
   });
 });
+
+describe('печать темы «Лист» — документ не обрезается после переноса таблицы', () => {
+  it('обрезает только горизонтальное переполнение, сохраняя вертикальный поток', () => {
+    const css = read('../components/theory/themeSheet.css');
+    const documentRule = /html:has\(\.theory-sheet\),\s*body:has\(\.theory-sheet\)\s*\{([^}]+)\}/.exec(css);
+    expect(documentRule).not.toBeNull();
+    const declarations = documentRule[1].replace(/\/\*[\s\S]*?\*\//g, '');
+    // hidden по X тоже неверен: в паре с visible по Y он создаёт scroll-контейнер.
+    expect(declarations).not.toMatch(/overflow(?:-y)?:\s*(?:hidden|clip|auto|scroll)/);
+    expect(declarations).toMatch(/overflow-x:\s*clip\s*!important/);
+    expect(declarations).toMatch(/overflow-y:\s*visible\s*!important/);
+  });
+});
