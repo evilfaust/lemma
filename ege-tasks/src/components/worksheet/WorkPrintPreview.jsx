@@ -7,6 +7,7 @@ import { rewriteImageUrls } from '../TaskStatementRenderer';
 import PrintSheet from '../print-sheet/PrintSheet';
 import AppearanceSection from './oral-generator/AppearanceSection';
 import WorkSideBySidePrint from './WorkSideBySidePrint';
+import { SheetLineSpacingControl, sheetOptions } from '../trig/sheetOptions';
 
 const { Text } = Typography;
 
@@ -23,6 +24,11 @@ export const WORK_PRINT_DEFAULTS = {
   printLayout: 'sheet',
   sideFontSize: 10,
   sideHideTaskPrefixes: true,
+  sideLineSpacing: 1,
+  sideTaskSeparators: true,
+  sideShowName: true,
+  sideShowDate: true,
+  sideShowClass: true,
   headerMode: 'compact',
   columns: 1,
   margins: 'narrow',
@@ -67,6 +73,11 @@ function loadSettings() {
     if (!raw || typeof raw !== 'object') return WORK_PRINT_DEFAULTS;
     return {
       ...WORK_PRINT_DEFAULTS, ...raw, meta: { ...WORK_PRINT_DEFAULTS.meta, ...(raw.meta || {}) },
+      sideLineSpacing: sheetOptions({ lineSpacing: raw.sideLineSpacing }).lineSpacing,
+      // Прежний общий тумблер переносим в три независимых поля только один раз.
+      sideShowName: raw.sideShowName ?? raw.showStudentInfo ?? true,
+      sideShowDate: raw.sideShowDate ?? raw.showStudentInfo ?? true,
+      sideShowClass: raw.sideShowClass ?? raw.showStudentInfo ?? true,
     };
   } catch {
     return WORK_PRINT_DEFAULTS;
@@ -235,14 +246,29 @@ export default function WorkPrintPreview({
                 <Text>Скрыть вступления</Text>
               </Space>
               <Space size={6}>
-                <Switch size="small" aria-label="ФИО, класс и дата" checked={cfg.showStudentInfo} onChange={setter('showStudentInfo')} />
-                <Text>ФИО, класс и дата</Text>
+                <Switch size="small" aria-label="Разделять примеры" checked={cfg.sideTaskSeparators} onChange={setter('sideTaskSeparators')} />
+                <Text>Разделять примеры</Text>
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Поле ФИО" checked={cfg.sideShowName} onChange={setter('sideShowName')} />
+                <Text>ФИО</Text>
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Поле класса" checked={cfg.sideShowClass} onChange={setter('sideShowClass')} />
+                <Text>Класс</Text>
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Поле даты" checked={cfg.sideShowDate} onChange={setter('sideShowDate')} />
+                <Text>Дата</Text>
               </Space>
               <Space size={6}>
                 <Switch size="small" aria-label="Ответы учителю" checked={cfg.showAnswersPage} onChange={setter('showAnswersPage')} />
                 <Text>Ответы учителю</Text>
               </Space>
             </Space>
+            <div style={{ width: 360, maxWidth: '100%', marginTop: 8 }}>
+              <SheetLineSpacingControl value={cfg.sideLineSpacing} onChange={setter('sideLineSpacing')} />
+            </div>
           </div>
         ) : <AppearanceSection
           outputMode="sheet"
@@ -314,7 +340,11 @@ export default function WorkPrintPreview({
           classLabel={cfg.meta.classLabel || (work?.class ? `${work.class} класс` : '')}
           fontSize={cfg.sideFontSize}
           hideTaskPrefixes={cfg.sideHideTaskPrefixes}
-          showStudentInfo={cfg.showStudentInfo}
+          lineSpacing={cfg.sideLineSpacing}
+          taskSeparators={cfg.sideTaskSeparators}
+          showName={cfg.sideShowName}
+          showClass={cfg.sideShowClass}
+          showDate={cfg.sideShowDate}
           showAnswersPage={cfg.showAnswersPage}
           onEditTask={onEditTask
             ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }

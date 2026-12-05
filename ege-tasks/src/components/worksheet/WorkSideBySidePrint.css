@@ -40,12 +40,21 @@
 .work-side-field { display: flex; gap: 1.5mm; margin-top: 2mm; }
 .work-side-field span { flex: 1; border-bottom: 0.3pt solid #000; }
 .work-side-info { display: flex; justify-content: space-between; gap: 3mm; margin-top: 1.5mm; }
-.work-side-root .ps-task { align-items: baseline; gap: 1.5mm; }
+.work-side-root .ps-task {
+  align-items: baseline;
+  gap: 1.5mm;
+  box-sizing: border-box;
+  padding: calc(1mm * var(--sheet-line-scale, 1)) 0;
+  min-height: calc(7mm * var(--sheet-line-scale, 1));
+  margin-bottom: calc((var(--sheet-line-scale, 1) - 1) * 6mm);
+}
 .work-side-root .ps-task + .ps-task {
   margin-top: 0;
-  padding-top: 1.5mm;
+  padding-top: calc(1mm * var(--sheet-line-scale, 1));
   border-top: 0;
 }
+.work-side-root .ps-task:last-child { margin-bottom: 0; }
+.work-side-root--separators .ps-task:not(:last-child) { border-bottom: 0.2pt dotted #bbb; }
 .work-side-root .ps-task-num {
   flex: 0 0 6mm;
   height: auto;

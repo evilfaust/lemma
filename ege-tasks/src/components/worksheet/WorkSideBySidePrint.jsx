@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import SheetTask from '../print-sheet/SheetTask';
 import AnswerKeyPage from '../print-sheet/AnswerKeyPage';
 import { filterTaskText } from '../../utils/filterTaskText';
+import { sheetOptions, sheetSpacingStyle } from '../trig/sheetOptions';
 import '../print-sheet/printSheet.css';
 import './WorkSideBySidePrint.css';
 
@@ -13,7 +14,8 @@ function compactStatement(text, hidePrefixes) {
   return filterTaskText((text || '').replace(/^\s*Решите неравенство\s*:?\s*/i, ''));
 }
 
-function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPrefixes, showStudentInfo, onEditTask }) {
+function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPrefixes,
+  lineSpacing, taskSeparators, showName, showDate, showClass, onEditTask }) {
   const areaRef = useRef(null);
   const contentRef = useRef(null);
   const [scale, setScale] = useState(1);
@@ -39,7 +41,8 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
     if (areaRef.current) observer.observe(areaRef.current);
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
-  }, [measure, variant.tasks, title, classLabel, fontSize, hideTaskPrefixes, showStudentInfo]);
+  }, [measure, variant.tasks, title, classLabel, fontSize, hideTaskPrefixes,
+    lineSpacing, taskSeparators, showName, showDate, showClass]);
 
   useEffect(() => {
     let active = true;
@@ -59,13 +62,11 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
           <header className="work-side-header">
             <div className="work-side-title">{title}</div>
             <strong>Вариант {number}</strong>
-            {showStudentInfo && <>
-              <div className="work-side-field">ФИО: <span /></div>
-              <div className="work-side-info">
-                <span>Класс: {classLabel || '________'}</span>
-                <span>Дата: __________</span>
-              </div>
-            </>}
+            {showName && <div className="work-side-field">ФИО: <span /></div>}
+            {(showClass || showDate) && <div className="work-side-info">
+              {showClass && <span>Класс: {classLabel || '________'}</span>}
+              {showDate && <span>Дата: __________</span>}
+            </div>}
           </header>
           {(variant.tasks || []).map((task, ti) => (
             <SheetTask
@@ -90,17 +91,22 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
 
 /** Два самостоятельных варианта на A4, как в устном счёте «2 ↔». */
 export default function WorkSideBySidePrint({ variants, title, classLabel = '', fontSize = 10,
-  hideTaskPrefixes = true, showStudentInfo = true, showAnswersPage = true, onEditTask }) {
+  hideTaskPrefixes = true, showStudentInfo = true, showName = showStudentInfo,
+  showDate = showStudentInfo, showClass = showStudentInfo, lineSpacing = 1,
+  taskSeparators = true, showAnswersPage = true, onEditTask }) {
   const size = Math.max(8, Math.min(14, Number(fontSize) || 10));
+  const spacing = sheetOptions({ lineSpacing }).lineSpacing;
   const pairs = [];
   for (let i = 0; i < variants.length; i += 2) pairs.push(variants.slice(i, i + 2));
   return (
-    <div className="ps-root work-side-root" style={{ '--work-side-font-size': `${size}pt` }}>
+    <div className={`ps-root work-side-root${taskSeparators ? ' work-side-root--separators' : ''}`}
+      style={sheetSpacingStyle(spacing, { '--work-side-font-size': `${size}pt` })}>
       {pairs.map((pair, pi) => (
         <section className="work-side-page" key={pi} aria-label={`Лист ${pi + 1}`}>
           {pair.map((v, j) => <VariantColumn key={v.number || j} variant={v} index={pi * 2 + j}
             title={title} classLabel={classLabel} fontSize={size} hideTaskPrefixes={hideTaskPrefixes}
-            showStudentInfo={showStudentInfo} onEditTask={onEditTask} />)}
+            lineSpacing={spacing} taskSeparators={taskSeparators}
+            showName={showName} showDate={showDate} showClass={showClass} onEditTask={onEditTask} />)}
           {pair.length === 1 && <div className="work-side-column work-side-column--blank" aria-hidden="true" />}
         </section>
       ))}

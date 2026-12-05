@@ -80,6 +80,31 @@ const SPACING_MARKS = {
   2.5:  { style: MARK_EDGE_RIGHT, label: 'Просторно' },
 };
 
+/** Один и тот же ползунок интервала в генераторах и печати сохранённых работ. */
+export function SheetLineSpacingControl({ value = 1, onChange }) {
+  const spacing = sheetOptions({ lineSpacing: value }).lineSpacing;
+  return (
+    <div style={{ marginTop: 10, padding: '0 4px' }}>
+      <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 2 }}>
+        Межстрочный интервал:{' '}
+        <b style={{ color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
+          {String(spacing).replace('.', ',')}
+        </b>
+      </div>
+      <Slider
+        aria-label="Межстрочный интервал"
+        min={LINE_SPACING_MIN}
+        max={LINE_SPACING_MAX}
+        step={0.25}
+        value={spacing}
+        onChange={onChange}
+        marks={SPACING_MARKS}
+        tooltip={{ formatter: v => String(v).replace('.', ',') }}
+      />
+    </div>
+  );
+}
+
 /**
  * Блок переключателей для панели генератора. Кладётся внутрь секции
  * «Печать и вид» рядом с настройками конкретного генератора.
@@ -219,25 +244,7 @@ export function SheetLayoutOptions({
         )}
       </Space>
 
-      {showSpacing && (
-        <div style={{ marginTop: 10, padding: '0 4px' }}>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 2 }}>
-            Межстрочный интервал:{' '}
-            <b style={{ color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
-              {String(o.lineSpacing).replace('.', ',')}
-            </b>
-          </div>
-          <Slider
-            min={LINE_SPACING_MIN}
-            max={LINE_SPACING_MAX}
-            step={0.25}
-            value={o.lineSpacing}
-            onChange={v => onChange('lineSpacing', v)}
-            marks={SPACING_MARKS}
-            tooltip={{ formatter: v => String(v).replace('.', ',') }}
-          />
-        </div>
-      )}
+      {showSpacing && <SheetLineSpacingControl value={o.lineSpacing} onChange={v => onChange('lineSpacing', v)} />}
     </>
   );
 }

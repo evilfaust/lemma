@@ -15,6 +15,39 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe('Работы: два варианта рядом на A4', () => {
+  it('показывает ФИО, класс и дату независимо, не оставляя пустую строку шапки', () => {
+    const { container, rerender } = open({ showName: false, showClass: true, showDate: false, showAnswersPage: false });
+    const column = () => container.querySelector('[data-variant="2"]');
+    expect(column().textContent).not.toContain('ФИО:');
+    expect(column().textContent).toContain('Класс:');
+    expect(column().textContent).not.toContain('Дата:');
+    rerender(<WorkSideBySidePrint variants={variants} title="Устный счёт" showName showClass={false} showDate={false} showAnswersPage={false} />);
+    expect(column().textContent).toContain('ФИО:');
+    expect(column().querySelector('.work-side-info')).toBeNull();
+    rerender(<WorkSideBySidePrint variants={variants} title="Устный счёт" showName={false} showClass={false} showDate showAnswersPage={false} />);
+    expect(column().textContent).toContain('Дата:');
+    expect(column().textContent).not.toContain('Класс:');
+    expect(column().textContent).not.toContain('ФИО:');
+  });
+
+  it('переносит прежнее выключение шапки в отдельные поля и сохраняет интервал после открытия', () => {
+    localStorage.setItem('workPrint.v2', JSON.stringify({ printLayout: 'side', showStudentInfo: false, sideLineSpacing: 1.5 }));
+    const props = { work: { title: 'Показательная функция' }, variants, onClose: () => {}, loadStatementImages: false };
+    const { container, unmount } = render(<App><WorkPrintPreview {...props} /></App>);
+    expect(screen.getByRole('switch', { name: 'Поле ФИО' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Поле класса' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Поле даты' })).toHaveAttribute('aria-checked', 'false');
+    expect(container.querySelector('.work-side-root').style.getPropertyValue('--sheet-line-scale')).toBe('1.5');
+    fireEvent.click(screen.getByRole('switch', { name: 'Поле даты' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Разделять примеры' }));
+    unmount();
+    const next = render(<App><WorkPrintPreview {...props} /></App>);
+    expect(next.container.querySelector('.work-side-column').textContent).toContain('Дата:');
+    expect(next.container.querySelector('.work-side-column').textContent).not.toContain('ФИО:');
+    expect(next.container.querySelector('.work-side-root--separators')).toBeNull();
+    expect(next.container.querySelector('.work-side-root').style.getPropertyValue('--sheet-line-scale')).toBe('1.5');
+  });
+
   it('собирает пары, сохраняет номера вариантов и оставляет последнюю правую половину пустой', () => {
     const { container } = open();
     const pages = container.querySelectorAll('.work-side-page');
