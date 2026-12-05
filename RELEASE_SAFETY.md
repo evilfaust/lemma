@@ -213,3 +213,8 @@ remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNav
 `RELEASE_3.9.527.md`, снимок
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.527-kim-cover.ngbnr_0e/teacher`.
 Ученический остался `3.9.525-20261201103537`; backend и БД не менялись.
+
+05.12.2026 выпуск 3.9.528 синхронизировал титул и колонтитулы КИМ.
+Следующая собственная основа учителя — `3.9.528-20261205094538` из
+`RELEASE_3.9.528.md`, снимок `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.528-kim-header.b44cpgxq/teacher`.
+Ученики остались `3.9.525-20261201103537`; backend и БД не менялись.
