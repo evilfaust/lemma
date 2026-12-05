@@ -218,3 +218,9 @@ remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNav
 Следующая собственная основа учителя — `3.9.528-20261205094538` из
 `RELEASE_3.9.528.md`, снимок `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.528-kim-header.b44cpgxq/teacher`.
 Ученики остались `3.9.525-20261201103537`; backend и БД не менялись.
+
+05.12.2026 выпуск 3.9.534 опубликовал компактную печать сохранённых работ и
+исправления предупреждений редактора только у учителя. Следующая собственная
+основа учителя — `3.9.534-20261205134627` из `RELEASE_3.9.534.md`, снимок
+`/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.534-work-print.o87o7pgo/teacher`.
+Ученический остаётся `3.9.525-20261201103537`; backend и БД не менялись.
