@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import SheetTask from '../print-sheet/SheetTask';
 import AnswerKeyPage from '../print-sheet/AnswerKeyPage';
 import { filterTaskText } from '../../utils/filterTaskText';
@@ -18,21 +18,28 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
   lineSpacing, taskSeparators, showName, showDate, showClass, onEditTask }) {
   const areaRef = useRef(null);
   const contentRef = useRef(null);
-  const [scale, setScale] = useState(1);
+  const measureKey = useMemo(() => ({}), [variant.tasks, title, classLabel, fontSize,
+    hideTaskPrefixes, lineSpacing, taskSeparators, showName, showDate, showClass]);
+  const [fit, setFit] = useState({ key: null, scale: 1 });
+  // При смене оформления начинаем с полного кегля; в рамках одного замера
+  // масштаб только уменьшается, чтобы расширение строки не создавало качелей.
+  const scale = fit.key === measureKey ? fit.scale : 1;
   const number = variant.number || index + 1;
 
   const measure = useCallback(() => {
     const area = areaRef.current;
     const content = contentRef.current;
     if (!area?.clientHeight || !content?.offsetHeight) return;
-    // offsetHeight/scrollWidth не зависят от zoom: следующий замер не начинает
-    // снова увеличивать уже уменьшенный вариант. Запас защищает печать от
-    // округлений в дробные пиксели. Содержимое нигде не обрезается.
-    const fit = Math.min(1, (area.clientHeight - 2) / content.offsetHeight,
-      area.clientWidth / Math.max(content.offsetWidth, content.scrollWidth));
-    const next = Math.max(0.01, Math.floor(fit * 1000) / 1000);
-    setScale((prev) => prev === next ? prev : next);
-  }, []);
+    // Логическая ширина компенсирует zoom, поэтому шапка, ФИО и линии всегда
+    // доходят до правого поля. Высоту после расширения строки меряем заново.
+    const current = Number(content.style.zoom) || 1;
+    const widthFit = content.scrollWidth > content.offsetWidth + 1
+      ? current * content.offsetWidth / content.scrollWidth
+      : current;
+    const fitted = Math.min(current, (area.clientHeight - 2) / content.offsetHeight, widthFit);
+    const next = Math.max(0.01, Math.floor(fitted * 1000) / 1000);
+    setFit((prev) => prev.key === measureKey && prev.scale === next ? prev : { key: measureKey, scale: next });
+  }, [measureKey]);
 
   useLayoutEffect(() => {
     measure();
@@ -41,8 +48,7 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
     if (areaRef.current) observer.observe(areaRef.current);
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
-  }, [measure, variant.tasks, title, classLabel, fontSize, hideTaskPrefixes,
-    lineSpacing, taskSeparators, showName, showDate, showClass]);
+  }, [measure, scale]);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +64,8 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
   return (
     <article className="work-side-column" data-variant={number} data-fit-scale={scale}>
       <div className="work-side-area" ref={areaRef}>
-        <div className="work-side-content" ref={contentRef} style={{ zoom: scale }} onLoadCapture={measure}>
+        <div className="work-side-content" ref={contentRef}
+          style={{ zoom: scale, width: `${91 / scale}mm` }} onLoadCapture={measure}>
           <header className="work-side-header">
             <div className="work-side-title">{title}</div>
             <strong>Вариант {number}</strong>
@@ -76,7 +83,7 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
               taskIndex={ti}
               options={options}
               solutionMm={0}
-              contentWidthMm={91}
+              contentWidthMm={91 / scale}
               editing={onEditTask ? { onEditTask, variantIndex: index } : null}
             />
           ))}
