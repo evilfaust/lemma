@@ -20,7 +20,7 @@ export const IS_TOUCH = (() => {
 
 export const TOPIC_SELECT = {
   popupMatchSelectWidth: 420,
-  popupClassName: 'topic-select-popup',
+  classNames: { popup: { root: 'topic-select-popup' } },
   listHeight: 360,
   // Строки разной высоты (перенос) — виртуальный список считал бы их по 32 px.
   virtual: false,

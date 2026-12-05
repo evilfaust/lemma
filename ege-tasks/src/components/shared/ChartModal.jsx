@@ -281,7 +281,7 @@ export default function ChartModal({
       cancelText="Отмена"
       width={1180}
       style={{ maxWidth: '96vw', top: 24 }}
-      destroyOnClose
+      destroyOnHidden
     >
       {errors.length > 0 && (
         <Alert

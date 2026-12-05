@@ -64,6 +64,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
   const [selectedExamType, setSelectedExamType] = useState(null);
   const [parametersOpen, setParametersOpen] = useState(false);
   const previewImageUrl = Form.useWatch('image_url', form);
+  const selectedTopicId = Form.useWatch('topic', form);
 
   // Расширенный редактор (CodeMirror) для условия и решения — выбор учителя,
   // запоминается в localStorage. Грузится лениво, только при включении.
@@ -811,7 +812,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
                 optionFilterProp="children"
                 onChange={handleTopicChange}
                 {...TOPIC_SELECT}
-                dropdownRender={(menu) => (
+                popupRender={(menu) => (
                   <>
                     {menu}
                     <Divider style={{ margin: '8px 0' }} />
@@ -841,16 +842,16 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
                 placeholder="Выберите подтему"
                 allowClear
                 optionFilterProp="children"
-                disabled={!form.getFieldValue('topic')}
+                disabled={!selectedTopicId}
                 {...TOPIC_SELECT}
-                dropdownRender={(menu) => (
+                popupRender={(menu) => (
                   <>
                     {menu}
                     <Divider style={{ margin: '8px 0' }} />
                     <div style={{ padding: '0 8px 8px' }}>
                       <Space style={{ display: 'flex' }}>
                         <Input placeholder="Новая подтема" value={newSubtopicName} onChange={(e) => setNewSubtopicName(e.target.value)} />
-                        <Button type="text" icon={<PlusOutlined />} loading={creatingSubtopic} onClick={handleCreateSubtopic} disabled={!form.getFieldValue('topic')}>Добавить</Button>
+                        <Button type="text" icon={<PlusOutlined />} loading={creatingSubtopic} onClick={handleCreateSubtopic} disabled={!selectedTopicId}>Добавить</Button>
                       </Space>
                     </div>
                   </>
@@ -865,7 +866,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
 
             {/* Источник */}
             <Col xs={24} sm={12} lg={8}>
-            <Form.Item name="source" label="Источник">
+            <Form.Item name="source" label="Источник"
+              getValueProps={value => ({ value: Array.isArray(value) ? value : value ? [value] : [] })}>
               <Select placeholder="Выберите или введите источник" allowClear showSearch mode="tags" maxTagCount={1}>
                 {allSources.map(s => (<Option key={s} value={s}>{s}</Option>))}
               </Select>
