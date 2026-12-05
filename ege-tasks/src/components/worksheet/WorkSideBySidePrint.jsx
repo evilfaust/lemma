@@ -6,6 +6,9 @@ import { sheetOptions, sheetSpacingStyle } from '../trig/sheetOptions';
 import '../print-sheet/printSheet.css';
 import './WorkSideBySidePrint.css';
 
+const MAX_FIT_PASSES = 12;
+const FIT_PRECISION = 1000;
+
 // В сохранённой работе каждый пример может начинаться одной и той же фразой.
 // Убираем её только в печатной копии. Неравенство остаётся неравенством:
 // не добавляем к нему «=» или «x =», как к вычислению или уравнению.
@@ -21,6 +24,7 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
   const measureKey = useMemo(() => ({}), [variant.tasks, title, classLabel, fontSize,
     hideTaskPrefixes, lineSpacing, taskSeparators, showName, showDate, showClass]);
   const [fit, setFit] = useState({ key: null, scale: 1 });
+  const fitPasses = useRef({ key: null, count: 0 });
   // При смене оформления начинаем с полного кегля; в рамках одного замера
   // масштаб только уменьшается, чтобы расширение строки не создавало качелей.
   const scale = fit.key === measureKey ? fit.scale : 1;
@@ -33,11 +37,23 @@ function VariantColumn({ variant, index, title, classLabel, fontSize, hideTaskPr
     // Логическая ширина компенсирует zoom, поэтому шапка, ФИО и линии всегда
     // доходят до правого поля. Высоту после расширения строки меряем заново.
     const current = Number(content.style.zoom) || 1;
-    const widthFit = content.scrollWidth > content.offsetWidth + 1
-      ? current * content.offsetWidth / content.scrollWidth
-      : current;
+    // У экранных кнопок правки right:-2mm. Общий scrollWidth с ними всегда
+    // шире страницы: уменьшение zoom расширяло строку и запускало новый шаг
+    // без конца. Проверяем переполнение только печатаемого текста/шапки.
+    let widthFit = current;
+    content.querySelectorAll('.ps-task-text, .work-side-header').forEach(el => {
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+        const required = content.offsetWidth + el.scrollWidth - el.clientWidth;
+        widthFit = Math.min(widthFit, area.clientWidth / required);
+      }
+    });
     const fitted = Math.min(current, (area.clientHeight - 2) / content.offsetHeight, widthFit);
-    const next = Math.max(0.01, Math.floor(fitted * 1000) / 1000);
+    // Не теряем 0,001 на двоичном округлении уже установленного масштаба.
+    const next = Math.max(0.01, Math.floor((fitted + 1e-8) * FIT_PRECISION) / FIT_PRECISION);
+    if (!Number.isFinite(next) || current - next < 0.0005) return;
+    if (fitPasses.current.key !== measureKey) fitPasses.current = { key: measureKey, count: 0 };
+    if (fitPasses.current.count >= MAX_FIT_PASSES) return;
+    fitPasses.current.count += 1;
     setFit((prev) => prev.key === measureKey && prev.scale === next ? prev : { key: measureKey, scale: next });
   }, [measureKey]);
 

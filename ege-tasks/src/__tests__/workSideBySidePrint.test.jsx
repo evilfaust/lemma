@@ -15,6 +15,28 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe('Работы: два варианта рядом на A4', () => {
+  it('не зацикливает подгонку из-за выступающей экранной кнопки правки', () => {
+    let measures = 0;
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-area') ? 1058 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () {
+      if (!this.classList.contains('work-side-content')) return 0;
+      measures += 1;
+      return 800;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(344);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () {
+      return this.classList.contains('work-side-content') ? Math.round(parseFloat(this.style.width) * 96 / 25.4) : 344;
+    });
+    // У .ps-task-controls right:-2mm: общий scrollWidth всегда шире условия.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function () {
+      return this.offsetWidth + (this.classList.contains('work-side-content') ? 8 : 0);
+    });
+    let view;
+    expect(() => { view = open({ variants: [{ number: 1, tasks }], onEditTask: () => {}, showAnswersPage: false }); }).not.toThrow();
+    expect([...view.container.querySelectorAll('[data-fit-scale]')].every(e => e.dataset.fitScale === '1')).toBe(true);
+    expect(measures).toBeLessThan(20);
+  });
+
   it('показывает ФИО, класс и дату независимо, не оставляя пустую строку шапки', () => {
     const { container, rerender } = open({ showName: false, showClass: true, showDate: false, showAnswersPage: false });
     const column = () => container.querySelector('[data-variant="2"]');
@@ -102,19 +124,40 @@ describe('Работы: два варианта рядом на A4', () => {
     const col = container.querySelector('[data-variant="3"]');
     expect(col.querySelector('svg')).not.toBeNull();
     expect(col.querySelector('table')).not.toBeNull();
-    fireEvent.click(within(col).getByRole('button', { name: /Редактировать/ }));
+    fireEvent.click(within(col).getByRole('button', { name: 'edit' }));
     expect(onEditTask.mock.calls[0][0]).toMatchObject({ id: 'figure', statement_md: t.statement_md });
   });
 
   it('подгоняет переполненный вариант по измеренной высоте, не удаляя задания', () => {
+    let height = 1500;
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-area') ? 1000 : 0; });
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-content') ? 1500 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-content') ? height : 0; });
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(340);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(340);
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(340);
-    const { container } = open({ showAnswersPage: false });
-    expect(Number(container.querySelector('[data-fit-scale]').dataset.fitScale)).toBeLessThan(0.67);
+    const { container, rerender } = open({ showAnswersPage: false });
+    const scale = Number(container.querySelector('[data-fit-scale]').dataset.fitScale);
+    expect(scale).toBe(0.665);
+    expect(parseFloat(container.querySelector('.work-side-content').style.width) * scale).toBeCloseTo(91);
     expect(container.querySelectorAll('.ps-task')).toHaveLength(12);
+    height = 800;
+    rerender(<WorkSideBySidePrint variants={variants} title="Устный счёт" lineSpacing={0.75} showAnswersPage={false} />);
+    expect(container.querySelector('[data-fit-scale]').dataset.fitScale).toBe('1');
+  });
+
+  it('останавливает повторные замеры при несходящемся переполнении печатного текста', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1058);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(344);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () {
+      return this.classList.contains('work-side-content') ? Math.round(parseFloat(this.style.width) * 96 / 25.4) : 344;
+    });
+    // Даже при повторяющемся переполнении вложенного текста React не падает.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(352);
+    let view;
+    expect(() => { view = open({ variants: [{ tasks }], showAnswersPage: false }); }).not.toThrow();
+    const scales = [...view.container.querySelectorAll('[data-fit-scale]')].map(e => Number(e.dataset.fitScale));
+    expect(scales.every(scale => scale > 0.7 && scale < 1)).toBe(true);
   });
 
   it('позволяет выбрать режим в печати работ и запоминает выбор, сохраняя настройки обычного листа', () => {
