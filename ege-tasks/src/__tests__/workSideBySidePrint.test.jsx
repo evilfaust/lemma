@@ -48,14 +48,29 @@ describe('Работы: два варианта рядом на A4', () => {
     expect(next.container.querySelector('.work-side-root').style.getPropertyValue('--sheet-line-scale')).toBe('1.5');
   });
 
-  it('собирает пары, сохраняет номера вариантов и оставляет последнюю правую половину пустой', () => {
+  it('повторяет нечётный набор полностью, сохраняя номера и одинаковый тираж вариантов', () => {
     const { container } = open();
     const pages = container.querySelectorAll('.work-side-page');
-    expect(pages).toHaveLength(2);
+    expect(pages).toHaveLength(3);
     expect([...pages[0].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['2','4']);
-    expect([...pages[1].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['7']);
-    expect(pages[1].querySelector('.work-side-column--blank')).not.toBeNull();
+    expect([...pages[1].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['7','2']);
+    expect([...pages[2].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['4','7']);
+    expect(container.querySelector('.work-side-column--blank')).toBeNull();
+    expect(container.querySelectorAll('.ps-key-block')).toHaveLength(3);
     expect(container.querySelector('.ps-page--key')).not.toBeNull();
+  });
+
+  it('один вариант занимает обе половины, сохраняя номер и один блок ответов', () => {
+    const { container } = open({ variants: [{ tasks }] });
+    expect(container.querySelectorAll('.work-side-page')).toHaveLength(1);
+    expect([...container.querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['1','1']);
+    expect(container.querySelectorAll('.ps-key-block')).toHaveLength(1);
+  });
+
+  it('чётный набор печатает один раз, без дополнительных копий', () => {
+    const { container } = open({ variants: [1,2,3,4].map(number => ({ number, tasks })) });
+    expect(container.querySelectorAll('.work-side-page')).toHaveLength(2);
+    expect([...container.querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['1','2','3','4']);
   });
 
   it('печатает все 22 задания каждого варианта, а ответы размещает только в отдельном ключе', () => {
@@ -99,7 +114,7 @@ describe('Работы: два варианта рядом на A4', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(340);
     const { container } = open({ showAnswersPage: false });
     expect(Number(container.querySelector('[data-fit-scale]').dataset.fitScale)).toBeLessThan(0.67);
-    expect(container.querySelectorAll('.ps-task')).toHaveLength(6);
+    expect(container.querySelectorAll('.ps-task')).toHaveLength(12);
   });
 
   it('позволяет выбрать режим в печати работ и запоминает выбор, сохраняя настройки обычного листа', () => {
@@ -107,7 +122,7 @@ describe('Работы: два варианта рядом на A4', () => {
     const props = { work: { title: 'Показательная функция', class: 10 }, variants, onClose: () => {}, loadStatementImages: false };
     const { container, unmount } = render(<App><WorkPrintPreview {...props} /></App>);
     fireEvent.click(screen.getByText('2 варианта рядом'));
-    expect(container.querySelectorAll('.work-side-page')).toHaveLength(2);
+    expect(container.querySelectorAll('.work-side-page')).toHaveLength(3);
     expect(screen.queryByText('Оформление')).toBeNull();
     const saved = JSON.parse(localStorage.getItem('workPrint.v2'));
     expect(saved).toMatchObject({ printLayout: 'side', columns: 2, fontScale: 1.2, tasksPerPage: 5 });

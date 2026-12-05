@@ -97,17 +97,25 @@ export default function WorkSideBySidePrint({ variants, title, classLabel = '', 
   const size = Math.max(8, Math.min(14, Number(fontSize) || 10));
   const spacing = sheetOptions({ lineSpacing }).lineSpacing;
   const pairs = [];
-  for (let i = 0; i < variants.length; i += 2) pairs.push(variants.slice(i, i + 2));
+  // Печатаем целое число полных наборов. Для нечётного числа вариантов
+  // нужны два круга: 1–2, 3–1, 2–3. Каждому достаётся одинаковый тираж,
+  // а индекс источника сохраняется и у повторной копии.
+  const slots = variants.length * (variants.length % 2 ? 2 : 1);
+  for (let i = 0; i < slots; i += 2) {
+    pairs.push([i, i + 1].map(slot => {
+      const index = slot % variants.length;
+      return { variant: variants[index], index };
+    }));
+  }
   return (
     <div className={`ps-root work-side-root${taskSeparators ? ' work-side-root--separators' : ''}`}
       style={sheetSpacingStyle(spacing, { '--work-side-font-size': `${size}pt` })}>
       {pairs.map((pair, pi) => (
         <section className="work-side-page" key={pi} aria-label={`Лист ${pi + 1}`}>
-          {pair.map((v, j) => <VariantColumn key={v.number || j} variant={v} index={pi * 2 + j}
+          {pair.map(({ variant, index }, j) => <VariantColumn key={j} variant={variant} index={index}
             title={title} classLabel={classLabel} fontSize={size} hideTaskPrefixes={hideTaskPrefixes}
             lineSpacing={spacing} taskSeparators={taskSeparators}
             showName={showName} showDate={showDate} showClass={showClass} onEditTask={onEditTask} />)}
-          {pair.length === 1 && <div className="work-side-column work-side-column--blank" aria-hidden="true" />}
         </section>
       ))}
       {showAnswersPage && <AnswerKeyPage variants={variants} variantLabel="Вариант"
