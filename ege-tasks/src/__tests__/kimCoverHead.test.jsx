@@ -7,11 +7,12 @@ import { KimProfileVariantPrint } from '../components/EgeProfileKimPrint';
 import { KimOgeVariantPrint } from '../components/OgeKimPrint';
 import useKimCoverHead from '../hooks/useKimCoverHead';
 import { KimCoverTitleField } from '../components/worksheet/KimCoverHeading';
+import KimAnswersSheet from '../components/worksheet/KimAnswersSheet';
 
 const VARIANT = { number: 1, tasks: [{ id: 'one', statement_md: 'Найдите $x$.' }] };
 const META = { classNum: '11', displayDate: '5 декабря 2026 года', brand: '© Лемма' };
 
-function Covers({ Print = KimProfileVariantPrint, exam = 'profile', workId = 'work1', meta = META, preview = true }) {
+function Covers({ Print = KimProfileVariantPrint, exam = 'profile', workId = 'work1', meta = META, preview = true, tasks = VARIANT.tasks }) {
   const head = useKimCoverHead(exam, workId);
   return (
     <>
@@ -19,7 +20,8 @@ function Covers({ Print = KimProfileVariantPrint, exam = 'profile', workId = 'wo
       <button onClick={() => head.copyCoverToWork('saved')}>Скопировать в сохранённую работу</button>
       {[1, 2].map(number => (
         <section key={number} data-testid={`variant-${number}`}>
-          <Print variant={{ ...VARIANT, number }} kimMeta={{ ...meta, ...head }} preview={preview} />
+          <Print variant={{ ...VARIANT, number, tasks }} kimMeta={{ ...meta, ...head }} preview={preview} />
+          <KimAnswersSheet variants={[{ ...VARIANT, number, tasks }]} kimMeta={{ ...meta, ...head }} preview={preview} />
         </section>
       ))}
     </>
@@ -28,6 +30,7 @@ function Covers({ Print = KimProfileVariantPrint, exam = 'profile', workId = 'wo
 
 const section = number => screen.getByTestId(`variant-${number}`);
 const titleText = number => section(number).querySelector('.kim-cover-title')?.textContent;
+const headers = number => [...section(number).querySelectorAll('.kim-page-header > span:first-child')].map(el => el.textContent);
 function start(label, number = 1) {
   fireEvent.click(within(section(number)).getByRole('button', { name: label }));
   return within(section(number)).getByRole('textbox', { name: label });
@@ -55,6 +58,12 @@ describe('КИМ: правка титула на листе', () => {
     commit('Изменить уровень', 'Повторение');
     expect(titleText(2)).toBe('Контрольная работа');
     expect(section(2).querySelector('.kim-cover-variant')).toHaveTextContent('Вариант 2');
+    expect(headers(1).every(text => text.includes('10 «А» класс. Вариант А'))).toBe(true);
+    expect(headers(2).every(text => text.includes('10 «А» класс. Вариант 2'))).toBe(true);
+    if (exam !== 'base') expect(headers(1).every(text => text.includes('Повторение'))).toBe(true);
+    expect(section(1).querySelector('.kas-meta')).toHaveTextContent('10 «А» класс');
+    expect(section(1).querySelector('.kas-variant-no')).toHaveTextContent('Вариант А');
+    expect(section(2).querySelector('.kas-variant-no')).toHaveTextContent('Вариант 2');
 
     view.rerender(<Covers Print={Print} exam={exam} preview={false} />);
     expect(titleText(1)).toBe('Контрольная работа');
@@ -64,6 +73,32 @@ describe('КИМ: правка титула на листе', () => {
     expect(section(1).querySelector('.kim-cover-level')).toHaveTextContent('Повторение');
     expect(section(1).querySelector('.kim-cover-head-tools')).toBeNull();
     expect(section(1).querySelector('.tdfp-edit')).toBeNull();
+    expect(headers(1).every(text => text.includes('10 «А» класс. Вариант А'))).toBe(true);
+  });
+
+  it.each([
+    ['base', KimVariantPrint, 'Математика'],
+    ['profile', KimProfileVariantPrint, 'Математика. Профильный уровень'],
+    ['oge', KimOgeVariantPrint, 'Математика. ОГЭ'],
+  ])('%s: все колонтитулы следуют за титулом, скрытием, восстановлением и сбросом', (exam, Print, prefix) => {
+    const tasks = Array.from({ length: 24 }, (_, i) => ({ id: `page-task-${i}`, statement_md: 'Найдите значение выражения.' }));
+    const view = render(<Covers Print={Print} exam={exam} tasks={tasks} />);
+    expect(headers(1).length).toBeGreaterThan(1);
+    commit('Изменить класс', '13 класс');
+    commit('Изменить вариант', 'Вариант 3');
+    expect(headers(1)).toEqual(Array(headers(1).length).fill(`${prefix}. 13 класс. Вариант 3`));
+    expect(headers(2)).toEqual(Array(headers(2).length).fill(`${prefix}. 13 класс. Вариант 2`));
+    commit('Изменить класс', '');
+    commit('Изменить вариант', '');
+    expect(headers(1)).toEqual(Array(headers(1).length).fill(prefix));
+    expect(section(1).querySelector('.kas-variant-no')).toBeNull();
+    expect(section(1).querySelector('.kas-meta')).not.toHaveTextContent('11 класс');
+    fireEvent.click(within(section(1)).getByRole('button', { name: 'класс', exact: true }));
+    expect(headers(1)).toEqual(Array(headers(1).length).fill(`${prefix}. 11 класс`));
+    fireEvent.click(within(section(1)).getByRole('button', { name: 'Сбросить титул' }));
+    view.rerender(<Covers Print={Print} exam={exam} tasks={tasks} preview={false} />);
+    expect(headers(1)).toEqual(Array(headers(1).length).fill(`${prefix}. 11 класс. Вариант 1`));
+    expect(section(1).querySelector('.kas-variant-no')).toHaveTextContent('Вариант 1');
   });
 
   it('заголовок синхронизирован с полем настроек в обе стороны', () => {

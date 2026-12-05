@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { Button, Col, Input, Space, Typography } from 'antd';
 import HeadEditable from '../tdf/HeadEditable';
+import { DEFAULT_KIM_COVER_TITLE as DEFAULT_TITLE, kimCoverDefaults, resolveKimCoverHead } from '../../utils/kimCoverHead';
 import './KimCoverHeading.css';
 
-const DEFAULT_TITLE = 'Тренировочная работа по МАТЕМАТИКЕ';
 const LABELS = { title: 'заголовок', class: 'класс', date: 'дату', variant: 'вариант', level: 'уровень' };
 
 /** Поле в настройках и щелчок на листе меняют одну и ту же правку. */
@@ -37,16 +37,11 @@ export function KimCoverTitleField({ head }) {
 
 /** Пять строк титула используют одну разметку и для предпросмотра, и для печати. */
 export default function KimCoverHeading({ variant, kimMeta, level, preview = false, toolsOnly = false }) {
-  const defaults = {
-    title: kimMeta.coverTitle?.trim() || DEFAULT_TITLE,
-    class: `${kimMeta.classNum} класс`,
-    date: kimMeta.displayDate || '',
-    variant: `Вариант ${kimMeta.variantNumberOverride || variant.number}`,
-    level,
-  };
+  const defaults = kimCoverDefaults(variant, kimMeta, level);
+  const head = resolveKimCoverHead(variant, kimMeta, level);
   const edits = kimMeta.coverEdits || {};
   const keyOf = field => field === 'variant' ? `variant:${variant.number}` : field;
-  const valueOf = field => edits[keyOf(field)] ?? defaults[field];
+  const valueOf = field => head[field];
   const editable = preview && !!kimMeta.onCoverCommit;
   const fields = Object.keys(defaults);
   const hidden = fields.filter(field => !valueOf(field) && defaults[field]);

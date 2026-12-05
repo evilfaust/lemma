@@ -3,6 +3,7 @@ import { Typography } from 'antd';
 import MathRenderer from './MathRenderer';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
+import { kimPageHeader } from '../utils/kimCoverHead';
 import KimCoverHeading from './worksheet/KimCoverHeading';
 
 const { Text } = Typography;
@@ -97,7 +98,7 @@ const KimProfileTask = ({ task, withAnswer, editing = null }) => (
 const KimProfileTaskPage = ({ variant, pageNumber, tasks, kimMeta, part, isPartStart, editing }) => (
   <div className="kim-page kim-page-task">
     <div className="kim-page-header">
-      <span>Математика. Профильный уровень. {kimMeta.classNum} класс. Вариант {kimMeta.variantNumberOverride || variant.number}</span>
+      <span>{kimPageHeader(variant, kimMeta, 'Профильный уровень')}</span>
       <span>{pageNumber}</span>
     </div>
 

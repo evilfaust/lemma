@@ -1,4 +1,5 @@
 import MathRenderer from '../MathRenderer';
+import { resolveKimCoverHead } from '../../utils/kimCoverHead';
 import './kimAnswersSheet.css';
 
 /**
@@ -8,7 +9,7 @@ import './kimAnswersSheet.css';
  * лист кладётся рядом с бланком ученика и проверяется сверху вниз; каждая
  * пятая строка отбита линией потолще, чтобы глаз не терял строку.
  *
- * Номер варианта — тот же, что в шапке буклета (`kimMeta.variantNumberOverride`),
+ * Подпись варианта и класс — те же, что на титуле и в колонтитулах буклета,
  * иначе лист и буклет разошлись бы.
  *
  * @param {Array} variants — [{ number, tasks }]
@@ -23,7 +24,6 @@ export default function KimAnswersSheet({
   variants = [], kimMeta = {}, title = '', examLabel = '', part1Last = null, preview = false,
 }) {
   if (!variants.length) return null;
-  const meta = [examLabel, kimMeta.classNum ? `${kimMeta.classNum} класс` : ''].filter(Boolean).join(' · ');
 
   return (
     <div className={`kim-answers-sheet${preview ? ' kim-answers-sheet--preview' : ''}`}>
@@ -32,7 +32,8 @@ export default function KimAnswersSheet({
           const tasks = (variant.tasks || []).map((t, i) => ({ ...t, kimNumber: i + 1 }));
           const short = part1Last ? tasks.filter((t) => t.kimNumber <= part1Last) : tasks;
           const long = part1Last ? tasks.filter((t) => t.kimNumber > part1Last) : [];
-          const number = kimMeta.variantNumberOverride || variant.number;
+          const head = resolveKimCoverHead(variant, kimMeta, examLabel);
+          const meta = [head.level, head.class].filter(Boolean).join(' · ');
 
           return (
             <section key={variant.number ?? vi} className="kas-variant">
@@ -41,7 +42,7 @@ export default function KimAnswersSheet({
                 <div className="kas-title">{title || 'Ответы'}</div>
                 <div className="kas-meta">
                   {meta && <span>{meta}</span>}
-                  <span className="kas-variant-no">Вариант {number}</span>
+                  {head.variant && <span className="kas-variant-no">{head.variant}</span>}
                 </div>
               </header>
 

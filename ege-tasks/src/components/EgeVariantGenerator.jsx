@@ -23,6 +23,7 @@ import { poolStatsDetailed } from '../utils/successStats';
 import EgeBaseStructureTable from './worksheet/EgeBaseStructureTable';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
+import { kimPageHeader } from '../utils/kimCoverHead';
 import KimCoverHeading, { KimCoverTitleField } from './worksheet/KimCoverHeading';
 import KimViewSwitch, { useKimView } from './worksheet/KimViewSwitch';
 import useKimCoverHead from '../hooks/useKimCoverHead';
@@ -140,7 +141,7 @@ const KimCoverPage = ({ variant, kimMeta, preview }) => (
 const KimTaskPage = ({ variant, pageNumber, tasks, kimMeta, editing }) => (
   <div className="kim-page kim-page-task">
     <div className="kim-page-header">
-      <span>Математика. {kimMeta.classNum} класс. Вариант {kimMeta.variantNumberOverride || variant.number}</span>
+      <span>{kimPageHeader(variant, kimMeta)}</span>
       <span>{pageNumber}</span>
     </div>
 

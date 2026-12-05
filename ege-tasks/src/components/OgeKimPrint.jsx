@@ -3,6 +3,7 @@ import { Typography } from 'antd';
 import MathRenderer from './MathRenderer';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
+import { kimPageHeader } from '../utils/kimCoverHead';
 import KimCoverHeading from './worksheet/KimCoverHeading';
 
 const { Text } = Typography;
@@ -96,7 +97,7 @@ const KimOgeTask = ({ task, withAnswer, editing = null }) => (
 const KimOgeTaskPage = ({ variant, pageNumber, tasks, kimMeta, part, isPartStart, editing }) => (
   <div className="kim-page kim-page-task">
     <div className="kim-page-header">
-      <span>Математика. ОГЭ. {kimMeta.classNum} класс. Вариант {kimMeta.variantNumberOverride || variant.number}</span>
+      <span>{kimPageHeader(variant, kimMeta, 'ОГЭ')}</span>
       <span>{pageNumber}</span>
     </div>
 
