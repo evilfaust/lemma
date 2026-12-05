@@ -1,0 +1,88 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { App } from 'antd';
+import WorkSideBySidePrint from '../components/worksheet/WorkSideBySidePrint';
+import WorkPrintPreview from '../components/worksheet/WorkPrintPreview';
+
+const tasks = [
+  { id: 'a', statement_md: 'Вычислите:\n\n$125^{\\tfrac23}$.', answer: '25' },
+  { id: 'b', statement_md: 'Решите неравенство:\n\n$5^x>625$.', answer: '(4;+∞)' },
+];
+const variants = [2, 4, 7].map(number => ({ number, tasks }));
+const open = (props = {}) => render(<WorkSideBySidePrint variants={variants} title="Устный счёт" {...props} />);
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
+
+describe('Работы: два варианта рядом на A4', () => {
+  it('собирает пары, сохраняет номера вариантов и оставляет последнюю правую половину пустой', () => {
+    const { container } = open();
+    const pages = container.querySelectorAll('.work-side-page');
+    expect(pages).toHaveLength(2);
+    expect([...pages[0].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['2','4']);
+    expect([...pages[1].querySelectorAll('[data-variant]')].map(e => e.dataset.variant)).toEqual(['7']);
+    expect(pages[1].querySelector('.work-side-column--blank')).not.toBeNull();
+    expect(container.querySelector('.ps-page--key')).not.toBeNull();
+  });
+
+  it('печатает все 22 задания каждого варианта, а ответы размещает только в отдельном ключе', () => {
+    const long = Array.from({ length: 22 }, (_, i) => ({ id: `t${i}`, statement_md: `$2^{${i}}$.`, answer: 'секретный ответ' }));
+    const { container } = open({ variants: [{ number: 1, tasks: long }, { number: 2, tasks: long }] });
+    const student = container.querySelector('.work-side-page');
+    expect(student.querySelectorAll('.ps-task')).toHaveLength(44);
+    expect(student.textContent).not.toContain('секретный ответ');
+    expect(container.querySelector('.ps-page--key').textContent).toContain('секретный ответ');
+  });
+
+  it('скрывает только вступления в печатной копии и сохраняет знаки неравенства', () => {
+    const before = JSON.stringify(variants);
+    const { container, rerender } = open({ showAnswersPage: false });
+    const column = () => container.querySelector('[data-variant="2"]');
+    expect(column().textContent).not.toContain('Вычислите');
+    expect(column().textContent).not.toContain('Решите неравенство');
+    expect(column().querySelectorAll('.katex')).toHaveLength(2);
+    expect(column().textContent).toContain('>');
+    expect(JSON.stringify(variants)).toBe(before);
+    rerender(<WorkSideBySidePrint variants={variants} title="Устный счёт" hideTaskPrefixes={false} showAnswersPage={false} />);
+    expect(column().textContent).toContain('Решите неравенство');
+  });
+
+  it('сохраняет рисунки и таблицы, а кнопка правки передаёт исходную задачу', () => {
+    const onEditTask = vi.fn();
+    const t = { id: 'figure', statement_md: 'Рисунок:\n\n```planim\nтреугольник ABC 5 6 7\n```\n\n| А | Б |\n| --- | --- |\n| 1 | 2 |', answer: '1' };
+    const { container } = open({ variants: [{ number: 3, tasks: [t] }], onEditTask, showAnswersPage: false });
+    const col = container.querySelector('[data-variant="3"]');
+    expect(col.querySelector('svg')).not.toBeNull();
+    expect(col.querySelector('table')).not.toBeNull();
+    fireEvent.click(within(col).getByRole('button', { name: /Редактировать/ }));
+    expect(onEditTask.mock.calls[0][0]).toMatchObject({ id: 'figure', statement_md: t.statement_md });
+  });
+
+  it('подгоняет переполненный вариант по измеренной высоте, не удаляя задания', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-area') ? 1000 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-content') ? 1500 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(340);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(340);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(340);
+    const { container } = open({ showAnswersPage: false });
+    expect(Number(container.querySelector('[data-fit-scale]').dataset.fitScale)).toBeLessThan(0.67);
+    expect(container.querySelectorAll('.ps-task')).toHaveLength(6);
+  });
+
+  it('позволяет выбрать режим в печати работ и запоминает выбор, сохраняя настройки обычного листа', () => {
+    localStorage.setItem('workPrint.v2', JSON.stringify({ columns: 2, fontScale: 1.2, tasksPerPage: 5 }));
+    const props = { work: { title: 'Показательная функция', class: 10 }, variants, onClose: () => {}, loadStatementImages: false };
+    const { container, unmount } = render(<App><WorkPrintPreview {...props} /></App>);
+    fireEvent.click(screen.getByText('2 варианта рядом'));
+    expect(container.querySelectorAll('.work-side-page')).toHaveLength(2);
+    expect(screen.queryByText('Оформление')).toBeNull();
+    const saved = JSON.parse(localStorage.getItem('workPrint.v2'));
+    expect(saved).toMatchObject({ printLayout: 'side', columns: 2, fontScale: 1.2, tasksPerPage: 5 });
+    unmount();
+    const next = render(<App><WorkPrintPreview {...props} /></App>);
+    expect(next.container.querySelector('.work-side-page')).not.toBeNull();
+    fireEvent.click(screen.getByText('Обычный лист'));
+    expect(next.container.querySelector('.work-side-page')).toBeNull();
+    expect(next.container.querySelector('.ps-root')).not.toBeNull();
+  });
+});

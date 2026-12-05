@@ -1,0 +1,81 @@
+/* Две узкие вертикальные полосы: A4 режется вдоль, как «2 ↔» устного счёта. */
+.work-side-page {
+  width: 210mm;
+  height: 296mm;
+  flex: 0 0 auto;
+  display: flex;
+  position: relative;
+  box-sizing: border-box;
+  background: #fff;
+  color: #000;
+  box-shadow: 0 6px 28px rgb(17 24 39 / 10%);
+}
+.work-side-page::after {
+  content: '';
+  position: absolute;
+  top: 5mm;
+  bottom: 5mm;
+  left: 50%;
+  border-left: 0.2pt dashed #888;
+  pointer-events: none;
+}
+.work-side-column {
+  width: 105mm;
+  min-width: 105mm;
+  padding: 8mm 7mm;
+  box-sizing: border-box;
+  position: relative;
+  font-family: 'Times New Roman', Times, serif;
+}
+.work-side-area { width: 91mm; height: 280mm; }
+.work-side-content { width: 91mm; display: flow-root; }
+.work-side-header {
+  border-bottom: 0.3pt solid #000;
+  margin-bottom: 3mm;
+  padding-bottom: 2mm;
+  font-size: 9pt;
+  line-height: 1.3;
+}
+.work-side-title { font-weight: bold; margin-bottom: 2mm; overflow-wrap: anywhere; }
+.work-side-field { display: flex; gap: 1.5mm; margin-top: 2mm; }
+.work-side-field span { flex: 1; border-bottom: 0.3pt solid #000; }
+.work-side-info { display: flex; justify-content: space-between; gap: 3mm; margin-top: 1.5mm; }
+.work-side-root .ps-task { align-items: baseline; gap: 1.5mm; }
+.work-side-root .ps-task + .ps-task {
+  margin-top: 0;
+  padding-top: 1.5mm;
+  border-top: 0;
+}
+.work-side-root .ps-task-num {
+  flex: 0 0 6mm;
+  height: auto;
+  border: 0;
+  justify-content: flex-start;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: var(--work-side-font-size);
+  line-height: 1.3;
+}
+.work-side-root .ps-task-num::after { content: ')'; }
+.work-side-root .ps-task-text { font-size: var(--work-side-font-size); line-height: 1.35; }
+.work-side-root .ps-task-text p { margin-bottom: 0.5mm; }
+.work-side-root .ps-task-text .katex-display { margin: 0.5mm 0; }
+.work-side-small-warning {
+  position: absolute;
+  left: 7mm;
+  right: 7mm;
+  bottom: 0;
+  font: 11px/1.2 sans-serif;
+  color: #ad6800;
+  background: #fffbe6;
+}
+@media print {
+  .work-side-page {
+    margin: 0;
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
+  }
+  .work-side-root > :last-child { break-after: auto; page-break-after: auto; }
+}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Space, Tooltip, Typography } from 'antd';
+import { Button, Input, InputNumber, Segmented, Space, Switch, Tooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined, TableOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { printPaged } from '../../utils/printPage';
 import { rewriteImageUrls } from '../TaskStatementRenderer';
 import PrintSheet from '../print-sheet/PrintSheet';
 import AppearanceSection from './oral-generator/AppearanceSection';
+import WorkSideBySidePrint from './WorkSideBySidePrint';
 
 const { Text } = Typography;
 
@@ -19,6 +20,9 @@ const PER_WORK_META = ['title', 'subtitle', 'classLabel'];
 // под решение), чистое место без рамки и клетки, без строки «Ответ», ключ
 // ответов учителю последней страницей.
 export const WORK_PRINT_DEFAULTS = {
+  printLayout: 'sheet',
+  sideFontSize: 10,
+  sideHideTaskPrefixes: true,
   headerMode: 'compact',
   columns: 1,
   margins: 'narrow',
@@ -199,7 +203,48 @@ export default function WorkPrintPreview({
           </Space>
         </div>
 
-        <AppearanceSection
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Text>Режим печати:</Text>
+          <Segmented
+            aria-label="Режим печати"
+            value={cfg.printLayout}
+            onChange={setter('printLayout')}
+            options={[
+              { value: 'sheet', label: 'Обычный лист' },
+              { value: 'side', label: '2 варианта рядом' },
+            ]}
+          />
+        </Space>
+
+        {cfg.printLayout === 'side' ? (
+          <div style={{ marginBottom: 16 }}>
+            <Text type="secondary">Две вертикальные половины А4, по одному варианту на каждой. Размер подгоняется по содержимому.</Text>
+            <Space wrap style={{ display: 'flex', marginTop: 10 }}>
+              <Input
+                aria-label="Заголовок работы"
+                value={cfg.meta.title}
+                onChange={(e) => patchMeta({ title: e.target.value })}
+                style={{ width: 340, maxWidth: '100%' }}
+              />
+              <Space size={6}>
+                <Text>Кегль:</Text>
+                <InputNumber aria-label="Кегль компактного листа" min={8} max={14} value={cfg.sideFontSize} onChange={(v) => { if (v != null) patch({ sideFontSize: v }); }} addonAfter="пт" />
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Скрыть вступления" checked={cfg.sideHideTaskPrefixes} onChange={setter('sideHideTaskPrefixes')} />
+                <Text>Скрыть вступления</Text>
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="ФИО, класс и дата" checked={cfg.showStudentInfo} onChange={setter('showStudentInfo')} />
+                <Text>ФИО, класс и дата</Text>
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Ответы учителю" checked={cfg.showAnswersPage} onChange={setter('showAnswersPage')} />
+                <Text>Ответы учителю</Text>
+              </Space>
+            </Space>
+          </div>
+        ) : <AppearanceSection
           outputMode="sheet"
           defaultOpen
           allowCryptogram={false}
@@ -257,11 +302,24 @@ export default function WorkPrintPreview({
           setShowVariantLabel={setter('showVariantLabel')}
           variantsCount={variants.length}
           tasksCount={tasksCount}
-        />
+        />}
       </div>
 
       {empty ? (
         <Text type="secondary">В работе нет задач для печати.</Text>
+      ) : cfg.printLayout === 'side' ? (
+        <WorkSideBySidePrint
+          variants={sheetVariants}
+          title={cfg.meta.title || workTitle}
+          classLabel={cfg.meta.classLabel || (work?.class ? `${work.class} класс` : '')}
+          fontSize={cfg.sideFontSize}
+          hideTaskPrefixes={cfg.sideHideTaskPrefixes}
+          showStudentInfo={cfg.showStudentInfo}
+          showAnswersPage={cfg.showAnswersPage}
+          onEditTask={onEditTask
+            ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }
+            : undefined}
+        />
       ) : (
         <PrintSheet
           variants={sheetVariants}
