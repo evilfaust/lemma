@@ -23,7 +23,9 @@ import { poolStatsDetailed } from '../utils/successStats';
 import EgeBaseStructureTable from './worksheet/EgeBaseStructureTable';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
+import KimCoverHeading, { KimCoverTitleField } from './worksheet/KimCoverHeading';
 import KimViewSwitch, { useKimView } from './worksheet/KimViewSwitch';
+import useKimCoverHead from '../hooks/useKimCoverHead';
 import KimAnswersSheet from './worksheet/KimAnswersSheet';
 import { printKimAnswers } from '../utils/printKimAnswers';
 import VariantRenderer from './worksheet/VariantRenderer';
@@ -108,14 +110,10 @@ const paginateKimByHeight = (tasks, heights) => {
   return pages;
 };
 
-const KimCoverPage = ({ variant, kimMeta }) => (
+const KimCoverPage = ({ variant, kimMeta, preview }) => (
   <div className="kim-page kim-page-cover">
     <div className="kim-cover-body">
-      <div className="kim-cover-title">Тренировочная работа по МАТЕМАТИКЕ</div>
-      <div className="kim-cover-class">{kimMeta.classNum} класс</div>
-      <div className="kim-cover-date">{kimMeta.displayDate}</div>
-      <div className="kim-cover-variant">Вариант {kimMeta.variantNumberOverride || variant.number}</div>
-      <div className="kim-cover-level">(базовый уровень)</div>
+      <KimCoverHeading variant={variant} kimMeta={kimMeta} level="(базовый уровень)" preview={preview} />
 
       <div className="kim-cover-student-row">
         <span>Выполнена: ФИО</span>
@@ -214,7 +212,8 @@ const KimVariantPrint = ({ variant, kimMeta, preview = false, editing = null }) 
   const taskPages = state.pages || [];
   const booklet = taskPages.length > 0 && (
     <div className={`kim-booklet${preview ? ' kim-booklet--preview' : ''}`}>
-      <KimCoverPage variant={variant} kimMeta={kimMeta} />
+      <KimCoverHeading variant={variant} kimMeta={kimMeta} level="(базовый уровень)" preview={preview} toolsOnly />
+      <KimCoverPage variant={variant} kimMeta={kimMeta} preview={preview} />
       {taskPages.map((pageTasks, index) => (
         <KimTaskPage
           key={index}
@@ -299,7 +298,10 @@ const EgeVariantGenerator = () => {
     .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
     .replace(' г.', ' года');
   const kimBrand = kimShowYear ? APP_BRAND : '© Лемма';
+  const [currentWork, setCurrentWork] = useState(null);
+  const kimHead = useKimCoverHead('base', currentWork?.id);
   const kimMeta = {
+    ...kimHead,
     variantNumberOverride: kimVariantNumber.trim(),
     classNum: kimClass || '11',
     displayDate: kimDisplayDate,
@@ -312,7 +314,6 @@ const EgeVariantGenerator = () => {
   const [parallelOpen, setParallelOpen] = useState(false);
   const [savedWorks, setSavedWorks] = useState([]);
   const [loadingWorks, setLoadingWorks] = useState(false);
-  const [currentWork, setCurrentWork] = useState(null);
 
   // Модальное окно выбора задачи для фиксации
   const [pinModalSlotIndex, setPinModalSlotIndex] = useState(null);
@@ -484,7 +485,10 @@ const EgeVariantGenerator = () => {
       await handleUpdateWork(currentWork.id, values, variants);
     } else {
       const work = await handleSaveWork(values, variants);
-      if (work) setCurrentWork(work);
+      if (work) {
+        kimHead.copyCoverToWork(work.id);
+        setCurrentWork(work);
+      }
     }
     setSaveModalVisible(false);
   };
@@ -697,6 +701,7 @@ const EgeVariantGenerator = () => {
                           </Text>
                         </Col>
                       )}
+                      <KimCoverTitleField head={kimHead} />
                     </Row>
                   )}
                 </>
@@ -991,3 +996,5 @@ const EgeVariantGenerator = () => {
 };
 
 export default EgeVariantGenerator;
+
+export { KimVariantPrint };

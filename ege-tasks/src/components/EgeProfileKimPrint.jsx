@@ -3,6 +3,7 @@ import { Typography } from 'antd';
 import MathRenderer from './MathRenderer';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
+import KimCoverHeading from './worksheet/KimCoverHeading';
 
 const { Text } = Typography;
 
@@ -54,14 +55,10 @@ const paginateTasks = (tasks, heights, firstCap, restCap) => {
   return pages;
 };
 
-const KimProfileCoverPage = ({ variant, kimMeta }) => (
+const KimProfileCoverPage = ({ variant, kimMeta, preview }) => (
   <div className="kim-page kim-page-cover">
     <div className="kim-cover-body">
-      <div className="kim-cover-title">Тренировочная работа по МАТЕМАТИКЕ</div>
-      <div className="kim-cover-class">{kimMeta.classNum} класс</div>
-      <div className="kim-cover-date">{kimMeta.displayDate}</div>
-      <div className="kim-cover-variant">Вариант {kimMeta.variantNumberOverride || variant.number}</div>
-      <div className="kim-cover-level">(профильный уровень)</div>
+      <KimCoverHeading variant={variant} kimMeta={kimMeta} level="(профильный уровень)" preview={preview} />
 
       <div className="kim-cover-student-row">
         <span>Выполнена: ФИО</span>
@@ -185,7 +182,8 @@ const KimProfileVariantPrint = ({ variant, kimMeta, preview = false, editing = n
   const pages = state.pages || [];
   const booklet = pages.length > 0 && (
     <div className={`kim-booklet${preview ? ' kim-booklet--preview' : ''}`}>
-      <KimProfileCoverPage variant={variant} kimMeta={kimMeta} />
+      <KimCoverHeading variant={variant} kimMeta={kimMeta} level="(профильный уровень)" preview={preview} toolsOnly />
+      <KimProfileCoverPage variant={variant} kimMeta={kimMeta} preview={preview} />
       {pages.map((page, index) => (
         <KimProfileTaskPage
           key={index}

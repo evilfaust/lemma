@@ -28,6 +28,8 @@ import { poolStatsDetailed } from '../utils/successStats';
 import SuccessRateCell from './worksheet/SuccessRateCell';
 import VariantRenderer from './worksheet/VariantRenderer';
 import KimViewSwitch, { useKimView } from './worksheet/KimViewSwitch';
+import useKimCoverHead from '../hooks/useKimCoverHead';
+import { KimCoverTitleField } from './worksheet/KimCoverHeading';
 import KimAnswersSheet from './worksheet/KimAnswersSheet';
 import ActionButtons from './worksheet/ActionButtons';
 import ParallelVariantsModal from './worksheet/ParallelVariantsModal';
@@ -105,7 +107,10 @@ const OgeVariantGenerator = () => {
     .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
     .replace(' г.', ' года');
   const kimBrand = kimShowYear ? APP_BRAND : '© Лемма';
+  const [currentWork, setCurrentWork] = useState(null);
+  const kimHead = useKimCoverHead('oge', currentWork?.id);
   const kimMeta = {
+    ...kimHead,
     variantNumberOverride: kimVariantNumber.trim(),
     classNum: kimClass || '9',
     displayDate: kimDisplayDate,
@@ -118,7 +123,6 @@ const OgeVariantGenerator = () => {
   const [parallelOpen, setParallelOpen] = useState(false);
   const [savedWorks, setSavedWorks] = useState([]);
   const [loadingWorks, setLoadingWorks] = useState(false);
-  const [currentWork, setCurrentWork] = useState(null);
 
   // Модальное окно выбора задачи для фиксации
   const [pinModalSlotIndex, setPinModalSlotIndex] = useState(null);
@@ -360,7 +364,10 @@ const OgeVariantGenerator = () => {
       await handleUpdateWork(currentWork.id, values, variants);
     } else {
       const work = await handleSaveWork(values, variants);
-      if (work) setCurrentWork(work);
+      if (work) {
+        kimHead.copyCoverToWork(work.id);
+        setCurrentWork(work);
+      }
     }
     setSaveModalVisible(false);
   };
@@ -778,6 +785,7 @@ const OgeVariantGenerator = () => {
                     </Text>
                   </Col>
                 )}
+                <KimCoverTitleField head={kimHead} />
               </Row>
             )}
           </>

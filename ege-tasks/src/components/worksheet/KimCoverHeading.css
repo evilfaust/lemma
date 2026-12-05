@@ -1,0 +1,36 @@
+/* Подсказка не занимает место на листе и не меняет печатную геометрию. */
+.kim-cover-head-tools {
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+.kim-cover-head-tools .ant-typography { font-size: 12px; }
+.kim-cover-print-value { display: none; }
+.kim-cover-editor .tdfp-edit {
+  cursor: text;
+  border-radius: 2px;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+}
+.kim-cover-editor .tdfp-edit:hover,
+.kim-cover-editor .tdfp-edit:focus-visible { outline-color: #3b6fe0; background: #f3f5f8; }
+.kim-cover-editor .tdfp-edit--edited { outline-color: #9aa3b2; }
+.kim-cover-editor .tdfp-edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #3b6fe0;
+  border-radius: 2px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+}
+.kim-cover-editor .tdfp-edit-input:focus-visible { outline: 2px solid #3b6fe0; outline-offset: 2px; }
+@media print {
+  .kim-cover-head-tools,
+  .kim-cover-editor .tdfp-edit-input { display: none !important; }
+  .kim-cover-editor .tdfp-edit { outline: none !important; background: none !important; }
+  .kim-cover-print-value { display: inline !important; }
+}
