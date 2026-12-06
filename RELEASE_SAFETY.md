@@ -231,3 +231,10 @@ remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNav
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.535-base-reference/teacher`.
 Ученический остаётся `3.9.525-20261201103537`. В библиотеку и личную теорию
 добавлены файлы справки и статья; серверный код и схема не менялись.
+
+06.12.2026 выпуск 3.9.537 (вместе с 3.9.536) опубликовал backend ЕДТ (6 хуков,
+без миграций) и оба фронтенда. Следующие собственные основы — teacher
+`3.9.537-20261206144536` и student `3.9.537-20261206144717` из
+`RELEASE_3.9.537.md`. Снимок: `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.537-edt`.
+Ученическая основа получила общее правило проверки ответов и его сторож
+`answerCheckerShared.test.js` вместе с `pocketbase/pb_hooks/work_answer_check_lib.js`.
