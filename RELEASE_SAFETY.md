@@ -224,3 +224,10 @@ remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNav
 основа учителя — `3.9.534-20261205134627` из `RELEASE_3.9.534.md`, снимок
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.534-work-print.o87o7pgo/teacher`.
 Ученический остаётся `3.9.525-20261201103537`; backend и БД не менялись.
+
+06.12.2026 выпуск 3.9.535 добавил справочные материалы базового ЕГЭ только
+в учительский генератор. Следующая собственная основа учителя —
+`3.9.535-20261206123446` из RELEASE_3.9.535.md, снимок
+`/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.535-base-reference/teacher`.
+Ученический остаётся `3.9.525-20261201103537`. В библиотеку и личную теорию
+добавлены файлы справки и статья; серверный код и схема не менялись.
