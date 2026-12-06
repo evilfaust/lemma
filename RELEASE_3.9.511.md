@@ -9,7 +9,7 @@
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.510-homework.i3j4y2pj/teacher`.
 Его публичный HTML и все 660 JS/CSS сверены со сборкой. Редактируемые файлы
 до задачи совпадали с этой основой. Реализация и тесты сохранены в основном
-каталоге коммитом `328ce705`.
+каталоге коммитом `20ffc118`.
 
 Перенесены пять frontend-путей: DailyTestsPage.jsx, новый DailyWeekModal.jsx,
 новый dailyWeekModal.css, dailyTestsPage.test.jsx и новый dailyWeekModal.test.jsx.

@@ -10,7 +10,7 @@
 Перед подготовкой его публичный HTML и все 654 JS/CSS совпали с сохранённой
 сборкой. Gallery и AchievementBadge до переработки совпадали с этой основой.
 
-Реализация — коммит `497ea5ec`. Перенесены AchievementGallery.jsx,
+Реализация — коммит `82824666`. Перенесены AchievementGallery.jsx,
 новый achievementGallery.css и achievementGallery.test.jsx. В studentRelease.mjs
 в обязательный набор добавлены проверки галереи, общего значка и движка наград.
 Корневая версия — 3.9.509; CHANGELOG согласован в основном каталоге и копии.

@@ -40,7 +40,7 @@ work_remediation.pb.js, work_remediation_lib.js и work_answer_check_lib.js.
 сверка использовала стандартный verifyRelease с curl-транспортом после
 сетевого сбоя Node fetch, без сокращения проверок.
 
-Перенесена только дельта РНО из 2031a7ae и обязательный ученический тест в
+Перенесена только дельта РНО из 6687c28d и обязательный ученический тест в
 studentRelease.mjs. Расхождения StudentResultPage, useStudentSession и API
 answers/sessions сохранены трёхсторонним слиянием с опубликованными файлами.
 Ученическая копия сохраняет собственные учительские модули без замены их

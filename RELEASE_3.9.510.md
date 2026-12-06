@@ -8,7 +8,7 @@
 Основа — собственный проверенный teacher production `3.9.508-20261122104707`:
 `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.508-release.sn4zi3yz/teacher`.
 До подготовки его HTML и все 660 JS/CSS сверены со сборкой. Изменяемые файлы
-основного каталога совпадали с этой основой. Реализация: коммит `137e9b6c`.
+основного каталога совпадали с этой основой. Реализация: коммит `dc8d6937`.
 
 Перенесены шесть frontend-путей: DailyTestsPage.jsx, DailySeriesTools.jsx,
 новый DailySeriesMenu.jsx, dailyTests.css, dailyTestsPage.test.jsx и новый
