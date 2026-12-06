@@ -37,6 +37,7 @@ import IntensiveFeedbackModal from './IntensiveFeedbackModal';
 import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
 import './journal.css';
+import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
 const today = () => dayjs().format('YYYY-MM-DD');
@@ -292,6 +293,8 @@ export default function ClassJournal() {
     [data?.columns, data?.deadlines, data?.lessons, data?.groupId, data?.sessions, online, lessonsById, blocks],
   );
   const hiddenCount = useMemo(() => allColumns.filter((c) => c.hidden).length, [allColumns]);
+  // «Все / Без домашних тестов / Только домашние тесты» — запоминается для класса.
+  const dailyFilter = useJournalDailyFilter(groupId, allColumns);
   const months = useMemo(
     () => columnMonths(allColumns.filter((c) => showHidden || !c.hidden)),
     [allColumns, showHidden],
@@ -308,9 +311,9 @@ export default function ClassJournal() {
       : monthRange(p) || rangePeriod(dayjs().startOf('month').format('YYYY-MM-DD'), dayjs().format('YYYY-MM-DD'))));
   }, []);
   const columns = useMemo(
-    () => allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period)
+    () => allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period) && dailyFilter.keep(c)
       && !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))),
-    [allColumns, showHidden, period, collapsed],
+    [allColumns, showHidden, period, collapsed, dailyFilter.keep],
   );
   const blockColumns = useMemo(() => allColumns.filter((c) => c.blockId), [allColumns]);
   const marksIndex = useMemo(() => indexMarks(data?.marks || []), [data?.marks]);
@@ -1441,6 +1444,7 @@ export default function ClassJournal() {
         options={[{ value: 'raw', label: 'Баллы' }, { value: 'percent', label: '%' }, { value: 'grade', label: 'Оценки' }]}
         title="Как показывать клетки. Колонка со своим видом (в её настройках) показывается им"
       />
+      <JournalDailyFilter {...dailyFilter} />
       {hiddenCount > 0 && (
         <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}>
           Скрытые ({hiddenCount})
