@@ -238,3 +238,10 @@ remediationDiscovery.test.jsx, remediationDiscoveryApi.test.js и remediationNav
 `RELEASE_3.9.537.md`. Снимок: `/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.537-edt`.
 Ученическая основа получила общее правило проверки ответов и его сторож
 `answerCheckerShared.test.js` вместе с `pocketbase/pb_hooks/work_answer_check_lib.js`.
+
+07.12.2026 выпуск 3.9.540 (вместе с 3.9.538–539) опубликовал backend ЕДТ
+(4 хука и добавочную миграцию `1796000000_daily_test_remediation.js`) и оба
+фронтенда. Следующие собственные основы — teacher `3.9.540-20261206211014` и
+student `3.9.540-20261206211056` из `RELEASE_3.9.540.md`. Снимок:
+`/Users/evilfaust/.codex/artifacts/lemma-releases/3.9.540-edt`. Учительская основа
+не содержит ученических экранов этапа 3: их актуальная версия — в ученической основе.
