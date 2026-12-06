@@ -204,7 +204,7 @@ describe('ClassJournal — экран на моках API', () => {
     apiMock.getJournalAttempts.mockResolvedValue([]);
     apiMock.getDailyTestJournal.mockResolvedValue({ tests: [
       { id: 'daily1', series: 'series1', title: 'ЕДТ понедельника', state: 'published', opens_at: '2026-11-16T05:00:00Z', deadline: '2026-11-17T19:00:00Z' },
-      { id: 'daily2', series: 'series1', title: 'Предстоящий ЕДТ', state: 'published', opens_at: '2026-12-01T05:00:00Z', deadline: '2026-12-02T19:00:00Z' },
+      { id: 'daily2', series: 'series1', title: 'Предстоящий ЕДТ', state: 'published', opens_at: '2099-12-01T05:00:00Z', deadline: '2099-12-02T19:00:00Z' },
     ], assignments: [
       { test: 'daily1', student: 's1', state: 'submitted', grading_state: 'graded', score: 0, max_score: 21, submitted_at: '2026-11-17T18:00:00Z' },
       { test: 'daily1', student: 's2', state: 'assigned', exempt: true, reason: 'Болезнь' },

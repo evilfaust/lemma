@@ -278,9 +278,9 @@ describe('ученик: карточка урока с разделами и р�
     const onOpenAttempt = vi.fn();
     render(<StudentCoursePortal student={{ id: 's1' }} onOpenAttempt={onOpenAttempt} />);
     expect(await screen.findByText('Субботний урок')).toBeTruthy();
-    expect(screen.getByText('✅ Обязательно')).toBeTruthy();
-    expect(screen.getByText('📎 Материалы')).toBeTruthy();
-    expect(screen.getByText('📊 Результаты')).toBeTruthy();
+    expect(screen.getByText('Обязательно')).toBeTruthy();
+    expect(screen.getByText('Материалы')).toBeTruthy();
+    expect(screen.getByText('Результаты')).toBeTruthy();
     expect(screen.getByText('Решать')).toBeTruthy();
 
     await waitFor(() => expect(screen.getByText(/15 из 20/)).toBeTruthy());
