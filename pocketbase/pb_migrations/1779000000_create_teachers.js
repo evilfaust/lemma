@@ -13,8 +13,6 @@
 // Правила: только superadmin может управлять пользователями; каждый учитель
 // видит/редактирует свой профиль. Самостоятельная регистрация запрещена
 // (createRule требует superadmin).
-//
-// Также создаём первого суперадмина: evilfaust / Zxasqw12#
 
 migrate((app) => {
   const collection = new Collection({
@@ -178,19 +176,6 @@ migrate((app) => {
   });
 
   app.save(collection);
-
-  // Создаём первого суперадмина (необходим для первого входа в UI).
-  // Пароль можно изменить через интерфейс после первого логина.
-  const superAdmin = new Record(collection, {
-    username: "evilfaust",
-    name: "Олег Фауст",
-    role: "superadmin",
-    allowed_sections: [] // superadmin не использует — у него доступ ко всему
-  });
-  superAdmin.setPassword("Zxasqw12#");
-  app.save(superAdmin);
-
-  console.log("[1779000000] Создана коллекция teachers + суперадмин evilfaust");
 }, (app) => {
   // Откат: удаляем коллекцию (вместе с ней удалятся все учителя).
   const collection = app.findCollectionByNameOrId("pbc_teachers");

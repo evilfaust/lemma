@@ -75,7 +75,7 @@
 но и про владельца.
 
 - **`owner`** (relation → `teachers`) добавлен в 15 коллекций миграцией `1783100000`,
-  существующие записи забэкфилены на `evilfaust`.
+  существующим записям проставлен владелец.
 - Фронтенд: `withOwner()` проставляет владельца при создании, `andOwner()` подмешивает
   фильтр в списки (`shared/services/pb/client.js`). Superadmin видит всё.
 - Ученики привязываются к учителю при добавлении в группу (claim); аналитика скоупится
@@ -84,8 +84,6 @@
 - **`ai_enabled`** (миграция `1783200000`) — тумблер «ИИ» в `UserManager`. Гейтит
   LLM-кнопки в UI (`useAuth().aiEnabled`) и запросы к backend helper: `/latex-fix`
   и `/scan-blank` возвращают 401 без токена учителя (env `REQUIRE_TEACHER_AI_AUTH=1`).
-- ⚠️ Грабля деплоя: боевой backend helper лежит в `/opt/pocketbase/pdf-service/pdf-service.js`
-  (подпапка!), а не в корне `/opt/pocketbase/`.
 
 ## Коллекции PocketBase
 
@@ -142,72 +140,15 @@
 | `src/components/auth/CanEdit.jsx` | `<CanEdit>` / `<CanDelete>` / `<SuperAdminOnly>` |
 | `src/shared/services/pocketbase.js` | `_logAudit()`, `getAuditLog`, `createTeacher`, etc. |
 
-## Operational
+## Первый администратор
 
-### Первый superadmin
-
-Создан внутри миграции `1779000000_create_teachers.js`:
-- username: `evilfaust`
-- password: задан в миграции, **должен быть сменён администратором после первого логина**
-  (см. UserManager → редактирование пользователя)
-
-### Сбросить пароль учителя (если потерян)
-
-```bash
-# Через PocketBase Admin Panel:
-# https://task-ege.oipav.ru/_/  → коллекция teachers → выбрать → сбросить пароль
-
-# Или через CLI:
-ssh root@147.45.158.148
-cd /opt/pocketbase
-./pocketbase --dir pb_data superuser upsert <admin-email> <admin-password>
-# Затем через Admin Panel.
-```
-
-### Сделать существующего учителя superadmin
-
-```bash
-ssh root@147.45.158.148 "sqlite3 /opt/pocketbase/pb_data/data.db \"UPDATE teachers SET role='superadmin' WHERE username='X'\""
-systemctl restart pocketbase-ege  # на всякий случай
-```
-
-### Очистка audit_log (если разрастётся)
-
-```sql
--- Удалить записи старше 90 дней
-DELETE FROM audit_log WHERE created < datetime('now', '-90 days');
-```
-
-Можно поставить cron на VPS, но пока объёмы небольшие — не обязательно.
-
-### Откат всей системы авторизации
-
-```bash
-# 1. Backend (миграции вниз)
-ssh root@147.45.158.148
-cd /opt/pocketbase
-systemctl stop pocketbase-ege
-# PocketBase auto-applied; чтобы откатить — удалить файлы миграций и восстановить БД
-rm pb_migrations/1779000000_create_teachers.js
-rm pb_migrations/1779000001_create_audit_log.js
-# Восстановить БД из бэкапа:
-tar -xzf backups/backup_2026-05-21_19-40-45.tar.gz -C pb_data/
-systemctl start pocketbase-ege
-
-# 2. Frontend
-cd /Users/evilfaust/Documents/APP/generation-test
-git reset --hard 9893b56  # коммит до внедрения auth
-cd ege-tasks && npm run build
-# rsync на Raspberry Pi
-```
-
-Локальный бэкап БД до миграции: `backups/vps/pre-auth-backup_2026-05-21_19-40-45.tar.gz`.
+После применения миграций войдите в панель PocketBase под суперпользователем
+и создайте запись в коллекции `teachers`. Укажите имя пользователя, задайте
+уникальный пароль и выберите роль `superadmin`. Для входа в учительский
+интерфейс используйте эту запись.
 
 ## Правила для будущих фич
 
-См. `CLAUDE.md` → раздел `Authorization` → пункты 1-5.
-
-Кратко:
 1. Новый пункт меню → обязательно `section`, при необходимости `editOnly: true`
 2. Новый редактор → роут под `<ProtectedRoute requireEdit />`
 3. Новый мутирующий API-метод → `_logAudit('action', 'collection', id, summary)` после успеха
