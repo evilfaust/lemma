@@ -76,3 +76,4 @@
 .edt-assignment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 4px; color: var(--ant-color-text-secondary, #595959); font-size: 13px; }
 .edt-assignment-head strong { color: var(--ant-color-text, inherit); }
 .edt-assignment-form .ant-picker { min-width: 220px; }
+.edt-remediation-summary { margin: 0 0 12px; }

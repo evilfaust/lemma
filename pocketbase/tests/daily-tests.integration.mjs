@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { workResultsCases } from './work-results-cases.mjs';
 import { dailyDeleteCases } from './daily-delete-cases.mjs';
 import { dailyResultsCases } from './daily-results-cases.mjs';
+import { dailyRemediationCases } from './daily-remediation-cases.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -27,7 +28,8 @@ await copyFile(join(root, 'pb_migrations/1791300000_daily_test_svg_assets.js'), 
 await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.js'), join(migrations, '1791400000_daily_test_attempt_history.js'));
 await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
 await copyFile(join(root, 'pb_migrations/1791600000_daily_result_tool_settings.js'), join(migrations, '1791600000_daily_result_tool_settings.js'));
-for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
+await copyFile(join(root, 'pb_migrations/1796000000_daily_test_remediation.js'), join(migrations, '1796000000_daily_test_remediation.js'));
+for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'daily_test_remediation_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -769,6 +771,7 @@ try {
 
   await workResultsCases({ request, owner, coTeacher, viewer, outsider, limited, alice, context: completionContext, fileAssignment: fileA.id });
   await dailyDeleteCases({ request, owner, coTeacher, viewer, outsider, limited, alice, relative, assertFile, fileA, archivedFile });
+  await dailyRemediationCases({ request, owner, viewer, alice, login, relative });
   console.log(`ЕДТ: ${checks} HTTP-проверок; права, публикация, снимки, сроки, серверная проверка, черновики и повторы запросов — OK`);
 } finally {
   if (server.exitCode === null) { server.kill(); await once(server, 'exit'); }

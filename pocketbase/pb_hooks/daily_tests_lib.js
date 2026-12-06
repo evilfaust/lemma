@@ -59,7 +59,7 @@ function create(app, collection, values) {
 function seriesView(app, row) {
   const group = record(app, 'teaching_groups', row.getString('group'));
   return { id: row.id, title: row.getString('title'), group: group.id, group_name: group.getString('name'),
-    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}), tools_enabled: row.getBool('results_tools'), tool_flags: require('./daily_test_tools_lib.js').flags(row), tool_settings: require('./daily_test_tools_lib.js').settings(row), save_to_library: row.getBool('save_to_library') };
+    year: group.getString('year'), exam_type: row.getString('exam_type'), state: row.getString('state'), schedule: json(row, 'schedule', {}), tools_enabled: row.getBool('results_tools'), tool_flags: require('./daily_test_tools_lib.js').flags(row), tool_settings: require('./daily_test_tools_lib.js').settings(row), save_to_library: row.getBool('save_to_library'), remediation: !row.getBool('remediation_off') };
 }
 function testView(row) {
   const snapshot = json(row, 'snapshot', {});
@@ -75,7 +75,7 @@ function assignmentView(row) {
     variant: row.getInt('variant'), state: row.getString('state'), grading_state: row.getString('grading_state'),
     exempt: row.getBool('exempt'), reason: row.getString('reason'), deadline: row.getString('deadline'),
     started_at: row.getString('started_at'), submitted_at: row.getString('submitted_at'), score: row.getFloat('score'),
-    feedback: json(row, 'feedback', {}), graded_at: row.getString('graded_at'), epoch: row.getInt('attempt_epoch'), attempt: row.getString('current_attempt'), attempt_blocked: row.getBool('attempt_blocked'), entry_mode: row.getString('entry_mode') || 'answers', result_source: row.getString('result_source') || 'student', performed_at: row.getString('performed_at'), time_precision: row.getString('time_precision'), timeliness: row.getString('timeliness'), credit_kind: row.getString('credit_kind'), credit_id: row.getString('credit_id'), needs_review: row.getBool('needs_review'), max_score: row.getFloat('max_score'), revision: row.getInt('revision') };
+    feedback: json(row, 'feedback', {}), graded_at: row.getString('graded_at'), epoch: row.getInt('attempt_epoch'), attempt: row.getString('current_attempt'), attempt_blocked: row.getBool('attempt_blocked'), entry_mode: row.getString('entry_mode') || 'answers', result_source: row.getString('result_source') || 'student', performed_at: row.getString('performed_at'), time_precision: row.getString('time_precision'), timeliness: row.getString('timeliness'), credit_kind: row.getString('credit_kind'), credit_id: row.getString('credit_id'), needs_review: row.getBool('needs_review'), max_score: row.getFloat('max_score'), revision: row.getInt('revision'), remediation: json(row, 'remediation', null) };
 }
 function teacherData(app, auth, seriesId) {
   teacher(auth);
@@ -244,6 +244,7 @@ function manage(app, auth, body, now = Date.now()) {
   teacher(auth, true);
   const action = body.action;
   if (['save_library', 'copy_library', 'update_library', 'series_library'].includes(action)) return require('./daily_test_library_lib.js').manage(app, auth, body, now);
+  if (action === 'series_remediation') return require('./daily_test_remediation_lib.js').setSeries(app, auth, body);
   if (action === 'series_tool_settings') return require('./daily_test_tools_lib.js').manage(app, auth, body);
   if (action === 'history_apply') return require('./daily_test_backfill_lib.js').apply(app, auth, body);
   if (action === 'series_tools') { const series = seriesAccess(app, auth, body.id); if (typeof body.enabled !== 'boolean') throw new BadRequestError('Укажите состояние инструментов'); series.set('results_tools', body.enabled); app.save(series); audit(app, auth, series, 'Инструменты результатов ЕДТ: ' + body.enabled); return { series: seriesView(app, series) }; }
@@ -404,6 +405,7 @@ function studentItem(app, assignment, now, detail) {
     strict_deadline: test.getBool('strict_deadline'), epoch: assignment.getInt('attempt_epoch'), attempt: assignment.getString('current_attempt'), attempt_blocked: assignment.getBool('attempt_blocked'), entry_mode: assignment.getString('entry_mode') || 'answers', result_source: assignment.getString('result_source') || 'student', time_precision: assignment.getString('time_precision'), performed_at: assignment.getString('performed_at'), timeliness: assignment.getString('timeliness'), needs_review: assignment.getBool('needs_review'), availability: availability(test, assignment, now) };
   delete item.student;
   delete item.student_name;
+  item.remediation = item.state === 'submitted' ? require('./daily_test_remediation_lib.js').studentView(app, test, series, assignment, now) : null;
   const ownHistory = item.availability === 'cancelled' && item.state !== 'assigned';
   if (detail && (ownHistory || !['scheduled', 'cancelled', 'exempt'].includes(item.availability))) {
     const snapshot = json(test, 'snapshot', {});
@@ -423,12 +425,25 @@ function studentData(app, auth, assignmentId, now = Date.now()) {
   return { items: rows(app, 'daily_test_assignments', 'student = {:s}', { s: auth.id })
     .map(assignment => studentItem(app, assignment, now, false)), server_now: new Date(now).toISOString() };
 }
-function studentSummary(app, auth) {
+function studentSummary(app, auth, now = Date.now()) {
   const found = app.findRecordsByFilter('daily_test_assignments', 'student = {:s} && test.state = "published"', '', 1, 0, { s: auth.id });
-  return { has_tests: found.length > 0, unread: require('./daily_tests_extended_lib.js').notifications(app, auth).unread };
+  // Карточки «Сделать» на главной: открытые и просроченные несданные тесты.
+  const opened = new Date(now).toISOString().replace('T', ' ');
+  const due = rows(app, 'daily_test_assignments', 'student = {:s} && state != "submitted" && exempt = false && test.state = "published" && test.opens_at <= {:n}', { s: auth.id, n: opened })
+    .map(a => {
+      const test = record(app, 'daily_tests', a.getString('test'));
+      if (a.getBool('attempt_blocked') || availability(test, a, now) !== 'open') return null;
+      const series = record(app, 'daily_test_series', test.getString('series'));
+      return { id: a.id, title: test.getString('title'), series_title: series.getString('title'), sequence: test.getInt('sequence'),
+        state: a.getString('state'), opens_at: test.getString('opens_at'), deadline: a.getString('deadline') || test.getString('deadline'),
+        purpose: test.getString('purpose') || 'regular' };
+    }).filter(Boolean);
+  return { has_tests: found.length > 0, unread: require('./daily_tests_extended_lib.js').notifications(app, auth).unread,
+    due, remediation: require('./daily_test_remediation_lib.js').offers(app, auth, now) };
 }
 
 function attempt(app, auth, body, now = Date.now()) {
+  if (body?.action === 'remediate') return require('./daily_test_remediation_lib.js').submit(app, auth, body, now);
   const assignment = ownedAssignment(app, auth, body.id);
   const test = record(app, 'daily_tests', assignment.getString('test'));
   const history = require('./daily_test_history_lib.js');
@@ -480,4 +495,4 @@ function attempt(app, auth, body, now = Date.now()) {
 }
 
 module.exports = { teacherData, teacherPreview, teacherReview, manage, studentData, attempt, roster, availability, buildSnapshot,
-  teacher, groupAccess, testAccess, assignmentView, ownedAssignment, journalData, analyticsData, studentSummary, rows, record, json, title, date, seriesAccess, create, audit, testView, recipients };
+  teacher, groupAccess, testAccess, assignmentView, ownedAssignment, journalData, analyticsData, studentSummary, rows, record, json, title, date, seriesAccess, create, audit, testView, recipients, studentItem, seriesView };

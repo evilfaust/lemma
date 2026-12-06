@@ -97,7 +97,15 @@
 (ответы · срок и освобождение · попытки и зачёт); разделить `DailyTestsPage`
 на части и переформатировать код.
 
-### Этап 3. Ученик: лента и РНО
+### Этап 3. Ученик: лента и РНО — в исходниках (3.9.538), в production не выпущен
+
+Сделано: миграция `1796000000_daily_test_remediation.js` (`daily_test_series.remediation_off`,
+скрытое `daily_test_assignments.remediation`), хук `daily_test_remediation_lib.js`
+(`attempt` с `action: remediate`, `manage` с `series_remediation`), сводка
+`my?summary=1` с полями `due` и `remediation`; ученику — карточки в «Сделать»
+(`student/StudentDailyTodo`) и экран `student/StudentDailyRemediation`, учителю —
+пункт меню серии и «первый → исправленный» в окне назначения. Чистая логика —
+`utils/dailyRemediation.js`. 658 HTTP-проверок интеграционного теста.
 
 - Открытый и просроченный несданный тест — карточкой в «Сделать» на главной;
   раздел «Домашние тесты» остаётся для списка и истории.

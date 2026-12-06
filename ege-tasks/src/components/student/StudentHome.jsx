@@ -20,6 +20,7 @@ import StudentRemediationOffers from './StudentRemediationOffers';
 import { useRemediationOffers } from '../../hooks/useRemediationOffers';
 import StudentIntervalFeed from '../lab/interval/StudentIntervalFeed';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
+import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
 
 // Формулы в тексте задания — отдельным чанком (v3.9.374): ради одного
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
@@ -182,6 +183,9 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const rooms = feed?.rooms || [];
   const hasNow = rooms.length > 0 || unfinished.length > 0 || retakes.length > 0 || !!nowLesson;
   const openTodos = todos.filter((r) => !r.done);
+  // Домашние тесты и РНО — первыми в «Сделать» (этап 3 DAILY_TESTS_REDESIGN.md).
+  const { rows: dailyRows } = useDailyHome(student.id);
+  const todoCount = openTodos.length + dailyRows.length;
   const shownTodos = todos.slice(0, TODO_SHOW);
   const hiddenTodos = todos.length - shownTodos.length;
   const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
@@ -316,15 +320,16 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
         </Section>
       )}
 
-      {groups.length > 0 && (
+      {(groups.length > 0 || dailyRows.length > 0) && (
         <Section
-          title={openTodos.length ? `Сделать · ${openTodos.length}` : 'Сделать'}
-          extra={<MoreLink onClick={() => go('courses')}>Уроки и ДЗ</MoreLink>}
+          title={todoCount ? `Сделать · ${todoCount}` : 'Сделать'}
+          extra={groups.length > 0 ? <MoreLink onClick={() => go('courses')}>Уроки и ДЗ</MoreLink> : null}
         >
-          {todos.length === 0
+          {todos.length === 0 && dailyRows.length === 0
             ? <div className="sh-empty">Домашних заданий нет.</div>
             : (
               <div className="sh-card sh-list">
+                <StudentDailyTodo rows={dailyRows} go={go} />
                 {shownTodos.map((row) => <TodoRow key={row.key} row={row} />)}
                 {hiddenTodos > 0 && (
                   <button type="button" className="sh-list-more" onClick={() => go('courses')}>

@@ -13,6 +13,7 @@ export default function DailySeriesContext({ allSeries, series, selected, onSele
       {series && <div className="edt-series-meta">
         <Tag>{series.group_name}</Tag>{series.year && <Tag>{series.year}</Tag>}
         <Tag color={series.state === 'archived' ? undefined : 'success'}>{series.state === 'archived' ? 'В архиве' : 'Активная'}</Tag>
+        {series.remediation === false && <Tag>Без работы над ошибками</Tag>}
       </div>}
       {series && <div className="edt-series-settings"><DailySeriesMenu key={series.id} series={series} canEdit={canEdit} busy={busy || loading} show={show} mutate={mutate} /></div>}
     </div>

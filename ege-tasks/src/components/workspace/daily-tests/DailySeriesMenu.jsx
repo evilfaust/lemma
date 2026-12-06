@@ -13,6 +13,7 @@ export default function DailySeriesMenu({ series, canEdit, busy, show, mutate })
       { type: 'divider' },
       { key: 'library', label: series.save_to_library ? 'Выключить автосохранение в мои работы' : 'Сохранять опубликованные в мои работы' },
       { key: 'tools', label: series.tools_enabled ? 'Выключить инструменты результатов' : 'Включить инструменты результатов' },
+      { key: 'remediation', label: series.remediation === false ? 'Разрешить работу над ошибками' : 'Запретить работу над ошибками' },
       { type: 'divider' },
       { key: 'archive', label: archived ? 'Восстановить серию' : 'Архивировать серию', danger: !archived },
     ] : []),
@@ -23,6 +24,8 @@ export default function DailySeriesMenu({ series, canEdit, busy, show, mutate })
     if (!canEdit) return;
     if (key === 'library') mutate('series_library', { id: series.id, enabled: !series.save_to_library });
     if (key === 'tools') mutate('series_tools', { id: series.id, enabled: !series.tools_enabled });
+    // РНО включена по умолчанию; у backend до 3.9.538 поля нет — считаем включённой.
+    if (key === 'remediation') mutate('series_remediation', { id: series.id, enabled: series.remediation === false });
     if (key === 'archive') setConfirmArchive(true);
   };
   return <>

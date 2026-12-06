@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, DatePicker, Form, Input, Modal, Spin, Table, Tabs } from 'antd';
+import { Alert, Button, Checkbox, DatePicker, Form, Input, Modal, Spin, Table, Tabs } from 'antd';
 import MathRenderer from '../../MathRenderer';
 import { dailyDate, dailyMoscow } from '../../../utils/dailyTests';
 import { dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
@@ -8,6 +8,7 @@ import DailyCreditTools from './DailyCreditTools';
 import DailyAttemptTools from './DailyAttemptTools';
 import DailyStatus from './DailyStatus';
 import { pickerIso } from './dailyPicker';
+import { dailyRemediationAnswer, dailyRemediationSummary } from '../../../utils/dailyRemediation';
 
 function DeadlineForm({ assignment, busy, onSave }) {
   const [form] = Form.useForm();
@@ -34,13 +35,21 @@ export default function DailyAssignmentModal({ review, loading, now, canEdit, bu
   const [tab, setTab] = useState('answers');
   const ready = !loading && review?.tasks;
   const tool = (action, body, after) => mutate(action, body, result => { after?.(result); onClose(); });
+  // РНО: исходная сдача — снимок, текущий результат — исправленный.
+  const fix = ready ? dailyRemediationSummary(review.assignment.remediation) : null;
+  const response = task => {
+    const current = review.assignment.responses?.[task.key] || '—';
+    const answer = dailyRemediationAnswer(review.assignment.remediation, task.key, current);
+    return answer ? <span>{answer.first} → {answer.retry || 'пусто'} {answer.correct ? '✓' : '✗'}</span> : current;
+  };
   const items = ready ? [
     { key: 'answers', label: 'Ответы', children: <>
       <DailyReviewTools key={'grade:' + review.assignment.id} part="answers" review={review} canEdit={canEdit} busy={busy} mutate={tool} />
+      {fix && <Alert type="info" showIcon className="edt-remediation-summary" message={fix.text} description={`${fix.fixed} · ${fix.date} МСК`} />}
       <Table rowKey="key" pagination={false} dataSource={review.tasks} columns={[
         { title: '№', dataIndex: 'number', width: 50 },
         { title: 'Условие', dataIndex: 'statement_md', render: text => <MathRenderer text={dailyMediaMarkdown(text, review.file_token)} /> },
-        { title: 'Ответ ученика', key: 'response', render: (_, task) => review.assignment.responses?.[task.key] || '—' },
+        { title: 'Ответ ученика', key: 'response', render: (_, task) => response(task) },
         { title: 'Верный ответ', dataIndex: 'answer' },
         { title: 'Балл', key: 'score', render: (_, task) => review.assignment.results?.find(result => result.key === task.key)?.score ?? '—' },
       ]} />

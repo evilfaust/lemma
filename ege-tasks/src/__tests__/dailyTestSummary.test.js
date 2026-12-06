@@ -17,6 +17,14 @@ describe('наличие домашних тестов для главной', (
     send.mockResolvedValue({ items });
     expect((await dailyTestsApi.getMyDailyTestSummary()).has_tests).toBe(expected);
   });
+  it('одновременные вызовы главной делят один запрос, следующий идёт заново', async () => {
+    send.mockResolvedValue({ has_tests: true, due: [] });
+    const [a, b] = await Promise.all([dailyTestsApi.getMyDailyTestSummary(), dailyTestsApi.getMyDailyTestSummary()]);
+    expect(a).toBe(b);
+    expect(send).toHaveBeenCalledTimes(1);
+    await dailyTestsApi.getMyDailyTestSummary();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
   it('не подменяет ошибку сервера отсутствием назначений', async () => {
     send.mockRejectedValue(new Error('Нет связи'));
     await expect(dailyTestsApi.getMyDailyTestSummary()).rejects.toThrow('Нет связи');

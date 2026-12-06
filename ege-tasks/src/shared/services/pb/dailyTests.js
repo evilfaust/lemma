@@ -54,15 +54,23 @@ export const dailyTestsApi = {
   getMyDailyTests(assignment = '') {
     return pb.send(`${root}/my`, { method: 'GET', query: assignment ? { assignment } : {} });
   },
-  async getMyDailyTestSummary() {
-    const result = await pb.send(`${root}/my`, { method: 'GET', query: { summary: '1' } });
-    if (typeof result?.has_tests === 'boolean') return result;
-    // Совместимость с уже установленным backend 3.9.490, который ещё
-    // возвращает полный собственный список вместо короткой сводки.
-    if (Array.isArray(result?.items)) return { has_tests: result.items.some(item => item.availability !== 'cancelled') };
-    throw new Error('Не удалось проверить наличие домашних тестов');
+  // Главная спрашивает сводку из двух мест (кнопка раздела и карточки «Сделать»):
+  // одновременные вызовы делят один запрос.
+  getMyDailyTestSummary() {
+    if (!summaryPending) summaryPending = loadMySummary().finally(() => { summaryPending = null; });
+    return summaryPending;
   },
   saveDailyTestAttempt(action, data) {
     return pb.send(`${root}/attempt`, { method: 'POST', body: { ...data, action } });
   },
 };
+
+let summaryPending = null;
+async function loadMySummary() {
+  const result = await pb.send(`${root}/my`, { method: 'GET', query: { summary: '1' } });
+  if (typeof result?.has_tests === 'boolean') return result;
+  // Совместимость с уже установленным backend 3.9.490, который ещё
+  // возвращает полный собственный список вместо короткой сводки.
+  if (Array.isArray(result?.items)) return { has_tests: result.items.some(item => item.availability !== 'cancelled') };
+  throw new Error('Не удалось проверить наличие домашних тестов');
+}

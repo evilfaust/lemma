@@ -1,12 +1,12 @@
 const lib = require('./daily_tests_lib.js');
 const FIELDS = ['state', 'grading_state', 'variant', 'score', 'max_score', 'started_at', 'submitted_at', 'responses', 'results',
   'feedback', 'graded_by', 'graded_at', 'teacher_overrides', 'entry_mode', 'result_source', 'performed_at', 'time_precision',
-  'timeliness', 'credit_kind', 'credit_id', 'credit_signature', 'needs_review'];
+  'timeliness', 'credit_kind', 'credit_id', 'credit_signature', 'needs_review', 'remediation'];
 const stable = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
-const JSON_FIELDS = new Set(['responses', 'results', 'feedback', 'teacher_overrides']);
+const JSON_FIELDS = new Set(['responses', 'results', 'feedback', 'teacher_overrides', 'remediation']);
 function data(a) {
   const out = {};
-  for (const key of FIELDS) out[key] = JSON_FIELDS.has(key) ? lib.json(a, key, key === 'results' ? [] : {}) : a.get(key);
+  for (const key of FIELDS) out[key] = JSON_FIELDS.has(key) ? lib.json(a, key, key === 'results' ? [] : key === 'remediation' ? null : {}) : a.get(key);
   return out;
 }
 function current(app, a) {
@@ -182,7 +182,7 @@ function manage(app, auth, body, now) {
     const entered = mode === 'score' ? {} : responses;
     if (fresh) {
       a.set('attempt_epoch', a.getInt('attempt_epoch') + 1); a.set('current_attempt', '');
-      a.load({ started_at: '', ...dates(app, a, body, now) });
+      a.load({ started_at: '', remediation: null, ...dates(app, a, body, now) });
     }
     a.load({ responses: entered, teacher_overrides: overrides, entry_mode: mode, result_source: fresh ? 'teacher' : a.getString('result_source') || 'student',
       feedback: Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, v.comment])),
@@ -195,7 +195,7 @@ function manage(app, auth, body, now) {
     row.set('status', body.kind); row.set('data', { ...before, files: lib.json(row, 'data', {}).files || [] }); app.save(row);
     a.load({ state: 'assigned', grading_state: 'pending', responses: {}, results: [], feedback: {}, teacher_overrides: {}, score: 0,
       started_at: '', submitted_at: '', current_attempt: '', attempt_blocked: true, attempt_epoch: a.getInt('attempt_epoch') + 1,
-      entry_mode: '', result_source: '', performed_at: '', time_precision: '', timeliness: '', needs_review: false });
+      entry_mode: '', result_source: '', performed_at: '', time_precision: '', timeliness: '', needs_review: false, remediation: null });
   } else if (body.action === 'reopen_attempt') {
     if (a.getString('state') !== 'assigned' || !a.getBool('attempt_blocked')) throw new BadRequestError('Назначение не ожидает нового допуска');
     if (body.deadline) {

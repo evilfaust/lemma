@@ -45,3 +45,10 @@
   .student-edt-head { flex-wrap: wrap; }
   .student-edt .ant-segmented-item-label { padding: 6px; font-size: 12px; }
 }
+
+/* Работа над ошибками (этап 3 DAILY_TESTS_REDESIGN.md) */
+.student-edt-fix-offer, .student-edt-fix-summary { margin: 0 0 16px; }
+.student-edt-fix-answer { margin: 8px 0 0; color: var(--edt-muted); }
+.student-edt-fix-answer.is-correct { color: var(--edt-success); }
+.student-edt-fix-answer.is-wrong { color: var(--edt-warning); }
+.student-edt-fix .student-edt-hint { margin: 0 0 8px; }

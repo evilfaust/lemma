@@ -9,6 +9,7 @@ import DailyNotifications from './DailyNotifications';
 import DailyFileLink from '../shared/DailyFileLink';
 import { dailyFileUrl, dailyMediaMarkdown } from '../../utils/dailyTestMedia';
 import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
+import StudentDailyRemediation, { DailyRemediationAnswer, DailyRemediationBanner } from './StudentDailyRemediation';
 import './studentDailyTests.css';
 
 const draftKey = (student, assignment, epoch = 0) => `lemma.edt.${student}.${assignment}${epoch ? '.' + epoch : ''}`;
@@ -23,14 +24,14 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   const [filter, setFilter] = useState('todo'), [error, setError] = useState('');
   const [loading, setLoading] = useState(false), [saving, setSaving] = useState(false), [submitting, setSubmitting] = useState(false);
   const [responses, setResponses] = useState({}), [dirty, setDirty] = useState(false), [savedAt, setSavedAt] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(false), [fixing, setFixing] = useState(false);
   const [conflict, setConflict] = useState(false), [restore, setRestore] = useState(null);
   const [offset, setOffset] = useState(0), [now, setNow] = useState(Date.now());
   const itemRef = useRef(null), responsesRef = useRef({}), dirtyRef = useRef(false), sequence = useRef(Promise.resolve());
   const request = useRef(0);
   const active = !item?.attempt_blocked && item?.state === 'started' && !['closed', 'cancelled', 'exempt'].includes(item?.availability);
   useBlockAppReload(active);
-  useEffect(() => { onSolvingChange?.(active); return () => onSolvingChange?.(false); }, [active, onSolvingChange]);
+  useEffect(() => { onSolvingChange?.(active || fixing); return () => onSolvingChange?.(false); }, [active, fixing, onSolvingChange]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15000);
     const warn = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };
@@ -101,7 +102,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   }, [responses, dirty, active, conflict, flush]);
 
   const navigate = id => {
-    setSelected(id); setItem(null); itemRef.current = null; setError(''); markDirty(false);
+    setSelected(id); setItem(null); itemRef.current = null; setError(''); markDirty(false); setFixing(false);
     const url = new URL(window.location.href);
     url.searchParams.set('v', 'daily-tests');
     if (id) url.searchParams.set('assignment', id); else url.searchParams.delete('assignment');
@@ -155,11 +156,14 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
     {modalContext}
     <header className={`student-edt-head${selected ? ' student-test-header' : ''}`}><div><h1>{selected ? item?.title || 'Домашний тест' : 'Домашние тесты'}</h1>
       <p>{selected ? item?.series_title : 'Математика · расписание и история сдач'}</p></div>
-      <Button icon={selected ? <ArrowLeftOutlined /> : <ReloadOutlined />} onClick={selected ? back : load} disabled={submitting || uploading}>{selected ? 'К списку' : 'Обновить'}</Button>
+      <Button icon={selected ? <ArrowLeftOutlined /> : <ReloadOutlined />} onClick={selected ? back : load} disabled={submitting || uploading || fixing}>{selected ? 'К списку' : 'Обновить'}</Button>
     </header>
     {error && <Alert type="error" showIcon message={error} description={dirty ? 'Несохранённые ответы остаются на этом устройстве.' : undefined}
       action={<Button onClick={conflict || !dirty ? load : () => flush().catch(() => {})}>{conflict ? 'Открыть актуальную версию' : dirty ? 'Повторить сохранение' : 'Обновить'}</Button>} />}
-    {loading ? <Spin /> : selected && item ? <>
+    {loading ? <Spin /> : selected && item && fixing ? <StudentDailyRemediation item={item} student={student} modal={modal}
+      onCancel={() => setFixing(false)}
+      onDone={next => { itemRef.current = next; setItem(next); responsesRef.current = next.responses || {}; setResponses(responsesRef.current); setFixing(false); window.scrollTo(0, 0); }} />
+      : selected && item ? <>
       <div className="student-edt-meta"><Tag>{DAILY_LABELS[status]}</Tag>{status === 'scheduled' && <span>Откроется {dailyDate(item.opens_at)} МСК</span>}<span>Сдать до {dailyDate(item.deadline)} МСК</span>
         {item.reason && <span>{item.reason}</span>}</div>
       {item.needs_review && <Alert type="info" message="Учитель уточняет зачёт другой работы" description="Назначение остаётся сданным. Повторно решать тест сейчас не нужно." />}
@@ -174,6 +178,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         action={<Button onClick={() => { responsesRef.current = restore; setResponses(restore); markDirty(true); setSavedAt(''); writeDraft(draftKey(student.id, item.id, item.epoch), { revision: itemRef.current.revision, responses: restore }); setRestore(null); }}>Восстановить копию</Button>} />}
       {item.state === 'submitted' && <div className="student-edt-result" role="status"><b>{item.grading_state === 'graded' ? `${item.score} из ${item.max_score}` : 'Ожидает проверки'}</b>
         <span>{item.result_source === 'teacher' ? 'Внесено учителем' : item.result_source === 'credit' ? 'Зачтено по другой работе' : 'Сдано'}{item.result_source !== 'teacher' && item.result_source !== 'credit' ? ` ${dailyDate(item.submitted_at)} МСК` : ` · выполнено: ${dailyPerformedDate(item)}`}</span>{item.entry_mode === 'score' && <span>Учителем внесён общий балл; ответов по заданиям нет.</span>}{item.timeliness === 'unknown' && <span>Срок выполнения не уточнён</span>}</div>}
+      {item.state === 'submitted' && <DailyRemediationBanner item={item} onStart={() => { setFixing(true); window.scrollTo(0, 0); }} />}
       {item.state !== 'assigned' && !['score', 'marks'].includes(item.entry_mode) && !!item.tasks?.length && <>
         <StudentTestProgress answered={answeredCount} total={item.tasks.length} />
         <nav className="student-edt-task-nav" aria-label="Перейти к заданию">
@@ -200,6 +205,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
           const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
           setUploading(true); try { if (dirtyRef.current) await flush(); await (item.epoch === undefined ? api.uploadDailyTestFile(item.id, task.key, file) : api.uploadDailyTestFile(item.id, task.key, file, item.epoch)); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
         }} /></label>}
+        {item.state === 'submitted' && <DailyRemediationAnswer item={item} taskKey={task.key} />}
         {item.feedback?.[task.key] && <p>Комментарий учителя: {item.feedback[task.key]}</p>}
         {item.state === 'submitted' && <p className="student-edt-task-score">{item.results?.find(result => result.key === task.key)?.score ?? '—'} / {task.max_score} балл.</p>}
       </StudentTaskCard>)}
@@ -227,7 +233,8 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
             <div><small>{row.series_title} · №{row.sequence}</small><h2>{row.title}</h2><Tag>{DAILY_LABELS[s]}</Tag>
               <p><CalendarOutlined /> {dailyMoscow(row.opens_at).format('dd, DD.MM')} · до {dailyDate(row.deadline)} МСК</p>
               {s === 'scheduled' && <p>Откроется {dailyDate(row.opens_at)} МСК</p>}
-              {row.state === 'submitted' && <p>{row.grading_state === 'graded' ? `${row.score} из ${row.max_score}` : 'Результат появится после проверки'}</p>}</div>
+              {row.state === 'submitted' && <p>{row.grading_state === 'graded' ? `${row.score} из ${row.max_score}` : 'Результат появится после проверки'}</p>}
+              {row.remediation?.available && <Tag color="blue">Можно исправить ошибки</Tag>}</div>
             <Button type={['available', 'started', 'overdue'].includes(s) ? 'primary' : 'default'} onClick={() => navigate(row.id)}>
               {row.state === 'submitted' ? 'Результат' : s === 'started' || (s === 'overdue' && row.state === 'started') ? 'Продолжить' : s === 'available' || s === 'overdue' ? 'Открыть тест' : 'Подробнее'}
             </Button>
