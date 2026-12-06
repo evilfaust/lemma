@@ -42,6 +42,7 @@ import TaskEditModal from './TaskEditModal';
 import './TaskWorksheet.css';
 import './EgeVariantGenerator.css';
 import { api } from '../services/pocketbase';
+import EgeBaseReferencePages, { EGE_BASE_REFERENCE_PDF } from './worksheet/EgeBaseReferencePages';
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { generatorsForTopic } from '../utils/egeBaseGeneratedTasks';
 import { buildEgeBaseVariants } from '../utils/buildEgeBaseVariants';
@@ -288,6 +289,15 @@ const EgeVariantGenerator = () => {
   const [showSolutionSpace, setShowSolutionSpace] = useState(true);
   const [compactMode] = useState(false);
   const [kimStyle, setKimStyle] = useState(false);
+  const [includeReference, setIncludeReference] = useState(() => {
+    try { return localStorage.getItem('egeBase.includeReference') === 'true'; }
+    catch { return false; }
+  });
+  const changeIncludeReference = (value) => {
+    setIncludeReference(value);
+    try { localStorage.setItem('egeBase.includeReference', String(value)); }
+    catch { /* Настройка продолжает работать, если хранилище недоступно. */ }
+  };
   const [kimView, setKimView] = useKimView();
   const [kimVariantNumber, setKimVariantNumber] = useState('');
   const [kimClass, setKimClass] = useState('11');
@@ -606,6 +616,21 @@ const EgeVariantGenerator = () => {
               onPin={openPinModal} onUnpin={unpinSlot}
               statsByTopic={successRateByTopic} prior={prior}
             />
+            <div className="ege-base-reference-setting">
+              <label>
+                <Switch
+                  aria-label="Справочные материалы к каждому варианту"
+                  aria-describedby="ege-base-reference-hint"
+                  checked={includeReference}
+                  onChange={changeIncludeReference}
+                />
+                <Text strong>Справочные материалы к каждому варианту</Text>
+              </label>
+              <a href={EGE_BASE_REFERENCE_PDF} download="Лемма — справочные материалы ЕГЭ база.pdf">Скачать справку PDF</a>
+              <Text type="secondary" id="ege-base-reference-hint" className="ege-base-reference-hint">
+                Четыре страницы после каждого варианта. Для PDF выберите «Сохранить как PDF» в диалоге печати.
+              </Text>
+            </div>
             <Collapse className="ege-base-print-settings" items={[{
               key: 'print', label: 'Оформление и печать',
               children: (
@@ -750,12 +775,17 @@ const EgeVariantGenerator = () => {
           <div className="no-print" style={{ marginBottom: 16, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <ActionButtons
               hasVariants={hasVariants}
-              onPrint={kimStyle ? null : () => handlePrint(printRef)}
-              onExportPDF={kimStyle ? null : () => handleExportPDF(printRef, 'Вариант ЕГЭ базовый уровень')}
+              onPrint={kimStyle || includeReference ? null : () => handlePrint(printRef)}
+              onExportPDF={kimStyle || includeReference ? null : () => handleExportPDF(printRef, 'Вариант ЕГЭ базовый уровень')}
               onSave={() => setSaveModalVisible(true)}
               saving={saving}
               exporting={exporting}
             />
+            {!kimStyle && includeReference && (
+              <Button icon={<PrinterOutlined />} onClick={() => handlePrint(printRef)}>
+                Печать / PDF со справкой
+              </Button>
+            )}
             {kimStyle && (
               <Button
                 type="primary"
@@ -883,6 +913,9 @@ const EgeVariantGenerator = () => {
                   </>
                 )}
 
+                {includeReference && (
+                  <EgeBaseReferencePages variantNumber={variant.number} kimStyle={kimStyle} preview={!kimStyle || kimView === 'print'} />
+                )}
                 {vi < variants.length - 1 && <div className="page-break" />}
               </div>
             ))}

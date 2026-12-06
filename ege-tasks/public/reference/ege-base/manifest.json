@@ -1,0 +1,37 @@
+{
+  "sourceSha256": "36e53a138cf72106fa229f1c5a224591e045a8ae754e2f504e201a48dfc0e320",
+  "pdfSha256": "599fafa8180df249a43f650228fcc59469251237abe459940e39a715c983a3aa",
+  "unchangedBodyRect": [
+    0,
+    55,
+    595.3200073242188,
+    778
+  ],
+  "verificationDpi": 144,
+  "pages": [
+    {
+      "number": 1,
+      "file": "page-1.svg",
+      "sha256": "c039e0a64f96a826db7cf8b4f83a5e3fba58389f93388bcbb427d5617600afe9",
+      "bodyPixelsEqual": true
+    },
+    {
+      "number": 2,
+      "file": "page-2.svg",
+      "sha256": "3ae0ab2e26b13f07fc9859f7f6c22f4c107967a43c238cae2944e9d0eda6106d",
+      "bodyPixelsEqual": true
+    },
+    {
+      "number": 3,
+      "file": "page-3.svg",
+      "sha256": "e411715d4a687e3aa1ceea992e2608c3f5cce138c7b7a76f4b55a7b3dc917014",
+      "bodyPixelsEqual": true
+    },
+    {
+      "number": 4,
+      "file": "page-4.svg",
+      "sha256": "98a2a20866b6f3d8c100055a1bf36970d20ae0d3f34f35579667ae0959cae082",
+      "bodyPixelsEqual": true
+    }
+  ]
+}

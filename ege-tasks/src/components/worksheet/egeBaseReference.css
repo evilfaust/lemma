@@ -1,0 +1,64 @@
+.ege-base-reference-setting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 16px 0;
+}
+
+.ege-base-reference-setting label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.ege-base-reference-setting label > .ant-typography { min-width: 0; }
+.ege-base-reference-setting .ant-switch { flex-shrink: 0; }
+
+.ege-base-reference-setting a { padding-block: 10px; }
+.ege-base-reference-hint { flex-basis: 100%; }
+
+.ege-base-reference { color: #000; }
+.ege-base-reference-label { margin: 16px 0 8px; }
+.ege-base-reference-page {
+  background: #fff;
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto 16px;
+  break-before: page;
+  page-break-before: always;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.ege-base-reference-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ege-base-reference--kim .ege-base-reference-page { max-width: 148mm; }
+
+@media screen {
+  .ege-base-reference--print-only { display: none; }
+}
+
+@media print {
+  .ege-base-reference-page {
+    /* Fits A4 browser print (10 mm top) and html2pdf (7 mm on each side). */
+    height: 280mm;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  .ege-base-reference-page img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .ege-base-reference--kim .ege-base-reference-page {
+    height: 206mm;
+    max-width: none;
+  }
+  body.printing-kim-answers .ege-base-reference { display: none !important; }
+}
