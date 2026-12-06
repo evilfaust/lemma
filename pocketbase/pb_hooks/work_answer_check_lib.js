@@ -1,134 +1,95 @@
-// Серверное зеркало utils/answerChecker.js. Совпадение проверяет workRemediation.test.js.
-/**
- * Нормализация и проверка ответов учеников.
- *
- * Форматы ответов в БД:
- * - Простые числа: "8", "-2", "15"
- * - Десятичные: "1,5", "0.333", "-0,04"
- * - Дроби: "3/2", "1/2"
- * - LaTeX-обёртка: "$8$", "$-2$", "$0$"
- * - Присваивание: "$x = 5$", "$x = 27$", "x = 8"
- * - LaTeX-дроби: "$\frac{1}{2}$", "$-\frac{3}{4}$", "$\dfrac{2}{3}$"
- * - Смешанные дроби (LaTeX): "$10\dfrac{1}{4}$", "$1\frac{1}{2}$"
- * - Альтернативные ответы: "3|3,0"
- * - LaTeX-запятая: "$0{,}04$"
- * - Нечисловые (тригонометрия и т.д.): "$(-1)^n \frac{\pi}{3} + \pi n$"
- *   → для таких автопроверка невозможна
- */
+// Серверная копия правила проверки краткого ответа (РНО, домашние тесты).
+// Блок answer-core дословно совпадает с ege-tasks/src/utils/answerChecker.js —
+// это сверяет __tests__/answerCheckerShared.test.js. Правишь правило — правь обе копии.
 
-/**
- * Очищает строку от LaTeX-обёртки и конструкций, извлекая числовое значение.
- */
-function stripLatex(s) {
-  // Убираем $...$ обёртку
-  let cleaned = s.replace(/^\$+/, '').replace(/\$+$/, '').trim();
+// <answer-core>
+const ANSWER_DASHES = /[−‒–—﹣－]/g;
+const ANSWER_SPACES = /[\s    ]+/g;
+const ANSWER_NUM = '\\d+(?:[.,]\\d+)?';
+const ANSWER_DECIMAL = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/;
+const ANSWER_FRACTION = new RegExp(`^([+-]?)(${ANSWER_NUM})/([+-]?${ANSWER_NUM})$`);
+const ANSWER_MIXED = /^([+-]?)(\d+) (\d+)\/(\d+)$/;
+const ANSWER_TEX_FRAC = new RegExp(`^([+-]?)(\\d+)?\\\\[dt]?frac\\{([+-]?${ANSWER_NUM})\\}\\{([+-]?${ANSWER_NUM})\\}$`);
 
-  // Убираем присваивание: "x = 5" → "5", "n = -3" → "-3"
-  cleaned = cleaned.replace(/^[a-zA-Z]\s*=\s*/, '');
+/** Убирает оформление ответа: $…$, «x =», {,}, LaTeX-пробелы, разные минусы и пробелы. */
+function cleanAnswer(raw) {
+  return String(raw ?? '')
+    .replace(ANSWER_SPACES, ' ').trim()
+    .replace(/^\$+|\$+$/g, '').trim()
+    .replace(/^[a-zA-Z]\s*=\s*/, '')
+    .replace(/\{,\}/g, ',')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(ANSWER_DASHES, '-')
+    .replace(ANSWER_SPACES, ' ').trim();
+}
 
-  // LaTeX-запятая: {,} → .
-  cleaned = cleaned.replace(/\{,\}/g, '.');
-
-  // Смешанные дроби: 10\dfrac{1}{4} → 10 + 1/4
-  const mixedFracMatch = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*\\(?:d?frac)\s*\{(-?\d+(?:\.\d+)?)\}\s*\{(-?\d+(?:\.\d+)?)\}$/);
-  if (mixedFracMatch) {
-    const whole = parseFloat(mixedFracMatch[1]);
-    const num = parseFloat(mixedFracMatch[2]);
-    const den = parseFloat(mixedFracMatch[3]);
-    if (den !== 0) {
-      const sign = whole < 0 ? -1 : 1;
-      return String(whole + sign * (num / den));
-    }
-  }
-
-  // Простые LaTeX-дроби: \frac{a}{b} или \dfrac{a}{b}, с опциональным минусом
-  const fracMatch = cleaned.match(/^(-?)\s*\\(?:d?frac)\s*\{(-?\d+(?:\.\d+)?)\}\s*\{(-?\d+(?:\.\d+)?)\}$/);
-  if (fracMatch) {
-    const sign = fracMatch[1] === '-' ? -1 : 1;
-    const num = parseFloat(fracMatch[2]);
-    const den = parseFloat(fracMatch[3]);
-    if (den !== 0) {
-      return String(sign * (num / den));
-    }
-  }
-
-  // Заменяем запятую на точку
-  cleaned = cleaned.replace(',', '.');
-
-  return cleaned;
+function answerNumber(text) {
+  return Number(String(text).replace(',', '.'));
 }
 
 /**
- * Нормализует строковый ответ в число.
- * @param {string} raw — сырой ввод
- * @returns {number} — числовое значение или NaN
+ * Числовое значение ответа; NaN — ответ не число (или не только число).
+ * @param {string} raw
+ * @returns {number}
  */
 function normalizeAnswer(raw) {
-  if (!raw || typeof raw !== 'string') return NaN;
-  let s = raw.trim();
-  if (s === '') return NaN;
-
-  // Если содержит LaTeX-маркеры — обрабатываем через stripLatex
-  if (s.includes('$') || s.includes('\\frac') || s.includes('\\dfrac')) {
-    s = stripLatex(s);
-  } else {
-    // Убираем присваивание без LaTeX: "x = 5" → "5"
-    s = s.replace(/^[a-zA-Z]\s*=\s*/, '');
-    // LaTeX-запятая
-    s = s.replace(/\{,\}/g, '.');
-    // Обычная запятая
-    s = s.replace(',', '.');
+  let s = cleanAnswer(raw);
+  if (!s) return NaN;
+  const mixed = ANSWER_MIXED.exec(s);
+  if (mixed) {
+    if (Number(mixed[4]) === 0) return NaN;
+    const value = Number(mixed[2]) + Number(mixed[3]) / Number(mixed[4]);
+    return mixed[1] === '-' ? -value : value;
   }
-
-  // Проверяем простую дробь a/b
-  const fractionMatch = s.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)$/);
-  if (fractionMatch) {
-    const numerator = parseFloat(fractionMatch[1]);
-    const denominator = parseFloat(fractionMatch[2]);
-    if (denominator === 0) return NaN;
-    return numerator / denominator;
+  s = s.replace(/(\d) (?=\d{3}(?:\D|$))/g, '$1')
+    .replace(/ *([+\-/{}]) */g, '$1')
+    .replace(/(\d)\.$/, '$1');
+  const tex = ANSWER_TEX_FRAC.exec(s);
+  if (tex) {
+    const den = answerNumber(tex[4]);
+    if (den === 0) return NaN;
+    const value = (tex[2] ? Number(tex[2]) : 0) + answerNumber(tex[3]) / den;
+    return tex[1] === '-' ? -value : value;
   }
+  const fraction = ANSWER_FRACTION.exec(s);
+  if (fraction) {
+    const den = answerNumber(fraction[3]);
+    if (den === 0) return NaN;
+    const value = answerNumber(fraction[2]) / den;
+    return fraction[1] === '-' ? -value : value;
+  }
+  return ANSWER_DECIMAL.test(s) ? answerNumber(s) : NaN;
+}
 
-  return parseFloat(s);
+function answerText(raw) {
+  return cleanAnswer(raw).toLowerCase().replace(/ё/g, 'е').replace(/\.$/, '');
 }
 
 /**
- * Сравнивает ответ ученика с эталонным.
- * Поддерживает альтернативные ответы через "|" (например "3|3,0").
- *
- * @param {string} studentRaw — сырой ответ ученика
- * @param {string} correctRaw — правильный ответ из БД
- * @param {number} epsilon — допуск сравнения
+ * Сравнивает ответ ученика с эталоном.
+ * @param {string} studentRaw — ответ ученика
+ * @param {string} correctRaw — эталон, альтернативы через «|»
+ * @param {{ sequence?: boolean, epsilon?: number } | number} [options] — число = допуск (старый вызов)
  * @returns {{ isCorrect: boolean, normalized: number }}
  */
-function checkAnswer(studentRaw, correctRaw, epsilon = 1e-6) {
-  if (!correctRaw) return { isCorrect: false, normalized: NaN };
-
-  const studentNorm = normalizeAnswer(studentRaw);
-
-  // Разбираем альтернативные ответы (через "|")
-  const alternatives = correctRaw.split('|');
-
-  // Если ученик ввёл число — сравниваем численно
-  if (!isNaN(studentNorm)) {
-    for (const alt of alternatives) {
-      const correctNorm = normalizeAnswer(alt.trim());
-      if (isNaN(correctNorm)) continue;
-
-      if (Math.abs(studentNorm - correctNorm) <= epsilon) {
-        return { isCorrect: true, normalized: studentNorm };
-      }
+function checkAnswer(studentRaw, correctRaw, options) {
+  const opts = typeof options === 'number' ? { epsilon: options } : (options || {});
+  const epsilon = opts.epsilon ?? 1e-6;
+  const normalized = normalizeAnswer(studentRaw);
+  const student = cleanAnswer(studentRaw);
+  if (!student || !correctRaw) return { isCorrect: false, normalized };
+  const isCorrect = String(correctRaw).split('|').some(alternative => {
+    const expected = cleanAnswer(alternative);
+    if (!expected) return false;
+    if (opts.sequence || /^0\d/.test(expected)) {
+      return student.replace(/ /g, '') === expected.replace(/ /g, '');
     }
-    return { isCorrect: false, normalized: studentNorm };
-  }
-
-  // Ученик ввёл не число — пробуем текстовое сравнение
-  const studentClean = (studentRaw || '').trim().toLowerCase();
-  if (!studentClean) return { isCorrect: false, normalized: NaN };
-
-  const isCorrect = alternatives.some(alt => alt.trim().toLowerCase() === studentClean);
-  return { isCorrect, normalized: NaN };
+    const value = normalizeAnswer(alternative);
+    if (!Number.isNaN(value) && !Number.isNaN(normalized)) return Math.abs(value - normalized) <= epsilon;
+    return Number.isNaN(value) && answerText(studentRaw) === answerText(alternative);
+  });
+  return { isCorrect, normalized };
 }
+// </answer-core>
 
-
-module.exports = { normalizeAnswer, checkAnswer };
+module.exports = { cleanAnswer, normalizeAnswer, checkAnswer };

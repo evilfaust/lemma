@@ -254,6 +254,7 @@ function manage(app, auth, body, now = Date.now()) {
   if (['retake', 'practice', 'grade', 'series_state'].includes(action)) return require('./daily_tests_extended_lib.js').manage(app, auth, body, now);
   if (action === 'capture_assets') { const test = testAccess(app, auth, body.id); require('./daily_tests_media_lib.js').capture(app, test); audit(app, auth, test, 'Архивированы картинки ЕДТ'); return { test: testView(test) }; }
   if (action === 'generate_week') return require(`${__hooks}/daily_tests_generation_lib.js`).generateWeek(app, auth, body, now);
+  if (action === 'replace_task') return require(`${__hooks}/daily_tests_replace_lib.js`).replaceTask(app, auth, body, now);
   if (action === 'create_series') {
     const group = groupAccess(app, auth, body.group);
     if (group.getString('kind') === 'course' || group.getBool('archived')) throw new BadRequestError('Выберите действующий школьный класс');

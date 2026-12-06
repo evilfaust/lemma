@@ -303,7 +303,7 @@ HTML и все 649 JS/CSS каждого домена совпадают со с
 | GET | `/api/lemma/daily-tests?series=ID` | Доступные серии; расписание и назначения выбранной серии |
 | GET | `/api/lemma/daily-tests/preview?test=ID` | Учительский снимок с ответами |
 | GET | `/api/lemma/daily-tests/review?assignment=ID` | Ответы конкретного ученика и сохранённые эталоны |
-| POST | `/api/lemma/daily-tests/manage` | `create_series`, `prepare`, `generate_week`, `edit_draft`, `publish`, `add_participants`, `participant`, `cancel`, `intake`, `delete`, `retake`, `practice`, `grade`, `series_state`, `capture_assets` |
+| POST | `/api/lemma/daily-tests/manage` | `create_series`, `prepare`, `generate_week`, `replace_task`, `edit_draft`, `publish`, `add_participants`, `participant`, `cancel`, `intake`, `delete`, `retake`, `practice`, `grade`, `series_state`, `capture_assets` |
 | GET | `/api/lemma/daily-tests/my?assignment=ID` | Собственное расписание или конкретное назначение |
 | POST | `/api/lemma/daily-tests/attempt` | `start`, `save`, `submit` |
 
@@ -317,6 +317,23 @@ GET `/template?work=ID` (права редактора), GET/POST `/notification
 снимков, `daily_test_uploads` — решения учеников, `daily_test_reads` —
 прочитанность. Создание/изменение этих записей доступны только серверным
 маршрутам; viewRule медиа допускает собственный защищённый файл с токеном.
+
+В 3.9.537 (исходники, не выпущено) — «Собрать неделю»:
+`generate_week` с `plan` вместо `template` (оба сразу — 400):
+`plan: {"7": {subtopics: [id…]}, "12": {generator: "id"}}` — ключи 1…N
+номеров экзамена серии, подтемы (≤ 50) обязаны принадлежать теме номера;
+отсутствующий номер — «весь номер». `variants_count` по умолчанию 1;
+задачи генераторов — `generated: {номер: [задача × items]}`, проверяются
+сервером. Снимок: `source_title: 'Подбор по номерам'`, без `source_work`,
+`generation.request.plan`, `report.mode: 'plan'`, `content_revision: 0`.
+`replace_task` (`daily_tests_replace_lib.js`): `{id, number, variant?=1,
+mode, expected_revision}` + `task_id` (mode `task`, та же тема, с условием и
+ответом, не из этого теста) / `task` (mode `generated`, только база) /
+`statement_md` + `answer` (mode `edit`, `edited: true`). Mode `another` —
+случайная задача той же темы и подтем плана без задач теста и истории
+класса с `opens_at − max(avoid_days, 7)` дней. Только черновик активной
+серии без назначений; несовпадение ревизии — 400; ответ
+`{test, task, content_revision}`, снимок — ревизия +1, аудит.
 
 В 3.9.493 GET выбранной серии также возвращает `students: [{id,name}]`
 (доступный для новых назначений состав) и `can_delete` у каждого теста.
@@ -337,7 +354,8 @@ superadmin может использовать любую. Для базы пр�
 Ученик: только авторизованный аккаунт и свои назначения. До открытия
 сервер не отдаёт задачи. После открытия возвращается только закреплённый
 вариант, без эталонов, решений и данных других учеников. Проверка краткого
-ответа — `daily_test_answer_lib.js`: вся числовая строка валидируется,
+ответа — `daily_test_answer_lib.js` (с 3.9.536 — обёртка над общим
+`work_answer_check_lib.js`, то же правило, что у обычных тестов): вся числовая строка валидируется,
 последовательности цифр сохраняют порядок и ведущие нули. Старый механизм
 обычных тестов и публичные правила банка этим этапом не изменяются.
 

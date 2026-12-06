@@ -68,3 +68,11 @@
   .edt-summary dd { font-size: 26px; }
   .edt-views .ant-tabs-tab { padding-block: 12px; }
 }
+
+/* Вкладки страницы (3.9.537): Неделя · Выполнение · Аналитика; окно назначения. */
+.edt-tab-stack { display: grid; gap: 16px; min-width: 0; }
+.edt-tab-stack > .ant-segmented { justify-self: start; }
+.edt-tab-badge { margin-left: 6px; margin-inline-end: 0; }
+.edt-assignment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 4px; color: var(--ant-color-text-secondary, #595959); font-size: 13px; }
+.edt-assignment-head strong { color: var(--ant-color-text, inherit); }
+.edt-assignment-form .ant-picker { min-width: 220px; }

@@ -29,8 +29,9 @@ it('показывает контекст, пять вкладок и основ
   await screen.findByText('В серии пока нет тестов');
   expect(screen.getByLabelText('Выбор серии')).toHaveTextContent('12У');
   expect(screen.getByLabelText('Статистика назначений')).toHaveTextContent('0 / 0');
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
-  expect(screen.getByRole('button', { name: 'Подготовить неделю' })).toHaveClass('ant-btn-primary');
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Неделя', 'Выполнение', 'Аналитика']);
+  expect(screen.getByRole('button', { name: 'Собрать неделю' })).toHaveClass('ant-btn-primary');
+  expect(screen.getByRole('button', { name: 'Из сохранённой работы' })).not.toHaveClass('ant-btn-primary');
   expect(screen.getByRole('button', { name: 'Создать серию' })).not.toHaveClass('ant-btn-primary');
   const actions = await menu();
   expect(actions.getByRole('menuitem', { name: 'Настроить инструменты результатов' })).toBeInTheDocument();
@@ -66,7 +67,8 @@ it('viewer сохраняет чтение истории и результат�
   fireEvent.click(actions.getByRole('menuitem', { name: 'Проверить историю прежних попыток' }));
   await screen.findByText('Предварительная проверка ничего не меняет');
   expect(api.getDailyHistoryPlan).toHaveBeenCalledWith('s');
-  expect(screen.queryByRole('button', { name: 'Подготовить неделю' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Собрать неделю' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Из сохранённой работы' })).not.toBeInTheDocument();
   expect(api.manageDailyTests).not.toHaveBeenCalled();
 });
 it.each([

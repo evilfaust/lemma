@@ -27,7 +27,7 @@ await copyFile(join(root, 'pb_migrations/1791300000_daily_test_svg_assets.js'), 
 await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.js'), join(migrations, '1791400000_daily_test_attempt_history.js'));
 await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
 await copyFile(join(root, 'pb_migrations/1791600000_daily_result_tool_settings.js'), join(migrations, '1791600000_daily_result_tool_settings.js'));
-for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
+for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -497,6 +497,67 @@ try {
   await request(managePath, owner, { action: 'publish', ids: [mixedTest.id] }, 400);
   assert((await request(myPath, alice)).items.some(item => item.test === regular.id), 'Архив не стирает историю');
   await request(managePath, owner, { action: 'series_state', id: extended.id, state: 'active' });
+  // Этап 2: «Собрать неделю» по плану номеров, быстрая замена, публикация пакетом.
+  const weekItems = [1, 2, 3].map(n => ({ id: 'k' + String(n).repeat(14), title: 'Неделя ' + n, opens_at: relative(86400000 * (n + 10)), deadline: relative(86400000 * (n + 11)) }));
+  const week = { action: 'generate_week', series: extended.id, plan: {}, avoid_days: 0, items: weekItems };
+  await request(managePath, owner, { ...week, plan: { 1: { subtopics: ['u11111111111111'] } } }, 400); // в подтеме нет задач
+  await request(managePath, owner, { ...week, plan: { 2: { subtopics: ['u11111111111111'] } } }, 400); // подтема другого номера
+  await request(managePath, owner, { ...week, plan: { 22: {} } }, 400);
+  await request(managePath, owner, { ...week, template: 'w11111111111111' }, 400);
+  await request(managePath, viewer, week, 403);
+  const built = await request(managePath, owner, week);
+  assert.equal(built.tests.length, 3);
+  assert.equal(built.generation.tasks, 63);
+  assert.equal(built.generation.mode, 'plan');
+  assert.deepEqual((await request(managePath, owner, week)).tests, built.tests, 'Повтор сборки недели не создаёт дубликаты');
+  const weekPreviews = await Promise.all(built.tests.map(test => request('/api/lemma/daily-tests/preview?test=' + test.id, owner)));
+  const weekTasks = weekPreviews.flatMap(value => value.snapshot.variants.flatMap(variant => variant.tasks));
+  assert(weekPreviews.every(value => value.snapshot.variants.length === 1 && value.snapshot.variants[0].tasks.length === 21), 'Один вариант на всех, 21 задание');
+  assert.equal(new Set(weekTasks.map(task => task.source_task)).size, 63, 'Без повторов внутри недели');
+  assert.equal(weekPreviews[0].snapshot.variants[0].tasks[6].answer_kind, 'sequence');
+  assert.equal(built.tests[0].content_origin, 'bank');
+  assert.equal(built.tests[0].source_work, '');
+  const t0 = built.tests[0].id, swap = { action: 'replace_task', id: t0 };
+  const fifth = weekPreviews[0].snapshot.variants[0].tasks[4];
+  await request(managePath, owner, { ...swap, number: 5, mode: 'another', expected_revision: 1 }, 400); // устаревшая ревизия
+  await request(managePath, outsider, { ...swap, number: 5, mode: 'another', expected_revision: 0 }, 403);
+  await request(managePath, owner, { ...swap, number: 5, mode: 'unknown', expected_revision: 0 }, 400);
+  const another = await request(managePath, owner, { ...swap, number: 5, mode: 'another', expected_revision: 0 });
+  assert.equal(another.content_revision, 1);
+  assert.notEqual(another.task.source_task, fifth.source_task);
+  assert(!weekTasks.some(task => task.source_task === another.task.source_task), 'Замена не берёт задачи других тестов недели');
+  await request(managePath, owner, { ...swap, number: 6, mode: 'task', task_id: 'a00000000000005', expected_revision: 1 }, 400); // другой номер
+  const sixth = weekPreviews[1].snapshot.variants[0].tasks[5].source_task;
+  const picked = await request(managePath, owner, { ...swap, number: 6, mode: 'task', task_id: sixth, expected_revision: 1 });
+  assert.equal(picked.task.source_task, sixth);
+  assert.equal(picked.task.number, 6);
+  await request(managePath, owner, { ...swap, number: 7, mode: 'task', task_id: sixth, expected_revision: 2 }, 400);
+  const genTask = { statement_md: 'Генерированная замена 555', answer: '555', source: 'Генератор Lemma · ЕГЭ база · everyday:test', subtopic: ['u11111111111111'] };
+  await request(managePath, owner, { ...swap, number: 1, mode: 'generated', task: { ...genTask, source: 'Чужой источник' }, expected_revision: 2 }, 400);
+  const generatedSwap = await request(managePath, owner, { ...swap, number: 1, mode: 'generated', task: genTask, expected_revision: 2 });
+  assert.equal(generatedSwap.task.source_task, '');
+  assert.equal(generatedSwap.task.answer, '555');
+  const edited = await request(managePath, owner, { ...swap, number: 2, mode: 'edit', statement_md: 'Исправленное условие', answer: '42', expected_revision: 3 });
+  assert.equal(edited.task.answer, '42');
+  assert.equal(edited.content_revision, 4);
+  await request(managePath, owner, { ...swap, number: 2, mode: 'edit', statement_md: '   ', answer: '1', expected_revision: 4 }, 400);
+  const afterSwaps = (await request('/api/lemma/daily-tests/preview?test=' + t0, owner)).snapshot;
+  assert.equal(afterSwaps.variants[0].tasks[1].statement_md, 'Исправленное условие');
+  assert.equal(afterSwaps.variants[0].tasks[0].source_task, '');
+  assert.deepEqual(afterSwaps.generation.request.plan, {}, 'План сохраняется при замене');
+  const genWeek = { ...week, items: [{ ...weekItems[0], id: 'k44444444444444' }], plan: { 1: { subtopics: ['u11111111111111'], generator: 'everyday:test' } },
+    generated: { 1: [{ ...genTask, statement_md: 'Генерированная неделя 321', answer: '321' }] } };
+  const genBuilt = await request(managePath, owner, genWeek);
+  assert.equal(genBuilt.generation.generated_tasks, 1);
+  const genSnapshot = (await request('/api/lemma/daily-tests/preview?test=' + genBuilt.tests[0].id, owner)).snapshot;
+  assert.equal(genSnapshot.variants[0].tasks[0].answer, '321');
+  assert.equal(genSnapshot.generation.request.plan[1].generator, 'everyday:test');
+  await request(managePath, owner, { action: 'delete', ids: [genBuilt.tests[0].id], confirmed: true });
+  await request(managePath, owner, { action: 'publish', ids: built.tests.map(test => test.id) });
+  const publishedWeek = (await request('/api/lemma/daily-tests?series=' + extended.id, owner)).tests.filter(test => built.tests.some(item => item.id === test.id));
+  assert(publishedWeek.length === 3 && publishedWeek.every(test => test.state === 'published'), 'Неделя публикуется одним пакетом');
+  await request(managePath, owner, { ...swap, number: 3, mode: 'another', expected_revision: 4 }, 400); // выданный тест не меняется
+  await request(managePath, owner, { action: 'delete', ids: built.tests.map(test => test.id), confirmed: true });
   // Реальный file storage, закрытый просмотр и ручные баллы по профилю 2027.
   await request('/api/fixture/image', owner, {});
   const profSeries = (await request(managePath, owner, { ...seriesBody, exam_type: 'profile', title: 'Профиль' })).series;

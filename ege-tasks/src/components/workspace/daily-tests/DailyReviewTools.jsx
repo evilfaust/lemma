@@ -7,12 +7,18 @@ import { dailyMoscow, dailyRecordId } from '../../../utils/dailyTests';
 import { dailyMediaMarkdown } from '../../../utils/dailyTestMedia';
 
 const iso = value => value?.format('YYYY-MM-DDTHH:mm:ss') + '+03:00';
-export default function DailyReviewTools({ review, canEdit, busy, mutate }) {
+/**
+ * part: 'answers' — ручная проверка письменных заданий (вкладка «Ответы»);
+ * 'followup' — пересдача и повторение (вкладка «Попытки и зачёт»); без part — всё.
+ */
+export default function DailyReviewTools({ review, canEdit, busy, mutate, part }) {
+  const showAnswers = part !== 'followup', showFollowup = part !== 'answers';
   const [child, setChild] = useState(null), [marks, setMarks] = useState({});
   const manual = (review.assignment.entry_mode === 'score' || review.assignment.credit_kind ? [] : review.tasks).filter(task => task.grading_mode === 'manual');
   const assignment = review.assignment;
   const graded = assignment.state === 'submitted' && assignment.grading_state === 'graded';
   return <>
+    {showFollowup && <>
     <p>{review.test.purpose === 'retake' ? 'Отдельная пересдача. Первый результат сохранён.' : review.test.purpose === 'practice' ? 'Персональное повторение по ошибкам.' : ''}</p>
     {canEdit && graded && <Space wrap>
       {['retake', 'practice'].map(action => <Button key={action} disabled={busy} onClick={() => setChild({ action, id: dailyRecordId(), opens_at: dailyMoscow(), deadline: dailyMoscow().add(1, 'day') })}>
@@ -20,7 +26,8 @@ export default function DailyReviewTools({ review, canEdit, busy, mutate }) {
       </Button>)}
     </Space>}
     {!!review.related?.length && <Alert type="info" message={`Связанных пересдач и повторений: ${review.related.length}`} description={review.related.map(test => test.title).join('; ')} />}
-    {manual.map(task => {
+    </>}
+    {showAnswers && manual.map(task => {
       const previous = assignment.results?.find(r => r.key === task.key);
       const value = marks[task.key] || { score: previous?.score ?? null, comment: assignment.feedback?.[task.key] || '' };
       return <section className="edt-task" key={task.key}><b>Письменное задание {task.number} · максимум {task.max_score}</b>
@@ -35,16 +42,16 @@ export default function DailyReviewTools({ review, canEdit, busy, mutate }) {
         </Space>}
       </section>;
     })}
-    {canEdit && manual.length > 0 && assignment.state === 'submitted' && <Button type="primary" disabled={busy} onClick={() => mutate('grade', {
+    {showAnswers && canEdit && manual.length > 0 && assignment.state === 'submitted' && <Button type="primary" disabled={busy} onClick={() => mutate('grade', {
       id: assignment.id, revision: assignment.revision, marks: manual.map(t => ({ key: t.key,
         score: (marks[t.key] || {}).score ?? assignment.results?.find(r => r.key === t.key)?.score ?? null,
         comment: (marks[t.key] || {}).comment ?? assignment.feedback?.[t.key] ?? '' })),
     })}>Сохранить проверку</Button>}
-    <Modal title={child?.action === 'retake' ? 'Отдельная пересдача' : 'Персональное повторение'} open={!!child} confirmLoading={busy} onCancel={() => !busy && setChild(null)}
+    {showFollowup && <Modal title={child?.action === 'retake' ? 'Отдельная пересдача' : 'Персональное повторение'} open={!!child} confirmLoading={busy} onCancel={() => !busy && setChild(null)}
       okText="Создать черновик" onOk={() => child && mutate(child.action, { id: child.id, assignment: assignment.id, opens_at: iso(child.opens_at), deadline: iso(child.deadline) }, () => setChild(null))}>
       <p>{child?.action === 'retake' ? 'Новая попытка с тем же вариантом. Первый результат остаётся в журнале и исходной динамике.' : 'Новые задачи банка по номерам с потерей баллов и соответствующим подтемам. Черновик нужно просмотреть и опубликовать.'}</p>
       <p>Открытие, МСК</p><DatePicker aria-label="Открытие повторной работы" showTime format="DD.MM.YYYY HH:mm" value={child?.opens_at} allowClear={false} onChange={opens_at => opens_at && setChild(old => ({ ...old, opens_at }))} />
       <p>Срок, МСК</p><DatePicker aria-label="Срок повторной работы" showTime format="DD.MM.YYYY HH:mm" value={child?.deadline} allowClear={false} onChange={deadline => deadline && setChild(old => ({ ...old, deadline }))} />
-    </Modal>
+    </Modal>}
   </>;
 }

@@ -1,10 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
-import { Alert, Button, Checkbox, Collapse, ConfigProvider, DatePicker, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Tag, Tooltip, theme } from 'antd';
+import { useState } from 'react';
+import { Alert, Button, Checkbox, Collapse, ConfigProvider, DatePicker, Input, InputNumber, Modal, Segmented, Select, Space, Tag, Tooltip, theme } from 'antd';
 import { DeleteOutlined, InfoCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { dailyMoscow, dailyRecordId } from '../../../utils/dailyTests';
 import './dailyWeekModal.css';
 
-const DailyGeneratorConfig = lazy(() => import('./DailyGeneratorConfig'));
 const pickerIso = value => value?.format('YYYY-MM-DDTHH:mm:ss') + '+03:00';
 const weekdays = ['ВС', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ'];
 const dayTitle = value => new Intl.DateTimeFormat('ru-RU', {
@@ -41,11 +40,11 @@ function DraftFields({ item, onChange, works, students, showWork }) {
 }
 
 export default function DailyWeekModal({ editId, drafts, setDrafts, series, students, works, tests, assignments, busy,
-  monday, onMondayChange, mode, onModeChange, config, onConfigChange, onSave, onCancel }) {
+  monday, onMondayChange, mode, modes = ['generate', 'saved'], onModeChange, config, onConfigChange, onSave, onCancel }) {
   const { token } = theme.useToken();
   const [openDays, setOpenDays] = useState(() => [drafts[0].id]);
-  const manual = mode === 'editor' && series?.exam_type === 'base';
-  const automatic = mode === 'generate' || mode === 'mixed';
+  // База собирается в «Собрать неделю»; здесь — сохранённые работы и подбор по образцу (профиль).
+  const automatic = mode === 'generate';
   const showWork = item => (!!editId && !!item.work) || (!editId && mode === 'saved');
   const limit = automatic ? 6 : 12;
   const set = field => value => onConfigChange(field, value);
@@ -82,21 +81,14 @@ export default function DailyWeekModal({ editId, drafts, setDrafts, series, stud
       footer={<div className="dw-footer">
         <span>{editId ? 'Изменяются даты и получатели черновика.' : 'Создаются черновики. Ученики увидят тесты после публикации.'}</span>
         <Space><Button disabled={busy} onClick={onCancel}>Отмена</Button><Button type="primary" disabled={busy} loading={busy} onClick={submit}>
-          {!editId && manual ? 'Создать черновики недели' : 'Сохранить черновики'}
+          Сохранить черновики
         </Button></Space>
       </div>}>
       {!editId && <section className="dw-source" aria-label="Источник заданий">
         <h3>Источник заданий</h3>
-        <Segmented block value={mode} onChange={onModeChange} options={[
-          ...(series?.exam_type === 'base' ? [{ value: 'editor', label: 'Редактор базы' }] : []),
+        {modes.length > 1 && <Segmented block value={mode} onChange={onModeChange} options={[
           { value: 'generate', label: 'Подобрать из банка' }, { value: 'saved', label: 'Из сохранённых работ' },
-          ...(series?.exam_type === 'base' ? [{ value: 'mixed', label: 'Банк и генераторы' }] : []),
-        ]} />
-        {manual && <div className="dw-editor-config">
-          <p>Для каждого дня появится отдельный черновик. Соберите и проверьте варианты в редакторе базы перед публикацией.</p>
-          <label className="dw-field">Вариантов на класс<InputNumber aria-label="Вариантов на класс" min={1} max={30} precision={0} value={config.variantCount} onChange={value => onConfigChange('variantCount', value || 1)} /></label>
-          <small>По умолчанию один общий вариант на день. Задания можно исправлять и заменять до публикации.</small>
-        </div>}
+        ].filter(option => modes.includes(option.value))} />}
         {automatic && <>
           <div className="dw-bank-fields">
             <label className="dw-field">Работа-образец<Select aria-label="Работа-образец" showSearch optionFilterProp="label" value={config.templateWork || undefined} onChange={set('templateWork')}
@@ -111,7 +103,6 @@ export default function DailyWeekModal({ editId, drafts, setDrafts, series, stud
               <Tooltip title="Модель сравнивается по тексту без чисел. При нехватке разных условий пакет не сохранится."><button type="button" className="dw-help" aria-label="Как исключаются похожие модели"><InfoCircleOutlined aria-hidden="true" /></button></Tooltip>
             </span>
           </div>
-          {mode === 'mixed' && <Suspense fallback={<Spin />}><DailyGeneratorConfig work={config.templateWork} config={config.generatorConfig} onChange={set('generatorConfig')} /></Suspense>}
           <Alert type="info" showIcon message="Задачи подбираются без повторов внутри пакета. Учитываются недавние выдачи и черновики класса, включая прошлый учебный год. Если задач не хватит, пакет не сохранится." />
         </>}
         {mode === 'saved' && <p className="dw-hint">Выберите сохранённую работу в карточке каждого дня. После подготовки проверьте варианты и опубликуйте тесты отдельно.</p>}

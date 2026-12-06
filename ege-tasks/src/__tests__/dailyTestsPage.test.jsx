@@ -2,11 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 const api = vi.hoisted(() => ({ getDailyTests: vi.fn(), getDailyTestPreview: vi.fn(), getDailyTestReview: vi.fn(),
-  manageDailyTests: vi.fn(), getTeachingGroups: vi.fn(), getWorks: vi.fn(), getDailyTestCoverage: vi.fn(), getDailyTestTemplate: vi.fn() }));
+  manageDailyTests: vi.fn(), getTeachingGroups: vi.fn(), getWorks: vi.fn(), getDailyTestCoverage: vi.fn(), getDailyTestTemplate: vi.fn(), getDailyTestAnalytics: vi.fn() }));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
 const auth = vi.hoisted(() => ({ canEdit: true }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <div>{text}</div> }));
+vi.mock('../components/TaskSelectModal', () => ({ default: () => null }));
+const reference = vi.hoisted(() => ({
+  egeBaseTopics: Array.from({ length: 21 }, (_, i) => ({ id: `topic${i + 1}`, ege_number: i + 1, title: `Тема ${i + 1}` })), subtopics: [], topics: [],
+}));
+vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => reference }));
 import DailyTestsPage from '../components/workspace/daily-tests/DailyTestsPage';
 
 const series = { id: 'series', title: 'ЕДТ · база', group: 'group', group_name: '11 А', exam_type: 'base', state: 'active' };
@@ -19,22 +24,24 @@ beforeEach(() => {
   api.getDailyTests.mockResolvedValue({ series: [series], tests: [test], assignments: [assignment], students });
   api.getTeachingGroups.mockResolvedValue([{ id: 'group', name: '11 А' }]);
   api.getWorks.mockResolvedValue([{ id: 'work', title: 'Полная база' }]);
+  api.getDailyTestAnalytics.mockRejectedValue(new Error('Аналитика в этом тесте не нужна'));
   api.getDailyTestCoverage.mockResolvedValue({ tests: 1, untagged: 0, items: [{ id: 'topic', title: 'Неохваченная подтема', tasks: 0, tests: 0, recipients: 0 }] });
 });
 
 describe('учительский учёт ЕДТ', () => {
-  it('по умолчанию готовит три видимых черновика с одним вариантом на класс, без работы-образца', async () => {
-    api.manageDailyTests.mockResolvedValue({ tests: [] });
+  it('база: «Собрать неделю» открывает подбор по номерам, «Из сохранённой работы» — окно без переключателя режимов', async () => {
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
-    expect(screen.getByRole('radio', { name: 'Редактор базы' })).toBeChecked();
-    expect(screen.getByRole('spinbutton', { name: 'Вариантов на класс' })).toHaveValue('1');
-    expect(screen.queryByRole('combobox', { name: 'Работа-образец' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Создать черновики недели' }));
-    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(1));
-    const [action, body] = api.manageDailyTests.mock.calls[0];
-    expect(action).toBe('prepare_editor'); expect(body.variants_count).toBe(1); expect(body.items).toHaveLength(3);
-    expect(body.items.every(item => !item.work)).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Собрать неделю' }));
+    expect(await screen.findByText('2. Что отрабатываем')).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox', { name: 'Название теста' })).toHaveLength(3);
+    expect(screen.getByRole('combobox', { name: 'Подтемы задания 21' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    await waitFor(() => expect(screen.queryByText('2. Что отрабатываем')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Из сохранённой работы' }));
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Вариантов на тест' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox', { name: 'Сохранённая работа' }).length).toBeGreaterThan(0);
+    expect(api.manageDailyTests).not.toHaveBeenCalled();
   });
   it('пустой вариант виден в расписании и недоступен для публикации', async () => {
     api.getDailyTests.mockResolvedValue({ series: [series], tests: [{ ...test, state: 'draft', variants_count: 0 }], assignments: [], students });
@@ -47,18 +54,16 @@ describe('учительский учёт ЕДТ', () => {
   it('собирает неделю без публикации и при повторе после ошибки сохраняет ID пакета', async () => {
     api.manageDailyTests.mockRejectedValueOnce(new Error('Временно нет связи')).mockResolvedValue({ tests: [] });
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Подобрать из банка' }));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Работа-образец' }));
-    fireEvent.click(await screen.findByText('Полная база', { selector: '.ant-select-item-option-content' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновики' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Собрать неделю' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Подобрать задачи/ }));
     await screen.findByText('Временно нет связи');
     const first = api.manageDailyTests.mock.calls[0];
     expect(first[0]).toBe('generate_week');
-    expect(first[1]).toMatchObject({ series: 'series', template: 'work', variants_count: 1, avoid_days: 28, same_difficulty: true });
+    expect(first[1]).toMatchObject({ series: 'series', plan: {}, avoid_days: 28 });
+    expect(first[1]).not.toHaveProperty('template');
     expect(first[1].items).toHaveLength(3);
     expect(new Set(first[1].items.map(item => item.id)).size).toBe(3);
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновики' }));
+    fireEvent.click(screen.getByRole('button', { name: /Подобрать задачи/ }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(2));
     expect(api.manageDailyTests.mock.calls[1]).toEqual(first);
   });
@@ -84,6 +89,10 @@ describe('учительский учёт ЕДТ', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Выполнение' }));
     expect(await screen.findByText('Иванов Иван')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Просрочен' }));
+    const dialog = (await screen.findByText('вариант 1')).closest('.ant-modal');
+    expect(within(dialog).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Ответы', 'Срок и освобождение', 'Попытки и зачёт']);
+    expect(screen.queryByText('Причина изменения')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Срок и освобождение' }));
     expect(await screen.findByText('Причина изменения')).toBeInTheDocument();
     expect(api.getDailyTestReview).toHaveBeenCalledWith('assignment');
   });
@@ -142,7 +151,7 @@ describe('учительский учёт ЕДТ', () => {
   });
   it('позволяет добавить дополнительный тест и убрать лишний из недели', async () => {
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Из сохранённой работы' }));
     document.querySelectorAll('.dw-days [role="button"][aria-expanded="false"]').forEach(header => fireEvent.click(header));
     fireEvent.click(screen.getByRole('button', { name: /Нагрузка учеников/ }));
     expect(screen.getAllByRole('textbox', { name: 'Название теста' })).toHaveLength(3);
@@ -162,7 +171,7 @@ describe('учительский учёт ЕДТ', () => {
     const row = (await screen.findByText('Петров Пётр')).closest('tr');
     expect(within(row).getByText('0')).toBeInTheDocument();
     expect(within(row).getByText('Не назначен')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Расписание' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Неделя' }));
     fireEvent.click(screen.getByRole('button', { name: 'Добавить учеников' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Добавляемые ученики' }));
     expect(screen.queryByText('Иванов Иван', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
@@ -175,7 +184,24 @@ describe('учительский учёт ЕДТ', () => {
     api.getDailyTests.mockResolvedValue({ series: [series], tests: [{ ...test, state: 'draft', can_delete: true }], assignments: [], students });
     render(<App><DailyTestsPage /></App>);
     await screen.findByRole('button', { name: 'Тест понедельника' });
-    for (const name of ['Удалить', 'Изменить', 'Опубликовать', 'Добавить учеников', 'Подготовить неделю']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    for (const name of ['Удалить', 'Изменить', 'Опубликовать', 'Добавить учеников', 'Собрать неделю', 'Из сохранённой работы']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  });
+  it('viewer: окно назначения без вкладки срока, аналитика открывается с результатов', async () => {
+    auth.canEdit = false;
+    api.getDailyTestReview.mockResolvedValue({ test, assignment: { ...assignment, responses: { 1: '7' }, results: [{ key: '1', score: 1 }] },
+      tasks: [{ key: '1', number: 1, statement_md: 'Условие первого', answer: '7' }] });
+    render(<App><DailyTestsPage /></App>);
+    await screen.findByRole('button', { name: 'Тест понедельника' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Выполнение' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Просрочен' }));
+    const dialog = (await screen.findByText('вариант 1')).closest('.ant-modal');
+    expect(within(dialog).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Ответы', 'Попытки и зачёт']);
+    expect(within(dialog).getByText('Условие первого')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Сохранить назначение' })).not.toBeInTheDocument();
+    fireEvent.click(dialog.querySelector('.ant-modal-close'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Аналитика' }));
+    await waitFor(() => expect(api.getDailyTestAnalytics).toHaveBeenCalled());
+    expect(api.getDailyTestCoverage).not.toHaveBeenCalled();
   });
   it('архивирует серию с сохранением истории', async () => {
     api.manageDailyTests.mockResolvedValue({ ok: true });
@@ -189,7 +215,8 @@ describe('учительский учёт ЕДТ', () => {
   });
   it('отчёт покрытия показывает и ещё не включённые подтемы', async () => {
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Покрытие подтем' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Аналитика' }));
+    fireEvent.click(await screen.findByText('Покрытие подтем'));
     expect(await screen.findByText('Неохваченная подтема')).toBeInTheDocument();
     expect(screen.getByText('Ещё не включена')).toBeInTheDocument();
     expect(api.getDailyTestCoverage).toHaveBeenCalledWith('series', { from: '', to: '' });
@@ -201,7 +228,7 @@ describe('учительский учёт ЕДТ', () => {
     api.getDailyTestReview.mockResolvedValue({ test, assignment: { ...pending, responses: { 14: 'Моё доказательство' }, results: [{ key: '14', score: null }] }, tasks: [task], files: [] });
     api.manageDailyTests.mockResolvedValue({});
     render(<App><DailyTestsPage /></App>);
-    fireEvent.click(await screen.findByRole('tab', { name: 'На проверку (1)' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Выполнение на проверку: 1' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }));
     expect(await screen.findByText('Закрытое решение')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Балл за задание 14' }), { target: { value: '1' } });
@@ -217,6 +244,7 @@ describe('учительский учёт ЕДТ', () => {
     await screen.findByRole('button', { name: 'Тест понедельника' });
     fireEvent.click(screen.getByRole('tab', { name: 'Выполнение' }));
     fireEvent.click(screen.getByRole('button', { name: 'Просрочен' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Попытки и зачёт' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Подготовить пересдачу' }));
     fireEvent.click(screen.getByRole('button', { name: 'Создать черновик' }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('retake', expect.objectContaining({ assignment: 'assignment', id: expect.stringMatching(/^[a-f0-9]{15}$/) })));
@@ -226,8 +254,7 @@ describe('учительский учёт ЕДТ', () => {
 it('подготовка из сохранённых работ сохраняет выбор в каждой раскрываемой карточке', async () => {
   api.manageDailyTests.mockResolvedValue({ tests: [] });
   render(<App><DailyTestsPage /></App>);
-  fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
-  fireEvent.click(screen.getByRole('radio', { name: 'Из сохранённых работ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Из сохранённой работы' }));
   const headers = [...document.querySelectorAll('.dw-days .ant-collapse-header')];
   for (let i = 0; i < headers.length; i++) {
     if (headers[i].getAttribute('aria-expanded') !== 'true') fireEvent.click(headers[i]);
@@ -247,9 +274,9 @@ it('подготовка из сохранённых работ сохраняе
 it('смена понедельника сдвигает все даты с сохранением ID и индивидуальных получателей', async () => {
   api.manageDailyTests.mockRejectedValue(new Error('Проверка без записи'));
   render(<App><DailyTestsPage /></App>);
-  fireEvent.click(await screen.findByRole('button', { name: /Подготовить неделю/ }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Весь класс' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Создать черновики недели' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Собрать неделю' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Весь класс' }));
+  fireEvent.click(screen.getByRole('button', { name: /Подобрать задачи/ }));
   await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(1));
   const first = api.manageDailyTests.mock.calls[0][1];
   const monday = screen.getByRole('textbox', { name: 'Понедельник недели' });
@@ -262,7 +289,7 @@ it('смена понедельника сдвигает все даты с со
     cell = await screen.findByTitle(iso);
   }
   fireEvent.click(cell);
-  fireEvent.click(screen.getByRole('button', { name: 'Создать черновики недели' }));
+  fireEvent.click(screen.getByRole('button', { name: /Подобрать задачи/ }));
   await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledTimes(2));
   const second = api.manageDailyTests.mock.calls[1][1];
   expect(second.items.map(item => item.id)).toEqual(first.items.map(item => item.id));

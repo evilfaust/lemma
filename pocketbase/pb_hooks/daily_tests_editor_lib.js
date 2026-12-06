@@ -72,7 +72,9 @@ function save(app, auth, body, now) {
   if (work && work.id !== test.getString('source_work') && auth.getString('role') !== 'superadmin' && work.getString('owner') && work.getString('owner') !== auth.id) throw new ForbiddenError('Выберите свою исходную работу');
   test.set('source_work', work?.id || '');
   test.set('snapshot', { version: 1, exam_type: 'base', source_title: work?.getString('title') || test.getString('title'), variants,
-    content_revision: (previous.content_revision || 0) + 1, editor: { requested_variants: variants.length, edited_at: new Date(now).toISOString() } });
+    content_revision: (previous.content_revision || 0) + 1, editor: { requested_variants: variants.length, edited_at: new Date(now).toISOString() },
+    // План номеров нужен быстрой замене задачи и после правки в редакторе.
+    ...(previous.generation ? { generation: previous.generation } : {}) });
   app.save(test); lib.audit(app, auth, test, 'Сохранён состав ЕДТ в редакторе: ' + variants.length + ' вариантов');
   return { test: lib.testView(test) };
 }

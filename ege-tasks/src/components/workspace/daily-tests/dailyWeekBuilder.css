@@ -1,0 +1,45 @@
+/* «Собрать неделю» и «Проверка недели» (ЕДТ, этап 2). Цвета — токены Ant. */
+.dwb-subtitle { margin: 2px 0 0; font-size: 13px; font-weight: 400; color: var(--ant-color-text-tertiary, #8c8c8c); }
+.dwb-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: left; }
+.dwb-footer > span { color: var(--ant-color-text-secondary, #595959); font-size: 13px; }
+.dwb-error { margin-bottom: 16px; }
+.dwb-section { margin-bottom: 20px; }
+.dwb-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.dwb-heading h3 { margin: 0; font-size: 15px; }
+.dwb-inline { display: inline-flex; align-items: center; gap: 8px; }
+.dwb-hint { margin: 0 0 10px; font-size: 13px; color: var(--ant-color-text-tertiary, #8c8c8c); }
+.dwb-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+.dwb-recipients { width: 100%; margin-top: 8px; }
+
+.dwb-days-head, .dwb-day { display: grid; grid-template-columns: 44px minmax(160px, 1fr) 170px 170px 32px; gap: 8px; align-items: center; }
+.dwb-days-head { font-size: 12px; color: var(--ant-color-text-tertiary, #8c8c8c); margin-bottom: 4px; }
+.dwb-day { margin-bottom: 6px; }
+.dwb-day-tile { display: flex; flex-direction: column; align-items: center; line-height: 1.1; border: 1px solid var(--ant-color-border-secondary, #f0f0f0); border-radius: 8px; padding: 3px 0; }
+.dwb-day-tile small { font-size: 10px; color: var(--ant-color-text-tertiary, #8c8c8c); }
+
+.dwb-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.dwb-number { display: grid; grid-template-columns: 26px minmax(90px, 1fr) minmax(150px, 1.3fr) 150px; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 8px; }
+.dwb-number.is-narrowed { background: var(--ant-color-primary-bg, #e6f4ff); }
+.dwb-number-no { text-align: center; font-variant-numeric: tabular-nums; }
+.dwb-number-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.dwb-extra { margin-top: 4px; }
+
+.dwr-tab-date { margin-left: 6px; font-size: 12px; color: var(--ant-color-text-tertiary, #8c8c8c); }
+.dwr-test-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px;
+  font-size: 13px; color: var(--ant-color-text-secondary, #595959); }
+.dwr-task { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary, #f0f0f0); }
+.dwr-task-no { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid currentColor; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.dwr-task-body { min-width: 0; }
+.dwr-task-image { display: block; max-width: min(100%, 360px); max-height: 240px; margin: 6px 0; }
+.dwr-task-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; }
+.dwr-task-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.dwr-edit label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+
+@media (max-width: 900px) {
+  .dwb-numbers { grid-template-columns: 1fr; }
+  .dwb-days-head { display: none; }
+  .dwb-day { grid-template-columns: 44px 1fr 32px; }
+  .dwb-day > .ant-picker { grid-column: 2 / 3; }
+  .dwr-task { grid-template-columns: 30px minmax(0, 1fr); }
+  .dwr-task-actions { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
+}
