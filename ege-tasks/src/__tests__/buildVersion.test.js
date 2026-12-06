@@ -36,6 +36,12 @@ describe('номер сборки один на код и version.json', () => {
     expect(JSON.parse(versionJson(m)).releaseId).toBe(m.releaseId);
   });
 
+  it('LEMMA_COMMIT попадает в version.json, без него поля нет', () => {
+    const sha = 'a'.repeat(40);
+    expect(JSON.parse(versionJson(buildMeta({ appDir, env: { LEMMA_COMMIT: sha } }))).commit).toBe(sha);
+    expect(JSON.parse(versionJson(buildMeta({ appDir, env: {} })))).not.toHaveProperty('commit');
+  });
+
   it('оба конфига Vite берут номер из buildMeta, а отдельного скрипта нет', () => {
     for (const f of ['vite.config.js', 'vite.config.landing.js']) {
       const src = readFileSync(resolve(appDir, f), 'utf8');

@@ -20,7 +20,10 @@ export function buildMeta({ appDir, env = process.env, now = new Date() }) {
   const appVersion = rootPkg.version || localPkg.version || '0.0.0'
   const buildId = env.EGE_BUILD_ID || now.toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)
   const buildDate = now.toISOString()
-  return { appVersion, buildId, buildDate, releaseId: `${appVersion}-${buildId}` }
+  // Коммит, из которого собран выпуск (ставит release.mjs prepare). По нему
+  // следующий деплой проверяет, что не откатывает уже опубликованное.
+  const commit = env.LEMMA_COMMIT || null
+  return { appVersion, buildId, buildDate, releaseId: `${appVersion}-${buildId}`, commit }
 }
 
 /** Константы для `define` — то, что зашито в код (`shared/version/buildInfo.js`). */
@@ -39,6 +42,7 @@ export function versionJson(meta) {
     buildId: meta.buildId,
     buildDate: meta.buildDate,
     releaseId: meta.releaseId,
+    ...(meta.commit ? { commit: meta.commit } : {}),
   }, null, 2)
 }
 

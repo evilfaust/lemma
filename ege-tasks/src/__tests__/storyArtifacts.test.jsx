@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { ARTIFACT_ART, artifactProgress } from '../utils/storyArtifacts';
 
 const api = vi.hoisted(() => ({ getMyStoryAwards:vi.fn(), getAuthStudent:vi.fn(), getStoryArtifactImage:vi.fn(), saveStoryArtifact:vi.fn(), saveStory:vi.fn(), manageStory:vi.fn(), getMyStories:vi.fn(), submitStory:vi.fn(), getStoryMedia:vi.fn() }));
@@ -207,11 +207,12 @@ describe('изображения и сообщение о начислении',
     expect(first.readUInt32BE(16)/first.readUInt32BE(20)).toBe(3/2);
     expect(second.readUInt32BE(16)).toBe(second.readUInt32BE(20));
   });
-  it('публикует иллюстрации штатным ученическим скриптом до HTML и версии',()=>{
+  // Скрипт деплоя вне Git (raspberry/ в .gitignore): в чистом worktree выпуска его нет.
+  it.skipIf(!existsSync('../raspberry/deploy-student-to-vps.sh'))('публикует иллюстрации штатным ученическим скриптом до HTML и версии',()=>{
     const script=readFileSync('../raspberry/deploy-student-to-vps.sh','utf8');
-    const art=script.indexOf('"$DIST/artifacts/"'), page=script.indexOf('"$DIST/student.html"');
-    expect(art).toBeGreaterThan(0); expect(script).toContain('"$VPS_HOST:$VPS_FRONTEND_DIR/artifacts/"');
-    expect(page).toBeGreaterThan(art);
+    const loop=script.match(/for d in ([^;]+); do/), page=script.indexOf('"$DIST/student.html"');
+    expect(loop?.[1].split(/\s+/)).toContain('artifacts');
+    expect(page).toBeGreaterThan(loop.index);
   });
   it('показывает серверные баллы и открытый артефакт после верного ответа',async()=>{
     api.submitStory.mockResolvedValue({status:'correct',revision:1,attempts:1,points_delta:10,story_points:10,unlocked_artifacts:[artifact]});
