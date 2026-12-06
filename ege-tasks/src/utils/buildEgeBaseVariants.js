@@ -1,7 +1,11 @@
 import { generateEgeBaseTask, generatorsForTopic } from './egeBaseGeneratedTasks';
 import { shuffleArray } from './shuffle';
 
-/** Сначала готовим полный состав, затем сохраняем новые задачи.
+export function newEgeBaseRecordId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 15);
+}
+
+/** Готовим состав и черновики новых задач для предпросмотра.
  * Пустой слот — ошибка: следующие номера ЕГЭ не должны сдвигаться.
  * API передаётся аргументом, чтобы проверки не обращались к боевой базе.
  */
@@ -22,7 +26,7 @@ export async function buildEgeBaseVariants({ slots, topics, subtopics, variantsC
     const tasks = await api.getTasks({ topic: slot.topicId, subtopics: slot.subtopics, tags: slot.tags });
     return shuffleArray(tasks.filter(t => !slot.difficulty?.length || slot.difficulty.map(String).includes(String(t.difficulty))));
   }));
-  // Банк проверяем до генерации и до первой записи.
+  // Банк проверяем до генерации.
   pools.forEach((pool, i) => {
     const slot = slots[i];
     if (slot.pinnedTask || slot.source === 'generated') return;
@@ -42,25 +46,16 @@ export async function buildEgeBaseVariants({ slots, topics, subtopics, variantsC
       const slot = slots[si];
       let task = slot.pinnedTask;
       if (!task && slot.source === 'generated') {
-        task = await generateEgeBaseTask({ topic: byId.get(slot.topicId), subtopics, generatorId: slot.generatorId, used, usedModels });
+        const draft = await generateEgeBaseTask({
+          topic: byId.get(slot.topicId), subtopics, generatorId: slot.generatorId,
+          selectedSubtopics: slot.subtopics, used, usedModels,
+        });
+        task = { ...draft, id: newEgeBaseRecordId(), isDraft: true };
       }
       task ||= pools[si][vi];
       tasks.push(task);
     }
     drafts.push(tasks);
-  }
-  let created = 0;
-  try {
-    for (const tasks of drafts) {
-      for (let i = 0; i < tasks.length; i++) {
-        if (!tasks[i].id) {
-          tasks[i] = await api.createTask(tasks[i]);
-          created++;
-        }
-      }
-    }
-  } catch (error) {
-    throw new Error(`Не удалось сохранить новые задачи. Уже сохранено в банк: ${created}. Вариант не изменён. ${error.message || ''}`);
   }
   return Array.from({ length: variantsCount }, (_, vi) => ({
     number: vi + 1,

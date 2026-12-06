@@ -54,6 +54,19 @@ export const studentsApi = {
     }
   },
 
+  async updateOwnStudentAvatar(file) {
+    if (!this.isStudentAuthenticated()) throw new Error('Нужен вход ученика');
+    return pb.collection('students').update(pb.authStore.model.id, { avatar: file || '' });
+  },
+
+  getStudentImageToken() {
+    return pb.files.getToken();
+  },
+
+  getStudentImageUrl(student, filename, token, thumb) {
+    return pb.files.getUrl({ collectionName: 'students', ...student }, filename, thumb ? { token, thumb } : { token });
+  },
+
   // ── Teachers (auth collection, только для superadmin) ─────────────────────
   async getTeachers() {
     try {
@@ -275,7 +288,7 @@ export const studentsApi = {
     try {
       return await pb.collection('students').getFullList({
         sort: '-created',
-        fields: 'id,username,name,student_class,teaching_group,telegram_id,external,owner,status,grad_year,created,updated',
+        fields: 'id,username,name,student_class,teaching_group,telegram_id,external,owner,status,grad_year,created,updated,avatar,avatar_badge,avatar_badge_image',
         // мои ученики + «ничьи» (саморегистрация до привязки)
         filter: andOwnerOrFree(),
       });
@@ -401,11 +414,11 @@ export const studentsApi = {
   // Возвращает { moved, movedByCollection, droppedByCollection, profileFields,
   //              deletedUsername, targetUsername, resultUsername }.
   async mergeStudents(fromStudentId, toStudentId, opts = {}) {
-    const { keepCredentials = false, renameAttempts = true, dryRun = false } = opts;
+    const { keepCredentials = false, renameAttempts = true, dryRun = false, dailyTestChoices = {} } = opts;
     const response = await fetch(`${PB_BASE_URL}/api/students/merge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ fromStudentId, toStudentId, keepCredentials, renameAttempts, dryRun }),
+      body: JSON.stringify({ fromStudentId, toStudentId, keepCredentials, renameAttempts, dryRun, dailyTestChoices }),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -430,6 +443,7 @@ export const studentsApi = {
     const ALLOWED = [
       'name', 'username', 'student_class', 'teaching_group',
       'telegram_id', 'status', 'grad_year', 'owner', 'external', 'short_name',
+      'avatar', 'avatar_badge', 'avatar_badge_image',
     ];
     const payload = {};
     for (const key of ALLOWED) {

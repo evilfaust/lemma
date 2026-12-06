@@ -10,6 +10,7 @@ import {
   SHEET_GENERATORS, SHEET_GENERATOR_TYPES, getSheetGenerator,
   sheetGeneratorLabel, sheetKind, regenerateOneTask,
 } from '../utils/sheetRegistry';
+import { TASK_GENERATORS } from '../utils/taskGeneratorCatalog';
 import { useSheetLayout } from '../hooks/useSheetLayout';
 import { useSheetTaskEditing } from '../hooks/useSheetTaskEditing';
 
@@ -76,10 +77,12 @@ describe('реестр листовых генераторов', () => {
   const appSource = readFileSync(resolve(__dirname, '../App.jsx'), 'utf-8');
 
   it('маршруты реестра совпадают с маршрутами приложения', () => {
-    // Реестр лежит в utils/ и не может импортировать R из App.jsx (цикл),
-    // поэтому пути продублированы строками — этот тест их и сторожит.
+    const catalogRoutes = new Map(Object.entries(TASK_GENERATORS).map(([key, { path }]) => [path, key]));
     for (const [type, meta] of Object.entries(SHEET_GENERATORS)) {
-      expect(appSource, `маршрут генератора ${type}`).toContain(`'${meta.route}'`);
+      const routeKey = catalogRoutes.get(meta.route);
+      expect(appSource, `маршрут генератора ${type}`).toContain(
+        routeKey ? `<Route path={R.${routeKey}}` : `'${meta.route}'`,
+      );
     }
   });
 

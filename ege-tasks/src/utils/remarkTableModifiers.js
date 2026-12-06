@@ -38,6 +38,8 @@
  *                                            комбинируется с любым модификатором
  *   {по центру} | {посередине} | {center} → таблица стоит посередине строки
  *                                            (по умолчанию — от левого края)
+ *   {заголовок: Графики}                 → отдельная строка над всеми колонками
+ *                                            (пишется отдельно от модификаторов)
  *
  * Если директивы нет, вид подбирается автоматически (это важно: в базе тысячи
  * импортированных с «Решу ЕГЭ» задач, размечать их руками никто не будет):
@@ -99,6 +101,7 @@ const MOD_ALIASES = {
 
 const LETTER_RE = /^[А-ЯЁA-Z]\s*[).]/;      // «А)», «Б.», «A)»
 const NUMBER_RE = /^\d+\s*[).]/;            // «1)», «2.»
+const TITLE_RE = /^\{\s*заголовок\s*:\s*([^{}\r\n]+)\}$/i;
 
 // ─────────────────────────── справка для пользователя ───────────────────────
 // Единственное место с человеческими описаниями модификаторов — их читает
@@ -224,15 +227,25 @@ function detectMods(table) {
   return [];
 }
 
-function decorateTable(table, explicitMods) {
+function decorateTable(table, explicitMods, title) {
+  if (title) {
+    addClass(table, 'md-table');
+    addClass(table, 'md-table--titled');
+    table.data.hProperties.dataMdTableTitle = title;
+  }
+
   // Место под рукописный ответ — это ЦЕЛИКОМ пустая строка тела (шапка А Б В Г
   // + пустая строка под ней). Одиночная пустая ячейка в заполненной таблице —
   // это «нет данных», её раздувать не надо.
   (table.children || []).forEach((row, idx) => {
-    if (idx === 0) return;
     const cells = row.children || [];
-    if (!cells.length || !cells.every(isBlankCell)) return;
-    cells.forEach((cell) => addClass(cell, 'md-cell--blank'));
+    cells.forEach((cell, col) => {
+      const align = table.align?.[col];
+      if (align) addClass(cell, `md-cell--align-${align}`);
+    });
+    if (idx > 0 && cells.length && cells.every(isBlankCell)) {
+      cells.forEach((cell) => addClass(cell, 'md-cell--blank'));
+    }
   });
 
   // Явная директива всегда сильнее автоподбора; `{линии}` = «оставить как есть».
@@ -253,11 +266,18 @@ function walk(node) {
       // Директив перед таблицей может быть несколько подряд: «{галерея}» и
       // «{без линий}» отдельными строками — то же, что «{галерея, без линий}».
       let mods = null;
+      let title;
       let j = i - 1;
       while (j >= 0 && kids[j].type === 'paragraph') {
-        const parsed = parseTableDirective(nodeText(kids[j]));
-        if (!parsed) break;
-        mods = parsed.concat(mods || []).filter((m, k, all) => all.indexOf(m) === k);
+        const text = nodeText(kids[j]).trim();
+        const heading = TITLE_RE.exec(text)?.[1].trim();
+        if (heading) {
+          title ??= heading;
+        } else {
+          const parsed = parseTableDirective(text);
+          if (!parsed) break;
+          mods = parsed.concat(mods || []).filter((m, k, all) => all.indexOf(m) === k);
+        }
         j -= 1;
       }
       // Директивы-параграфы убираем из дерева; идём с конца, поэтому после
@@ -265,7 +285,7 @@ function walk(node) {
       // шаге снова попадём на эту же таблицу (уже без директив).
       const eaten = i - 1 - j;
       if (eaten > 0) { kids.splice(j + 1, eaten); i -= eaten; }
-      decorateTable(child, mods);
+      decorateTable(child, mods, title);
     } else {
       walk(child);
     }
@@ -274,4 +294,31 @@ function walk(node) {
 
 export default function remarkTableModifiers() {
   return (tree) => { walk(tree); };
+}
+
+// После GFM-разбора добавляем строку, сохраняя исходную шапку и тело таблицы.
+// Текст заголовка попадает в текстовый узел, поэтому HTML в нём экранируется.
+export function rehypeTableTitles() {
+  function visit(node) {
+    const title = node.tagName === 'table' && node.properties?.dataMdTableTitle;
+    if (title) {
+      delete node.properties.dataMdTableTitle;
+      const head = node.children.find((child) => child.tagName === 'thead');
+      const row = head?.children.find((child) => child.tagName === 'tr');
+      const colSpan = row?.children.filter((child) => child.tagName === 'th').length;
+      if (colSpan) head.children.unshift({
+        type: 'element',
+        tagName: 'tr',
+        properties: { className: ['md-table__title-row'] },
+        children: [{
+          type: 'element',
+          tagName: 'th',
+          properties: { className: ['md-table__title'], colSpan },
+          children: [{ type: 'text', value: title }],
+        }],
+      });
+    }
+    node.children?.forEach(visit);
+  }
+  return visit;
 }

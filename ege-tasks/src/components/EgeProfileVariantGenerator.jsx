@@ -268,7 +268,8 @@ const EgeProfileVariantGenerator = () => {
 
   const handleSave = async (values) => {
     if (currentWork?.id) {
-      await handleUpdateWork(currentWork.id, values, variants);
+      const work = await handleUpdateWork(currentWork.id, values, variants);
+      setCurrentWork(work);
     } else {
       const work = await handleSaveWork(values, variants);
       if (work) {
@@ -712,7 +713,7 @@ const EgeProfileVariantGenerator = () => {
           />
 
           {/* Область печати */}
-          <div ref={printRef}>
+          <div ref={printRef} className={kimStyle ? 'kim-print-root' : undefined}>
             {variants.map((variant, vi) => (
               <div key={variant.number}>
                 {/* Заголовок на экране */}
@@ -847,6 +848,7 @@ const EgeProfileVariantGenerator = () => {
         onSave={handleSave}
         saving={saving}
         currentWork={currentWork}
+        defaultClass="profile"
         defaultTitle="Вариант ЕГЭ (профиль)"
       />
       <LoadWorkModal

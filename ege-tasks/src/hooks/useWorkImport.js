@@ -52,7 +52,14 @@ export function useWorkImport({ topics = [], subtopics = [] } = {}) {
   }, [topics, subtopics]);
 
   const updateRow = useCallback((key, patch) => {
-    setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+    setRows((prev) => prev.map((row) => {
+      if (row.key !== key) return row;
+      const next = { ...row, ...patch };
+      if (row.topicId !== next.topicId && row.duplicate) {
+        return { ...next, duplicate: null, reuseTaskId: null, mode: row.mode === 'reuse' ? 'create' : row.mode };
+      }
+      return next;
+    }));
   }, []);
 
   /** Массовое назначение темы: «поставить эту тему всем задачам без темы». */
@@ -77,7 +84,7 @@ export function useWorkImport({ topics = [], subtopics = [] } = {}) {
       }
       const next = applyDuplicates(rows, byTopic);
       setRows(next);
-      return { checked: topicIds.length, found: next.filter((r) => r.duplicate).length };
+      return { checked: topicIds.length, found: next.filter((r) => r.duplicate && r.duplicate.kind !== 'semantic').length };
     } finally {
       setScanning(false);
     }

@@ -1,16 +1,54 @@
+import { randomInt } from './egeBase1TaskData';
+import { practicalTasks } from './egeBase1PracticalTasks';
+import { roundingTasks } from './egeBase1RoundingTasks';
 import { generateTextTaskVariants, generateUniqueTextTask } from './textTaskGeneration';
 
+const UP = 'Округление с избытком';
+const DOWN = 'Округление с недостатком';
+const OTHER = 'Разные задачи';
+
 export const EGE_BASE_1_TYPES = {
-  packs: { label: 'Округление вверх', subtopic: 'Округление с избытком' },
-  shelves: { label: 'Округление вниз', subtopic: 'Округление с недостатком' },
-  change: { label: 'Покупка и сдача', subtopic: 'Разные задачи' },
-  savings: { label: 'Экономия с проездным', subtopic: 'Разные задачи' },
+  packs: { label: 'Округление вверх', subtopic: UP },
+  shelves: { label: 'Округление вниз', subtopic: DOWN },
+  change: { label: 'Покупка и сдача', subtopic: OTHER },
+  savings: { label: 'Экономия с проездным или подпиской', subtopic: OTHER },
+  glue: { label: 'Клей для обоев', subtopic: UP },
+  rooms: { label: 'Расселение по комнатам', subtopic: UP },
+  passengerSeats: { label: 'Автобусы и шлюпки', subtopic: UP },
+  materialPacks: { label: 'Расход и покупка упаковок', subtopic: UP },
+  wallRolls: { label: 'Обои по периметру комнаты', subtopic: UP },
+  address: { label: 'Номер подъезда или этажа', subtopic: UP },
+  budget: { label: 'Сколько товаров можно купить', subtopic: DOWN },
+  promo: { label: 'Товар в подарок по акции', subtopic: DOWN },
+  oddBouquet: { label: 'Букет из нечётного числа цветов', subtopic: DOWN },
+  discountedBudget: { label: 'Покупка со скидкой в рамках бюджета', subtopic: DOWN },
+  paidDays: { label: 'На сколько дней хватит баланса', subtopic: DOWN },
+  fuelChange: { label: 'Сдача на заправке', subtopic: OTHER },
+  fuelVolume: { label: 'Объём топлива по сдаче', subtopic: OTHER },
+  fuelExpense: { label: 'Расходы на топливо по пробегу', subtopic: OTHER },
+  weightedChange: { label: 'Сдача при покупке на вес', subtopic: OTHER },
+  meter: { label: 'Плата по показаниям счётчика', subtopic: OTHER },
+  phone: { label: 'Оплата звонков и сообщений', subtopic: OTHER },
+  overnight: { label: 'Время поездки через полночь', subtopic: OTHER },
+  unitConversion: { label: 'Перевод единиц и валюты', subtopic: OTHER },
+  proportion: { label: 'Пропорция: путь, загрузка и рецепт', subtopic: OTHER },
+  payback: { label: 'Окупаемость установки счётчика', subtopic: OTHER },
+  serviceFee: { label: 'Цена покупки с доплатой за услугу', subtopic: OTHER },
+  percentDrop: { label: 'На сколько процентов снизилась цена', subtopic: OTHER },
+  bouquetCost: { label: 'Стоимость разных букетов', subtopic: OTHER },
+  printing: { label: 'Сколько страниц успеет напечатать принтер', subtopic: OTHER },
 };
+
 export const EVERYDAY_MATH_LABELS = Object.fromEntries(
   Object.entries(EGE_BASE_1_TYPES).map(([type, { label }]) => [type, label]),
 );
 
-const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+export const EVERYDAY_MATH_GROUPS = [
+  { label: 'Вместимость, упаковки и адреса', keys: ['packs', 'glue', 'rooms', 'passengerSeats', 'materialPacks', 'wallRolls', 'address', 'shelves'] },
+  { label: 'Покупки, сдача и скидки', keys: ['change', 'weightedChange', 'budget', 'promo', 'oddBouquet', 'discountedBudget', 'serviceFee', 'percentDrop', 'bouquetCost'] },
+  { label: 'Транспорт, связь и коммунальные платежи', keys: ['savings', 'fuelChange', 'fuelVolume', 'fuelExpense', 'overnight', 'paidDays', 'meter', 'phone', 'payback'] },
+  { label: 'Величины, пропорции и производительность', keys: ['unitConversion', 'proportion', 'printing'] },
+];
 
 function packs() {
   const days = randomInt(5, 12);
@@ -55,13 +93,15 @@ function savings() {
   const fare = randomInt(35, 85);
   const pass = Math.floor((trips * fare - randomInt(12, 35) * 10) / 10) * 10;
   return {
-    statement_md: `Разовая поездка стоит ${fare} руб., а месячный проездной — ${pass} руб. Пассажир купил проездной. Число поездок за месяц — ${trips}. Сколько рублей он сэкономил по сравнению с оплатой каждой поездки отдельно?`,
+    statement_md: randomInt(0, 1)
+      ? `Один номер журнала в розницу стоит ${fare} руб., а годовая подписка — ${pass} руб. Число номеров за год — ${trips}. Сколько рублей можно сэкономить, купив подписку вместо всех номеров по отдельности?`
+      : `Разовая поездка стоит ${fare} руб., а месячный проездной — ${pass} руб. Пассажир купил проездной. Число поездок за месяц — ${trips}. Сколько рублей он сэкономил по сравнению с оплатой каждой поездки отдельно?`,
     answer: String(trips * fare - pass),
     modelKey: JSON.stringify(['savings', trips, fare, pass]),
   };
 }
 
-const makeTask = { packs, shelves, change, savings };
+const makeTask = { packs, shelves, change, savings, ...roundingTasks, ...practicalTasks };
 
 export function generateEgeBase1Task(type, usedModels, usedStatements) {
   return generateUniqueTextTask(makeTask[type], EGE_BASE_1_TYPES[type].label, usedModels, usedStatements);

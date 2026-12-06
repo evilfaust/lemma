@@ -38,9 +38,9 @@ export function cameraFacing(n, current = DEFAULT_CAMERA) {
   return clampCamera({ yaw, pitch, zoom: cur.zoom });
 }
 
-export function clampCamera(cam) {
+export function clampCamera(cam, { allowBelow = false } = {}) {
   const yaw = ((Number(cam?.yaw) || 0) % 360 + 360) % 360;
-  const pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, Number(cam?.pitch) || 0));
+  const pitch = Math.min(PITCH_MAX, Math.max(allowBelow ? -90 : PITCH_MIN, Number(cam?.pitch) || 0));
   const zoomRaw = Number(cam?.zoom);
   const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number.isFinite(zoomRaw) && zoomRaw > 0 ? zoomRaw : 1));
   return { yaw, pitch, zoom };

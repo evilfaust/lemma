@@ -1,7 +1,23 @@
-import { pb, _logAudit, aiHeaders } from './client.js';
+import { pb, _logAudit, aiHeaders, authHeaders } from './client.js';
 import { getFullListByOr } from './chunked.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
+
+async function postVectorAnalysis(path, body, signal) {
+  const base = import.meta.env.VITE_PDF_SERVICE_URL || 'http://localhost:3001';
+  const timeout = AbortSignal.timeout(20000);
+  const res = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(body),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || 'Не удалось выполнить анализ');
+  }
+  return res.json();
+}
 
 export const extrasApi = {
   // Прямой экспорт хелпера для случаев, когда нужно залогировать кастомное
@@ -32,6 +48,26 @@ export const extrasApi = {
     });
     if (!res.ok) throw new Error(`Сервис дублей ответил ${res.status}`);
     return res.json();
+  },
+
+  getTopicCoverage(topicId, assignedTaskIds, { signal } = {}) {
+    return postVectorAnalysis('/tasks/coverage', { topic_id: topicId, assigned_task_ids: assignedTaskIds }, signal);
+  },
+
+  getRepeatedErrors(cells, { topicId, minWrong, signal } = {}) {
+    return postVectorAnalysis('/tasks/repeated-errors', {
+      cells, topic_id: topicId || undefined, min_wrong: minWrong,
+    }, signal);
+  },
+
+  getTopicAudit(topicId, offset, { subtopicId, kind, signal } = {}) {
+    return postVectorAnalysis('/tasks/topic-audit', {
+      topic_id: topicId, offset, subtopic_id: subtopicId, kind,
+    }, signal);
+  },
+
+  findRelatedWorks(base, candidates, signal) {
+    return postVectorAnalysis('/works/related', { base, candidates }, signal);
   },
 
   // Пометить кластер как dedup_cluster: создать task_families + members.
@@ -72,34 +108,36 @@ export const extrasApi = {
   },
 
   // Сохранить семейство вариантов (A4): образец + параллели.
-  // base: [{id}]; parallels: [[{id, cos?}], ...] (массив вариантов).
+  // base: [{task_id}]; parallels: [[{task_id, cos?}], ...].
   async markVariantFamily(base, parallels, label = '') {
     const family = await pb.collection('task_families').create({
       type: 'variant_family',
       label: label.slice(0, 200),
     });
-    const add = async (taskId, role, similarity) => {
-      try {
-        await pb.collection('task_family_members').create({
-          family: family.id, task: taskId, role,
-          ...(similarity != null ? { similarity } : {}),
-        });
-      } catch (e) { console.debug('[variant-family] member skip:', e?.message); }
-    };
     // Семейство из 5 параллелей по 20 задач — это 120 записей. Последовательный
     // цикл держал модалку сохранения полминуты; шлём пачками по 8.
-    const jobs = [
-      ...base.map((m) => () => add(m.id, 'base')),
-      ...parallels.flatMap((variant, vi) => variant
-        .filter((m) => m?.task_id || m?.id)
-        .map((m) => () => add(m.task_id || m.id, `parallel_${vi + 1}`, m.cos))),
+    const members = [
+      ...[...new Set(base.map(m => m.task_id || m.id))].map(task => ({ task, role: 'base' })),
+      ...parallels.flatMap((variant, vi) => variant.map(m => ({
+        task: m.task_id || m.id, role: `parallel_${vi + 1}`,
+        ...(m.cos != null ? { similarity: m.cos } : {}),
+      }))),
     ];
     const CHUNK = 8;
-    for (let i = 0; i < jobs.length; i += CHUNK) {
-      await Promise.all(jobs.slice(i, i + CHUNK).map((run) => run()));
+    try {
+      for (let i = 0; i < members.length; i += CHUNK) {
+        const results = await Promise.allSettled(members.slice(i, i + CHUNK).map(member =>
+          pb.collection('task_family_members').create({ family: family.id, ...member })
+        ));
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
+      }
+    } catch (error) {
+      try { await pb.collection('task_families').delete(family.id); }
+      catch (cleanupError) { console.error('Error rolling back variant family:', cleanupError); }
+      throw error;
     }
-    const cnt = base.length + parallels.reduce((s, v) => s + v.filter((m) => m?.task_id || m?.id).length, 0);
-    _logAudit('create', 'task_families', family.id, `variant_family ${cnt} задач: ${label}`.slice(0, 500));
+    _logAudit('create', 'task_families', family.id, `variant_family ${members.length} задач: ${label}`.slice(0, 500));
     return family;
   },
 
@@ -111,7 +149,7 @@ export const extrasApi = {
     if (!taskIds.length) return [];
     try {
       const mine = await getFullListByOr('task_family_members', 'task', taskIds, {
-        fields: 'id,family,task', expand: 'family',
+        fields: 'id,family,task,expand.family.type,expand.family.label,expand.family.created', expand: 'family',
       });
       const familyIds = [...new Set(
         mine.filter((m) => m.expand?.family?.type === 'variant_family').map((m) => m.family)
@@ -137,7 +175,7 @@ export const extrasApi = {
       }));
     } catch (error) {
       console.error('Error fetching variant families:', error);
-      return [];
+      throw error;
     }
   },
 
@@ -168,7 +206,7 @@ export const extrasApi = {
     if (!baseTaskIds.length) return {};
     try {
       const mine = await getFullListByOr('task_family_members', 'task', baseTaskIds, {
-        fields: 'id,family,task,role', expand: 'family',
+        fields: 'id,family,task,role,expand.family.type', expand: 'family',
       });
       const familyIds = mine
         .filter((m) => m.role === 'base' && m.expand?.family?.type === 'rejected_parallel')
@@ -196,7 +234,7 @@ export const extrasApi = {
       return out;
     } catch (error) {
       console.error('Error fetching rejected parallels:', error);
-      return {};
+      throw error;
     }
   },
 

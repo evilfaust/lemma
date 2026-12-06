@@ -65,6 +65,7 @@
   font-weight: 700;
   line-height: 1.15;
   margin-bottom: 0.5mm;
+  overflow-wrap: anywhere;
 }
 
 .kim-cover-class,
@@ -556,18 +557,18 @@
     display: none !important;
   }
 
-  .kim-booklet {
-    display: block;
-    /* position:absolute + top/left:0 — буклет «прибит» к началу печатной
-       области. Иначе любой ВИДИМЫЙ при печати элемент выше по потоку (padding
-       Content/Card, отступы layout) сдвигал буклет вниз: обложка (206mm) + сдвиг
-       вылезала за лист, футер уезжал на 2-й лист, вся вёрстка каскадно ползла и
-       последние задачи (18–21) пропадали. Канонический паттерн многостраничной
-       печати в проекте (см. CLAUDE.md → Print Patterns: absolute, НЕ fixed). */
+  body:not(.printing-kim-answers) .kim-print-root {
+    /* Прибиваем к началу печати общую область. Варианты и разрывы между
+       ними остаются в потоке, иначе последний буклет накрывает предыдущие. */
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
+    page: kim;
+  }
+
+  .kim-booklet {
+    display: block;
   }
 
   .kim-page {

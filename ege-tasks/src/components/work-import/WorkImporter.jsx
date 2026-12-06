@@ -83,6 +83,7 @@ function MarkdownWorkImporter() {
   }, [step, rows.length, scanDuplicates, message]);
 
   const handleParse = () => {
+    autoScannedRef.current = false;
     const data = parse(text);
     setWorkMeta({
       title: data.work.title || '',
@@ -110,8 +111,12 @@ function MarkdownWorkImporter() {
   };
 
   const handleScanDuplicates = async () => {
-    const { found } = await scanDuplicates();
-    message.info(found > 0 ? `Найдено совпадений: ${found}` : 'Совпадений в базе не найдено');
+    try {
+      const { found } = await scanDuplicates();
+      message.info(found > 0 ? `Найдено совпадений: ${found}` : 'Совпадений в базе не найдено');
+    } catch {
+      message.error('Не удалось проверить совпадения в банке');
+    }
   };
 
   const handleImport = async () => {
@@ -140,7 +145,7 @@ function MarkdownWorkImporter() {
 
   return (
     <>
-      <Steps current={step} items={STEPS} style={{ marginBottom: 24 }} onChange={parsed ? setStep : undefined} />
+      <Steps current={step} items={STEPS} style={{ marginBottom: 24 }} onChange={parsed && !scanning && !importing ? setStep : undefined} />
 
       {step === 0 && (
         <SourceStep
@@ -196,9 +201,9 @@ function MarkdownWorkImporter() {
 
       {step > 0 && !result && (
         <Space style={{ marginTop: 24 }}>
-          <Button icon={<ArrowLeftOutlined />} onClick={() => setStep(step - 1)}>Назад</Button>
+          <Button icon={<ArrowLeftOutlined />} disabled={scanning || importing} onClick={() => setStep(step - 1)}>Назад</Button>
           {step < 3 && (
-            <Button type="primary" onClick={() => setStep(step + 1)}>
+            <Button type="primary" disabled={scanning} onClick={() => setStep(step + 1)}>
               Дальше <ArrowRightOutlined />
             </Button>
           )}

@@ -13,6 +13,8 @@ import {
   tagRows as buildTagRows, sourceRows as buildSourceRows,
 } from '../../utils/taskBank';
 import BankOverview, { invalidateBankData } from './BankOverview';
+import TopicCoverageTab from './TopicCoverageTab';
+import TopicAuditTab from './TopicAuditTab';
 import TopicTab from '../catalog/TopicTab';
 import SubtopicTab from '../catalog/SubtopicTab';
 import TagTab from '../catalog/TagTab';
@@ -22,7 +24,7 @@ import VectorDuplicatesTab from '../catalog/VectorDuplicatesTab';
 import MergeModal from '../catalog/MergeModal';
 import './bank.css';
 
-const TABS = ['overview', 'topics', 'subtopics', 'tags', 'sources', 'duplicates', 'vec-duplicates'];
+const TABS = ['overview', 'topics', 'coverage', 'topic-audit', 'subtopics', 'tags', 'sources', 'duplicates', 'vec-duplicates'];
 
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 
@@ -60,7 +62,7 @@ function statementGroups(tasks, normalize) {
  */
 export default function TaskBank({ onOpenTasks, onOpenWork, onOpenImport }) {
   const {
-    topics, subtopics, tags, sources, tasksSnapshot,
+    topics, subtopics, tags, sources, years, tasksSnapshot,
     loading: refLoading, reloadData,
   } = useReferenceData();
   const { canEdit } = useAuth();
@@ -148,6 +150,14 @@ export default function TaskBank({ onOpenTasks, onOpenWork, onOpenImport }) {
       ),
     },
     { key: 'topics', label: label('Темы', topics.length), children: <TopicTab topicRows={topicRows} tasksSnapshot={tasksSnapshot} onOpenTasks={openTasks} onMerge={openMerge} onReload={reloadAll} /> },
+    { key: 'coverage', label: 'Покрытие темы', children: tab === 'coverage' && <TopicCoverageTab key={reloadKey} topics={topics} canEdit={canEdit} /> },
+    {
+      key: 'topic-audit', label: 'Проверка разметки',
+      children: tab === 'topic-audit' && (
+        <TopicAuditTab key={reloadKey} topics={topics} subtopics={subtopics} tags={tags} sources={sources}
+          years={years} canEdit={canEdit} onSaved={reloadData} />
+      ),
+    },
     { key: 'subtopics', label: label('Подтемы', subtopics.length), children: <SubtopicTab subtopicRows={subtopicRows} tasksSnapshot={tasksSnapshot} onOpenTasks={openTasks} onMerge={openMerge} onReload={reloadAll} /> },
     { key: 'tags', label: label('Теги', tags.length), children: <TagTab tagRows={tagRows} tasksSnapshot={tasksSnapshot} onOpenTasks={openTasks} onMerge={openMerge} onReload={reloadAll} /> },
     { key: 'sources', label: label('Источники', sourceRows.length), children: <SourceTab sourceRows={sourceRows} tasksSnapshot={tasksSnapshot} onOpenTasks={openTasks} onMerge={openMerge} onReload={reloadAll} /> },

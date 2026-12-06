@@ -827,7 +827,7 @@ export function evaluateScene(scene, opts = {}) {
           const pieces = sectionPieces(plane);
           if (!pieces.length) fail('Плоскость не пересекает тело');
           planeDefs[opId] = plane;
-          pushPieces(opId, op.style === 'plane' ? 'plane' : 'section', pieces, stepIdx, created, op.color);
+          pushPieces(opId, op.style === 'plane' ? 'plane' : 'section', pieces, stepIdx, created, op.color, { plane });
           break;
         }
         case 'section':
@@ -845,7 +845,7 @@ export function evaluateScene(scene, opts = {}) {
           }
           const pieces = sectionPieces(plane);
           if (!pieces.length) fail('Плоскость не пересекает тело');
-          pushPieces(opId, op.type, pieces, stepIdx, created, op.color);
+          pushPieces(opId, op.type, pieces, stepIdx, created, op.color, { plane });
           break;
         }
         case 'level': {
@@ -1101,6 +1101,7 @@ export function evaluateScene(scene, opts = {}) {
 
   return {
     body, points, pointOrder, lines, polys, circles, marks, arcs: angleArcs, lengthMarks, texts, sheets, steps, opsById, planes: planeDefs,
+    hiddenBodies: new Set(Array.isArray(scene?.hiddenBodies) ? scene.hiddenBodies : []),
     radius, viewCenter, center: body.center,
   };
 }
@@ -1340,8 +1341,17 @@ export function setLinesHidden(scene, keys, hidden = true, field = 'hiddenLines'
   return next;
 }
 
+/** Видимость тела по его порядковому индексу. Геометрия и журнал остаются в сцене. */
+export function setBodyHidden(scene, part, hidden = true) {
+  const parts = new Set(Array.isArray(scene.hiddenBodies) ? scene.hiddenBodies : []);
+  if (hidden) parts.add(part); else parts.delete(part);
+  const next = { ...scene, hiddenBodies: [...parts] };
+  if (!parts.size) delete next.hiddenBodies;
+  return next;
+}
+
 /**
- * Команда «скрыть / показать» (точки, «прямую AB», «отрезок AM», «все»)
+ * Команда «скрыть / показать» (точки, прямые, отрезки, тело, «все»)
  * → новая сцена. Общая для строки команд и блока ```stereo.
  * @returns {{ scene } | { error }}
  */
@@ -1352,7 +1362,15 @@ export function applyHideCommand(scene, r) {
     next = { ...next };
     delete next.hiddenLines;
     delete next.hiddenSegments;
+    delete next.hiddenBodies;
     return { scene: next };
+  }
+  if (r.bodyPart != null) {
+    const count = model.body.parts?.length ?? (model.body.spec.kind === 'space' ? 0 : 1);
+    if (!Number.isInteger(r.bodyPart) || r.bodyPart < 0 || r.bodyPart >= count) {
+      return { error: `Нет тела ${r.bodyPart + 1}: тел на чертеже ${count}` };
+    }
+    return { scene: setBodyHidden(scene, r.bodyPart, r.hidden) };
   }
   const lines = r.lines || [];
   const segs = r.segments || [];

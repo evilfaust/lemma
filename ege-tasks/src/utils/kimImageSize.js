@@ -59,13 +59,14 @@ export function kimImageImgStyle(size) {
 // размер должен достаться разом внешним картинкам, inline-картинкам markdown и
 // внутренним SVG (```numline / ```plot). Инлайн-стилем их все не накрыть:
 // у наших SVG уже есть свой style, а картинки в тексте рендерит react-markdown.
-export function figureSizeVars(size) {
+export function figureSizeVars(size, scale = 1) {
   const c = CFG[size] || CFG[DEFAULT_KIM_IMAGE_SIZE];
+  const scaled = (value) => `${parseFloat(value) * scale}${value.endsWith('%') ? '%' : 'mm'}`;
   return {
-    '--ps-fig-w': c.maxWidth,
-    '--ps-fig-h': c.maxHeight,
-    '--ps-fig-cell-w': CELL_CFG[size] || CELL_CFG[DEFAULT_KIM_IMAGE_SIZE],
-    '--ps-fig-side-w': SIDE_CFG[size] || SIDE_CFG[DEFAULT_KIM_IMAGE_SIZE],
+    '--ps-fig-w': scaled(c.maxWidth),
+    '--ps-fig-h': scaled(c.maxHeight),
+    '--ps-fig-cell-w': scaled(CELL_CFG[size] || CELL_CFG[DEFAULT_KIM_IMAGE_SIZE]),
+    '--ps-fig-side-w': scaled(SIDE_CFG[size] || SIDE_CFG[DEFAULT_KIM_IMAGE_SIZE]),
   };
 }
 

@@ -15,6 +15,9 @@ import {
   sheetGeneratorLabel, sheetGeneratorRoute, SHEET_GENERATORS,
 } from '../../utils/sheetRegistry';
 
+import WorkClassTag from './WorkClassTag';
+import { matchesWorkClass, matchesWorkSearch } from '../../utils/workClass';
+
 const { TextArea } = Input;
 
 // Вкладка «Листы генераторов» в «Моих работах».
@@ -23,7 +26,7 @@ const { TextArea } = Input;
 // заданий устного счёта, уравнений, тригонометрии. В банке задач их нет
 // намеренно — иначе каталог экзаменационных задач зарос бы «2x = 18».
 // Открытие ведёт обратно в тот генератор, который лист сделал.
-export function GeneratorSheetsTab() {
+export function GeneratorSheetsTab({ search: externalSearch, classFilter = null } = {}) {
   const { message, modal } = App.useApp();
   const { canEdit, canDelete, hasSection } = useAuth();
   const navigate = useNavigate();
@@ -32,7 +35,8 @@ export function GeneratorSheetsTab() {
 
   const [sheets, setSheets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [localSearch, setSearch] = useState('');
+  const search = externalSearch ?? localSearch;
   const [generatorFilter, setGeneratorFilter] = useState(null);
   const [folderFilter, setFolderFilter] = useState(null);
   const [editSheet, setEditSheet] = useState(null);
@@ -54,15 +58,14 @@ export function GeneratorSheetsTab() {
     [sheets],
   );
 
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return sheets.filter(s => (
-      (!generatorFilter || s.generator === generatorFilter)
-      && (!folderFilter || s.folder === folderFilter)
-      && (!q || (s.title || '').toLowerCase().includes(q)
-             || (s.note || '').toLowerCase().includes(q))
-    ));
-  }, [sheets, search, generatorFilter, folderFilter]);
+  const visible = useMemo(() => sheets.filter(s => (
+    (!generatorFilter || s.generator === generatorFilter)
+    && (!folderFilter || s.folder === folderFilter)
+    && matchesWorkClass(classFilter, Number(s.class_number))
+    && (!search.trim() || matchesWorkSearch(
+      search, Number(s.class_number), s.title, s.note, s.folder, sheetGeneratorLabel(s.generator),
+    ))
+  )), [sheets, search, generatorFilter, folderFilter, classFilter]);
 
   const openSheet = (item) => {
     const route = sheetGeneratorRoute(item.generator);
@@ -131,14 +134,14 @@ export function GeneratorSheetsTab() {
   return (
     <div className="wm-mc-list">
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <Input
+        {externalSearch === undefined && <Input
           allowClear
           prefix={<SearchOutlined />}
           placeholder="Поиск по названию и заметке"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ maxWidth: 280 }}
-        />
+        />}
         <Select
           allowClear
           placeholder="Генератор"
@@ -171,8 +174,9 @@ export function GeneratorSheetsTab() {
             {sheets.length === 0 ? 'Сохранённых листов пока нет' : 'Ничего не найдено'}
           </div>
           <div className="wm-empty-hint">
-            Сформируйте лист в генераторе (устный счёт, уравнения, тригонометрия)
-            и нажмите «Сохранить лист»
+            {sheets.length
+              ? 'Измените запрос или фильтры'
+              : 'Сформируйте лист в генераторе и нажмите «Сохранить лист»'}
           </div>
         </div>
       ) : (
@@ -185,6 +189,7 @@ export function GeneratorSheetsTab() {
                   {item.is_pinned && (
                     <PushpinFilled style={{ color: 'var(--accent)', marginRight: 6 }} />
                   )}
+                  <WorkClassTag value={Number(item.class_number)} />
                   {item.title || 'Без названия'}
                   <Tag color="blue" style={{ marginLeft: 8 }}>
                     {sheetGeneratorLabel(item.generator)}
@@ -198,9 +203,6 @@ export function GeneratorSheetsTab() {
                   </span>
                   <Tag style={{ margin: 0 }}>Вариантов: {item.variants_count || 0}</Tag>
                   <Tag style={{ margin: 0 }}>Заданий: {item.questions_count || 0}</Tag>
-                  {item.class_number ? (
-                    <Tag style={{ margin: 0 }}>{item.class_number} кл.</Tag>
-                  ) : null}
                   {item.folder && (
                     <Tag style={{ margin: 0 }} icon={<FolderOutlined />}>{item.folder}</Tag>
                   )}

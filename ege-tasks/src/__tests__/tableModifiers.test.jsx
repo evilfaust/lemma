@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, renderHook, waitFor } from '@testing-library/react';
 import MathRenderer from '../shared/components/MathRenderer';
+import { useMarkdownProcessor } from '../hooks/useMarkdownProcessor';
 import { parseTableDirective } from '../utils/remarkTableModifiers';
 import { normalizeTableDirectives, prepareMarkdownTables, TABLE_SNIPPETS } from '../utils/markdownTables';
 
@@ -12,6 +13,53 @@ const MATCHING = [
   '| Б) норматив ГТО | 2) 45 минут |',
   '| В) время в пути | 3) 30 685 суток |',
 ].join('\n');
+
+const TITLED_GALLERY = [
+  '{галерея}',
+  '{заголовок: Графики, вариант 2}',
+  '| `plot: x -3 3; f x^2` | `plot: x -3 3; f x` |',
+  '| :---: | :---: |',
+  '| `plot: x -3 3; f -x` | `plot: x -3 3; f 2x` |',
+].join('\n');
+
+describe('Общий заголовок и выравнивание ячеек', () => {
+  it('ставит общий заголовок над галереей и центрирует все четыре графика', () => {
+    const { container } = render(<MathRenderer text={TITLED_GALLERY} />);
+    const table = container.querySelector('table.md-table--gallery');
+    const title = table.rows[0].cells[0];
+    expect(title).toHaveTextContent('Графики, вариант 2');
+    expect(title.colSpan).toBe(2);
+    expect(table.rows[0].cells).toHaveLength(1);
+    expect(table.querySelectorAll('.md-cell--align-center svg')).toHaveLength(4);
+  });
+
+  it('сохраняет шапку с номерами под общим заголовком на четыре столбца', () => {
+    const md = TABLE_SNIPPETS.find((s) => s.key === 'titled').md;
+    const { container } = render(<MathRenderer text={md} />);
+    const rows = container.querySelector('table').rows;
+    expect(rows[0].cells[0].colSpan).toBe(4);
+    expect(rows[0]).toHaveTextContent('Значения производной');
+    expect(rows[1].cells).toHaveLength(4);
+    expect(rows[2].cells).toHaveLength(4);
+  });
+
+  it('отдельно помечает заголовок, чтобы «без шапки» скрывала только исходную шапку', () => {
+    const { container } = render(<MathRenderer text={`{без шапки}\n${TITLED_GALLERY}`} />);
+    const table = container.querySelector('table.md-table--titled.md-table--noheader');
+    expect(table.querySelector('thead > .md-table__title-row')).toHaveTextContent('Графики');
+    expect(table.querySelectorAll('thead > tr:not(.md-table__title-row)')).toHaveLength(1);
+  });
+
+  it('показывает общий заголовок как текст и сохраняет colspan в теории', async () => {
+    const md = TITLED_GALLERY.replace('Графики, вариант 2', '<em>Графики</em>');
+    const { result } = renderHook(() => useMarkdownProcessor(md));
+    await waitFor(() => expect(result.current).toContain('colspan="2"'));
+    const template = document.createElement('template');
+    template.innerHTML = result.current;
+    expect(template.content.querySelector('.md-table__title').textContent).toBe('<em>Графики</em>');
+    expect(template.content.querySelectorAll('.md-cell--align-center svg')).toHaveLength(4);
+  });
+});
 
 describe('parseTableDirective', () => {
   it('понимает русские и английские ключи', () => {

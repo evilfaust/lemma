@@ -14,10 +14,11 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
+import { buildTaskEmbeddingText } from './task-embedding-text.mjs';
 import {
   cosF32, shuffled, normalizeAnswer, isDiscriminativeAnswer, applyAllowed,
-  seedTargetCos, pickByTargetCos, distributeParallel, mmrSelect, kmeansMedoids,
-  taskSignature, signaturesCompatible,
+  seedTargetCos, pickByTargetCos, distributeParallel, parallelMatch, parallelTier, mmrSelect, kmeansMedoids,
+  taskSignature, signaturesCompatible, topicFamilyCoverage, compareWorkVariants, repeatedFamilyErrors,
 } from './vec-lib.mjs';
 
 const DATA_DB = process.env.PB_DATA_DB || '/opt/pocketbase/pb_data/data.db';
@@ -49,6 +50,7 @@ function getDb() {
     // main = data.db READONLY (PB пишет в неё параллельно, WAL допускает читателей)
     db = new Database(DATA_DB, { readonly: true, fileMustExist: true });
     sqliteVec.load(db);
+    db.function('lemma_casefold', { deterministic: true }, (text) => String(text ?? '').toLowerCase());
     db.exec(`ATTACH DATABASE '${VEC_DB.replace(/'/g, "''")}' AS vdb;`);
     // sanity
     db.prepare('SELECT count(*) c FROM vdb.vec_tasks').get();
@@ -103,6 +105,39 @@ export function findSimilar({ taskId, limit = 8, sameTopicOnly = true, minCos = 
     if (out.length >= limit) break;
   }
   return { error: null, source_topic: srcTopic, items: out };
+}
+
+export async function buildRemediation(failedIds, { perTask = 2, excludeIds = [], minCos = 0.70, maxCos = 0.97 } = {}) {
+  const sourceIds = [...new Set(failedIds)];
+  const used = new Set([...sourceIds, ...excludeIds, ...dedupTwinsOf(getDb(), sourceIds)]);
+  const groups = [], all = [], missing = [];
+
+  for (const id of sourceIds) {
+    const d = getDb();
+    const row = d.prepare('SELECT id, code, answer, topic, statement_md FROM main.tasks WHERE id = ?').get(id);
+    const source = row ? {
+      task_id: id, code: row.code, answer: row.answer, topic: row.topic,
+      statement: (row.statement_md || '').replace(/\s+/g, ' ').slice(0, 160),
+    } : { task_id: id, missing: true };
+    const pool = row?.topic ? loadTopicVectorsCached(d, row.topic, null) : [];
+    const original = pool.find((task) => task.id === id);
+    const picks = original ? pool
+      .filter((task) => !used.has(task.id))
+      .map((task) => ({ task, cos: cosF32(original.vec, task.vec) }))
+      .filter(({ cos }) => cos >= minCos && cos <= maxCos)
+      .sort((a, b) => b.cos - a.cos)
+      .slice(0, perTask)
+      .map(({ task, cos }) => ({
+        task_id: task.id, code: task.code, answer: task.answer, topic: row.topic,
+        statement: task.statement, cos: Number(cos.toFixed(4)), pct: Math.round(toPct(cos)),
+      })) : [];
+    if (!picks.length) missing.push(id);
+    for (const pick of picks) used.add(pick.task_id);
+    all.push(...picks);
+    groups.push({ source, picks });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { groups, all, missing };
 }
 
 /**
@@ -167,6 +202,144 @@ function loadClusters() {
   if (!fs.existsSync(CLUSTERS_FILE)) { _clusters = []; return _clusters; }
   _clusters = JSON.parse(fs.readFileSync(CLUSTERS_FILE, 'utf8'));
   return _clusters;
+}
+
+export function getTopicCoverage(topicId, assignedIds) {
+  const d = getDb();
+  const tasks = d.prepare(`
+    SELECT t.id, t.code, substr(t.statement_md, 1, 140) AS preview,
+      (m.task_id IS NOT NULL) AS indexed
+    FROM main.tasks t LEFT JOIN vdb.vec_meta m ON m.task_id = t.id
+    WHERE t.topic = ? AND coalesce(t.source, '') != 'trig_generator'
+  `).all(topicId);
+  const families = loadClusters().filter((cluster) => cluster.type === 'param_family').map((cluster) => cluster.ids);
+  return topicFamilyCoverage(tasks, families, assignedIds);
+}
+
+export function getRepeatedErrors(cells, { topicId = null, minWrong = 2 } = {}) {
+  const d = getDb();
+  const tasks = d.prepare(`
+    SELECT id, code, topic FROM main.tasks
+    WHERE coalesce(source, '') != 'trig_generator' AND (? IS NULL OR topic = ?)
+  `).all(topicId, topicId);
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const preview = d.prepare('SELECT substr(statement_md, 1, 160) AS text FROM main.tasks WHERE id = ?');
+  const families = loadClusters().filter((cluster) => cluster.type === 'param_family').flatMap(({ ids }) => {
+    const byTopic = new Map();
+    for (const id of ids) {
+      const task = byId.get(id);
+      if (!task?.topic) continue;
+      if (!byTopic.has(task.topic)) byTopic.set(task.topic, []);
+      byTopic.get(task.topic).push(id);
+    }
+    return [...byTopic.values()];
+  });
+  return repeatedFamilyErrors(cells, families).filter((group) => group.wrong >= minWrong).slice(0, 50).map((group) => ({
+    ...group,
+    topic: byId.get(group.id).topic,
+    errors: group.errors.map((cell) => ({
+      ...cell, code: byId.get(cell.task_id).code, preview: preview.get(cell.task_id)?.text,
+    })),
+    practice: group.practice_ids.map((id) => ({ id, code: byId.get(id).code })),
+  }));
+}
+
+export async function getTopicAudit(topicId, offset, { subtopicId = null, kind = 'all' } = {}) {
+  const d = getDb();
+  const tasks = d.prepare(`
+    SELECT t.id, t.code, t.subtopic, substr(t.statement_md, 1, 140) AS preview
+    FROM main.tasks t JOIN vdb.vec_meta m ON m.task_id = t.id
+    WHERE t.topic = ? AND coalesce(t.source, '') != 'trig_generator'
+      AND (? IS NULL OR t.subtopic = ? OR EXISTS (
+        SELECT 1 FROM json_each(CASE WHEN json_valid(t.subtopic) THEN t.subtopic ELSE '[]' END)
+        WHERE value = ?
+      ))
+    ORDER BY t.code, t.id LIMIT 21 OFFSET ?
+  `).all(topicId, subtopicId, subtopicId, subtopicId, offset);
+  const lookupSql = `
+    SELECT t.subtopic, t.topic, p.exam_type FROM main.tasks t
+    LEFT JOIN main.topics p ON p.id = t.topic
+    WHERE t.id = ? AND coalesce(p.archived, 0) = 0 AND coalesce(t.source, '') != 'trig_generator'
+  `;
+  const sourceType = d.prepare('SELECT exam_type FROM main.topics WHERE id = ?').get(topicId)?.exam_type;
+  const subtopics = new Map(d.prepare('SELECT id, topic FROM main.subtopics').all().map((s) => [s.id, s.topic]));
+  const items = [];
+  const subtopicIds = (value) => {
+    if (!value) return [];
+    if (!value.startsWith('[')) return [value];
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  };
+  for (const task of tasks.slice(0, 20)) {
+    const neighbors = findSimilar({ taskId: task.id, sameTopicOnly: false, limit: 16, minCos: 0.87 }).items;
+    const info = getDb().prepare(lookupSql);
+    const eligible = neighbors.flatMap((neighbor) => {
+      const row = info.get(neighbor.task_id);
+      return row && (row.exam_type || '') === (sourceType || '') ? [{ ...neighbor, ...row }] : [];
+    }).slice(0, 8);
+    const topicVotes = new Map();
+    const subtopicVotes = new Map();
+    for (const neighbor of eligible) {
+      if (!neighbor.topic) continue;
+      if (!topicVotes.has(neighbor.topic)) topicVotes.set(neighbor.topic, []);
+      topicVotes.get(neighbor.topic).push(neighbor);
+      if (neighbor.topic !== topicId) continue;
+      for (const id of new Set(subtopicIds(neighbor.subtopic))) {
+        if (subtopics.get(id) !== topicId) continue;
+        if (!subtopicVotes.has(id)) subtopicVotes.set(id, []);
+        subtopicVotes.get(id).push(neighbor);
+      }
+    }
+    const winner = (votes) => [...votes].sort((a, b) => b[1].length - a[1].length)[0];
+    const topic = winner(topicVotes);
+    const currentSubtopics = subtopicIds(task.subtopic);
+    currentSubtopics.forEach((id) => subtopicVotes.delete(id));
+    const subtopic = winner(subtopicVotes);
+    if (kind !== 'subtopic' && topic && topic[0] !== topicId && topic[1].length >= Math.max(3, Math.ceil(eligible.length * 0.7))) {
+      items.push({ ...task, current_subtopics: currentSubtopics, suggested_topic: topic[0],
+        votes: topic[1].length, considered: eligible.length, neighbors: topic[1].slice(0, 3) });
+    } else if (kind !== 'topic' && subtopic && subtopic[1].length >= Math.max(3, Math.ceil((topicVotes.get(topicId)?.length || 0) * 0.7))) {
+      items.push({ ...task, current_subtopics: currentSubtopics, suggested_topic: topicId, suggested_subtopic: subtopic[0],
+        votes: subtopic[1].length, considered: topicVotes.get(topicId).length, neighbors: subtopic[1].slice(0, 3) });
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { items, checked: Math.min(tasks.length, 20), next_offset: tasks.length > 20 ? offset + 20 : null };
+}
+
+export async function findRelatedWorks(base, candidates) {
+  if (!base.length) return [];
+  const tasks = getDb().prepare('SELECT id, code, topic FROM main.tasks').all();
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const familyByTask = new Map();
+  for (const { ids } of loadClusters()) {
+    for (const id of ids) {
+      const task = byId.get(id);
+      if (task) familyByTask.set(id, `${ids[0]}|${task.topic}`);
+    }
+  }
+  const matches = [];
+  let compared = 0;
+  for (const candidate of candidates) {
+    let best = null;
+    for (const source of base) {
+      for (const other of candidate.variants) {
+        const result = compareWorkVariants(source.tasks, other.tasks, familyByTask);
+        if (!best || result.score > best.score || (result.score === best.score && result.pairs.length > best.pairs.length)) {
+          best = { ...result, base_variant: source.number, variant: other.number, work_id: candidate.id };
+        }
+        if (++compared % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    if (best?.pairs.length) matches.push(best);
+  }
+  const code = (id) => byId.get(id)?.code || id;
+  return matches.sort((a, b) => b.score - a.score || b.pairs.length - a.pairs.length).slice(0, 10).map((result) => ({
+    ...result,
+    pairs: result.pairs.map((pair) => ({ ...pair, base_code: code(pair.base_id), candidate_code: code(pair.candidate_id) })),
+    unmatched_base: result.unmatched_base.map(code),
+    unmatched_candidate: result.unmatched_candidate.map(code),
+  }));
 }
 
 /**
@@ -337,44 +510,77 @@ export function indexVectors(rows) {
  * @param {number} [o.maxCos=0.995] - выше — это байт-в-байт дубль (те же числа), не нужен
  * @param {string[]} [o.excludeIds=[]] - не выдавать эти задачи (напр. другие варианты той же работы)
  * @param {object} [o.rejectPairs] - { [baseTaskId]: [taskId] } — пары, отвергнутые учителем вручную
- * @param {boolean} [o.structural=true] - требовать совпадения структурной подписи (форма ответа,
- *        объём условия, таблица/формулы/чертёж). Несовместимые уходят в хвост пула, а не в мусор.
- * @returns {{ base:[], variants:[[]], shortage:[] }}
+ * @param {boolean} [o.structural=true] - учитывать структурную подпись
+ * @param {boolean} [o.strictStructure=false] - исключать структурно отличающиеся задачи
+ * @param {boolean} [o.excludeSameAnswer=false] - исключать совпадения распознаваемых ответов
+ * @param {number|null} [o.targetCos=null] - целевая похожесть внутри полосы
+ * @param {'balanced'|'template'|'different'} [o.mode='balanced']
+ * @param {Array<{task_id:string,variant:number,position:number}>} [o.lockedCells=[]] - индексы с нуля
+ * @param {number|null} [o.candidatePosition=null] - вернуть только кандидатов одной позиции
+ * @returns {{ base:[], variants:[[]], shortage:[], locks_dropped:number }|{source:object,candidates:[]}}
  */
-export async function buildParallelVariants(baseIds, { count = 2, minCos = 0.85, maxCos = 0.995, excludeIds = [], rejectPairs = null, structural = true } = {}) {
+export async function buildParallelVariants(baseIds, {
+  count = 2, minCos = 0.85, maxCos = 0.995, excludeIds = [], rejectPairs = null,
+  structural = true, strictStructure = false, excludeSameAnswer = false, targetCos = null,
+  mode = 'balanced', lockedCells = [], candidatePosition = null,
+} = {}) {
   const d = getDb();
   const getVec = d.prepare('SELECT embedding FROM vdb.vec_tasks WHERE task_id = ?');
   const cols = taskColumns(d);
   const info = d.prepare(`SELECT id, code, answer, topic, statement_md,
       ${cols.has('has_image') ? 'has_image' : 'NULL AS has_image'},
       ${cols.has('image') ? 'image' : 'NULL AS image'},
+      ${cols.has('image_url') ? 'image_url' : 'NULL AS image_url'},
+      ${cols.has('subtopic') ? 'subtopic' : 'NULL AS subtopic'},
       ${cols.has('exam_part') ? 'exam_part' : 'NULL AS exam_part'}
     FROM main.tasks WHERE id = ?`);
 
   const baseSet = new Set(baseIds);
+  const locked = Array.from({ length: count }, () => Array(baseIds.length).fill(null));
+  const reserved = new Set(baseIds);
+  for (const cell of lockedCells) {
+    const { task_id: id, variant, position } = cell ?? {};
+    if (!Number.isInteger(variant) || !Number.isInteger(position) || variant < 0 || variant >= count
+      || position < 0 || position >= baseIds.length || locked[variant][position]
+      || typeof id !== 'string' || reserved.has(id) || !info.get(id)) continue;
+    reserved.add(id);
+    locked[variant][position] = { id, locked: true };
+  }
+  const locksDropped = lockedCells.length - locked.flat().filter(Boolean).length;
   // Исключения: сам образец, явно переданные (другие варианты работы) и
-  // задачи, уже помеченные дублями образца в B2 — они не параллель, а тот же текст.
-  const blocked = new Set([...baseIds, ...excludeIds, ...dedupTwinsOf(d, baseIds)]);
+  // помеченные дубли этих задач и закреплённых ячеек.
+  const excluded = [...new Set([...reserved, ...excludeIds])];
+  const blocked = new Set([...excluded, ...dedupTwinsOf(d, excluded)]);
+  const familyOf = new Map();
+  if (mode !== 'balanced') {
+    for (const family of loadClusters().filter(f => f.type === 'param_family')) {
+      for (const id of family.ids) familyOf.set(id, family);
+    }
+  }
   const stats = loadTaskStats(d);
-  const fmt = (id, cos, extra = {}) => {
+  const fmt = (id, cos, extra = {}, full = false) => {
     const r = info.get(id);
     const rate = rateOf(stats, id);
     return r ? { task_id: id, code: r.code, answer: r.answer, topic: r.topic,
-      statement: (r.statement_md || '').replace(/\s+/g, ' ').slice(0, 160),
+      statement: full ? r.statement_md || '' : (r.statement_md || '').replace(/\s+/g, ' ').slice(0, 160),
+      ...(full && { image: r.image, image_url: r.image_url }),
       ...(cos != null ? { cos: Number(cos.toFixed(4)) } : {}),
       ...(rate != null ? { solve_rate: Number(rate.toFixed(2)) } : {}), ...extra } : { task_id: id, missing: true };
   };
+  const formatPick = (pick, full = false) => fmt(pick.id, pick.cos, {
+    ...(pick.sameAnswer && { same_answer: true }),
+    ...(pick.offSpec && { off_spec: true }),
+    ...(pick.match && { match: pick.match }),
+    ...(pick.locked && { locked: true }),
+  }, full);
 
-  // Кандидаты для каждой позиции: вся тема в полосе cos, отсортировано по cos ↓.
-  // Задачи с тем же ответом, что у образца, идут в конец: в параллельном варианте
-  // совпадающий ответ обесценивает защиту от списывания. Совсем не выбрасываем —
-  // это лучше, чем «нет замены», но помечаем флагом same_answer для UI.
+  // Кандидаты для каждой позиции: вся тема в полосе cos.
   // Вариант ЕГЭ — это 20 РАЗНЫХ тем, то есть до 20 загрузок пула по ~60 мс;
   // между темами отпускаем event loop, иначе на это время встаёт весь
   // backend-helper (/latex-fix, /scan-blank идут в том же процессе).
   const pools = [];
   let loadedTopics = 0;
-  for (const id of baseIds) {
+  for (const id of candidatePosition == null ? baseIds : [baseIds[candidatePosition]]) {
     const src = info.get(id);
     if (!src?.topic) { pools.push([]); continue; }
     const cold = !_topicPools.has(`${src.topic}|`);
@@ -385,62 +591,69 @@ export async function buildParallelVariants(baseIds, { count = 2, minCos = 0.85,
     // скан виртуальной таблицы (~25 мс), на 20 позициях он стоил бы полсекунды.
     const self = pool.find((p) => p.id === id);
     const row = self ? null : getVec.get(id);
-    if (!self && !row) { pools.push([]); continue; }
-    const srcVec = self ? self.vec : bufToF32(row.embedding);
+    const srcFamily = familyOf.get(id);
+    const srcVec = self?.vec ?? (row ? bufToF32(row.embedding) : null);
+    if (!srcVec && !(mode === 'template' && srcFamily)) { pools.push([]); continue; }
     const srcAns = normalizeAnswer(src.answer);
+    const srcHasAnswer = isDiscriminativeAnswer(srcAns);
+    const srcSubtopics = mode === 'different' ? taskSubtopics(src.subtopic) : [];
     // Решаемость образца: параллель должна быть не только про то же, но и
     // сопоставимой трудности — иначе «эквивалентные» варианты не эквивалентны.
     const srcRate = rateOf(stats, id);
     // Пары, которые учитель уже отверг вручную именно для этой задачи.
-    const rejected = rejectPairs?.[id] ? new Set(rejectPairs[id]) : null;
+    const rejected = Array.isArray(rejectPairs?.[id]) ? new Set(rejectPairs[id]) : null;
     // Структурная подпись образца: форма ответа, объём условия, таблица,
     // формулы, чертёж. Косинус один этого не различает (см. vec-lib).
-    const srcSig = structural ? taskSignature({
+    const srcSig = structural || strictStructure ? taskSignature({
       answer: src.answer, statement_md: src.statement_md,
       hasImage: hasFigure(src), examPart: src.exam_part,
     }) : null;
 
     const cands = [];
-    const offSpec = []; // структурно иные — запасной пул, если основной пуст
     for (const p of pool) {
       if (p.id === id || blocked.has(p.id)) continue;
       if (rejected?.has(p.id)) continue;
-      const cos = cosF32(srcVec, p.vec);
-      if (cos < minCos || cos > maxCos) continue;
+      const cos = srcVec ? cosF32(srcVec, p.vec) : null;
+      const answer = normalizeAnswer(p.answer);
+      const sameAnswer = srcHasAnswer && answer === srcAns;
+      if (excludeSameAnswer && sameAnswer) continue;
+      const match = parallelMatch(mode, {
+        cosine: cos, minCos, maxCos,
+        sameFamily: Boolean(srcFamily) && srcFamily === familyOf.get(p.id),
+        sameSubtopic: srcSubtopics.some(subtopic => p.subtopics.includes(subtopic)),
+        bothHaveSubtopics: srcSubtopics.length > 0 && p.subtopics.length > 0,
+        differentAnswer: srcHasAnswer && !sameAnswer && isDiscriminativeAnswer(answer),
+      });
+      if (!match) continue;
       const rate = rateOf(stats, p.id);
       // Отсекаем только при данных с обеих сторон: у большинства задач ответов
       // пока нет, и жёсткий фильтр обнулил бы пул.
       if (srcRate != null && rate != null && Math.abs(rate - srcRate) > RATE_TOLERANCE) continue;
-      const sameAnswer = !!srcAns && isDiscriminativeAnswer(srcAns) && normalizeAnswer(p.answer) === srcAns;
-      const cand = { id: p.id, cos, sameAnswer };
-      if (srcSig && !signaturesCompatible(srcSig, p.sig)) offSpec.push({ ...cand, offSpec: true });
-      else cands.push(cand);
+      const offSpec = !!srcSig && !signaturesCompatible(srcSig, p.sig);
+      if (strictStructure && offSpec) continue;
+      cands.push({ id: p.id, cos, sameAnswer, offSpec, ...match });
     }
-    const byFit = (a, b) => (a.sameAnswer === b.sameAnswer ? b.cos - a.cos : (a.sameAnswer ? 1 : -1));
-    cands.sort(byFit);
-    offSpec.sort(byFit);
-    // Структурно иная замена всё же лучше пустой ячейки — держим их в хвосте.
-    pools.push([...cands, ...offSpec]);
+    cands.sort((a, b) => targetCos == null
+      ? b.cos - a.cos
+      : Math.abs(a.cos - targetCos) - Math.abs(b.cos - targetCos));
+    pools.push(cands);
   }
 
-  // Раздача по позициям, а не по вариантам. Прежний жадный проход «вариант за
-  // вариантом» брал для варианта 1 всегда ближайшего кандидата, для варианта 2 —
-  // следующего и т.д.: параллели получались неравноценными (первая ближе к
-  // образцу), а повторное «Подобрать» давало ровно тот же результат.
-  // Теперь на каждую позицию берём окно лучших кандидатов, тасуем его и
-  // раздаём вариантам в случайном порядке — варианты равноценны, а прогоны разные.
-  const { variants: picked, shortage: gaps } = distributeParallel(pools, count);
+  if (candidatePosition != null) {
+    const candidates = pools[0].sort((a, b) => parallelTier(a) - parallelTier(b))
+      .slice(0, 10).map(pick => formatPick(pick, true)).filter(task => !task.missing);
+    return { source: fmt(baseIds[candidatePosition], null, {}, true), candidates };
+  }
+
+  const { variants: picked, shortage: gaps } = distributeParallel(pools, count, Math.random, locked);
   const variants = picked.map((variant) => variant.map((pick, i) => (
     pick
-      ? fmt(pick.id, pick.cos, {
-        ...(pick.sameAnswer ? { same_answer: true } : {}),
-        ...(pick.offSpec ? { off_spec: true } : {}),
-      })
+      ? formatPick(pick)
       : { position: i + 1, missing: true }
   )));
   const shortage = gaps.map((g) => ({ ...g, base: baseIds[g.position - 1] }));
 
-  return { base: baseIds.map((id) => fmt(id, null)), variants, shortage, base_count: baseSet.size };
+  return { base: baseIds.map((id) => fmt(id, null)), variants, shortage, base_count: baseSet.size, locks_dropped: locksDropped };
 }
 
 // Решаемость задач из внутренних ответов учеников — тем же readonly-соединением,
@@ -556,16 +769,21 @@ function taskColumns(d) {
   return _taskColumns;
 }
 
-// Загрузить все векторы темы (опц. подтемы) вместе с лёгкими полями задачи.
-// subtopic в tasks — JSON-массив id → matching через LIKE.
-// Полный текст условия в пул НЕ кладём (пулы кэшируются) — из него сразу
-// считается структурная подпись, а наружу идёт только сниппет.
+function taskSubtopics(raw) {
+  if (!raw) return [];
+  if (!raw.startsWith('[')) return [raw];
+  try { return JSON.parse(raw); }
+  catch { return []; }
+}
+
+// Загрузить векторы темы вместе с метаданными и сниппетом условия.
 function loadTopicVectors(d, topicId, subtopicId) {
   const cols = taskColumns(d);
   const extra = [
     cols.has('has_image') ? 't.has_image AS has_image' : 'NULL AS has_image',
     cols.has('image') ? 't.image AS image' : 'NULL AS image',
     cols.has('exam_part') ? 't.exam_part AS exam_part' : 'NULL AS exam_part',
+    cols.has('subtopic') ? 't.subtopic AS subtopic' : 'NULL AS subtopic',
   ].join(', ');
   let sql = `
     SELECT v.task_id AS id, v.embedding AS embedding,
@@ -576,6 +794,7 @@ function loadTopicVectors(d, topicId, subtopicId) {
   if (subtopicId) { sql += ' AND t.subtopic LIKE ?'; args.push(`%"${subtopicId}"%`); }
   return d.prepare(sql).all(...args).map((r) => ({
     id: r.id, code: r.code, answer: r.answer,
+    subtopics: taskSubtopics(r.subtopic),
     statement: (r.statement_md || '').replace(/\s+/g, ' ').slice(0, 200),
     sig: taskSignature({
       answer: r.answer,
@@ -682,7 +901,7 @@ export function selectDiverse({ topicId, subtopicId = null, count = 20, method =
  * Оставляет кандидатов с maxSim(cand, avoid) ≤ maxCos, среди них — MMR до count.
  * @returns {{error, items:[...], pool_size, filtered_out}}
  */
-export function selectNovelty({ topicId, subtopicId = null, count = 20, avoidTaskIds = [], maxCos = 0.85, allowedIds = null }) {
+export async function selectNovelty({ topicId, subtopicId = null, count = 20, avoidTaskIds = [], maxCos = 0.85, allowedIds = null }) {
   const d = getDb();
   if (!topicId) return { error: 'no_topic', items: [], pool_size: 0, filtered_out: 0 };
   const avoid = new Set(avoidTaskIds);
@@ -690,20 +909,17 @@ export function selectNovelty({ topicId, subtopicId = null, count = 20, avoidTas
   if (pool.length === 0) return { error: 'empty', items: [], pool_size: 0, filtered_out: 0 };
 
   // векторы задач, которых надо избегать (могут быть из любой темы)
-  const getVec = d.prepare('SELECT embedding FROM vdb.vec_tasks WHERE task_id = ?');
-  const avoidVecs = [];
-  for (const id of avoidTaskIds) { const r = getVec.get(id); if (r) avoidVecs.push(bufToF32(r.embedding)); }
+  const avoidVecs = avoid.size ? d.prepare(`
+    SELECT embedding FROM vdb.vec_tasks WHERE task_id IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify([...avoid])).map((row) => bufToF32(row.embedding)) : [];
 
-  let survivors = pool;
-  let filteredOut = 0;
-  if (avoidVecs.length > 0) {
-    survivors = pool.filter((p) => {
-      let maxSim = 0;
-      for (const av of avoidVecs) { const s = cosF32(p.vec, av); if (s > maxSim) maxSim = s; }
-      if (maxSim > maxCos) { filteredOut++; return false; }
-      return true;
-    });
+  const survivors = [];
+  for (let i = 0; i < pool.length; i++) {
+    const task = pool[i];
+    if (!avoidVecs.some((vec) => cosF32(task.vec, vec) > maxCos)) survivors.push(task);
+    if (avoidVecs.length && (i + 1) % 16 === 0) await new Promise((resolve) => setImmediate(resolve));
   }
+  const filteredOut = pool.length - survivors.length;
   if (survivors.length === 0) return { error: null, items: [], pool_size: pool.length, filtered_out: filteredOut };
 
   const picked = mmrSelect(survivors, count);
@@ -995,6 +1211,127 @@ async function embedQueryCached(text) {
   _queryVecCache.set(key, buf);
   if (_queryVecCache.size > 300) _queryVecCache.delete(_queryVecCache.keys().next().value);
   return buf;
+}
+
+// Только URL из окружения сервиса. Запросы к геометрии используют другую модель.
+const TASK_OLLAMA_URL = (process.env.TASK_OLLAMA_URL || '').replace(/\/+$/, '');
+const TASK_EMBED_URL = (process.env.TASK_EMBED_URL || '').replace(/\/+$/, '');
+const TASK_EMBED_MODEL = 'bge-m3';
+const taskQueryCache = new Map();
+let taskEmbeddingPending = 0;
+
+async function embedTaskQuery(text) {
+  if (taskQueryCache.has(text)) return taskQueryCache.get(text);
+  if (taskEmbeddingPending >= 4) return null;
+  taskEmbeddingPending++;
+  try {
+    const remote = Boolean(TASK_EMBED_URL);
+    const url = remote ? `${TASK_EMBED_URL}/v1/embeddings` : `${TASK_OLLAMA_URL}/api/embeddings`;
+    const payload = remote ? { model: TASK_EMBED_MODEL, input: text } : { model: TASK_EMBED_MODEL, prompt: text };
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error(`Сервис эмбеддингов HTTP ${res.status}`);
+    const data = await res.json();
+    const embedding = remote ? data.data?.[0]?.embedding : data.embedding;
+    if (!Array.isArray(embedding) || embedding.length !== DIM || !embedding.every(Number.isFinite)) {
+      throw new Error('Сервис эмбеддингов вернул некорректный вектор');
+    }
+    const vec = Buffer.from(Float32Array.from(embedding).buffer);
+    taskQueryCache.set(text, vec);
+    if (taskQueryCache.size > 200) taskQueryCache.delete(taskQueryCache.keys().next().value);
+    return vec;
+  } finally {
+    taskEmbeddingPending--;
+  }
+}
+
+export async function searchTasksByText({ query, topicId = null, limit = 12, mode = 'condition' }) {
+  const d = getDb();
+  const topic = topicId ? d.prepare('SELECT title FROM main.topics WHERE id = ?').get(topicId) : null;
+  const input = buildTaskEmbeddingText(query);
+  if (!input || (topicId && !topic)) return { items: [], semantic: false };
+  const fields = 't.id AS task_id, t.code, t.topic, t.answer, t.statement_md AS statement';
+  const foldedQuery = query.toLowerCase();
+  if (mode === 'method') {
+    const items = d.prepare(`
+      SELECT ${fields} FROM main.tasks t
+      WHERE coalesce(t.source, '') != 'trig_generator' AND (? IS NULL OR t.topic = ?)
+        AND (instr(lemma_casefold(t.solution_md), ?) > 0 OR EXISTS (
+          SELECT 1 FROM json_each(CASE WHEN json_valid(t.tags) THEN t.tags ELSE '[]' END) rel
+          JOIN main.tags tag ON tag.id = rel.value
+          WHERE instr(lemma_casefold(tag.title), ?) > 0
+        ))
+      ORDER BY t.code, t.id LIMIT ?
+    `).all(topicId, topicId, foldedQuery, foldedQuery, limit);
+    return { items: items.map((row) => ({ ...row, match: 'method' })), semantic: false };
+  }
+  const duplicates = mode === 'duplicates';
+  const novelty = mode === 'import_novelty';
+  if (novelty && !d.prepare(`
+    SELECT 1 FROM main.tasks t JOIN vdb.vec_meta m ON m.task_id = t.id
+    WHERE t.topic = ? AND coalesce(t.source, '') != 'trig_generator' LIMIT 1
+  `).get(topicId)) {
+    return { items: [], semantic: false, reason: 'no_indexed_tasks' };
+  }
+  const exact = duplicates || novelty ? [] : d.prepare(`
+    SELECT ${fields} FROM main.tasks t
+    WHERE coalesce(t.source, '') != 'trig_generator' AND (? IS NULL OR t.topic = ?)
+      AND (lemma_casefold(t.code) = ? OR instr(lemma_casefold(t.statement_md), ?) > 0)
+    ORDER BY (lemma_casefold(t.code) = ?) DESC, t.code, t.id LIMIT ?
+  `).all(topicId, topicId, foldedQuery, foldedQuery, foldedQuery, limit);
+  const items = exact.map((row) => ({ ...row, match: 'text' }));
+  if (items.length === limit || items.some((row) => row.code?.toLowerCase() === query.toLowerCase())) {
+    return { items, semantic: false };
+  }
+  const models = TASK_OLLAMA_URL || TASK_EMBED_URL
+    ? d.prepare('SELECT DISTINCT model FROM vdb.vec_meta LIMIT 2').all()
+    : [];
+  if (models.length !== 1 || ![TASK_EMBED_MODEL, `${TASK_EMBED_MODEL}:latest`].includes(models[0].model)) {
+    return { items, semantic: false, reason: 'embedding_unavailable' };
+  }
+  let vec;
+  try {
+    vec = await embedTaskQuery(buildTaskEmbeddingText(query, topic?.title));
+  } catch (error) {
+    console.warn('[tasks/search] эмбеддинг запроса:', error.message);
+  }
+  if (!vec) return { items, semantic: false, reason: 'embedding_unavailable' };
+  const currentDb = getDb();
+  const seen = new Set(items.map((row) => row.task_id));
+  if (topicId) {
+    const queryVector = bufToF32(vec);
+    const full = currentDb.prepare(`
+      SELECT ${fields} FROM main.tasks t WHERE t.id = ? AND t.topic = ? AND coalesce(t.source, '') != 'trig_generator'
+    `);
+    const candidates = loadTopicVectorsCached(currentDb, topicId, null)
+      .filter((row) => !seen.has(row.id))
+      .map((row) => ({ id: row.id, cos: cosF32(queryVector, row.vec) }))
+      .filter(({ cos }) => cos >= (duplicates ? 0.93 : novelty ? 0.87 : 0.55))
+      .sort((a, b) => b.cos - a.cos);
+    for (const { id, cos } of candidates) {
+      const row = full.get(id, topicId);
+      if (row) items.push({ ...row, match: 'semantic', cos });
+      if (items.length >= limit) break;
+    }
+  } else {
+    const candidates = currentDb.prepare(`
+      SELECT ${fields}, v.distance FROM vdb.vec_tasks v
+      JOIN main.tasks t ON t.id = v.task_id
+      WHERE v.embedding MATCH ? AND v.k = ? AND coalesce(t.source, '') != 'trig_generator'
+      ORDER BY v.distance
+    `).all(vec, Math.max(60, limit * 4));
+    for (const { distance, ...row } of candidates) {
+      if (1 - distance < 0.55 || seen.has(row.task_id)) continue;
+      items.push({ ...row, match: 'semantic', cos: 1 - distance });
+      if (items.length >= limit) break;
+    }
+  }
+  const closest = novelty && items[0];
+  const family = closest ? loadClusters().find((cluster) => cluster.type === 'param_family' && cluster.ids.includes(closest.task_id)) : null;
+  return { items, semantic: true, ...(novelty && { family_id: family?.ids[0] || null }) };
 }
 
 function geoIndexModel(d) {

@@ -5,6 +5,7 @@ import { SaveOutlined, CopyOutlined, EditOutlined, SwapOutlined, DeleteOutlined,
 import MathRenderer from './MathRenderer';
 import TaskStatementRenderer from './TaskStatementRenderer';
 import { api } from '../services/pocketbase';
+import { useAuth } from '../contexts/AuthContext';
 import TaskReplaceModal from './TaskReplaceModal';
 import TaskEditModal from './TaskEditModal';
 import TaskSelectModal from './TaskSelectModal';
@@ -21,6 +22,9 @@ import { useTaskDragDrop, useTaskEditing } from '../hooks';
 import { shuffleArray } from '../utils/shuffle';
 import { PB_BASE_URL } from '../services/pocketbaseUrl';
 import './TaskWorksheet.css';
+import { getWorkClass } from '../utils/workClass';
+import useWorkClassGroups from '../hooks/useWorkClassGroups';
+import WorkClassField, { workClassRules } from './worksheet/WorkClassField';
 import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
 
 const PB_URL = PB_BASE_URL;
@@ -47,7 +51,7 @@ const WorkTaskStatement = ({ task }) => {
       .then(imgs => { if (alive) setConditionImages(imgs.condition || []); })
       .catch(() => {});
     return () => { alive = false; };
-  }, [task.id, needsImages]);
+  }, [task.id, task.updated, needsImages]);
 
   if (!needsImages) {
     return <MathRenderer text={task.statement_md} />;
@@ -65,6 +69,7 @@ const WorkEditor = ({
   onSave,
   onSaveAsNew,
   hasAttempts,
+  compositionDirty = false,
   attemptCount = 0,
   sessions = [],
   dirty = false,
@@ -76,8 +81,10 @@ const WorkEditor = ({
   sources = [],
 }) => {
   const { message } = App.useApp();
+  const { canEdit } = useAuth();
   const navigate = useNavigate();
   const [form] = Form.useForm();
+  const classGroups = useWorkClassGroups(Boolean(work));
   const [activeVariantKey, setActiveVariantKey] = useState(null);
   const [addModalVisible, setAddModalVisible] = useState(false);
   const [addTargetVariant, setAddTargetVariant] = useState(null);
@@ -101,6 +108,7 @@ const WorkEditor = ({
     form.setFieldsValue({
       title: work.title || 'Контрольная работа',
       topic: work.topic || null,
+      workClass: getWorkClass(work),
       timeLimit: work.time_limit || null,
     });
   }, [work, form]);
@@ -281,27 +289,13 @@ const WorkEditor = ({
     setActiveVariantKey(newActive);
   };
 
-  // Пока сохранение идёт, кнопки заблокированы: иначе повторный клик по
-  // «зависшей» кнопке отправлял второй комплект PATCH-ов.
-  const handleSaveClick = async () => {
-    const values = await form.validateFields();
-    setSaving(true);
-    try {
-      if (hasAttempts) {
-        await onSaveAsNew(values);
-      } else {
-        await onSave(values);
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
+  const requiresCopy = hasAttempts && compositionDirty;
 
-  const handleSaveAsNewClick = async () => {
+  const saveWork = async (save) => {
     const values = await form.validateFields();
     setSaving(true);
     try {
-      await onSaveAsNew(values);
+      await save(values);
     } finally {
       setSaving(false);
     }
@@ -363,7 +357,8 @@ const WorkEditor = ({
           task={taskEditing.taskToEdit}
           onClose={taskEditing.handleCancelEdit}
           onSave={taskEditing.handleSaveEdit}
-          onDelete={taskEditing.handleDeleteEdit}
+          onDelete={hasAttempts ? undefined : taskEditing.handleDeleteEdit}
+          editDescription={hasAttempts ? 'Баллы в сохранённых попытках автоматически не пересчитываются.' : undefined}
           allTags={tags}
           allSources={sources}
           allYears={years}
@@ -387,7 +382,7 @@ const WorkEditor = ({
             setPrintOpen(false);
             setWorksheetPrintOpen(true);
           }}
-          onEditTask={taskEditing.handleEditTask}
+          onEditTask={canEdit ? taskEditing.handleEditTask : undefined}
           onReplaceTask={taskEditing.handleReplaceTask}
           onSetTaskOption={(vi, ti, key, value) => setVariants((prev) => prev.map((v, i) => (i !== vi ? v : {
             ...v,
@@ -426,20 +421,22 @@ const WorkEditor = ({
       }
       extra={
         <Space wrap>
-          {hasAttempts ? (
-            <Tooltip title="У работы есть попытки. Можно только сохранить как новую.">
-              <Button type="primary" icon={<CopyOutlined />} loading={saving} onClick={handleSaveAsNewClick}>
+          {requiresCopy ? (
+            <Tooltip title="Изменённый состав можно сохранить как новую работу.">
+              <Button type="primary" icon={<CopyOutlined />} loading={saving} onClick={() => saveWork(onSaveAsNew)}>
                 Сохранить как новую
               </Button>
             </Tooltip>
           ) : (
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSaveClick}>
-              Сохранить
+            <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!dirty} onClick={() => saveWork(onSave)}>
+              {hasAttempts ? 'Сохранить параметры' : 'Сохранить'}
             </Button>
           )}
-          <Button icon={<CopyOutlined />} disabled={saving} onClick={handleSaveAsNewClick}>
-            Копия
-          </Button>
+          {!requiresCopy && (
+            <Button icon={<CopyOutlined />} disabled={saving} onClick={() => saveWork(onSaveAsNew)}>
+              Копия
+            </Button>
+          )}
           {totalTasksCount > 0 && (
             <Tooltip title="Предпросмотр и печать листа (или экспорт в PDF)">
               <Button icon={<PrinterOutlined />} onClick={() => setPrintOpen(true)}>
@@ -470,8 +467,8 @@ const WorkEditor = ({
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message="У этой работы есть попытки. Изменения можно сохранить только как новую работу."
-          description={`Попыток: ${attemptCount}. История останется неизменной.`}
+          message="У этой работы есть попытки"
+          description={`Попыток: ${attemptCount}. Карандаш открывает редактор задачи. Параметры сохраняются в текущей работе, а изменения состава — в новой.`}
         />
       )}
 
@@ -610,14 +607,17 @@ const WorkEditor = ({
                                       <Tag color="blue">Сложность: {task.difficulty}</Tag>
                                     )}
                                     <div className="no-print" style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                                      <Tooltip title="Редактировать задачу">
-                                        <Button
-                                          type="text"
-                                          size="small"
-                                          icon={<EditOutlined />}
-                                          onClick={() => taskEditing.handleEditTask(task)}
-                                        />
-                                      </Tooltip>
+                                      {canEdit && (
+                                        <Tooltip title="Редактировать задачу">
+                                          <Button
+                                            type="text"
+                                            size="small"
+                                            icon={<EditOutlined />}
+                                            aria-label="Редактировать задачу"
+                                            onClick={() => taskEditing.handleEditTask(task)}
+                                          />
+                                        </Tooltip>
+                                      )}
                                       <Tooltip title="Заменить задачу">
                                         <Button
                                           type="text"
@@ -692,14 +692,19 @@ const WorkEditor = ({
           {
             key: 'params',
             label: 'Параметры',
+            forceRender: true,
             children: (
-              <Form form={form} layout="vertical" onValuesChange={() => onDirty?.()}>
+              <Form form={form} layout="vertical" disabled={saving} onValuesChange={() => onDirty?.()}>
                 <Form.Item
                   name="title"
                   label="Название работы"
                   rules={[{ required: true, message: 'Введите название работы' }]}
                 >
                   <Input placeholder="Например: Контрольная — тригонометрия" />
+                </Form.Item>
+
+                <Form.Item name="workClass" label="Класс или группа" rules={workClassRules}>
+                  <WorkClassField groups={classGroups} />
                 </Form.Item>
 
                 <Form.Item name="topic" label="Основная тема">

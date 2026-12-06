@@ -61,12 +61,11 @@ export const useTaskEditing = (variants, setVariants) => {
    */
   const handleSaveEdit = async (taskId, values) => {
     try {
-      await api.updateTask(taskId, values);
-      const newVariants = variants.map(variant => ({
+      const savedTask = await api.updateTask(taskId, values);
+      setVariants(prev => prev.map(variant => ({
         ...variant,
-        tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...values } : t)),
-      }));
-      setVariants(newVariants);
+        tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...savedTask } : t)),
+      })));
       setEditModalVisible(false);
       setTaskToEdit(null);
       message.success('Задача успешно обновлена');

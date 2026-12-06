@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { App } from 'antd';
 import WorkPrintPreview, { WORK_PRINT_DEFAULTS } from '../components/worksheet/WorkPrintPreview';
 import { api } from '../services/pocketbase';
@@ -101,9 +102,95 @@ describe('WorkPrintPreview — печать работы листом Генер
     fireEvent.click([...planimTask.querySelectorAll('.ant-segmented-item-label')].find((el) => el.textContent === 'L'));
     expect(onSetTaskOption).toHaveBeenCalledWith(0, 1, 'kimImageSize', 'l');
   });
+
+  it('скрывает и возвращает чертёж только выбранной задачи и варианта', () => {
+    const shared = tasks[1];
+    let savedVariants;
+    function EditablePreview() {
+      const [value, setValue] = useState([
+        { number: 1, tasks: [shared, tasks[0]] },
+        { number: 2, tasks: [shared] },
+      ]);
+      savedVariants = value;
+      return <WorkPrintPreview work={work} variants={value} onClose={() => {}}
+        onSetTaskOption={(vi, ti, key, val) => setValue(prev => prev.map((v, i) => i !== vi ? v : {
+          ...v, tasks: v.tasks.map((t, j) => j !== ti ? t : { ...t, [key]: val }),
+        }))} />;
+    }
+    const { container } = render(<EditablePreview />, { wrapper });
+    const visibleTasks = () => [...container.querySelectorAll('.ps-page .ps-task')];
+    expect(screen.getAllByRole('button', { name: 'Скрыть чертёж' })).toHaveLength(2);
+    fireEvent.click(within(visibleTasks()[0]).getByRole('button', { name: 'Скрыть чертёж' }));
+    expect(savedVariants[0].tasks[0].showFigure).toBe(false);
+    expect(savedVariants[1].tasks[0].showFigure).toBeUndefined();
+    expect(visibleTasks()[0].classList.contains('ps-task--nofig')).toBe(true);
+    expect(visibleTasks()[2].classList.contains('ps-task--nofig')).toBe(false);
+    expect(container.querySelectorAll('.ps-measure .ps-task--nofig')).toHaveLength(1);
+    expect(visibleTasks()[0].querySelector('.ant-segmented')).toBeNull();
+    expect(shared.showFigure).toBeUndefined();
+    fireEvent.click(within(visibleTasks()[0]).getByRole('button', { name: 'Показать чертёж' }));
+    expect(savedVariants[0].tasks[0].showFigure).toBe(true);
+    expect(container.querySelectorAll('.ps-task--nofig')).toHaveLength(0);
+    expect(visibleTasks()[0].querySelector('svg')).toBeTruthy();
+    expect(visibleTasks()[0].querySelector('.ant-segmented')).toBeTruthy();
+  });
+
+  it('убирает боковую колонку скрытого чертежа, сохраняет текст и пересчитывает место', () => {
+    localStorage.setItem('workPrint.v2', JSON.stringify({ figurePlacement: 'right', fitFigures: false }));
+    // JSDOM не делает вёрстку: высоту рисунка имитируем у измеряемой задачи.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () {
+      if (this.parentElement?.classList.contains('ps-measure') && this.querySelector('.ps-task')) {
+        return this.querySelector('.ps-task--nofig') ? 50 : 250;
+      }
+      return 0;
+    });
+    const props = { work, onClose: () => {}, onSetTaskOption: () => {} };
+    const single = (showFigure) => [{ number: 1, tasks: [{ ...tasks[1], showFigure }] }];
+    const { container, rerender } = render(<WorkPrintPreview {...props} variants={single(true)} />, { wrapper });
+    const first = () => container.querySelector('.ps-page .ps-task');
+    const solutionHeight = () => parseFloat(first().querySelector('.ps-solution').style.height);
+    expect(first().querySelector('.ps-task-aside')).toBeTruthy();
+    const before = solutionHeight();
+    rerender(<WorkPrintPreview {...props} variants={single(false)} />);
+    expect(first().querySelector('.ps-task-aside')).toBeNull();
+    expect(first().textContent).toContain('Найдите угол');
+    expect(solutionHeight()).toBeGreaterThan(before);
+  });
+
+  it('позволяет вернуть скрытую картинку задачи после загрузки работы', () => {
+    const onSetTaskOption = vi.fn();
+    const external = { id: 'external', statement_md: 'Найдите площадь.', figureUrl: '/drawing.png', showFigure: false };
+    const { container } = open({ variants: [{ number: 1, tasks: [external] }], onSetTaskOption });
+    expect(container.querySelector('.ps-task img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Показать чертёж' }));
+    expect(onSetTaskOption).toHaveBeenCalledWith(0, 0, 'showFigure', true);
+  });
+
+  it('подгонка рисунков включена для старых настроек печати и запоминает отключение', () => {
+    localStorage.setItem('workPrint.v2', JSON.stringify({ tasksPerPage: 5, solutionSpace: 'fit' }));
+    const { unmount } = open();
+    const toggle = () => screen.getByText('Подгонять рисунки').closest('.ant-space').querySelector('button');
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle());
+    expect(JSON.parse(localStorage.getItem('workPrint.v2')).fitFigures).toBe(false);
+    unmount();
+    open();
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+  });
 });
 
 describe('variantOrder — личные настройки задачи в order', () => {
+  it('сохраняет скрытый чертёж и восстанавливает его только в нужном варианте', () => {
+    const task = { id: 'same', statement_md: 'Условие' };
+    const hidden = variantOrder([{ ...task, showFigure: false }]);
+    const shown = variantOrder([{ ...task, showFigure: true }]);
+    expect(hidden[0]).toEqual({ taskId: 'same', position: 0, showFigure: false });
+    expect(shown[0]).toEqual({ taskId: 'same', position: 0 });
+    expect(withOrderExtras(task, JSON.parse(JSON.stringify(hidden))[0]).showFigure).toBe(false);
+    expect(withOrderExtras(task, shown[0])).toBe(task);
+    expect(variantOrder([task])).toEqual(shown);
+  });
+
   it('пишет и читает размер и место чертежа', () => {
     const order = variantOrder([{ id: 'a' }, { id: 'b', kimImageSize: 'l', figurePlacement: 'right' }]);
     expect(order).toEqual([

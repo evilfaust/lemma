@@ -74,6 +74,24 @@ export const journalApi = {
     _logAudit('delete', BLOCKS, id, summary);
   },
 
+  async saveJournalTopic(group, topic, { title, members }) {
+    const response = await pb.send('/api/lemma/journal-topics', {
+      method: 'POST', requestKey: null,
+      body: { action: 'save', group, id: topic?.id, updated: topic?.updated, title, members },
+    });
+    _logAudit(topic ? 'update' : 'create', BLOCKS, response.topic.id, `Тема в журнале «${response.topic.title}»`);
+    return response;
+  },
+
+  async dissolveJournalTopic(group, topic) {
+    const response = await pb.send('/api/lemma/journal-topics', {
+      method: 'POST', requestKey: null,
+      body: { action: 'dissolve', group, id: topic.id, updated: topic.updated },
+    });
+    _logAudit('delete', BLOCKS, topic.id, `Тема в журнале «${topic.title}»`);
+    return response;
+  },
+
   // ── Обратная связь по интенсиву (v3.9.243) ──────────────────────────────
   // Черновик пишет LLM на pdf-service (/intensive-feedback). В запросе НЕТ
   // имён: data собирает `utils/intensiveFeedback.buildFeedbackData`, ответ

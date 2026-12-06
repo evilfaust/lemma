@@ -397,3 +397,24 @@ html {
 .ext-drill-wrong > td {
   background: #fff1f0;
 }
+
+/* Keep the generator branches compact within the 220px teacher sidebar. */
+.ant-menu-inline .task-generator-menu .ant-menu-sub :is(.ant-menu-item, .ant-menu-submenu-title) {
+  padding-inline-start: 32px !important;
+  height: 32px;
+  line-height: 32px;
+  margin-block: 2px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ant-menu-inline .task-generator-menu .ant-menu-sub .ant-menu-sub .ant-menu-item {
+  padding-inline-start: 47px !important;
+}
+
+.ant-menu-inline .task-generator-menu .ant-menu-sub .ant-menu-title-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

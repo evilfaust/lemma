@@ -14,6 +14,7 @@ import { checkAnswer } from '../../utils/answerChecker';
 import { compressImage } from '../../utils/imageProcessing';
 import { toStoredDate } from '../../utils/classJournal';
 import { mergeScanReads } from '../../utils/scanBlank';
+import { orderedVariantTasks } from '../../utils/workShowLink';
 import useIsMobile from '../../hooks/useIsMobile';
 import { sessionResultsHidden } from '../../utils/resultsVisibility';
 import MathRenderer from '../MathRenderer';
@@ -28,18 +29,6 @@ function dataUrlToBlob(dataUrl) {
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new Blob([arr], { type: mime });
-}
-
-// Задачи варианта в том порядке, в котором их видит ученик (= порядок в КИМ).
-function orderedTasks(variant) {
-  let list = variant?.expand?.tasks || [];
-  if (variant?.order && Array.isArray(variant.order)) {
-    const orderMap = {};
-    variant.order.forEach((taskId, idx) => { orderMap[taskId] = idx; });
-    list = [...list].sort((a, b) =>
-      (orderMap[a.id] ?? 999) - (orderMap[b.id] ?? 999));
-  }
-  return list;
 }
 
 const NEW_SESSION = '__new__';
@@ -126,7 +115,7 @@ const ScanBlankModal = ({ open, work, onClose, onRecorded, scanEnabled = true })
     () => variants.find(v => v.id === variantId) || null,
     [variants, variantId]
   );
-  const tasks = useMemo(() => orderedTasks(variant), [variant]);
+  const tasks = useMemo(() => orderedVariantTasks(variant), [variant]);
 
   // Справочники — при открытии
   useEffect(() => {
@@ -269,7 +258,7 @@ const ScanBlankModal = ({ open, work, onClose, onRecorded, scanEnabled = true })
   // стало больше — сервер отбросил «лишние» по числу задач.
   const changeVariant = (id) => {
     const next = variants.find(v => v.id === id);
-    const nextCount = orderedTasks(next).length;
+    const nextCount = orderedVariantTasks(next).length;
     setVariantId(id);
     setOverrides({});
     if (photo && scanEnabled && nextCount > tasks.length) runScan(photo, nextCount);
@@ -375,7 +364,6 @@ const ScanBlankModal = ({ open, work, onClose, onRecorded, scanEnabled = true })
         const created = await api.createSession({
           work: work.id,
           is_open: false,
-          achievements_enabled: false,
           student_title: `${work.title || 'Работа'} (бумага, ${day.format('DD.MM')})`,
           ...(hideNew ? { results_hidden: true } : {}),
         });

@@ -11,6 +11,7 @@ import RemediationAnswerHistory from './RemediationAnswerHistory';
 import { drillResultAnswers, drillGivenOption } from '../../utils/drillTest';
 import { sessionResultsHidden, HIDDEN_RESULTS_NOTE } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
+import { studentAnswersInTaskOrder } from '../../utils/studentAnswerOrder';
 
 const { Title, Text } = Typography;
 
@@ -66,8 +67,12 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
 
   const currentAnswers = attemptAnswers.map(a => currentAnswer(attempt, a));
   const remediation = remediationOf(attempt);
-  const wrongAnswers = currentAnswers.filter(a => !a.is_correct);
-  const reviewAnswers = remediation ? currentAnswers.filter(a => remediation.answers[a.task] || !a.is_correct) : wrongAnswers;
+  const wrongAnswers = studentAnswersInTaskOrder(
+    currentAnswers.filter(a => !a.is_correct), tasks.map(task => task.id),
+  );
+  const reviewAnswers = remediation ? studentAnswersInTaskOrder(
+    currentAnswers.filter(a => remediation.answers[a.task] || !a.is_correct), tasks.map(task => task.id),
+  ) : wrongAnswers;
   const score = currentScore(attempt);
   const total = attempt?.total || tasks.length;
   const percentage = total > 0 ? (score / total) * 100 : 0;
@@ -353,8 +358,6 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
           {reviewAnswers.map((answer, i) => {
             const task = tasks.find(t => t.id === answer.task) || answer.expand?.task;
             if (!task) return null;
-            const taskIndex = tasks.findIndex(t => t.id === answer.task);
-            const taskNumber = taskIndex >= 0 ? taskIndex + 1 : i + 1;
             const mcOptions = task.mc_options;
             const selectedIndex = mcOptions ? parseInt(answer.answer_raw, 10) : NaN;
             // У тренировки в ответе — исходный номер варианта (`orig`), а
@@ -367,7 +370,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
             const isMcAnswer = mcOptionText !== null;
             return (
               <div key={answer.id} className={`error-task${answer.is_correct ? ' remediation-fixed' : ''}`} style={{ animationDelay: `${0.08 * i}s` }}>
-                <div className="task-number">Задача {taskNumber}</div>
+                <div className="task-number">Задача {answer.taskNumber}</div>
                 <div className="task-statement">
                   <MathRenderer text={task.statement_md} />
                   {(task.image_url || task.image) && (

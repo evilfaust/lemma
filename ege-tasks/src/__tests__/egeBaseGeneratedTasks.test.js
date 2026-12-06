@@ -5,10 +5,19 @@ import { makeChartTask, CHART_CATEGORIES } from '../utils/chartReadingTasks';
 import { parseChartSpec, docToChart } from '../utils/chartSpec';
 import { parseCoordPlot, coordPlotSvg } from '../utils/coordPlot';
 import { buildEgeBaseVariants } from '../utils/buildEgeBaseVariants';
+import { EGE_BASE_6_TYPES } from '../utils/egeBase6Tasks';
+import { evalAlg } from './helpers/algTexEval';
 
 const topics = [1, 3, 5, 6, 7, 14, 16, 17].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
-const subtopics = [...new Map(EGE_BASE_GENERATORS.map(g => [`${g.number}:${g.subtopic}`, g])).values()]
+const subtopics = [...new Map(EGE_BASE_GENERATORS.filter(g => g.number !== 6)
+  .map(g => [`${g.number}:${g.subtopic}`, g])).values()]
   .map((g, i) => ({ id: `sub${i}`, topic: `topic${g.number}`, name: g.subtopic }));
+subtopics.push(...[
+  'Выбор варианта из двух возможных',
+  'Выбор варианта из трех возможных',
+  'Выбор варианта из четырех возможных',
+  'Подбор комплекта или комбинации',
+].map((name, i) => ({ id: `sub6-${i}`, topic: 'topic6', name })));
 const argsFor = g => ({ topic: topics.find(t => t.ege_number === g.number), subtopics, generatorId: g.id });
 
 describe('прототипы базового ЕГЭ', () => {
@@ -65,7 +74,27 @@ const bankSlot = { topicId:'topic3', source:'bank', subtopics:[], difficulty:[],
 const genSlot = { topicId:'topic14', source:'generated', generatorId:'decimal:trickFraction', subtopics:[], difficulty:[], tags:[] };
 function fakeApi() { let id=0; return { getTasks:vi.fn(async()=>[1,2,3].map(n=>({id:`bank${n}`,topic:'topic3',difficulty:'2'}))), createTask:vi.fn(async data=>({...data,id:`new${++id}`,code:`Б14-${id}`})) }; }
 const build = (api, extra={})=>buildEgeBaseVariants({slots:[bankSlot,genSlot],topics,subtopics,variantsCount:3,variantsMode:'different',api,...extra});
-describe('сборка и сохранение смешанного варианта',()=>{
+describe('сборка черновика смешанного варианта',()=>{
+  it('генерирует квадратный корень для подтемы «Иррациональные уравнения» в №17', async () => {
+    const api = fakeApi();
+    const topic = topics.find(t => t.ege_number === 17);
+    const subtopic = subtopics.find(s => s.topic === topic.id && s.name === 'Иррациональные уравнения');
+    const generatorId = 'irrationalEquation:squareConstant';
+    expect(generatorsForTopic(topic, subtopics, [subtopic.id]).map(g => g.id)).toEqual([generatorId]);
+
+    const slot17 = { ...genSlot, topicId: topic.id, generatorId, subtopics: [subtopic.id] };
+    const variants = await build(api, { slots: [bankSlot, genSlot, slot17] });
+    const generated = variants.map(v => v.tasks[2]);
+    expect(new Set(generated.map(task => task.statement_md)).size).toBe(3);
+    for (const task of generated) {
+      expect(task).toMatchObject({ topic: topic.id, subtopic: [subtopic.id] });
+      expect(task.answer).toMatch(/^-?\d+(,\d+)?$/);
+      const [, left, right] = task.statement_md.match(/\$(\\sqrt\{[^}]+\}) = (\d+)\$/);
+      const x = Number(task.answer.replace(',', '.'));
+      expect(evalAlg(left, { x })).toBe(Number(right));
+    }
+  });
+
   it.each([
     ['draw', 'Классическое определение вероятности'],
     ['complement', 'Классическое определение вероятности'],
@@ -93,7 +122,18 @@ describe('сборка и сохранение смешанного вариан
     expect(variants.every(v => v.tasks[0].topic === topic.id && v.tasks[0].subtopic[0] === subtopic.id)).toBe(true);
     expect(new Set(variants.map(v => v.tasks[0].statement_md)).size).toBe(3);
   });
-  it.each(['delivery', 'tariffs', 'luggage'])('подключает №6 (%s) к полному варианту через реальную подтему', async type => {
+  it('использует выбранную подтему №1 с мягкими переносами из каталога', async () => {
+    const api = fakeApi();
+    const topic = topics.find(t => t.ege_number === 1);
+    const imported = { id: 'imported-down', name: 'Округ\u00adле\u00adние с недостатком', topic: topic.id };
+    const topicSubtopics = [imported, ...subtopics];
+    const slot1 = { ...genSlot, topicId: topic.id, generatorId: 'everyday:promo', subtopics: [imported.id] };
+    const unfiltered = generatorsForTopic(topic, topicSubtopics).find(g => g.id === slot1.generatorId);
+    expect(unfiltered.subtopicId).not.toBe(imported.id);
+    const variants = await build(api, { slots: [slot1, bankSlot], subtopics: topicSubtopics });
+    expect(variants.map(v => v.tasks[0].subtopic)).toEqual(Array.from({ length: 3 }, () => [imported.id]));
+  });
+  it.each(Object.keys(EGE_BASE_6_TYPES))('подключает №6 (%s) к полному варианту через реальную подтему', async type => {
     const api = fakeApi();
     const slot6 = { ...genSlot, topicId: 'topic6', generatorId: `table:${type}` };
     const variants = await build(api, { slots: [bankSlot, slot6, genSlot] });
@@ -107,13 +147,19 @@ describe('сборка и сохранение смешанного вариан
       expect(task.statement_md).toContain('| --- |');
     }
   });
-  it('сохраняет новые задачи и порядок слотов без повторов между вариантами',async()=>{
-    const api=fakeApi(),variants=await build(api); expect(api.createTask).toHaveBeenCalledTimes(3);
-    expect(new Set(variants.map(v=>v.tasks[0].id)).size).toBe(3); expect(new Set(variants.map(v=>v.tasks[1].statement_md)).size).toBe(3);
-    variants.forEach(v=>expect(v.tasks.map(t=>t.topic)).toEqual(['topic3','topic14']));
+  it('повторно собирает варианты без записи в банк и сохраняет порядок слотов', async () => {
+    const api = fakeApi();
+    const first = await build(api);
+    const next = await build(api);
+    const drafts = [...first, ...next].map(variant => variant.tasks[1]);
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(drafts.every(task => task.isDraft)).toBe(true);
+    expect(new Set(drafts.map(task => task.id)).size).toBe(6);
+    expect(new Set(next.map(variant => variant.tasks[1].statement_md)).size).toBe(3);
+    next.forEach(variant => expect(variant.tasks.map(task => task.topic)).toEqual(['topic3', 'topic14']));
   });
-  it.each(['same','shuffled'])('%s сохраняет один набор, использует реальные ID',async mode=>{
-    const api=fakeApi(),variants=await build(api,{variantsMode:mode}); expect(api.createTask).toHaveBeenCalledTimes(1); expect(variants).toHaveLength(3);
+  it.each(['same','shuffled'])('%s использует один набор черновиков без записи в банк',async mode=>{
+    const api=fakeApi(),variants=await build(api,{variantsMode:mode}); expect(api.createTask).not.toHaveBeenCalled(); expect(variants).toHaveLength(3);
     variants.forEach(v=>{
       expect(v.tasks.map(t=>t.id)).toEqual(variants[0].tasks.map(t=>t.id));
       expect(v.tasks.map(t=>t.topic)).toEqual(['topic3','topic14']);
@@ -125,10 +171,6 @@ describe('сборка и сохранение смешанного вариан
   });
   it('пустой банк не сдвигает нумерацию и не вызывает запись',async()=>{
     const api=fakeApi();api.getTasks.mockResolvedValue([]); await expect(build(api)).rejects.toThrow('№3');expect(api.createTask).not.toHaveBeenCalled();
-  });
-  it('сообщает количество созданных задач при ошибке записи',async()=>{
-    const api=fakeApi();api.createTask.mockResolvedValueOnce({id:'new',topic:'topic14'}).mockRejectedValueOnce(new Error('offline'));
-    await expect(build(api)).rejects.toThrow('Уже сохранено в банк: 1');
   });
   it('не генерирует в неподдерживаемую подтему',async()=>{
     const api=fakeApi();await expect(build(api,{slots:[{...genSlot,subtopics:['bad']}]})).rejects.toThrow('Выберите подходящий тип'); expect(api.createTask).not.toHaveBeenCalled();

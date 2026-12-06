@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { buildGrid, indexMarks, mergeColumns } from '../utils/classJournal';
+import { buildGrid, indexMarks, mergeColumns, projectJournalTopics } from '../utils/classJournal';
 import { journalSheets } from '../utils/journalExport';
 import { buildXlsx } from '../utils/xlsxWriter';
 
@@ -54,6 +54,28 @@ describe('Excel журнала', () => {
     const [sheet] = journalSheets(grid, columns, { block });
     expect(sheet.rows.slice(4, 7).map((row) => row[2].v)).toEqual(['н', 'w', '—']);
     expect(sheet.rows.slice(4, 7).every((row) => typeof row[2].v === 'string')).toBe(true);
+  });
+
+  it('свёрнутая тема разделяет число сданных работ и средний процент в Excel', () => {
+    const topic = { id: 'topic', kind: 'topic', title: 'Четырёхугольники' };
+    const works = mergeColumns([
+      { id: 'points', block: topic.id, scale: 'points', max_score: 10 },
+      { id: 'percent', block: topic.id, scale: 'percent' },
+      { id: 'grade', block: topic.id, scale: 'grade' },
+      { id: 'missed', block: topic.id, scale: 'points', max_score: 4 },
+    ], new Map(), { blocks: [topic] });
+    const workMarks = indexMarks([
+      { col: 'points', student: 's1', value: '0' },
+      { col: 'percent', student: 's1', value: '75' },
+      { col: 'grade', student: 's1', value: '4' },
+      { col: 'missed', student: 's1', value: 'н' },
+    ]);
+    const source = buildGrid(students, works, workMarks, new Map(), { mode: 'grade' });
+    const { grid, columns: visible } = projectJournalTopics(works, source, new Map([[topic.id, topic]]), new Set());
+    const [sheet] = journalSheets(grid, visible, { blocks: [topic] });
+    expect(sheet.rows[3][2].v).toBe('Четырёхугольники\nСдано работ · средний результат');
+    expect(sheet.rows[4][2].v).toBe('3/4 · 38%');
+    expect(sheet.rows[5][2].v).toBe('0/4 · —');
   });
 
   it('создаёт настоящий xlsx с числовыми ячейками и безопасным текстом вместо формул', () => {

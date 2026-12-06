@@ -40,13 +40,18 @@ describe('MathRenderer: координатная плоскость', () => {
 
 describe('useMarkdownProcessor (теория): координатная плоскость', () => {
   it('блок ```plot переживает DOMPurify целиком', async () => {
-    const { result } = renderHook(() => useMarkdownProcessor('```plot\nx -3 3\nf x^2 color orange\npoint 1 1 fill\n```'));
+    const { result } = renderHook(() => useMarkdownProcessor(
+      '```plot\nx -3 3\nunits off\norigin on\nf x^2 color orange\npoint 1 1 fill\nvec a 2 3 project\n```',
+    ));
     await waitFor(() => expect(result.current).toContain('coordplot-block'));
     expect(result.current).toContain('<svg');
     expect(result.current).toContain('<path');
     expect(result.current).toContain('stroke-linecap');
     expect(result.current).toContain('#c8772e');
     expect(result.current).toContain('<circle');
+    expect(result.current.match(/stroke-dasharray="4 3"/g)).toHaveLength(2);
+    expect(result.current).toContain('>O</text>');
+    expect(result.current).toContain('>2</text>');
   });
 
   it('формула в подписи переживает DOMPurify (шрифт, жирность, корень)', async () => {

@@ -160,42 +160,91 @@ export function pickByTargetCos(pool, targetCos, count) {
 
 // --- параллельные варианты: раздача кандидатов --------------------------------
 
+export function parallelMatch(mode, { sameFamily, sameSubtopic, bothHaveSubtopics, cosine, minCos, maxCos, differentAnswer }) {
+  if (mode === 'template' && sameFamily && differentAnswer && (cosine == null || cosine >= minCos)) return { match: 'family' };
+  if (cosine == null || cosine < minCos || cosine > maxCos) return null;
+  if (mode === 'template') return { match: 'condition', fallback: true };
+  if (mode === 'different') {
+    if (sameFamily || (bothHaveSubtopics && !sameSubtopic)) return null;
+    return sameSubtopic ? { match: 'subtopic' } : { match: 'topic', fallback: true };
+  }
+  return {};
+}
+
+// Структура и ответ важнее совпадения по автоматической разметке банка.
+export function parallelTier(candidate) {
+  return Number(Boolean(candidate.offSpec)) * 4
+    + Number(Boolean(candidate.sameAnswer)) * 2
+    + Number(Boolean(candidate.fallback));
+}
+
 /**
  * Разложить кандидатов позиций по вариантам.
  *
- * Раздаём по ПОЗИЦИЯМ, а не по вариантам: жадный проход «вариант за вариантом»
- * отдавал первому варианту всегда ближайшего кандидата, второму — следующего,
- * из-за чего параллели выходили неравноценными, а повторный подбор — тем же
- * самым. Здесь на каждую позицию берём окно лучших, тасуем его и раздаём
- * вариантам в случайном порядке.
+ * Сначала заполняем позиции совместимыми задачами с другим ответом.
+ * Одинаковые ответы и отличия по структуре допускаем по очереди.
+ * Если кандидат уже занят, ищем цепочку замен, которая освободит его.
  *
  * @param {Array<Array<{id:string, cos:number, sameAnswer?:boolean}>>} pools - по кандидату на позицию, отсортировано по пригодности
  * @param {number} count - сколько параллелей
  * @param {function} [rnd] - источник случайности (для тестов)
+ * @param {Array<Array<object|null>>} [locked] - закреплённые задания на позициях вариантов
  * @returns {{ variants: Array<Array<object|null>>, shortage: Array<{position:number}> }}
  *          variants[v][i] — кандидат или null, если замены не нашлось
  */
-export function distributeParallel(pools, count, rnd = Math.random) {
-  const variants = Array.from({ length: count }, () => new Array(pools.length).fill(null));
-  const shortage = [];
-  const used = new Set();
+export function distributeParallel(pools, count, rnd = Math.random, locked = []) {
+  const variants = Array.from({ length: count }, (_, v) =>
+    pools.map((_, p) => locked[v]?.[p] ?? null)
+  );
+  const reserved = new Set(variants.flat().filter(Boolean).map(candidate => candidate.id));
+  const window = count * 2 + 2;
+  const tierCount = 8;
+  const ranked = pools.map((pool) => {
+    const tiers = Array.from({ length: tierCount }, () => []);
+    for (const candidate of pool) {
+      if (!reserved.has(candidate.id)) tiers[parallelTier(candidate)].push(candidate);
+    }
+    return tiers.map(tier => [...shuffled(tier.slice(0, window), rnd), ...tier.slice(window)]);
+  });
+  const slots = ranked.flatMap((_, position) =>
+    shuffled(variants.flatMap((cells, variant) => cells[position] ? [] : [{ position, variant, pick: null }]), rnd)
+  );
+  const owners = new Map();
 
-  for (let i = 0; i < pools.length; i++) {
-    const free = pools[i].filter((c) => !used.has(c.id));
-    const window = shuffled(free.slice(0, Math.min(free.length, count * 2 + 2)), rnd);
-    const picks = window.slice(0, count);
-    for (let j = picks.length; j < Math.min(count, free.length); j++) picks.push(free[j]);
+  function assign(slot, pick) {
+    if (slot.pick) owners.delete(slot.pick.id);
+    slot.pick = pick;
+    owners.set(pick.id, slot);
+  }
 
-    const order = shuffled(variants.map((_, v) => v), rnd);
-    for (let v = 0; v < count; v++) {
-      const pick = picks[v];
-      if (pick) {
-        used.add(pick.id);
-        variants[order[v]][i] = pick;
-      } else {
-        shortage.push({ position: i + 1 });
+  function fill(slot, tier, seen) {
+    const candidates = ranked[slot.position].slice(0, tier + 1).flat();
+    const free = candidates.find(candidate => !owners.has(candidate.id) && !seen.has(candidate.id));
+    if (free) {
+      assign(slot, free);
+      return true;
+    }
+    for (const candidate of candidates) {
+      if (seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      const owner = owners.get(candidate.id);
+      if (owner !== slot && fill(owner, tier, seen)) {
+        assign(slot, candidate);
+        return true;
       }
     }
+    return false;
+  }
+
+  for (let tier = 0; tier < tierCount; tier++) {
+    for (const slot of slots) {
+      if (!slot.pick) fill(slot, tier, new Set());
+    }
+  }
+  const shortage = [];
+  for (const { position, variant, pick } of slots) {
+    variants[variant][position] = pick;
+    if (!pick) shortage.push({ position: position + 1 });
   }
   return { variants, shortage };
 }
@@ -274,6 +323,91 @@ export function kmeansMedoids(items, count, rnd = Math.random) {
     if (best >= 0) medoids.push(items[best]);
   }
   return medoids;
+}
+
+/** Покрытие параметрических семейств по составу назначенных вариантов. */
+export function topicFamilyCoverage(tasks, families, assignedIds) {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const assigned = new Set(assignedIds);
+  const grouped = new Set();
+  const groups = [];
+  for (const family of families) {
+    const members = [...new Set(family)].filter((id) => byId.get(id)?.indexed);
+    if (members.length < 2) continue;
+    const used = members.filter((id) => assigned.has(id));
+    members.forEach((id) => grouped.add(id));
+    const example = members.find((id) => !assigned.has(id)) ?? used[0];
+    groups.push({
+      id: members[0],
+      total: members.length,
+      assigned: used.length,
+      assigned_examples: used.slice(0, 3).map((id) => byId.get(id).code || id),
+      example_id: example,
+      example_code: byId.get(example).code,
+      example_preview: byId.get(example).preview,
+    });
+  }
+  groups.sort((a, b) => Number(a.assigned > 0) - Number(b.assigned > 0)
+    || b.total - a.total || a.id.localeCompare(b.id));
+  const indexed = tasks.filter((task) => task.indexed).length;
+  return {
+    groups,
+    total_tasks: tasks.length,
+    indexed_tasks: indexed,
+    ungrouped_tasks: indexed - grouped.size,
+    assigned_tasks: tasks.filter((task) => assigned.has(task.id)).length,
+    assigned_without_vector: tasks.filter((task) => assigned.has(task.id) && !task.indexed).length,
+    covered_families: groups.filter((group) => group.assigned > 0).length,
+  };
+}
+
+/** Один кандидат на позицию. Сначала общие задачи, затем члены одного семейства. */
+export function compareWorkVariants(base, candidate, familyByTask) {
+  const used = new Set();
+  const matches = new Map();
+  const groupPositions = (keyOf) => {
+    const positions = new Map();
+    candidate.forEach((id, index) => {
+      const key = keyOf(id);
+      if (key == null || used.has(index)) return;
+      if (!positions.has(key)) positions.set(key, []);
+      positions.get(key).push(index);
+    });
+    return positions;
+  };
+  for (const kind of ['exact', 'family']) {
+    const keyOf = kind === 'exact' ? (id) => id : (id) => familyByTask.get(id);
+    const positions = groupPositions(keyOf);
+    for (const [i, id] of base.entries()) {
+      if (matches.has(i)) continue;
+      const j = positions.get(keyOf(id))?.shift();
+      if (j == null) continue;
+      used.add(j);
+      matches.set(i, { base_id: id, candidate_id: candidate[j], base_position: i + 1, candidate_position: j + 1, kind });
+    }
+  }
+  return {
+    pairs: [...matches.values()].sort((a, b) => a.base_position - b.base_position),
+    unmatched_base: base.filter((_, i) => !matches.has(i)),
+    unmatched_candidate: candidate.filter((_, i) => !used.has(i)),
+    score: matches.size / (Math.max(base.length, candidate.length) || 1),
+  };
+}
+
+export function repeatedFamilyErrors(cells, families) {
+  const byTask = new Map(cells.map((cell) => [cell.task_id, cell]));
+  return families.flatMap((family) => {
+    const answered = [...new Set(family)].map((id) => byTask.get(id)).filter(Boolean);
+    const errors = answered.filter((cell) => cell.work_indexes.length);
+    const repeated = new Set(errors.flatMap((cell) => cell.work_indexes));
+    if (repeated.size < 2 || errors.length < 2) return [];
+    return [{
+      id: family[0], errors, work_count: repeated.size,
+      wrong: errors.reduce((sum, cell) => sum + cell.wrong, 0),
+      total: answered.reduce((sum, cell) => sum + cell.total, 0),
+      practice_ids: family.filter((id) => !byTask.has(id)).slice(0, 3),
+    }];
+  }).sort((a, b) => b.work_count - a.work_count || b.wrong - a.wrong || a.id.localeCompare(b.id));
 }
 
 // --- новизна ------------------------------------------------------------------

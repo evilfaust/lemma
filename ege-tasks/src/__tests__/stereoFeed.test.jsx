@@ -82,6 +82,14 @@ describe('кабинет ученика: эфир и чертежи', () => {
     expect(screen.getByText('Чертёж 6')).toBeTruthy();
   });
 
+  it('показывает назначенную подборку одним пунктом даже без других материалов', async () => {
+    mockApi.getMyStereoFeed.mockResolvedValue({ rooms: [], manualSets: [{ id: 'abcdefghijklmno' }] });
+    render(<StudentStereoFeed />);
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'Сечения куба · 15 построений' }))
+      .toHaveAttribute('href', '/student/stereo-set/abcdefghijklmno');
+  });
+
   it('эфир начался, пока кабинет открыт, — появляется по опросу', async () => {
     vi.useFakeTimers();
     try {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   BrowserRouter, Routes, Route, Navigate,
   useNavigate, useLocation, useParams, useSearchParams, Outlet,
@@ -12,13 +12,11 @@ import {
   TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined, PlayCircleOutlined,
   SnippetsOutlined, FolderOutlined, CompassOutlined, UnorderedListOutlined, CheckSquareOutlined,
   FormOutlined, QrcodeOutlined, PictureOutlined, HeatMapOutlined,
-  BranchesOutlined, RadarChartOutlined, KeyOutlined,
+  BranchesOutlined, KeyOutlined,
   FunctionOutlined, AppstoreOutlined, BulbOutlined, MenuOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
-  CalculatorOutlined, ExperimentOutlined, LineChartOutlined, FieldNumberOutlined,
-  PercentageOutlined, HomeOutlined, CalendarOutlined, ProfileOutlined, ColumnWidthOutlined,
-  MergeCellsOutlined, BlockOutlined, FilterOutlined,
-  BorderHorizontalOutlined, NodeIndexOutlined, CodeSandboxOutlined, RadiusSettingOutlined,
+  ExperimentOutlined, HomeOutlined, CalendarOutlined, ProfileOutlined,
+  FilterOutlined, CodeSandboxOutlined, RadiusSettingOutlined,
   BorderOutlined,
 } from '@ant-design/icons';
 // ── Ленивая загрузка страниц-компонентов ────────────────────────────────────
@@ -28,6 +26,7 @@ import {
 // Шелл-компоненты (LoginPage, ProtectedRoute, UserMenu, контексты) остаются
 // статическими импортами — они нужны на каждом экране.
 const TaskList = lazy(() => import('./components/TaskList'));
+const TaskBasketBar = lazy(() => import('./components/task-basket/TaskBasketBar'));
 const TodayDashboard = lazy(() => import('./components/workspace/TodayDashboard'));
 const AssignmentPage = lazy(() => import('./components/workspace/AssignmentPage'));
 const GroupManager = lazy(() => import('./components/workspace/GroupManager'));
@@ -45,6 +44,7 @@ const VacationCampaignDetail = lazy(() => import('./components/workspace/summer/
 const SummerProgramList = lazy(() => import('./components/workspace/summer/SummerProgramList'));
 const StudentProgramEditor = lazy(() => import('./components/workspace/summer/StudentProgramEditor'));
 const TaskSheetGenerator = lazy(() => import('./components/OralWorksheetGenerator'));
+const TaskGeneratorCatalog = lazy(() => import('./components/TaskGeneratorCatalog'));
 const TestWorkGenerator = lazy(() => import('./components/TestWorkGenerator'));
 const EntranceTestGenerator = lazy(() => import('./components/EntranceTestGenerator'));
 const EgeVariantGenerator = lazy(() => import('./components/EgeVariantGenerator'));
@@ -110,6 +110,7 @@ const OralFractionsGenerator = lazy(() => import('./components/OralFractionsGene
 const OralMixedGenerator = lazy(() => import('./components/OralMixedGenerator'));
 const LinearEquationsGenerator = lazy(() => import('./components/LinearEquationsGenerator'));
 const QuadraticEquationsGenerator = lazy(() => import('./components/QuadraticEquationsGenerator'));
+const IrrationalEquationsGenerator = lazy(() => import('./components/IrrationalEquationsGenerator'));
 const QuadraticInequalitiesGenerator = lazy(() => import('./components/QuadraticInequalitiesGenerator'));
 const LinearInequalitiesGenerator = lazy(() => import('./components/LinearInequalitiesGenerator'));
 const LinearSystemsGenerator = lazy(() => import('./components/LinearSystemsGenerator'));
@@ -136,6 +137,9 @@ const UserManager = lazy(() => import('./components/auth/UserManager'));
 const AuditLogPage = lazy(() => import('./components/auth/AuditLogPage'));
 import { useVersionSync } from './shared/version/useVersionSync';
 import { filtersToSearch, parseFiltersFromSearch } from './utils/taskListLink';
+import {
+  buildTaskGeneratorMenu, TASK_GENERATOR_CATALOG, TASK_GENERATOR_MENU_GROUP, TASK_GENERATORS,
+} from './utils/taskGeneratorCatalog';
 import 'katex/dist/katex.min.css';
 import './theme/tokens.css';
 import './App.css';
@@ -145,6 +149,7 @@ const { Header, Content, Sider } = Layout;
 // Версия приложения (впекается при сборке из package.json через vite define)
 /* global __APP_VERSION__ */
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
+const DailyTestsPage = lazy(() => import('./components/workspace/daily-tests/DailyTestsPage'));
 const StoriesPage = lazy(() => import('./components/workspace/stories/StoriesPage'));
 const SIDER_COLLAPSED_KEY = 'lemma-sider-collapsed';
 
@@ -157,6 +162,7 @@ export const R = {
   GROUP_ROLLOVER:      '/app/groups/rollover',
   GROUP_DETAIL:        '/app/groups/:groupId',
   JOURNAL:             '/app/journal',
+  DAILY_TESTS:         '/app/daily-tests',
   STORIES:             '/app/stories',
   KTP:                 '/app/ktp',
   KTP_EDITOR:          '/app/ktp/:courseId',
@@ -217,47 +223,9 @@ export const R = {
   TDF_VARIANTS:        '/app/tdf/sets/:setId/variants',
   TDF_FLASHCARDS:      '/app/tdf/sets/:setId/flashcards',
   FORMULA_SHEET:       '/app/tdf/formula-sheet',
-  // Тригонометрия
-  TRIG_MIXED:          '/app/trig/mixed',
-  UNIT_CIRCLE:         '/app/trig/unit-circle',
-  TRIG_VALUES:         '/app/trig/values',
-  TRIG_EXPRESSIONS:    '/app/trig/expressions',
-  INVERSE_TRIG:        '/app/trig/inverse',
-  TRIG_EQUATIONS:      '/app/trig/equations',
-  TRIG_EQUATIONS_ADV:  '/app/trig/equations-advanced',
-  REDUCTION:           '/app/trig/reduction',
-  ADDITION:            '/app/trig/addition',
-  DOUBLE_ANGLE:        '/app/trig/double-angle',
-  TRIG_BY_VALUE:       '/app/trig/by-value',
-  TRIG_EQUATIONS_EGE:  '/app/trig/equations-ege',
-  TRIG_INEQUALITIES:   '/app/trig/inequalities',
-  TRIG_BASICS:         '/app/trig/basics',
-  TRIG_CRYPTOGRAM:     '/app/trig/cryptogram',
-  // Арифметика
-  ORAL_COUNTING:       '/app/arith/oral-counting',
-  LOG_EXP_EQUATIONS:   '/app/arith/log-exp',
-  POWERS_ROOTS:        '/app/arith/powers-roots',
-  FSU:                 '/app/arith/fsu',
-  LOGARITHMS:          '/app/arith/logarithms',
-  EGE_BASE_ORAL:       '/app/arith/ege-base',
-  FRACTIONS_ORAL:      '/app/arith/fractions',
-  ORAL_MIXED:          '/app/arith/mixed',
-  // Уравнения
-  LINEAR_EQUATIONS:    '/app/equations/linear',
-  QUADRATIC_EQUATIONS: '/app/equations/quadratic',
-  QUADRATIC_INEQUALITIES: '/app/equations/quadratic-inequalities',
-  LINEAR_INEQUALITIES: '/app/equations/inequalities',
-  DOUBLE_INEQUALITIES: '/app/equations/double-inequalities',
-  INTERVAL_METHOD:     '/app/equations/interval-method',
-  LINEAR_SYSTEMS:      '/app/equations/linear-systems',
-  QUADRATIC_SYSTEMS:   '/app/equations/quadratic-systems',
-  // Функции
-  GRAPH_DERIVATIVE:    '/app/functions/graph-derivative',
-  DERIVATIVES:         '/app/functions/derivatives',
-  CHART_READING:       '/app/functions/charts',
-  TABLE_CHOICE:        '/app/text-tasks/table-choice',
-  EVERYDAY_MATH:       '/app/text-tasks/everyday-math',
-  PROBABILITY:         '/app/text-tasks/probability',
+  // Генератор задач. Адреса листов также используются сохранёнными работами.
+  TASK_GENERATOR_CATALOG: TASK_GENERATOR_CATALOG.path,
+  ...Object.fromEntries(Object.entries(TASK_GENERATORS).map(([key, { path }]) => [key, path])),
   // Теория
   THEORY:              '/app/theory',
   THEORY_NEW:          '/app/theory/articles/new',
@@ -295,6 +263,7 @@ const ROUTE_META = [
   { re: /^\/app\/groups\/[^/]+$/, menuKey: 'groups', menuGroup: 'workspace-group', title: 'Группа' },
   { re: /^\/app\/groups$/,        menuKey: 'groups', menuGroup: 'workspace-group', title: 'Классы и группы' },
   { re: /^\/app\/journal$/,       menuKey: 'journal', menuGroup: 'workspace-group', title: 'Журнал' },
+  { re: /^\/app\/daily-tests$/, menuKey: 'daily-tests', menuGroup: 'workspace-group', title: 'Домашние тесты' },
   { re: /^\/app\/stories$/, menuKey: 'stories', menuGroup: 'workspace-group', title: 'Сторис' },
   { re: /^\/app\/ktp\/[^/]+$/,    menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП' },
   { re: /^\/app\/ktp$/,           menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП — планирование' },
@@ -324,7 +293,7 @@ const ROUTE_META = [
   // Простые маршруты
   { re: /^\/app\/tasks/,                   menuKey: 'tasks',                   title: 'Все задачи' },
   { re: /^\/app\/bank/,                    menuKey: 'bank',                    title: 'Банк задач' },
-  { re: /^\/app\/worksheets\/oral/,        menuKey: 'generator',         menuGroup: 'worksheets-group', title: 'Генератор' },
+  { re: /^\/app\/worksheets\/oral/,        menuKey: 'generator',         menuGroup: 'worksheets-group', title: 'Подбор из банка' },
   { re: /^\/app\/worksheets\/ege-variant/, menuKey: 'ege-variant',       menuGroup: 'worksheets-group', title: 'Варианты ЕГЭ (базовый уровень)' },
   { re: /^\/app\/worksheets\/ege-profile-variant/, menuKey: 'ege-profile-variant', menuGroup: 'worksheets-group', title: 'Варианты ЕГЭ (профильный уровень)' },
   { re: /^\/app\/worksheets\/oge-variant/, menuKey: 'oge-variant',       menuGroup: 'worksheets-group', title: 'Варианты ОГЭ (9 класс)' },
@@ -353,45 +322,6 @@ const ROUTE_META = [
   { re: /^\/app\/geometry\/planim/,        menuKey: 'geometry-planim',  menuGroup: 'geometry', title: 'Геометрия — Планиметрия' },
   { re: /^\/app\/tdf$/,                    menuKey: 'tdf',              menuGroup: 'tdf-group', title: 'ТДФ — Теоремы, Определения, Формулы' },
   { re: /^\/app\/tdf\/formula-sheet/,      menuKey: 'formula-sheet',    menuGroup: 'tdf-group', title: 'ТДФ — Листы формул' },
-  { re: /^\/app\/trig\/mixed/,             menuKey: 'trig-mixed',       menuGroup: 'trig', title: 'Тригонометрия — Смешанная работа' },
-  { re: /^\/app\/trig\/unit-circle/,       menuKey: 'unit-circle',      menuGroup: 'trig', title: 'Тригонометрия — Единичная окружность' },
-  { re: /^\/app\/trig\/values/,            menuKey: 'trig-values',      menuGroup: 'trig', title: 'Тригонометрия — Значения функций' },
-  { re: /^\/app\/trig\/expressions/,       menuKey: 'trig-expressions', menuGroup: 'trig', title: 'Тригонометрия — Вычисление выражений' },
-  { re: /^\/app\/trig\/inverse/,           menuKey: 'inverse-trig',     menuGroup: 'trig', title: 'Тригонометрия — Обратные функции' },
-  { re: /^\/app\/trig\/equations-advanced/, menuKey: 'trig-equations-advanced', menuGroup: 'trig', title: 'Тригонометрия — Уравнения f(kx+b)=a' },
-  { re: /^\/app\/trig\/equations/,         menuKey: 'trig-equations',   menuGroup: 'trig', title: 'Тригонометрия — Уравнения' },
-  { re: /^\/app\/trig\/reduction/,         menuKey: 'reduction-formulas', menuGroup: 'trig', title: 'Тригонометрия — Формулы приведения' },
-  { re: /^\/app\/trig\/addition/,          menuKey: 'addition-formulas', menuGroup: 'trig', title: 'Тригонометрия — Формулы сложения' },
-  { re: /^\/app\/trig\/double-angle/,      menuKey: 'double-angle',     menuGroup: 'trig', title: 'Тригонометрия — Двойной аргумент' },
-  { re: /^\/app\/trig\/basics/,          menuKey: 'trig-basics',      menuGroup: 'trig', title: 'Тригонометрия — Основы' },
-  { re: /^\/app\/trig\/inequalities/,    menuKey: 'trig-inequalities', menuGroup: 'trig', title: 'Тригонометрия — Неравенства' },
-  { re: /^\/app\/trig\/equations-ege/,   menuKey: 'trig-equations-ege', menuGroup: 'trig', title: 'Тригонометрия — Уравнения ЕГЭ (часть 2)' },
-  { re: /^\/app\/trig\/by-value/,         menuKey: 'trig-by-value',    menuGroup: 'trig', title: 'Тригонометрия — По значению и четверти' },
-  { re: /^\/app\/trig\/cryptogram/,        menuKey: 'trig-cryptogram',  menuGroup: 'trig', title: 'Тригонометрия — Шифровки' },
-  { re: /^\/app\/arith\/oral-counting/,   menuKey: 'oral-counting',    menuGroup: 'arith', title: 'Устный счёт — Арифметика' },
-  { re: /^\/app\/arith\/log-exp/,         menuKey: 'log-exp',          menuGroup: 'arith', title: 'Устный счёт — Показательные и логарифмические уравнения' },
-  { re: /^\/app\/arith\/powers-roots/,    menuKey: 'powers-roots',     menuGroup: 'arith', title: 'Устный счёт — Степени и корни' },
-  { re: /^\/app\/arith\/fsu/,             menuKey: 'fsu',              menuGroup: 'arith', title: 'Устный счёт — Формулы сокращённого умножения' },
-  { re: /^\/app\/arith\/logarithms/,      menuKey: 'logarithms',       menuGroup: 'arith', title: 'Устный счёт — Логарифмы' },
-  { re: /^\/app\/arith\/ege-base/,        menuKey: 'ege-base-oral',    menuGroup: 'arith', title: 'Устный счёт — Действия с десятичными' },
-  { re: /^\/app\/arith\/fractions/,       menuKey: 'fractions-oral',   menuGroup: 'arith', title: 'Устный счёт — Действия с обыкновенными дробями' },
-  { re: /^\/app\/arith\/mixed/,           menuKey: 'oral-mixed',       menuGroup: 'arith', title: 'Устный счёт — Смешанная работа' },
-  // Порядок важен: /linear-systems и /quadratic-systems обязаны стоять до
-  // /linear и /quadratic — иначе их перехватят более общие шаблоны
-  { re: /^\/app\/equations\/linear-systems/, menuKey: 'linear-systems', menuGroup: 'equations', title: 'Уравнения — Системы линейных неравенств' },
-  { re: /^\/app\/equations\/quadratic-systems/, menuKey: 'quadratic-systems', menuGroup: 'equations', title: 'Уравнения — Системы квадратных неравенств' },
-  { re: /^\/app\/equations\/linear/,      menuKey: 'linear-equations', menuGroup: 'equations', title: 'Уравнения — Линейные уравнения' },
-  { re: /^\/app\/equations\/quadratic-inequalities/, menuKey: 'quadratic-inequalities', menuGroup: 'equations', title: 'Уравнения — Квадратные неравенства' },
-  { re: /^\/app\/equations\/quadratic/,   menuKey: 'quadratic-equations', menuGroup: 'equations', title: 'Уравнения — Квадратные уравнения' },
-  { re: /^\/app\/equations\/double-inequalities/, menuKey: 'double-inequalities', menuGroup: 'equations', title: 'Уравнения — Двойные неравенства' },
-  { re: /^\/app\/equations\/inequalities/, menuKey: 'linear-inequalities', menuGroup: 'equations', title: 'Уравнения — Линейные неравенства' },
-  { re: /^\/app\/equations\/interval-method/, menuKey: 'interval-method', menuGroup: 'equations', title: 'Уравнения — Метод интервалов' },
-  { re: /^\/app\/functions\/graph-derivative/, menuKey: 'graph-derivative', menuGroup: 'functions', title: 'Функции — Производная и график' },
-  { re: /^\/app\/functions\/derivatives/, menuKey: 'derivatives', menuGroup: 'functions', title: 'Функции — Вычисление производных' },
-  { re: /^\/app\/functions\/charts/, menuKey: 'chart-reading', menuGroup: 'functions', title: 'Функции — Графики и диаграммы' },
-  { re: /^\/app\/text-tasks\/table-choice\/?$/, menuKey: 'table-choice', menuGroup: 'text-tasks', title: 'Выбор по таблице · ЕГЭ база №6' },
-  { re: /^\/app\/text-tasks\/everyday-math\/?$/, menuKey: 'everyday-math', menuGroup: 'text-tasks', title: 'Бытовые расчёты · ЕГЭ база №1' },
-  { re: /^\/app\/text-tasks\/probability\/?$/, menuKey: 'probability', menuGroup: 'text-tasks', title: 'Вероятность · ЕГЭ база №5' },
   { re: /^\/app\/theory\/print/,           menuKey: 'theory-print',     menuGroup: 'theory', title: 'Теория — Конспекты', noMargin: true },
   { re: /^\/app\/theory\/categories/,      menuKey: 'theory-categories', menuGroup: 'theory', title: 'Теория — Категории' },
   { re: /^\/app\/theory$/,                 menuKey: 'theory-browser',   menuGroup: 'theory', title: 'Теория — Библиотека' },
@@ -405,8 +335,25 @@ const ROUTE_META = [
   { re: /^\/app\/admin\/audit/,            menuKey: 'admin-audit',      menuGroup: 'admin-group', title: 'Журнал действий' },
 ];
 
+const generatorRouteMeta = new Map(
+  Object.values(TASK_GENERATORS).map(({ path, label, examNumber }) => [
+    path,
+    {
+      menuKey: 'task-generator-catalog',
+      title: examNumber ? `${label} · ЕГЭ база №${examNumber}` : label,
+      parent: TASK_GENERATOR_CATALOG,
+    },
+  ]),
+);
+generatorRouteMeta.set(R.TASK_GENERATOR_CATALOG, {
+  menuKey: 'task-generator-catalog',
+  title: TASK_GENERATOR_CATALOG.label,
+});
+
 function getRouteMeta(pathname) {
-  return ROUTE_META.find(m => m.re.test(pathname)) ?? {};
+  return generatorRouteMeta.get(pathname.replace(/\/$/, ''))
+    ?? ROUTE_META.find(m => m.re.test(pathname))
+    ?? {};
 }
 
 // ── Маппинг menuKey → путь (для навигации по клику в меню) ─────────────────
@@ -414,6 +361,7 @@ const MENU_KEY_PATH = {
   today:                    R.TODAY,
   groups:                   R.GROUPS,
   journal:                  R.JOURNAL,
+  'daily-tests':            R.DAILY_TESTS,
   stories:                  R.STORIES,
   ktp:                      R.KTP,
   calendar:                 R.CALENDAR,
@@ -454,43 +402,6 @@ const MENU_KEY_PATH = {
   'geometry-planim':        R.GEOMETRY_PLANIM,
   tdf:                      R.TDF,
   'formula-sheet':          R.FORMULA_SHEET,
-  'trig-mixed':             R.TRIG_MIXED,
-  'unit-circle':            R.UNIT_CIRCLE,
-  'trig-values':            R.TRIG_VALUES,
-  'trig-expressions':       R.TRIG_EXPRESSIONS,
-  'inverse-trig':           R.INVERSE_TRIG,
-  'trig-equations':         R.TRIG_EQUATIONS,
-  'trig-equations-advanced': R.TRIG_EQUATIONS_ADV,
-  'reduction-formulas':     R.REDUCTION,
-  'addition-formulas':      R.ADDITION,
-  'double-angle':           R.DOUBLE_ANGLE,
-  'trig-by-value':          R.TRIG_BY_VALUE,
-  'trig-equations-ege':     R.TRIG_EQUATIONS_EGE,
-  'trig-inequalities':      R.TRIG_INEQUALITIES,
-  'trig-basics':            R.TRIG_BASICS,
-  'trig-cryptogram':        R.TRIG_CRYPTOGRAM,
-  'oral-counting':          R.ORAL_COUNTING,
-  'log-exp':                R.LOG_EXP_EQUATIONS,
-  'powers-roots':           R.POWERS_ROOTS,
-  'fsu':                    R.FSU,
-  'logarithms':             R.LOGARITHMS,
-  'ege-base-oral':          R.EGE_BASE_ORAL,
-  'fractions-oral':         R.FRACTIONS_ORAL,
-  'oral-mixed':             R.ORAL_MIXED,
-  'linear-equations':       R.LINEAR_EQUATIONS,
-  'quadratic-equations':    R.QUADRATIC_EQUATIONS,
-  'quadratic-inequalities': R.QUADRATIC_INEQUALITIES,
-  'linear-inequalities':    R.LINEAR_INEQUALITIES,
-  'double-inequalities':    R.DOUBLE_INEQUALITIES,
-  'interval-method':        R.INTERVAL_METHOD,
-  'graph-derivative':       R.GRAPH_DERIVATIVE,
-  'derivatives':            R.DERIVATIVES,
-  'chart-reading':          R.CHART_READING,
-  'table-choice':           R.TABLE_CHOICE,
-  'everyday-math':          R.EVERYDAY_MATH,
-  'probability':           R.PROBABILITY,
-  'linear-systems':         R.LINEAR_SYSTEMS,
-  'quadratic-systems':      R.QUADRATIC_SYSTEMS,
   'theory-browser':         R.THEORY,
   'theory-editor':          R.THEORY_NEW,
   'theory-print':           R.THEORY_PRINT,
@@ -510,11 +421,6 @@ const GROUP_META = {
   'students-group':     { label: 'Ученики',      path: R.STUDENTS },
   geometry:             { label: 'Геометрия',    path: R.GEOMETRY_TASKS },
   'tdf-group':          { label: 'ТДФ',          path: R.TDF },
-  trig:                 { label: 'Тригонометрия' },
-  arith:                { label: 'Устный счёт' },
-  equations:            { label: 'Уравнения' },
-  functions:            { label: 'Функции' },
-  'text-tasks':         { label: 'Текстовые задачи' },
   theory:               { label: 'Теория',        path: R.THEORY },
   listki:               { label: 'Листки',        path: R.LISTKI },
   lab:                  { label: 'Лаборатория' },
@@ -550,12 +456,18 @@ function TasksPage() {
 
 function BankPage() {
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
+  const { topics } = useReferenceData();
+  const openWork = (workId) => navigate(route(R.WORK_EDITOR, { workId }));
   return (
-    <TaskBank
-      onOpenTasks={(filters) => navigate(R.TASKS + filtersToSearch(filters))}
-      onOpenWork={(workId) => navigate(route(R.WORK_EDITOR, { workId }))}
-      onOpenImport={() => navigate(R.IMPORT)}
-    />
+    <>
+      <TaskBank
+        onOpenTasks={(filters) => navigate(R.TASKS + filtersToSearch(filters))}
+        onOpenWork={openWork}
+        onOpenImport={() => navigate(R.IMPORT)}
+      />
+      {canEdit && <TaskBasketBar topics={topics} onOpenWorkEditor={openWork} />}
+    </>
   );
 }
 
@@ -566,11 +478,17 @@ function MCTestPage() {
 
 function WorksPage() {
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
+  const { topics } = useReferenceData();
+  const openWork = (workId) => navigate(route(R.WORK_EDITOR, { workId }));
   return (
-    <WorkManager
-      onEditWork={(workId) => navigate(route(R.WORK_EDITOR, { workId }))}
-      onEditMCTest={(mcId) => navigate(route(R.MC_TEST_EDIT, { testId: mcId }))}
-    />
+    <>
+      <WorkManager
+        onEditWork={openWork}
+        onEditMCTest={(mcId) => navigate(route(R.MC_TEST_EDIT, { testId: mcId }))}
+      />
+      {canEdit && <TaskBasketBar topics={topics} onOpenWorkEditor={openWork} />}
+    </>
   );
 }
 
@@ -684,6 +602,7 @@ function AppLayout() {
   const isDesktop = !!screens.lg;
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState([]);
+  const [compactGeneratorKeys, setCompactGeneratorKeys] = useState([]);
   // Свёрнутое боковое меню (десктоп): состояние переживает перезагрузку
   const [siderCollapsed, setSiderCollapsed] = useState(() => {
     try { return localStorage.getItem(SIDER_COLLAPSED_KEY) === '1'; } catch { return false; }
@@ -708,8 +627,18 @@ function AppLayout() {
   const meta = getRouteMeta(location.pathname);
   const { menuKey = '', menuGroup, title = '', noMargin = false } = meta;
 
+  const { hasSection, canEdit } = useAuth();
+  const canShowTaskBasket = canEdit && ['tasks', 'bank', 'work-manager'].includes(menuKey);
+  const generatorMenu = useMemo(() => buildTaskGeneratorMenu(hasSection), [hasSection]);
+  const pathname = location.pathname.replace(/\/$/, '');
+  const clickedGenerator = generatorMenu.links.get(location.state?.taskGeneratorMenuKey);
+  const activeGenerator = clickedGenerator?.path === pathname ? clickedGenerator
+    : [...generatorMenu.links.values()].find(item => item.path === pathname);
+  const generatorParents = activeGenerator?.parents;
+  const selectedMenuKey = activeGenerator?.key ?? menuKey;
+
   // Хлебные крошки: группа (или явный родитель) → текущая страница
-  const breadcrumbParent = (menuGroup ? GROUP_META[menuGroup] : null)
+  const breadcrumbParent = meta.parent ?? (menuGroup ? GROUP_META[menuGroup] : null)
     ?? (menuKey ? PARENT_META[menuKey] : null);
   const breadcrumbItems = breadcrumbParent ? [
     breadcrumbParent.path
@@ -718,20 +647,25 @@ function AppLayout() {
     { title },
   ] : null;
 
-  // Авто-открываем группу меню при смене маршрута
   useEffect(() => {
-    if (menuGroup) {
-      setOpenKeys(prev => prev.includes(menuGroup) ? prev : [...prev, menuGroup]);
+    const parents = generatorParents ?? (menuGroup ? [menuGroup] : []);
+    if (parents.length) {
+      setOpenKeys(prev => parents.every(key => prev.includes(key))
+        ? prev : [...new Set([...prev, ...parents])]);
     }
-  }, [menuGroup]);
+  }, [menuGroup, generatorParents]);
 
   const handleMenuClick = ({ key }) => {
-    const path = MENU_KEY_PATH[key];
-    if (path) navigate(path);
+    const generator = generatorMenu.links.get(key);
+    if (generator) {
+      navigate(generator.path, { state: { taskGeneratorMenuKey: key } });
+      setCompactGeneratorKeys([]);
+    } else {
+      const path = MENU_KEY_PATH[key];
+      if (path) navigate(path);
+    }
     setMobileDrawerOpen(false);
   };
-
-  const { hasSection, canEdit } = useAuth();
 
   // Полный список пунктов меню с маркировкой секции.
   // section: ключ из ALL_SECTIONS (см. contexts/AuthContext). Если пользователь
@@ -745,6 +679,7 @@ function AppLayout() {
         { key: 'calendar', icon: <CalendarOutlined />, label: 'Календарь' },
         { key: 'ktp', icon: <SnippetsOutlined />, label: 'КТП' },
         { key: 'journal', icon: <SolutionOutlined />, label: 'Журнал' },
+        { key: 'daily-tests', icon: <CalendarOutlined />, label: 'Домашние тесты', section: 'workspace', editOnly: true },
         { key: 'stories', icon: <PlayCircleOutlined />, label: 'Сторис', section: 'workspace', editOnly: true },
         { key: 'notes', icon: <FileTextOutlined />, label: 'Заметки' },
         { key: 'todos', icon: <CheckSquareOutlined />, label: 'Дела' },
@@ -754,10 +689,17 @@ function AppLayout() {
     },
     { key: 'tasks',  icon: <FileTextOutlined />,  label: 'Все задачи', section: 'tasks' },
     { key: 'bank',   icon: <DatabaseOutlined />,   label: 'Банк задач', section: 'tasks' },
+    ...(generatorMenu.items.length ? [{
+      key: TASK_GENERATOR_MENU_GROUP,
+      icon: <ThunderboltOutlined />,
+      label: TASK_GENERATOR_CATALOG.label,
+      className: 'task-generator-menu',
+      children: generatorMenu.items,
+    }] : []),
     {
       key: 'worksheets-group', icon: <AppstoreOutlined />, label: 'Рабочие листы', section: 'worksheets',
       children: [
-        { key: 'generator',       icon: <FileSearchOutlined />, label: 'Генератор' },
+        { key: 'generator',       icon: <FileSearchOutlined />, label: 'Подбор из банка' },
         { key: 'ege-variant',     icon: <FileAddOutlined />,    label: 'Варианты ЕГЭ (база)' },
         { key: 'ege-profile-variant', icon: <FileAddOutlined />, label: 'Варианты ЕГЭ (профиль)' },
         { key: 'oge-variant',     icon: <FileAddOutlined />,    label: 'Варианты ОГЭ (9 класс)' },
@@ -811,68 +753,6 @@ function AppLayout() {
       ],
     },
     {
-      key: 'trig', icon: <RadarChartOutlined />, label: 'Тригонометрия', section: 'trig',
-      children: [
-        { key: 'trig-mixed',              icon: <FunctionOutlined />,    label: 'Смешанная работа' },
-        { key: 'trig-basics',             icon: <RadarChartOutlined />,  label: 'Основы: радианы, знаки, период' },
-        { key: 'unit-circle',             icon: <RadarChartOutlined />,  label: 'Единичная окружность' },
-        { key: 'trig-values',             icon: <RadarChartOutlined />,  label: 'Значения функций' },
-        { key: 'trig-expressions',        icon: <FunctionOutlined />,    label: 'Вычисление выражений' },
-        { key: 'inverse-trig',            icon: <FunctionOutlined />,    label: 'Обратные функции' },
-        { key: 'trig-equations',          icon: <FunctionOutlined />,    label: 'Уравнения' },
-        { key: 'trig-equations-advanced', icon: <FunctionOutlined />,    label: 'Уравнения f(kx+b)=a' },
-        { key: 'trig-equations-ege',      icon: <FunctionOutlined />,    label: 'Уравнения ЕГЭ (часть 2)' },
-        { key: 'trig-inequalities',       icon: <FunctionOutlined />,    label: 'Неравенства' },
-        { key: 'reduction-formulas',      icon: <FunctionOutlined />,    label: 'Формулы приведения' },
-        { key: 'addition-formulas',       icon: <FunctionOutlined />,    label: 'Формулы сложения' },
-        { key: 'double-angle',            icon: <FunctionOutlined />,    label: 'Двойной аргумент' },
-        { key: 'trig-by-value',           icon: <FunctionOutlined />,    label: 'По значению и четверти' },
-        { key: 'trig-cryptogram',         icon: <KeyOutlined />,         label: 'Шифровки' },
-      ],
-    },
-    {
-      key: 'arith', icon: <CalculatorOutlined />, label: 'Устный счёт', section: 'arith',
-      children: [
-        { key: 'oral-counting', icon: <CalculatorOutlined />, label: 'Арифметика' },
-        { key: 'log-exp',       icon: <FunctionOutlined />,  label: 'Уравнения: показательные и логарифмические' },
-        { key: 'powers-roots',  icon: <ExperimentOutlined />, label: 'Степени и корни' },
-        { key: 'fsu',           icon: <FunctionOutlined />,  label: 'Формулы сокращённого умножения' },
-        { key: 'logarithms',    icon: <LineChartOutlined />,  label: 'Логарифмы' },
-        { key: 'ege-base-oral', icon: <FieldNumberOutlined />, label: 'Действия с десятичными' },
-        { key: 'fractions-oral', icon: <PercentageOutlined />, label: 'Действия с обыкновенными дробями' },
-        { key: 'oral-mixed',     icon: <AppstoreOutlined />,   label: 'Смешанная работа' },
-      ],
-    },
-    {
-      key: 'equations', icon: <FunctionOutlined />, label: 'Уравнения', section: 'equations',
-      children: [
-        { key: 'linear-equations', icon: <CalculatorOutlined />, label: 'Линейные уравнения' },
-        { key: 'quadratic-equations', icon: <ExperimentOutlined />, label: 'Квадратные уравнения' },
-        { key: 'quadratic-inequalities', icon: <BorderHorizontalOutlined />, label: 'Квадратные неравенства' },
-        { key: 'linear-inequalities', icon: <LineChartOutlined />, label: 'Линейные неравенства' },
-        { key: 'double-inequalities', icon: <ColumnWidthOutlined />, label: 'Двойные неравенства' },
-        { key: 'interval-method', icon: <NodeIndexOutlined />, label: 'Метод интервалов' },
-        { key: 'linear-systems', icon: <MergeCellsOutlined />, label: 'Системы линейных неравенств' },
-        { key: 'quadratic-systems', icon: <BlockOutlined />, label: 'Системы квадратных неравенств' },
-      ],
-    },
-    {
-      key: 'functions', icon: <LineChartOutlined />, label: 'Функции', section: 'functions',
-      children: [
-        { key: 'derivatives', icon: <FunctionOutlined />, label: 'Вычисление производных' },
-        { key: 'graph-derivative', icon: <LineChartOutlined />, label: 'Производная и график' },
-        { key: 'chart-reading', icon: <BarChartOutlined />, label: 'Графики и диаграммы' },
-      ],
-    },
-    {
-      key: 'text-tasks', icon: <ProfileOutlined />, label: 'Текстовые задачи', section: 'worksheets',
-      children: [
-        { key: 'everyday-math', icon: <CalculatorOutlined />, label: 'Бытовые расчёты · ЕГЭ база №1' },
-        { key: 'probability', icon: <PercentageOutlined />, label: 'Вероятность · ЕГЭ база №5' },
-        { key: 'table-choice', icon: <ProfileOutlined />, label: 'Выбор по таблице · ЕГЭ база №6' },
-      ],
-    },
-    {
       key: 'theory', icon: <BookOutlined />, label: 'Теория', section: 'theory',
       children: [
         { key: 'theory-browser',    icon: <ReadOutlined />,    label: 'Библиотека' },
@@ -920,9 +800,12 @@ function AppLayout() {
   const menuEl = (
     <Menu
       mode="inline"
-      selectedKeys={menuKey ? [menuKey] : []}
-      openKeys={menuCollapsed ? [] : openKeys}
-      onOpenChange={setOpenKeys}
+      selectedKeys={selectedMenuKey ? [selectedMenuKey] : []}
+      openKeys={menuCollapsed ? compactGeneratorKeys : openKeys}
+      onOpenChange={menuCollapsed
+        ? keys => setCompactGeneratorKeys(keys.filter(key =>
+          key === TASK_GENERATOR_MENU_GROUP || key.startsWith(`${TASK_GENERATOR_MENU_GROUP}:`)))
+        : setOpenKeys}
       items={menuItems}
       onClick={handleMenuClick}
       style={{ borderRight: 0 }}
@@ -1051,7 +934,7 @@ function AppLayout() {
 
         <Content style={{
           margin: noMargin ? 0 : (isDesktop ? '24px 16px 0' : '12px 8px 0'),
-          overflow: 'hidden',
+          overflow: canShowTaskBasket ? 'clip' : 'hidden',
         }}>
           <div style={{
             padding: noMargin ? 0 : (isDesktop ? 24 : 16),
@@ -1098,6 +981,7 @@ function App() {
               <Route path={R.GROUP_DETAIL}  element={<GroupDetail />} />
               <Route path={R.JOURNAL}       element={<GradeJournal />} />
               <Route element={<ProtectedRoute requireSection="workspace" requireEdit />}>
+                <Route path={R.DAILY_TESTS} element={<DailyTestsPage />} />
                 <Route path={R.STORIES} element={<StoriesPage />} />
               </Route>
               <Route path={R.KTP}           element={<KtpList />} />
@@ -1155,6 +1039,8 @@ function App() {
               <Route path={R.TDF_FLASHCARDS} element={<Navigate to={R.TDF} replace />} />
               <Route path={R.FORMULA_SHEET}  element={<FormulaSheetGenerator />} />
 
+              <Route path={R.TASK_GENERATOR_CATALOG} element={<TaskGeneratorCatalog />} />
+
               {/* Тригонометрия */}
               <Route path={R.TRIG_MIXED}         element={<TrigMixedGenerator />} />
               <Route path={R.UNIT_CIRCLE}        element={<UnitCircleGenerator />} />
@@ -1185,6 +1071,7 @@ function App() {
               {/* Уравнения */}
               <Route path={R.LINEAR_EQUATIONS} element={<LinearEquationsGenerator />} />
               <Route path={R.QUADRATIC_EQUATIONS} element={<QuadraticEquationsGenerator />} />
+              <Route path={R.IRRATIONAL_EQUATIONS} element={<IrrationalEquationsGenerator />} />
               <Route path={R.QUADRATIC_INEQUALITIES} element={<QuadraticInequalitiesGenerator />} />
               <Route path={R.LINEAR_INEQUALITIES} element={<LinearInequalitiesGenerator />} />
               <Route path={R.DOUBLE_INEQUALITIES} element={<DoubleInequalitiesGenerator />} />

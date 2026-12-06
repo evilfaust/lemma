@@ -1,4 +1,5 @@
 import StudentDeadlineNotice from './StudentDeadlineNotice';
+import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
 import { attemptElapsedSeconds, intakeClosedReason } from '../../utils/sessionDeadline';
 import { useEffect, useMemo, useState } from 'react';
 import { Input, Button, Typography, Modal, App } from 'antd';
@@ -21,6 +22,7 @@ const PB_URL = PB_BASE_URL;
  */
 const StudentTestPage = ({ studentSession }) => {
   const { message } = App.useApp();
+  const [modal, modalContext] = Modal.useModal();
   const { attempt, setAttempt, variant, tasks, session } = studentSession;
   // Идёт тест — установленное приложение само не перезапускается (v3.9.369).
   useBlockAppReload(attempt?.status === 'started');
@@ -75,11 +77,10 @@ const StudentTestPage = ({ studentSession }) => {
   };
 
   const answeredCount = Object.values(answers).filter(a => a?.trim()).length;
-  const progressPercent = tasks.length > 0 ? (answeredCount / tasks.length) * 100 : 0;
   const testTitle = studentWorkTitle(session);
 
   const handleSubmit = () => {
-    Modal.confirm({
+    modal.confirm({
       title: 'Отправить ответы?',
       content: `Вы ответили на ${answeredCount} из ${tasks.length} вопросов. После отправки изменить ответы нельзя.`,
       okText: 'Отправить',
@@ -266,6 +267,7 @@ const StudentTestPage = ({ studentSession }) => {
 
   return (
     <div className="student-test">
+      {modalContext}
       <div className="student-test-header">
         <Title level={4} className="student-test-variant-title">
           Вариант {variant.number}
@@ -278,29 +280,12 @@ const StudentTestPage = ({ studentSession }) => {
       </div>
 
       {/* Progress bar */}
-      <div className="student-test-progress">
-        <div className="student-test-progress-bar">
-          <div
-            className="student-test-progress-fill"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-        <div className="student-test-progress-text">
-          <span>Отвечено: {answeredCount} из {tasks.length}</span>
-          <span>{Math.round(progressPercent)}%</span>
-        </div>
-      </div>
+      <StudentTestProgress answered={answeredCount} total={tasks.length} />
 
       {tasks.map((task, idx) => {
         const isFilled = (answers[task.id] || '').trim().length > 0;
         return (
-          <div
-            key={task.id}
-            className={`task-item ${isFilled ? 'task-item--filled' : ''}`}
-            style={{ animationDelay: `${0.05 * idx}s` }}
-          >
-            <div className="task-number">Задача {idx + 1}</div>
-            <div className="task-statement">
+          <StudentTaskCard key={task.id} number={idx + 1} filled={isFilled} statement={<>
               <MathRenderer text={task.statement_md} answerBoxes />
               {(task.image_url || task.image) && (
                 <img
@@ -309,7 +294,7 @@ const StudentTestPage = ({ studentSession }) => {
                   style={{ maxWidth: '100%', marginTop: 8, borderRadius: 12 }}
                 />
               )}
-            </div>
+            </>}>
             <Input
               className="task-answer-input"
               placeholder="Ответ"
@@ -318,7 +303,7 @@ const StudentTestPage = ({ studentSession }) => {
               value={answers[task.id] || ''}
               onChange={e => updateAnswer(task.id, e.target.value)}
             />
-          </div>
+          </StudentTaskCard>
         );
       })}
 

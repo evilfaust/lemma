@@ -8,8 +8,8 @@
 // Ключи типов совпадают с `generator_type` тестов A/B/C/D (TrigMCSaveModal) —
 // один лист может дать и печатный вариант, и тест, и метка у них общая.
 
-import { EGE_BASE_6_TYPES, generateTableChoiceVariants, TABLE_CHOICE_LABELS } from './egeBase6Tasks';
-import { EGE_BASE_1_TYPES, EVERYDAY_MATH_LABELS, generateEverydayMathVariants } from './egeBase1Tasks';
+import { EGE_BASE_6_TYPES, generateTableChoiceVariants, TABLE_CHOICE_GROUPS, TABLE_CHOICE_LABELS } from './egeBase6Tasks';
+import { EGE_BASE_1_TYPES, EVERYDAY_MATH_GROUPS, EVERYDAY_MATH_LABELS, generateEverydayMathVariants } from './egeBase1Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
 import {
   generateOralCountingVariants,
@@ -47,6 +47,10 @@ import {
   generateQuadraticVariants,
   CATEGORY_LABELS_QUAD,
 } from '../hooks/useQuadraticEquations';
+import {
+  generateIrrationalVariants, IRRATIONAL_GENERATOR, IRRATIONAL_ROUTE, IRRATIONAL_TITLE,
+} from '../hooks/useIrrationalEquations';
+import { IRRATIONAL_LABELS } from './oral/irrationalEquations';
 import {
   generateQuadraticInequalityVariants,
   CATEGORY_LABELS_QINEQ,
@@ -177,6 +181,13 @@ export const SHEET_GENERATORS = {
     categoryLabels: CATEGORY_LABELS_QUAD,
     generate: generateQuadraticVariants,
   },
+  [IRRATIONAL_GENERATOR]: {
+    label: IRRATIONAL_TITLE,
+    route: IRRATIONAL_ROUTE,
+    instruction: 'Решите уравнение:',
+    categoryLabels: IRRATIONAL_LABELS,
+    generate: generateIrrationalVariants,
+  },
   quadratic_inequalities: {
     label: 'Квадратные неравенства',
     route: '/app/equations/quadratic-inequalities',
@@ -251,6 +262,7 @@ export const SHEET_GENERATORS = {
     label: 'Выбор по таблице · ЕГЭ база №6',
     route: '/app/text-tasks/table-choice',
     categoryLabels: TABLE_CHOICE_LABELS,
+    categoryGroups: TABLE_CHOICE_GROUPS,
     generate: generateTableChoiceVariants,
     workTopic: 'ЕГЭ-База. №6 Выбор оптимального варианта',
     workSubtopic: cat => EGE_BASE_6_TYPES[cat]?.subtopic,
@@ -259,6 +271,7 @@ export const SHEET_GENERATORS = {
     label: 'Бытовые расчёты · ЕГЭ база №1',
     route: '/app/text-tasks/everyday-math',
     categoryLabels: EVERYDAY_MATH_LABELS,
+    categoryGroups: EVERYDAY_MATH_GROUPS,
     generate: generateEverydayMathVariants,
     workTopic: 'ЕГЭ-База. №1 Простейшие текстовые задачи',
     workSubtopic: cat => EGE_BASE_1_TYPES[cat]?.subtopic,

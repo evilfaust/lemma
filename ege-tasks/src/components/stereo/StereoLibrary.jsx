@@ -7,6 +7,7 @@ import {
 } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { manualLink } from '../../utils/stereo/room';
+import CubeManualCatalog from './CubeManualCatalog';
 import StereoGroupsSelect from './StereoGroupsSelect';
 
 const fmtDate = (s) => {
@@ -173,6 +174,13 @@ export default function StereoLibrary({
         <Alert type="info" showIcon message="Библиотека появится после обновления базы" />
       ) : (
         <Space direction="vertical" style={{ width: '100%' }} size={14}>
+          {kind === 'stereo' && (
+            <CubeManualCatalog
+              list={list}
+              canEdit={canEdit}
+              onSaved={(record) => setList((items) => [record, ...(items || [])])}
+            />
+          )}
           {canEdit && (
             <div className="stereo-lib__save">
               {currentDoc && (

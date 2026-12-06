@@ -84,7 +84,8 @@ table.md-table--answers td.md-cell--blank {
 }
 
 /* ── {без шапки} ────────────────────────────────────────────────────────────*/
-table.md-table--noheader thead {
+table.md-table--noheader:not(.md-table--titled) thead,
+table.md-table--noheader.md-table--titled thead > tr:not(.md-table__title-row) {
   display: none !important;
 }
 
@@ -151,6 +152,18 @@ table.md-table--equalcols svg:not(.katex svg) {
 table.md-table.md-table--center {
   margin-left: auto !important;
   margin-right: auto !important;
+}
+
+/* Выравнивание из строки-разделителя GFM работает и в режимах печати,
+   где на все ячейки задано выравнивание по умолчанию. */
+table :is(td, th).md-cell--align-left { text-align: left !important; }
+table :is(td, th).md-cell--align-center { text-align: center !important; }
+table :is(td, th).md-cell--align-right { text-align: right !important; }
+
+table.md-table--titled th.md-table__title {
+  text-align: center !important;
+  font-weight: 600 !important;
+  flex-basis: 100%;
 }
 
 @media print {

@@ -50,7 +50,10 @@ describe('живой блок', () => {
   it('начинает с готового построения и листает шаги', () => {
     render(<TheoryStereoBlock spec={SPEC} />);
     expect(screen.getByText('Всё построение · шагов: 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Раздвинуть части/ }));
+    expect(screen.getByRole('img', { name: 'Вторая часть тела' })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Предыдущий шаг'));
+    expect(screen.queryByRole('img', { name: 'Вторая часть тела' })).toBeNull();
     expect(screen.getByText(/Шаг 2 из 3: N ∈ CC₁/)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Предыдущий шаг'));
     expect(screen.getByText(/Шаг 1 из 3: .* — делим ребро/)).toBeInTheDocument();

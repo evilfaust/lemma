@@ -68,6 +68,23 @@ it('открывает экспорт нового листа сразу в фо
   expect(within(dialog).getByRole('button', { name: /Скачать .md/ })).toBeEnabled();
 });
 
+it('добавляет новые типы из разных групп на один лист и сохраняет подтемы в экспорте', () => {
+  mount();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Покупка с доставкой' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Грузоперевозка' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Рейтинг по формуле' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Комплект билетов или услуг' }));
+  fireEvent.click(screen.getByRole('button', { name: /Сформировать/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Экспорт .md/ }));
+  const md = within(screen.getByRole('dialog')).getByRole('textbox').value;
+  expect(md).toContain('подтема: Выбор варианта из трех возможных');
+  expect(md).toContain('подтема: Выбор варианта из четырех возможных');
+  expect(md).toContain('подтема: Подбор комплекта или комбинации');
+  expect(md).toContain('Грузоподъёмность одной машины');
+  expect(md).toContain('Рейтинг модели микроволновой печи');
+  expect(md).toContain('Бюджет — не более');
+});
+
 it('показывает типы №1 и открывает экспорт с темой бытовых расчётов', async () => {
   mount(sheetGeneratorRoute('everyday_math'), 'everyday_math', 1);
   expect(screen.getByRole('checkbox', { name: 'Округление вверх' })).toBeChecked();
@@ -78,6 +95,20 @@ it('показывает типы №1 и открывает экспорт с �
   const md = within(dialog).getByRole('textbox').value;
   expect(md).toContain('тема: ЕГЭ-База. №1 Простейшие текстовые задачи');
   expect(md).toContain('подтема: Округление с избытком');
+});
+
+it('экспортирует новые бытовые расчёты с их подтемами', () => {
+  mount(sheetGeneratorRoute('everyday_math'), 'everyday_math', 1);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Округление вверх' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Товар в подарок по акции' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Плата по показаниям счётчика' }));
+  fireEvent.click(screen.getByRole('button', { name: /Сформировать/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Экспорт .md/ }));
+  const md = within(screen.getByRole('dialog')).getByRole('textbox').value;
+  expect(md).toContain('подтема: Округление с недостатком');
+  expect(md).toContain('подтема: Разные задачи');
+  expect(md).toContain('ещё один бесплатно');
+  expect(md).toContain('счётчик показывал');
 });
 
 it('показывает типы №5 и выгружает вероятность в формате работы', async () => {

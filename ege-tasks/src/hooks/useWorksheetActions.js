@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { App } from 'antd';
 import html2pdf from 'html2pdf.js';
 import { api } from '../services/pocketbase';
+import { workClassFields } from '../utils/workClass';
 import { variantOrder, withOrderExtras } from '../utils/variantOrder';
 
 /**
@@ -94,6 +95,7 @@ export const useWorksheetActions = () => {
         title: workData.title || 'Контрольная работа',
         topic: workData.topic || null,
         time_limit: workData.timeLimit ? parseInt(workData.timeLimit) : null,
+        ...('workClass' in workData ? workClassFields(workData.workClass) : {}),
       });
 
       for (const variant of variants) {
@@ -125,10 +127,11 @@ export const useWorksheetActions = () => {
   const handleUpdateWork = async (workId, workData, variants) => {
     setSaving(true);
     try {
-      await api.updateWork(workId, {
+      const work = await api.updateWork(workId, {
         title: workData.title || 'Контрольная работа',
         topic: workData.topic || null,
         time_limit: workData.timeLimit ? parseInt(workData.timeLimit) : null,
+        ...('workClass' in workData ? workClassFields(workData.workClass) : {}),
       });
 
       const existingVariants = await api.getVariantsByWork(workId);
@@ -161,6 +164,7 @@ export const useWorksheetActions = () => {
       }
 
       message.success(`Работа "${workData.title}" успешно обновлена`);
+      return work;
     } catch (error) {
       console.error('Error updating work:', error);
       message.error('Ошибка при обновлении работы');

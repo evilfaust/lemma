@@ -173,6 +173,104 @@
 /* подсказка в итоге — не оценка: без жирного */
 .cj-table td.cj-role-total.cj-x-hint { font-weight: 400; }
 
+/* Темы журнала */
+.cj-months th.cj-topich {
+  padding: 0;
+  color: var(--accent-ink);
+  background: var(--c-blue-soft);
+}
+.cj-table .cj-intopic.cj-edge,
+.cj-table .cj-topich.cj-edge { border-left-color: var(--c-blue); }
+.cj-cols th.cj-intopic { background: color-mix(in srgb, var(--c-blue-soft) 40%, var(--bg-raised)); }
+.cj-topich__actions {
+  display: flex;
+  align-items: center;
+  max-width: min(100%, 290px);
+}
+.cj-topich:not([rowspan]) .cj-topich__actions { position: sticky; left: 190px; }
+.cj-topich__toggle,
+.cj-topich__menu,
+.cj-topic-progress {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cj-topich__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding: 4px 5px 4px 8px;
+  text-align: left;
+}
+.cj-topich__toggle > span:last-child {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.cj-topich[rowspan="2"] .cj-topich__toggle > span:last-child { flex-direction: column; gap: 3px; }
+.cj-topich__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cj-topich[rowspan="2"] .cj-topich__title { font-size: 13px; -webkit-line-clamp: 3; }
+.cj-topich__count { color: var(--ink-3); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.cj-topich__menu { align-self: stretch; padding: 0 7px; }
+.cj-topich__toggle:hover,
+.cj-topich__menu:hover { background: var(--accent-soft); }
+.cj-topich__toggle:focus-visible,
+.cj-topich__menu:focus-visible,
+.cj-topic-progress:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cj-topic-progress {
+  display: block;
+  width: 100%;
+  min-height: 33px;
+  font-weight: 600;
+}
+.cj-topic-progress:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  text-decoration: underline;
+}
+
+.cj-topic-modal__label { display: grid; gap: 4px; margin-bottom: 12px; }
+.cj-topic-modal__tools,
+.cj-topic-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.cj-topic-modal__tools { margin-top: 8px; }
+.cj-topic-modal__footer > div { margin-inline-start: auto; }
+.cj-topic-modal__list,
+.cj-topic-details { list-style: none; padding: 0; margin: 0; }
+.cj-topic-modal__list { max-height: min(48vh, 390px); overflow-y: auto; }
+.cj-topic-modal__list li,
+.cj-topic-details li { border-bottom: 1px solid var(--rule-soft); }
+.cj-topic-modal__list .ant-checkbox-wrapper { display: flex; width: 100%; align-items: start; padding: 8px 4px; }
+.cj-topic-modal__list .ant-checkbox-wrapper > span:last-child {
+  display: flex; flex: 1; min-width: 0; justify-content: space-between; gap: 10px; overflow-wrap: anywhere;
+}
+.cj-topic-modal__meta { display: flex; gap: 6px; align-items: baseline; color: var(--ink-3); white-space: nowrap; }
+.cj-topic-modal__empty { padding: 14px 0; color: var(--ink-3); }
+.cj-topic-details li { display: flex; gap: 12px; justify-content: space-between; padding: 9px 0; }
+.cj-topic-details small { display: block; color: var(--ink-3); }
+.cj-topic-details strong { flex: none; }
+.cj-topic-details .cj-name__link { white-space: normal; }
+
+@media (pointer: coarse) {
+  .cj-topic-progress { min-height: 44px; }
+  .cj-topich[rowspan="2"] .cj-topich__menu { min-width: 44px; }
+}
+
 /* ── Имена и итоги прилипают ── */
 .cj-table .cj-name {
   position: sticky;
@@ -380,6 +478,13 @@
     scroll-padding: 106px 112px 44px 190px;
   }
   .cj-table .cj-name { padding-left: 8px; }
+}
+
+@media (max-width: 560px) {
+  .cj-scroll--topics { scroll-padding-right: 0; }
+  .cj-scroll--topics .cj-sum,
+  .cj-scroll--topics th.cj-sum--avg,
+  .cj-scroll--topics th.cj-sumh:last-child { right: auto; }
 }
 
 /* ── Обратная связь по интенсиву (v3.9.242) ── */

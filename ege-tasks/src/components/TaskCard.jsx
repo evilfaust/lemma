@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import MathRenderer from './MathRenderer';
 import TaskEditModal from './TaskEditModal';
+import TaskBasketButton from './task-basket/TaskBasketButton';
 import { api } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -222,6 +223,8 @@ const TaskCard = ({ task, allTags, allSources, allYears, allSubtopics, allTopics
 
         {/* Ответ */}
         <Space direction="vertical" style={{ width: '100%' }} size="small">
+          {canEdit && <TaskBasketButton task={task} size="small" label={task.code || task.id} />}
+
           <Space align="start">
             {task.answer ? (
               <>

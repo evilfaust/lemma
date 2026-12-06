@@ -2,6 +2,7 @@ import { pb, _logAudit, withOwner, andOwner } from './client.js';
 import { getFullListByOr } from './chunked.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
+import { variantOrder } from '../../../utils/variantOrder';
 
 // Название работы хранится копией в двух местах: в плане каникулярной программы
 // (study_program_items.title) и в заголовке выдачи (work_sessions.student_title).
@@ -30,13 +31,51 @@ async function syncWorkTitleSnapshots(workId, prevTitle, nextTitle) {
   }
 }
 
+// Скрытое поле PocketBase пишет через отдельный вход в серверном хуке.
+function withWorkClassMarker({ class_marker, ...data }) {
+  return class_marker === undefined ? data : { ...data, classMarker: class_marker };
+}
+
 export const worksApi = {
   // ============ РАБОТЫ (WORKS) ============
+
+  async getWorkFolders() {
+    const folders = await pb.collection('work_folders').getFullList({ fields: 'path' });
+    return folders.map(({ path }) => JSON.parse(path));
+  },
+
+  async manageWorkFolder(action, { from, path }) {
+    return pb.send('/api/lemma/work-folders', { method: 'POST', body: { action, from, path } });
+  },
+
+  async createWorkFromBasket(id, work, variants) {
+    return pb.send('/api/lemma/task-basket-work', {
+      method: 'POST',
+      body: { id, work, variants: variants.map(({ number, tasks }) => ({ number, order: variantOrder(tasks) })) },
+    });
+  },
+
+  async createEgeBaseWorkWithDrafts(id, work, variants) {
+    const drafts = new Map();
+    const composition = variants.map(variant => {
+      for (const task of variant.tasks) {
+        if (task.isDraft && !drafts.has(task.id)) {
+          const { id, topic, subtopic, statement_md, answer, source } = task;
+          drafts.set(id, { id, topic, subtopic, statement_md, answer, source });
+        }
+      }
+      return { number: variant.number, order: variantOrder(variant.tasks) };
+    });
+    return pb.send('/api/lemma/ege-base-work', {
+      method: 'POST',
+      body: { id, work, variants: composition, drafts: [...drafts.values()] },
+    });
+  },
 
   // Создать работу
   async createWork(data) {
     try {
-      const rec = await pb.collection('works').create(withOwner(data));
+      const rec = await pb.collection('works').create(withOwner(withWorkClassMarker(data)));
       _logAudit('create', 'works', rec.id, rec.title);
       return rec;
     } catch (error) {
@@ -52,6 +91,7 @@ export const worksApi = {
       archived = false,
       search = '',
       topic = null,
+      strict = false,
     } = options;
 
     try {
@@ -84,6 +124,7 @@ export const worksApi = {
       return records;
     } catch (error) {
       console.error('Error fetching works:', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -206,10 +247,12 @@ export const worksApi = {
     const data = {
       title: `${src.title || 'Работа'} (копия)`,
       class: src.class,
+      ...(src.exam_level ? { exam_level: src.exam_level } : {}),
+      ...(src.class_marker ? { class_marker: src.class_marker } : {}),
       time_limit: src.time_limit,
     };
     if (src.topic) data.topic = src.topic;
-    const rec = await pb.collection('works').create(withOwner(data));
+    const rec = await pb.collection('works').create(withOwner(withWorkClassMarker(data)));
     for (const v of variants) {
       await pb.collection('variants').create({
         work: rec.id,
@@ -278,7 +321,7 @@ export const worksApi = {
         const before = await pb.collection('works').getOne(id, { fields: 'id,title' }).catch(() => null);
         prevTitle = before?.title || null;
       }
-      const rec = await pb.collection('works').update(id, data);
+      const rec = await pb.collection('works').update(id, withWorkClassMarker(data));
       if (prevTitle && rec.title && rec.title !== prevTitle) {
         await syncWorkTitleSnapshots(id, prevTitle, rec.title);
       }
@@ -388,10 +431,11 @@ export const worksApi = {
 
   // Варианты сразу нескольких работ, без expand — когда нужны только составы
   // (оценка новизны, эталонные наборы). Один запрос вместо N последовательных.
-  async getVariantsByWorks(workIds = [], { fields = 'id,work,number,tasks' } = {}) {
+  async getVariantsByWorks(workIds = [], { fields = 'id,work,number,tasks', strict = false } = {}) {
     try {
       return await getFullListByOr('variants', 'work', workIds, { fields, sort: 'number' });
     } catch (error) {
+      if (strict) throw error;
       console.error('Error fetching variants by works:', error);
       return [];
     }

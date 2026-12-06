@@ -94,6 +94,8 @@ export default function AppearanceSection({
   setSolutionFill,
   tasksPerPage,
   setTasksPerPage,
+  fitFigures,
+  setFitFigures,
   fontScale,
   setFontScale,
   fontFamily,
@@ -233,6 +235,14 @@ export default function AppearanceSection({
               style={{ width: 70 }}
             />
           </Field>
+        )}
+        {solutionSpace === 'fit' && columns === 1 && setFitFigures && (
+          <SwitchField
+            label="Подгонять рисунки"
+            hint="Уменьшать рисунки до 10% выбранного размера, чтобы вместить заданное число задач. Кегль условий сохраняется."
+            checked={fitFigures}
+            onChange={setFitFigures}
+          />
         )}
         {solutionSpace !== 'none' && (
           <Field label="Разлиновка">

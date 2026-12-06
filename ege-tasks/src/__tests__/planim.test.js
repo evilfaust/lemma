@@ -308,7 +308,10 @@ describe('пометки и оформление', () => {
     const m = evaluateScene(s);
     expect(m.points.O.hidden).toBe(true);
     const frame = planimFrame(s);
-    expect(frame.dots.find((x) => x.name === 'O').ghost).toBe(true);
+    expect(frame.dots.some((x) => x.name === 'O')).toBe(false);
+    const size = { width: 500, height: 400 };
+    const editorFrame = renderPlanim(m, fitView(m, size), size, { showHidden: true });
+    expect(editorFrame.dots.find((x) => x.name === 'O').ghost).toBe(true);
     expect(planimSvgFromSpec(buildPlanimBlock(s).text)).not.toMatch(/>O</);
   });
 

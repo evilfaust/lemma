@@ -10,6 +10,7 @@ import { codeCandidates } from '../../../utils/stereo/room';
 
 const C = 'stereo_rooms';
 const S = 'stereo_scenes';
+const MANUAL_SETS = 'stereo_manual_sets';
 const isNotFound = (e) => e?.status === 404;
 
 // Поля kind нет до миграции 1787100000 — фильтр по нему PB отвергает (400).
@@ -101,11 +102,39 @@ export const stereoApi = {
       const res = await pb.send('/api/stereo/my', { method: 'GET', requestKey: null });
       return {
         rooms: res?.rooms || [], scenes: res?.scenes || [], works: res?.works || [], shows: res?.shows || [], tests: res?.tests || [],
+        manualSets: res?.manualSets || [],
       };
     } catch (error) {
       if ([401, 403, 404].includes(error?.status)) return null;
       throw error;
     }
+  },
+
+  async getAssignedCubeManuals(id) {
+    try {
+      return await pb.send(`/api/stereo/manual-sets/${encodeURIComponent(id)}`, { method: 'GET', requestKey: null });
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+  },
+
+  async getCubeManualAssignment() {
+    const teacher = currentTeacher();
+    if (!teacher) return null;
+    const page = await pb.collection(MANUAL_SETS).getList(1, 1, {
+      filter: pb.filter('owner = {:id}', { id: teacher.id }),
+      requestKey: null,
+    });
+    return page.items[0] || null;
+  },
+
+  async saveCubeManualAssignment(id, { groups, students }) {
+    const collection = pb.collection(MANUAL_SETS);
+    const data = { groups, students };
+    const record = id ? await collection.update(id, data) : await collection.create(withOwner(data));
+    _logAudit(id ? 'update' : 'create', MANUAL_SETS, record.id, 'Адресаты пособий по сечениям куба');
+    return record;
   },
 
   // Комната в эфире по коду; null — эфира нет (или такой комнаты нет вовсе:

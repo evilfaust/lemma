@@ -406,7 +406,7 @@
 }
 .ci-mat:hover { background: #F7F9FF; border-color: #2B4BFF; }
 .ci-mat .anticon { color: var(--cal-ink-4); flex: none; }
-.ci-mat-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-mat-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ci-mat-action { font-size: 11px; }
 .ci-mat:hover .ci-mat-action { color: #2B4BFF; }
 .ci-actions { display: flex; gap: 8px; margin-top: 22px; }

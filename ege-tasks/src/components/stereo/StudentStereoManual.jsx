@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/services/pocketbase';
-import StereoCanvas from './StereoCanvas';
+import StereoSectionView from './StereoSectionView';
 import { evaluateScene } from '../../utils/stereo/scene';
 import { DEFAULT_CAMERA, clampCamera } from '../../utils/stereo/camera';
 import { describeOp } from '../../utils/stereo/commands';
-import { sceneOfRoom } from '../../utils/stereo/room';
+import { initialManualStep, sceneOfRoom } from '../../utils/stereo/room';
 import './stereo.css';
 import { CabinetLink } from '../../student/pwa/InstallApp';
 import BootSpinner from '../../student/pwa/BootSpinner';
@@ -20,33 +20,44 @@ const StudentPlanimManual = lazy(() => import('../planim/StudentPlanimManual'));
  */
 export default function StudentStereoManual({ id }) {
   const [rec, setRec] = useState(undefined); // undefined — грузим, null — недоступно
-  const [step, setStep] = useState(0);
-  const [camera, setCamera] = useState(DEFAULT_CAMERA);
-  const [flashStep, setFlashStep] = useState(null);
 
   useEffect(() => {
     let alive = true;
+    setRec(undefined);
     api.getPublicStereoScene(id)
-      .then((r) => {
-        if (!alive) return;
-        setRec(r);
-        if (r?.camera) setCamera(clampCamera({ ...DEFAULT_CAMERA, ...r.camera }));
-      })
+      .then((r) => alive && setRec(r))
       .catch(() => alive && setRec(null));
     return () => { alive = false; };
   }, [id]);
 
+  useEffect(() => {
+    if (rec?.kind === 'planim' && rec.title) document.title = `${rec.title} — Lemma`;
+  }, [rec]);
+
+  if (rec?.kind === 'planim') {
+    return <Suspense fallback={<BootSpinner />}><StudentPlanimManual rec={rec} /></Suspense>;
+  }
+  return <StereoManualPlayer key={rec?.id || 'empty'} rec={rec} />;
+}
+
+export function StereoManualPlayer({ rec, title = rec?.title, navigation, unavailable }) {
+  const [step, setStep] = useState(0);
+  const [camera, setCamera] = useState(() => (
+    rec?.camera ? clampCamera({ ...DEFAULT_CAMERA, ...rec.camera }) : DEFAULT_CAMERA
+  ));
+  const [flashStep, setFlashStep] = useState(null);
   const scene = sceneOfRoom(rec);
-  const total = scene?.ops?.length || 0;
+  const first = initialManualStep(scene);
+  const total = (scene?.ops.length || 0) - first;
   const model = useMemo(() => {
     if (!scene) return null;
-    try { return evaluateScene(scene, { upTo: step }); } catch { return null; }
-  }, [scene, step]);
+    try { return evaluateScene(scene, { upTo: first + step }); } catch { return null; }
+  }, [scene, first, step]);
 
   const go = (k) => {
     const n = Math.max(0, Math.min(total, k));
     setStep(n);
-    setFlashStep(n > 0 ? n - 1 : null);
+    setFlashStep(n > 0 ? first + n - 1 : null);
   };
 
   useEffect(() => {
@@ -65,26 +76,24 @@ export default function StudentStereoManual({ id }) {
   });
 
   useEffect(() => {
-    if (rec?.title) document.title = `${rec.title} — Lemma`;
-  }, [rec?.title]);
+    if (title) document.title = `${title} — Lemma`;
+  }, [title]);
 
-  const current = step > 0 && model ? model.steps[step - 1] : null;
-
-  if (rec?.kind === 'planim') {
-    return <Suspense fallback={<BootSpinner />}><StudentPlanimManual rec={rec} /></Suspense>;
-  }
+  const current = step > 0 && model ? model.steps[first + step - 1] : null;
 
   return (
     <div className="ssb">
-      <header className="ssb__head">
+      <header className="ssb__head ssb__head--manual">
         <CabinetLink />
-        <span className="ssb__brand">{rec?.title || 'Lemma · Стереометрия'}</span>
+        <span className="ssb__brand">{title || 'Lemma · Стереометрия'}</span>
         {total > 0 && <span className="ssb__off">шаг {step} из {total}</span>}
       </header>
 
+      {navigation}
+      {rec?.note && step === 0 && <div className="ssb__banner">{rec.note}</div>}
       <main className="ssb__stage">
         {model ? (
-          <StereoCanvas
+          <StereoSectionView
             model={model}
             camera={camera}
             onCameraChange={setCamera}
@@ -96,7 +105,7 @@ export default function StudentStereoManual({ id }) {
           <div className="ssb__empty">
             {rec === undefined
               ? <div className="ssb__spinner" aria-hidden />
-              : (
+              : unavailable || (
                 <>
                   <p><b>Пособие недоступно</b></p>
                   <p>Учитель закрыл ссылку или удалил чертёж.</p>
@@ -104,7 +113,6 @@ export default function StudentStereoManual({ id }) {
               )}
           </div>
         )}
-        {rec?.note && step === 0 && <div className="ssb__banner">{rec.note}</div>}
       </main>
 
       {model && (
@@ -113,7 +121,7 @@ export default function StudentStereoManual({ id }) {
           <div className="ssb__step">
             {current
               ? <>Шаг {step}: {describeOp(current.op, model.opsById)}</>
-              : 'Сначала — само тело. Покрутите его и листайте шаги ▶'}
+              : `${first ? 'Исходные данные на чертеже.' : 'Сначала — само тело.'} Покрутите его и листайте шаги ▶`}
             {current?.op.note && <span className="ssb__note">{current.op.note}</span>}
           </div>
           <button type="button" className="ssb__nav" onClick={() => go(step + 1)} disabled={step >= total} aria-label="Следующий шаг">▶</button>

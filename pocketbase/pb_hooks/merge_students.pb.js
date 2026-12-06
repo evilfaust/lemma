@@ -39,6 +39,7 @@ routerAdd("POST", "/api/students/merge", (c) => {
     // Членство в группах (cascadeDelete): донор — обычно старый аккаунт в
     // классе, и без переноса оставшийся выпадал из состава группы.
     { collection: "group_memberships", field: "student", unique: "group" },
+    { collection: "daily_test_assignments", field: "student", unique: "test" },
   ];
 
   // Поля профиля, которые переезжают на целевой аккаунт, если у него пусто.
@@ -89,6 +90,7 @@ routerAdd("POST", "/api/students/merge", (c) => {
       return c.json(403, { error: "Объединять аккаунты может только учитель" });
     }
     const isSuperadmin = isSuperuser || auth.getString("role") === "superadmin";
+    if (!isSuperadmin && auth.getString('role') !== 'editor') return c.json(403, { error: 'Объединять аккаунты может только редактор' });
     const teacherId = auth.id;
     const teacherName = isSuperuser ? "superuser" : (auth.getString("name") || auth.getString("username") || "?");
 
@@ -140,11 +142,19 @@ routerAdd("POST", "/api/students/merge", (c) => {
     const deletedUsername = fromStudent.getString("username");
     const targetUsername = toStudent.getString("username");
 
+    let dailyConflicts = [];
+    try { $app.findCollectionByNameOrId('daily_test_assignments'); dailyConflicts = require(`${__hooks}/daily_tests_merge_lib.js`).conflicts($app, fromStudentId, toStudentId); }
+    catch (err) { if (!String(err).includes('no rows') && !String(err).includes('Missing')) throw err; }
+    if (!isSuperuser) for (const conflict of dailyConflicts) {
+      const test = $app.findRecordById('daily_tests', conflict.test);
+      require(`${__hooks}/daily_tests_lib.js`).teacher(auth, true);
+      require(`${__hooks}/daily_tests_lib.js`).groupAccess($app, auth, $app.findRecordById('daily_test_series', test.getString('series')).getString('group'));
+    }
     if (dryRun) {
       return c.json(200, {
         ok: true,
         dryRun: true,
-        counts: counts,
+        counts: counts, dailyTestConflicts: dailyConflicts,
         profileFields: profilePlan,
         deletedUsername: deletedUsername,
         targetUsername: targetUsername,
@@ -179,9 +189,18 @@ routerAdd("POST", "/api/students/merge", (c) => {
               { to: toStudentId, key: record.getString(rel.unique) }
             );
             if (clash.length > 0) {
-              txApp.delete(record);
-              dropped[rel.collection]++;
-              continue;
+              // ЕДТ содержит единственную зачётную сдачу. Её нельзя молча
+              // выбросить при слиянии двух аккаунтов, назначенных одному тесту.
+              if (rel.collection === "daily_test_assignments") {
+                const test = txApp.findRecordById('daily_tests', record.getString('test'));
+                if (!isSuperuser) require(`${__hooks}/daily_tests_lib.js`).groupAccess(txApp, auth, txApp.findRecordById('daily_test_series', test.getString('series')).getString('group'));
+                require(`${__hooks}/daily_tests_merge_lib.js`).preserve(txApp, record, clash[0], (body.dailyTestChoices || {})[record.getString('test')], toStudentId);
+              }
+              if (rel.collection !== 'daily_test_assignments') {
+                txApp.delete(record);
+                dropped[rel.collection]++;
+                continue;
+              }
             }
           }
 
@@ -221,6 +240,8 @@ routerAdd("POST", "/api/students/merge", (c) => {
           .execute();
       }
 
+      try { txApp.findCollectionByNameOrId('daily_test_reads'); require(`${__hooks}/daily_tests_merge_lib.js`).moveSelections(txApp, fromStudentId, toStudentId); }
+      catch (err) { if (!String(err).includes('no rows') && !String(err).includes('Missing')) throw err; }
       txApp.delete(fromStudent);
     });
 
@@ -248,6 +269,6 @@ routerAdd("POST", "/api/students/merge", (c) => {
     });
 
   } catch (e) {
-    return c.json(500, { error: String(e) });
+    return c.json(e.dailyTestConflict ? 409 : ([400, 401, 403, 404, 409].includes(Number(e.status)) ? Number(e.status) : 500), { error: String(e) });
   }
 });

@@ -48,6 +48,10 @@ export default function SelectionMethodPanel({
   // novelty
   avoidWorkIds = [],
   setAvoidWorkIds,
+  avoidGroupId,
+  setAvoidGroupId,
+  avoidDays,
+  setAvoidDays,
   noveltyMaxCos,
   setNoveltyMaxCos,
   // контекст темы (для подсказок)
@@ -56,6 +60,18 @@ export default function SelectionMethodPanel({
   const [pickOpen, setPickOpen] = useState(false);
   const [works, setWorks] = useState([]);
   const [loadingWorks, setLoadingWorks] = useState(false);
+  const [groups, setGroups] = useState(null);
+  const [groupError, setGroupError] = useState(false);
+
+  useEffect(() => {
+    if (method !== 'novelty') return;
+    let active = true;
+    setGroupError(false);
+    api.getTeachingGroups()
+      .then((list) => { if (active) setGroups(list); })
+      .catch(() => { if (active) setGroupError(true); });
+    return () => { active = false; };
+  }, [method]);
 
   // Список работ для «анти-дубль» — грузим лениво при первом открытии режима.
   useEffect(() => {
@@ -163,6 +179,30 @@ export default function SelectionMethodPanel({
             <Alert type="info" showIcon style={{ marginBottom: 10 }}
               message="Выберите тему выше — из неё подберём задачи, не похожие на выбранную работу." />
           )}
+          <Space wrap style={{ marginBottom: 12 }}>
+            <Select
+              aria-label="Группа для сравнения"
+              style={{ width: 240 }}
+              placeholder="Группа для сравнения"
+              loading={!groups && !groupError}
+              value={avoidGroupId ?? undefined}
+              onChange={(id) => setAvoidGroupId(id ?? null)}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={(groups || []).map((g) => ({ value: g.id, label: g.name || g.title || g.id }))}
+            />
+            {avoidGroupId && (
+              <Select
+                aria-label="Период сравнения"
+                value={avoidDays}
+                onChange={setAvoidDays}
+                options={[14, 28, 56].map((days) => ({ value: days, label: `Последние ${days} дней` }))}
+              />
+            )}
+          </Space>
+          {groupError && <Alert type="warning" message="Не удалось загрузить группы" />}
+          {avoidGroupId && <div style={{ marginBottom: 8 }}>Сравнение со всеми вариантами работ, назначенных группе за этот период.</div>}
           <div style={{ fontSize: 13, marginBottom: 6 }}>Не повторять задачи из работ:</div>
           <Select
             mode="multiple"

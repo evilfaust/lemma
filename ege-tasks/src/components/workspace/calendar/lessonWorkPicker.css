@@ -16,13 +16,36 @@
   height: min(60vh, 520px);
 }
 
+.lwp-sidebar {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule-soft, #eef0f3);
+}
 .lwp-sections {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  overflow-y: auto;
   padding-right: 4px;
-  border-right: 1px solid var(--rule-soft, #eef0f3);
+}
+.lwp-section-row {
+  display: flex;
+  align-items: stretch;
+  padding-inline-start: min(calc(var(--folder-depth, 0) * 12px), 48px);
+}
+.lwp-section-row > .lwp-section {
+  flex: 1;
+  min-width: 0;
+}
+.lwp-folder-toggle {
+  flex: 0 0 24px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  padding: 0;
+  background: transparent;
+  color: var(--ink-3, #6b7280);
+  font-size: 11px;
+  cursor: pointer;
 }
 .lwp-section {
   display: flex;
@@ -37,7 +60,10 @@
   text-align: left;
   cursor: pointer;
 }
-.lwp-section:hover { background: var(--bg-hover, #f3f4f6); }
+.lwp-section:hover,
+.lwp-folder-toggle:hover { background: var(--bg-hover, #f3f4f6); }
+.lwp-section:focus-visible,
+.lwp-folder-toggle:focus-visible { outline: 2px solid var(--accent, #4f46e5); outline-offset: -2px; }
 .lwp-section.is-active {
   background: var(--accent-soft, #eef2ff);
   color: var(--accent-ink, #3730a3);
@@ -114,6 +140,8 @@
   background: var(--bg-sunken, #f3f4f6);
   color: var(--ink-2, #3b4252);
   line-height: 18px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .lwp-chip--issued {
   background: var(--c-teal-soft, #ccfbf1);
@@ -142,7 +170,7 @@
 }
 .lwp-trigger--empty > span:last-child { color: var(--ink-4, #9ca3af); }
 
-/* Телефон: разделы — выпадашкой над списком */
+/* Телефон: дерево раскрывается над списком */
 @media (max-width: 767px) {
   .lwp-top { flex-wrap: wrap; }
   .lwp-body {
@@ -150,5 +178,15 @@
     grid-template-rows: auto minmax(0, 1fr);
     height: calc(100vh - 190px);
   }
-  .lwp-section-select { width: 100%; }
+  .lwp-sidebar { border-right: 0; overflow: visible; }
+  .lwp-sections-toggle {
+    width: 100%;
+    border: 1px solid var(--rule-soft, #eef0f3);
+  }
+  .lwp-sections {
+    max-height: 30vh;
+    margin-top: 4px;
+    overflow-y: auto;
+  }
+  .lwp-folder-toggle { flex-basis: 36px; }
 }

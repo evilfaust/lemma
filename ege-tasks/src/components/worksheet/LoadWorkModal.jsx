@@ -54,7 +54,7 @@ const LoadWorkModal = ({
                 >
                   Открыть
                 </Button>,
-                <Button
+                onDelete && <Button
                   danger
                   size="small"
                   onClick={() => {

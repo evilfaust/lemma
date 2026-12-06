@@ -1,0 +1,146 @@
+export const TASK_GENERATOR_CATALOG = {
+  path: '/app/task-generators',
+  label: 'Генератор задач',
+};
+
+const entry = (path, label, section, menuLabel = label, examNumber) => ({ path, label, section, menuLabel, examNumber });
+
+// section — существующий ключ allowed_sections, независимый от рубрики каталога.
+export const TASK_GENERATORS = {
+  ORAL_COUNTING: entry('/app/arith/oral-counting', 'Арифметика', 'arith'),
+  EGE_BASE_ORAL: entry('/app/arith/ege-base', 'Действия с десятичными дробями', 'arith', 'Десятичные дроби'),
+  FRACTIONS_ORAL: entry('/app/arith/fractions', 'Действия с обыкновенными дробями', 'arith', 'Обыкновенные дроби'),
+  POWERS_ROOTS: entry('/app/arith/powers-roots', 'Степени и корни', 'arith'),
+  LOGARITHMS: entry('/app/arith/logarithms', 'Вычисление логарифмов', 'arith', 'Логарифмы'),
+  FSU: entry('/app/arith/fsu', 'Формулы сокращённого умножения', 'arith', 'ФСУ'),
+  ORAL_MIXED: entry('/app/arith/mixed', 'Смешанная работа', 'arith'),
+
+  LINEAR_EQUATIONS: entry('/app/equations/linear', 'Линейные уравнения', 'equations', 'Линейные'),
+  QUADRATIC_EQUATIONS: entry('/app/equations/quadratic', 'Квадратные уравнения', 'equations', 'Квадратные'),
+  IRRATIONAL_EQUATIONS: entry('/app/equations/irrational', 'Иррациональные уравнения', 'equations', 'Иррациональные'),
+  LOG_EXP_EQUATIONS: entry('/app/arith/log-exp', 'Показательные и логарифмические уравнения', 'arith', 'Показат. и логарифм.'),
+  LINEAR_INEQUALITIES: entry('/app/equations/inequalities', 'Линейные неравенства', 'equations', 'Линейные'),
+  QUADRATIC_INEQUALITIES: entry('/app/equations/quadratic-inequalities', 'Квадратные неравенства', 'equations', 'Квадратные'),
+  DOUBLE_INEQUALITIES: entry('/app/equations/double-inequalities', 'Двойные неравенства', 'equations', 'Двойные'),
+  LINEAR_SYSTEMS: entry('/app/equations/linear-systems', 'Системы линейных неравенств', 'equations', 'Линейные системы'),
+  QUADRATIC_SYSTEMS: entry('/app/equations/quadratic-systems', 'Системы квадратных неравенств', 'equations', 'Квадратные системы'),
+  INTERVAL_METHOD: entry('/app/equations/interval-method', 'Метод интервалов', 'equations'),
+
+  TRIG_BASICS: entry('/app/trig/basics', 'Основы тригонометрии', 'trig', 'Основы'),
+  UNIT_CIRCLE: entry('/app/trig/unit-circle', 'Единичная окружность', 'trig'),
+  TRIG_VALUES: entry('/app/trig/values', 'Значения тригонометрических функций', 'trig', 'Значения функций'),
+  TRIG_EXPRESSIONS: entry('/app/trig/expressions', 'Вычисление тригонометрических выражений', 'trig', 'Вычисление выражений'),
+  TRIG_BY_VALUE: entry('/app/trig/by-value', 'По значению и четверти', 'trig'),
+  REDUCTION: entry('/app/trig/reduction', 'Формулы приведения', 'trig'),
+  ADDITION: entry('/app/trig/addition', 'Формулы сложения', 'trig'),
+  DOUBLE_ANGLE: entry('/app/trig/double-angle', 'Двойной аргумент', 'trig'),
+  INVERSE_TRIG: entry('/app/trig/inverse', 'Обратные тригонометрические функции', 'trig', 'Обратные функции'),
+  TRIG_EQUATIONS: entry('/app/trig/equations', 'Простейшие тригонометрические уравнения', 'trig', 'Простейшие триг. ур.'),
+  TRIG_EQUATIONS_ADV: entry('/app/trig/equations-advanced', 'Тригонометрические уравнения f(kx+b)=a', 'trig', 'Уравнения f(kx+b)=a'),
+  TRIG_EQUATIONS_EGE: entry('/app/trig/equations-ege', 'Тригонометрические уравнения ЕГЭ (часть 2)', 'trig', 'Уравнения ЕГЭ (ч. 2)'),
+  TRIG_INEQUALITIES: entry('/app/trig/inequalities', 'Тригонометрические неравенства', 'trig', 'Триг. неравенства'),
+  TRIG_CRYPTOGRAM: entry('/app/trig/cryptogram', 'Тригонометрические шифровки', 'trig', 'Шифровки'),
+  TRIG_MIXED: entry('/app/trig/mixed', 'Смешанная работа по тригонометрии', 'trig', 'Смешанная работа'),
+
+  DERIVATIVES: entry('/app/functions/derivatives', 'Вычисление производных', 'functions', 'Производные'),
+  GRAPH_DERIVATIVE: entry('/app/functions/graph-derivative', 'Производная и график функции', 'functions', 'Производная и график'),
+  CHART_READING: entry('/app/functions/charts', 'Чтение графиков и диаграмм', 'functions', 'Графики и диаграммы'),
+  EVERYDAY_MATH: entry('/app/text-tasks/everyday-math', 'Бытовые расчёты', 'worksheets', 'Бытовые расчёты · Б1', 1),
+  TABLE_CHOICE: entry('/app/text-tasks/table-choice', 'Выбор по таблице', 'worksheets', 'Выбор по таблице · Б6', 6),
+  PROBABILITY: entry('/app/text-tasks/probability', 'Вероятность', 'worksheets', 'Вероятность · Б5', 5),
+};
+
+const trigEquations = ['TRIG_EQUATIONS', 'TRIG_EQUATIONS_ADV', 'TRIG_EQUATIONS_EGE'];
+const oral = ['ORAL_COUNTING', 'FRACTIONS_ORAL', 'EGE_BASE_ORAL', 'POWERS_ROOTS'];
+
+export const TASK_GENERATOR_TOPICS = [
+  {
+    key: 'numbers',
+    label: 'Числа и выражения',
+    entries: [...oral, 'LOGARITHMS', 'FSU'],
+  },
+  {
+    key: 'equations',
+    label: 'Уравнения и неравенства',
+    tabs: [
+      {
+        key: 'equations',
+        label: 'Уравнения',
+        entries: ['LINEAR_EQUATIONS', 'QUADRATIC_EQUATIONS', 'IRRATIONAL_EQUATIONS', 'LOG_EXP_EQUATIONS', ...trigEquations],
+      },
+      {
+        key: 'inequalities',
+        label: 'Неравенства',
+        entries: ['LINEAR_INEQUALITIES', 'QUADRATIC_INEQUALITIES', 'DOUBLE_INEQUALITIES', 'LINEAR_SYSTEMS',
+          'QUADRATIC_SYSTEMS', 'INTERVAL_METHOD', 'TRIG_INEQUALITIES'],
+      },
+    ],
+  },
+  {
+    key: 'trig',
+    label: 'Тригонометрия',
+    entries: ['TRIG_BASICS', 'UNIT_CIRCLE', 'TRIG_VALUES', 'TRIG_EXPRESSIONS', 'TRIG_BY_VALUE', 'REDUCTION',
+      'ADDITION', 'DOUBLE_ANGLE', 'INVERSE_TRIG', ...trigEquations, 'TRIG_INEQUALITIES', 'TRIG_CRYPTOGRAM', 'TRIG_MIXED'],
+  },
+  {
+    key: 'functions',
+    label: 'Функции и производные',
+    menuLabel: 'Функции',
+    entries: ['DERIVATIVES', 'GRAPH_DERIVATIVE'],
+  },
+  {
+    key: 'practical',
+    label: 'Прикладные задачи',
+    entries: ['EVERYDAY_MATH'],
+  },
+  {
+    key: 'data',
+    label: 'Данные и вероятность',
+    entries: ['CHART_READING', 'TABLE_CHOICE', 'PROBABILITY'],
+  },
+];
+
+export const ORAL_GENERATOR_TOPIC = { key: 'oral', label: 'Устный счёт', entries: oral };
+
+export function getVisibleTaskGeneratorTopics(hasSection) {
+  const visibleEntries = (keys) => keys.map(key => TASK_GENERATORS[key])
+    .filter(entry => hasSection(entry.section));
+
+  return [...TASK_GENERATOR_TOPICS, ORAL_GENERATOR_TOPIC].map(topic => ({
+    ...topic,
+    entries: visibleEntries(topic.entries ?? []),
+    tabs: topic.tabs?.map(tab => ({ ...tab, entries: visibleEntries(tab.entries) }))
+      .filter(tab => tab.entries.length > 0),
+  })).filter(topic => topic.entries.length > 0 || topic.tabs?.length > 0);
+}
+
+export const TASK_GENERATOR_MENU_GROUP = 'task-generators';
+
+export function buildTaskGeneratorMenu(hasSection) {
+  const topics = getVisibleTaskGeneratorTopics(hasSection);
+  const links = new Map();
+  if (!topics.length) return { items: [], links };
+
+  const root = TASK_GENERATOR_MENU_GROUP;
+  const leaf = (key, entry, parents) => {
+    links.set(key, { key, path: entry.path, parents });
+    const title = entry.examNumber ? `${entry.label} · ЕГЭ база №${entry.examNumber}` : entry.label;
+    return { key, label: entry.menuLabel ?? entry.label, title };
+  };
+  const items = [
+    leaf('task-generator-catalog', { path: TASK_GENERATOR_CATALOG.path, label: 'Каталог' }, [root]),
+    ...topics.flatMap(topic => topic.tabs ?? [topic]).map(branch => {
+      const key = `${root}:${branch.key}`;
+      return {
+        key,
+        label: branch.menuLabel ?? branch.label,
+        title: branch.label,
+        children: branch.entries.map(entry => leaf(`${key}:${entry.path}`, entry, [root, key])),
+      };
+    }),
+  ];
+  const mixed = TASK_GENERATORS.ORAL_MIXED;
+  if (hasSection(mixed.section)) items.push(leaf(`${root}:mixed`, mixed, [root]));
+
+  return { items, links };
+}

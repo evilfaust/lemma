@@ -1,18 +1,22 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Row, Col, Spin, Empty, Pagination, Skeleton, Card, Space, Button,
-  Select, Checkbox, Modal, App, Drawer, Divider, Form, Input,
-  InputNumber, Tag, Typography, Radio, Tooltip,
+  Select, Checkbox, Modal, App, Drawer, Divider,
+  Tag, Typography, Radio, Tooltip,
 } from 'antd';
 import {
   CloseOutlined,
   DeleteOutlined,
   PlusOutlined,
+  SearchOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
 import TaskFilters from './TaskFilters';
 import TaskCard from './TaskCard';
+import TaskSearchModal from './bank/TaskSearchModal';
 import TaskEditModal from './TaskEditModal';
+import TaskBasketBar from './task-basket/TaskBasketBar';
+import useTaskBasket from '../hooks/useTaskBasket';
 import BulkToGeometry from './geometry/BulkToGeometry';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
@@ -27,7 +31,7 @@ const TaskList = ({
   onOpenWorkEditor = null,
 }) => {
   const { topics, tags, years, sources, subtopics, loading: initialLoading } = useReferenceData();
-  const { canEdit, canDelete, hasSection } = useAuth();
+  const { canEdit, canDelete, hasSection, aiEnabled } = useAuth();
   const { message } = App.useApp();
   const [tasks, setTasks] = useState([]);
   const [totalTasks, setTotalTasks] = useState(0);
@@ -36,7 +40,10 @@ const TaskList = ({
   const [pageSize, setPageSize] = useState(20);
   const [filters, setFilters] = useState({});
   const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [selectedTaskIds, setSelectedTaskIds] = useState(new Set());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTask, setSearchTask] = useState(null);
+  const [selection, setSelection] = useState(new Map());
+  const basket = useTaskBasket();
 
   // Bulk edit state
   const [bulkTags, setBulkTags] = useState([]);
@@ -47,11 +54,6 @@ const TaskList = ({
   const [bulkTopic, setBulkTopic] = useState(null);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  // Create work state
-  const [createWorkModal, setCreateWorkModal] = useState(false);
-  const [createWorkLoading, setCreateWorkLoading] = useState(false);
-  const [workForm] = Form.useForm();
 
   const filtersRef = useRef({});
 
@@ -110,7 +112,7 @@ const TaskList = ({
   };
 
   const resetBulkState = () => {
-    setSelectedTaskIds(new Set());
+    setSelection(new Map());
     setBulkTags([]);
     setBulkTagMode('add');
     setBulkDifficulty(null);
@@ -159,7 +161,7 @@ const TaskList = ({
   };
 
   const paginatedTasks = tasks;
-  const selectedTasks = tasks.filter((t) => selectedTaskIds.has(t.id));
+  const selectedTasks = tasks.filter((t) => selection.has(t.id));
 
   // Справочники для массовых операций (различение одноимённых подтем разных тем)
   const topicById = useMemo(() => {
@@ -172,30 +174,30 @@ const TaskList = ({
     (subtopics || []).forEach((s) => { m[s.id] = s; });
     return m;
   }, [subtopics]);
-  const pageAllSelected = paginatedTasks.length > 0 && paginatedTasks.every((t) => selectedTaskIds.has(t.id));
-  const pageSomeSelected = paginatedTasks.some((t) => selectedTaskIds.has(t.id));
-  const selCount = selectedTaskIds.size;
+  const pageAllSelected = paginatedTasks.length > 0 && paginatedTasks.every((t) => selection.has(t.id));
+  const pageSomeSelected = paginatedTasks.some((t) => selection.has(t.id));
+  const selCount = selection.size;
 
-  const handleSelectTask = (taskId, checked) => {
-    setSelectedTaskIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(taskId);
-      else next.delete(taskId);
+  const handleSelectTask = ({ id, code }, checked) => {
+    setSelection((prev) => {
+      const next = new Map(prev);
+      if (checked) next.set(id, { id, code });
+      else next.delete(id);
       return next;
     });
   };
 
   const handleSelectPage = (checked) => {
-    setSelectedTaskIds((prev) => {
-      const next = new Set(prev);
-      if (checked) paginatedTasks.forEach((t) => next.add(t.id));
+    setSelection((prev) => {
+      const next = new Map(prev);
+      if (checked) paginatedTasks.forEach(({ id, code }) => next.set(id, { id, code }));
       else paginatedTasks.forEach((t) => next.delete(t.id));
       return next;
     });
   };
 
   const handleClearSelection = () => {
-    setSelectedTaskIds(new Set());
+    setSelection(new Map());
     setDrawerOpen(false);
   };
 
@@ -208,7 +210,7 @@ const TaskList = ({
     try {
       await op();
       message.success({ content: `Готово`, key: 'bulk', duration: 2 });
-      setSelectedTaskIds(new Set());
+      setSelection(new Map());
       await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize });
     } catch (error) {
       console.error('Bulk op error:', error);
@@ -279,7 +281,7 @@ const TaskList = ({
         message.loading({ content: 'Удаляем задачи…', key: 'bulk', duration: 0 });
         try {
           let failed = 0;
-          for (const taskId of selectedTaskIds) {
+          for (const taskId of selection.keys()) {
             try {
               await api.deleteTask(taskId);
             } catch (e) {
@@ -295,7 +297,7 @@ const TaskList = ({
           } else {
             message.success({ content: `Удалено: ${selCount}`, key: 'bulk', duration: 2 });
           }
-          setSelectedTaskIds(new Set());
+          setSelection(new Map());
           await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize });
         } catch (error) {
           message.error({ content: 'Ошибка при удалении', key: 'bulk', duration: 2 });
@@ -304,55 +306,6 @@ const TaskList = ({
         }
       },
     });
-  };
-
-  // ── Создание работы из выбранных задач ───────────────────────────────────
-
-  const createWorkFromSelection = async (values) => {
-    setCreateWorkLoading(true);
-    try {
-      const work = await api.createWork({
-        title: values.title,
-        topic: values.topic || null,
-        time_limit: values.time_limit || null,
-      });
-
-      const taskIds = [...selectedTaskIds];
-      await api.createVariant({
-        work: work.id,
-        number: 1,
-        tasks: taskIds,
-      });
-
-      setCreateWorkModal(false);
-      workForm.resetFields();
-      setSelectedTaskIds(new Set());
-      setDrawerOpen(false);
-
-      message.success({
-        content: (
-          <span>
-            Работа «{values.title}» создана.{' '}
-            {onOpenWorkEditor && (
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                onClick={() => onOpenWorkEditor(work.id)}
-              >
-                Открыть редактор
-              </Button>
-            )}
-          </span>
-        ),
-        duration: 6,
-      });
-    } catch (error) {
-      console.error('Error creating work:', error);
-      message.error('Ошибка при создании работы');
-    } finally {
-      setCreateWorkLoading(false);
-    }
   };
 
   if (initialLoading) {
@@ -391,6 +344,11 @@ const TaskList = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           {/* Левая часть */}
           <Space wrap>
+            {aiEnabled && (
+              <Button size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen(true)}>
+                Поиск по смыслу
+              </Button>
+            )}
             <Checkbox
               checked={pageAllSelected}
               indeterminate={pageSomeSelected && !pageAllSelected}
@@ -425,12 +383,15 @@ const TaskList = ({
           {/* Правая часть — действия (только при выборе; viewer не видит мутаций) */}
           {selCount > 0 && (
             <Space>
-              {canEdit && (
+              {canEdit && basket.add && (
                 <Button
                   icon={<PlusOutlined />}
-                  onClick={() => setCreateWorkModal(true)}
+                  onClick={() => {
+                    basket.add([...selection.values()]);
+                    handleClearSelection();
+                  }}
                 >
-                  Создать работу
+                  В подборку ({selCount})
                 </Button>
               )}
               {canEdit && (
@@ -484,8 +445,8 @@ const TaskList = ({
                   allSubtopics={subtopics}
                   allTopics={topics}
                   onUpdate={handleTaskUpdate}
-                  selected={selectedTaskIds.has(task.id)}
-                  onSelect={handleSelectTask}
+                  selected={selection.has(task.id)}
+                  onSelect={(_, checked) => handleSelectTask(task, checked)}
                 />
               </Col>
             ))}
@@ -672,12 +633,12 @@ const TaskList = ({
             <Divider />
             {/* Перенос в раздел «Геометрия» — копии (опционально с удалением исходных) */}
             <BulkToGeometry
-              taskIds={[...selectedTaskIds]}
+              taskIds={[...selection.keys()]}
               canDelete={canDelete}
               busy={bulkLoading}
               onDone={(res) => {
                 if (!res.created.length && !res.deleted.length) return;
-                setSelectedTaskIds(new Set());
+                setSelection(new Map());
                 loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize });
               }}
             />
@@ -699,63 +660,23 @@ const TaskList = ({
         </Button>
       </Drawer>
 
-      {/* ── Модал создания работы ────────────────────────────────────────── */}
-      <Modal
-        title={`Создать работу из ${selCount} задач`}
-        open={createWorkModal}
-        onCancel={() => { setCreateWorkModal(false); workForm.resetFields(); }}
-        onOk={() => workForm.submit()}
-        okText="Создать"
-        cancelText="Отмена"
-        confirmLoading={createWorkLoading}
-        destroyOnHidden
-      >
-        <Form
-          form={workForm}
-          layout="vertical"
-          onFinish={createWorkFromSelection}
-          style={{ marginTop: 8 }}
-        >
-          <Form.Item
-            name="title"
-            label="Название работы"
-            rules={[{ required: true, message: 'Введите название' }]}
-          >
-            <Input placeholder="Контрольная работа №1" />
-          </Form.Item>
+      {canEdit && <TaskBasketBar topics={topics} onOpenWorkEditor={onOpenWorkEditor} />}
 
-          <Form.Item name="topic" label="Тема (необязательно)">
-            <Select
-              placeholder="Выберите тему…"
-              options={(topics || []).map((t) => ({
-                label: topicOptionLabel(t),
-                value: t.id,
-              }))}
-              showSearch
-              optionFilterProp="label"
-              allowClear
-              {...TOPIC_SELECT}
-            />
-          </Form.Item>
-
-          <Form.Item name="time_limit" label="Время выполнения (минуты, необязательно)">
-            <InputNumber min={1} max={300} style={{ width: '100%' }} placeholder="45" />
-          </Form.Item>
-
-          <div style={{ padding: '8px 12px', background: '#f6f8ff', borderRadius: 6, border: '1px solid #e6edff' }}>
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              Будет создан 1 вариант с {selCount} задачами в выбранном порядке.
-              Открыть и отредактировать работу можно в разделе «Мои работы».
-            </Text>
-          </div>
-        </Form>
-      </Modal>
-
+      {searchOpen && (
+        <TaskSearchModal
+          onClose={() => setSearchOpen(false)}
+          allowBasket={canEdit}
+          onEditTask={canEdit ? (task) => {
+            setSearchTask(task);
+            setSearchOpen(false);
+          } : null}
+        />
+      )}
       {/* ── Модальное окно создания задачи ──────────────────────────────── */}
       <TaskEditModal
-        task={null}
-        visible={createModalVisible}
-        onClose={() => setCreateModalVisible(false)}
+        task={searchTask}
+        visible={createModalVisible || !!searchTask}
+        onClose={() => { setCreateModalVisible(false); setSearchTask(null); }}
         onSave={handleTaskSave}
         onDelete={null}
         allTags={tags || []}

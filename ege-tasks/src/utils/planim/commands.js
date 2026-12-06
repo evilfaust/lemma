@@ -30,6 +30,7 @@ import { lineCircle, circleCircle } from './geometry';
 import { dist } from './vec2';
 import { colorKeyFromWord } from '../stereo/render';
 import { parsePosition } from '../stereo/commands';
+import { figureMatches } from './constraints';
 
 export { parsePosition };
 
@@ -296,6 +297,9 @@ export function parseCommand(text, model) {
 
     let m = new RegExp(`^(?:переименовать|rename)\\s+(${NAME})\\s+(?:в\\s+)?(${NAME})$`).exec(src);
     if (m) return { action: 'rename', from: m[1], to: m[2] };
+
+    const curveCommand = /^(дуга|сектор|сегмент)\s+(\S+)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)(?:\s+(по часовой))?$/i.exec(src);
+    if (curveCommand) return { op: { id: newOpId(), type: 'arc', circle: parseCircleRef(curveCommand[2], model), start: toNum(curveCommand[3]), end: toNum(curveCommand[4]), clockwise: !!curveCommand[5], region: ({ дуга: 'arc', сектор: 'sector', сегмент: 'segment' })[curveCommand[1].toLowerCase()] } };
 
     // --- оформление ---------------------------------------------------------
     m = /^(?:цвет|color)\s+(.+)\s+(\S+)$/i.exec(src);
@@ -690,6 +694,7 @@ export function describeOp(op) {
       const s = circleRefPretty(op.circle);
       return s.charAt(0).toUpperCase() + s.slice(1);
     }
+    case 'arc': return `${({ arc: 'Дуга', sector: 'Сектор', segment: 'Круговой сегмент' })[op.region || 'arc']} ${circleRefPretty(op.circle)}: ${fmt(op.start)}° → ${fmt(op.end)}°`;
     case 'fill': return `Заливка ${names(op.pts)}`;
     case 'angle': {
       const extra = [op.arcs > 1 ? `${op.arcs} дуги` : '', op.label || ''].filter(Boolean).join(', ');
@@ -729,6 +734,7 @@ export function opToCommand(op) {
     case 'bisector': return `биссектриса угла ${n(op.pts)}`;
     case 'polygon': return `многоугольник ${n(op.pts)}`;
     case 'circle': return C(op.circle) || '';
+    case 'arc': return `${({ arc: 'дуга', sector: 'сектор', segment: 'сегмент' })[op.region || 'arc']} ${C(op.circle)} ${fmt(op.start)} ${fmt(op.end)}${op.clockwise ? ' по часовой' : ''}`;
     case 'fill': return `заливка ${n(op.pts)}`;
     case 'angle': {
       const label = op.label ? String(op.label) : '';
@@ -773,7 +779,7 @@ export function editStepCommand(scene, opId, text) {
   const first = repl[0];
   if (old.note) first.note = old.note;
   if (first.type === old.type) {
-    for (const f of ['color', 'dash', 'at', 'hidden']) if (old[f] != null && first[f] == null) first[f] = old[f];
+    for (const f of ['color', 'dash', 'at', 'hidden', 'labelHidden']) if (old[f] != null && first[f] == null) first[f] = old[f];
   }
 
   // Шаг, который ставит точку: прежнее имя остаётся, если другое не написано.
@@ -792,6 +798,13 @@ export function editStepCommand(scene, opId, text) {
     if (rn.error) return { error: rn.error };
     next = rn.scene;
   }
+
+  // Явная правка координат командой может превратить шаблон в произвольную
+  // фигуру. Снимаем связь размеров, если она больше не описывает геометрию.
+  next = { ...next, ops: next.ops.map((op) => {
+    if (!op.figure || figureMatches(next, op, op.figure)) return op;
+    const changed = { ...op }; delete changed.figure; return changed;
+  }) };
 
   const now = evaluateScene(next).steps;
   const own = now.slice(idx, idx + repl.length).find((st) => !st.ok);

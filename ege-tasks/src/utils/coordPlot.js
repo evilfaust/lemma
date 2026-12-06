@@ -26,15 +26,20 @@
 //   grid 1 | grid off    — шаг клетки
 //   size 280             — ширина картинки в px
 //   axis x y             — буквы осей
+//   axes off             — скрыть оси, сохранив сетку
 //   units off            — не подписывать единичные отрезки «1»
+//   origin on | off      — показать или скрыть «O» независимо от units
 //   f x^2-4              — график функции; модификаторы: color NAME,
 //                          from A to B (видна только часть графика; можно
 //                          одностороннее «from A» или «to B»), dash
 //   vec a 1 4 3 1        — вектор из (1;4) в (3;1) с подписью a
 //   vec b 2 3            — вектор из начала координат в (2;3)
+//   vec b 2 3 project    — пунктир от конца вектора к осям с координатами
+//   vec a 1 4 3 1 project x1 y1 x2 y2 — выбранные координаты начала и конца
 //   point 1 3 fill       — точка на плоскости: вид fill|open|cross|plus и
 //                          размер small|big (по умолчанию обычный)
 //   seg 0 0 2 3 dash     — отрезок
+//   angle 1 0 0 0 1 1 \alpha — отметка угла, вторая точка — вершина
 //   label 2 3 A          — текстовая подпись у точки (2;3); модификатор
 //                          at ne|n|nw|w|sw|s|se|e [расстояние] — с какой стороны
 //                          от точки стоит подпись (по умолчанию ne — справа
@@ -99,6 +104,9 @@ const PALETTE = {
 export const PLOT_COLORS = Object.keys(PALETTE).filter((c) => c !== 'black');
 /** Цвета палитры по имени — ими же красит блок ```chart (utils/chartSpec.js). */
 export const PLOT_PALETTE = PALETTE;
+export const VECTOR_PROJECTIONS = ['x1', 'y1', 'x2', 'y2'];
+const END_PROJECTIONS = VECTOR_PROJECTIONS.slice(2);
+const vectorProjections = (vector) => vector.projections ?? (vector.project ? END_PROJECTIONS : []);
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const colorOf = (name) => PALETTE[String(name || '').toLowerCase()] || PALETTE.ink;
@@ -116,7 +124,7 @@ export function num(tok) {
 }
 
 /** Число → подпись по-русски: точка → запятая, минус → «−» (U+2212). */
-function fmtNum(v) {
+export function formatPlotCoordinate(v) {
   const s = String(Math.round(v * 1e6) / 1e6).replace('.', ',');
   return s.replace(/^-/, '−');
 }
@@ -611,11 +619,14 @@ export function parseCoordPlot(spec) {
     width: null,
     axisX: 'x',
     axisY: 'y',
+    axes: true,
     units: true,
+    origin: null,
     curves: [],
     vectors: [],
     points: [],
     segments: [],
+    angles: [],
     labels: [],
     xticks: [],
     yticks: [],
@@ -652,8 +663,12 @@ export function parseCoordPlot(spec) {
     } else if (cmd === 'axis') {
       if (p[1]) model.axisX = p[1];
       if (p[2]) model.axisY = p[2];
+    } else if (cmd === 'axes') {
+      if (/^(on|off)$/i.test(p[1] || '')) model.axes = /^on$/i.test(p[1]);
     } else if (cmd === 'units') {
       model.units = !/^(off|no|0|false)$/i.test(p[1] || '');
+    } else if (cmd === 'origin') {
+      if (/^(on|off)$/i.test(p[1] || '')) model.origin = /^on$/i.test(p[1]);
     } else if (cmd === 'f' || cmd === 'plot' || cmd === 'func') {
       const { rest: tail, mods } = extractMods(line.slice(p[0].length), { range: true });
       const { s: rest, has: bold } = takeFlag(tail, 'bold');
@@ -666,10 +681,18 @@ export function parseCoordPlot(spec) {
       applyCurveCommand(model, parseCurveCommand(line), prims, deferred);
     } else if (cmd === 'vec' || cmd === 'vector') {
       const { rest, mods } = extractMods(line.slice(p[0].length));
-      const { parts, bold } = takeTrailingBold(rest.split(/\s+/).filter(Boolean), 2);
+      const parts = rest.split(/\s+/).filter(Boolean);
       // Первый токен — подпись, если он не число: «vec a 1 4 3 1» / «vec 1 4 3 1»
       const label = Number.isFinite(num(parts[0])) ? '' : (parts.shift() || '');
-      const nums = parts.map(num).filter(Number.isFinite);
+      const projectAt = parts.findIndex((token) => /^project$/i.test(token));
+      const tail = projectAt === -1 ? [] : parts.slice(projectAt + 1);
+      const selected = VECTOR_PROJECTIONS.filter((key) => tail.some((token) => token.toLowerCase() === key));
+      const projections = projectAt === -1 || selected.length ? selected : END_PROJECTIONS;
+      const tokens = projectAt === -1 ? parts : [
+        ...parts.slice(0, projectAt), ...tail.filter((token) => !selected.includes(token.toLowerCase())),
+      ];
+      const { parts: values, bold } = takeTrailingBold(tokens, 2);
+      const nums = values.map(num).filter(Number.isFinite);
       let coords = null;
       if (nums.length >= 4) coords = nums.slice(0, 4);
       else if (nums.length === 2) coords = [0, 0, nums[0], nums[1]]; // из начала координат
@@ -677,6 +700,7 @@ export function parseCoordPlot(spec) {
         model.vectors.push({
           label, x1: coords[0], y1: coords[1], x2: coords[2], y2: coords[3],
           color: mods.color || 'ink', side: mods.side || 'left', dash: !!mods.dash, bold,
+          projections,
         });
       }
     } else if (cmd === 'point' || cmd === 'dot') {
@@ -694,6 +718,14 @@ export function parseCoordPlot(spec) {
           x1: nums[0], y1: nums[1], x2: nums[2], y2: nums[3],
           color: mods.color || 'ink', dash: !!mods.dash,
         });
+      }
+    } else if (cmd === 'angle') {
+      const { rest, mods } = extractMods(line.slice(p[0].length));
+      const parts = rest.split(/\s+/);
+      const coords = parts.slice(0, 6).map(num);
+      if (coords.length === 6 && coords.every(Number.isFinite)) {
+        const [x1, y1, x, y, x2, y2] = coords;
+        model.angles.push({ x1, y1, x, y, x2, y2, label: parts.slice(6).join(' '), color: mods.color || 'ink' });
       }
     } else if (cmd === 'label' || cmd === 'text') {
       const { rest, mods } = extractMods(line.slice(p[0].length));
@@ -716,7 +748,7 @@ export function parseCoordPlot(spec) {
       );
       const v = num(parts[0]);
       if (Number.isFinite(v)) {
-        const label = parts.slice(1).join(' ') || fmtNum(v);
+        const label = parts.slice(1).join(' ') || formatPlotCoordinate(v);
         (cmd === 'xtick' ? model.xticks : model.yticks).push({ v, label, bold });
       }
     }
@@ -762,7 +794,7 @@ function resolveCurveRefs(model, prims, deferred) {
         const y0 = r.fn(c.tangentAt);
         const k = r.dfn(c.tangentAt);
         if (!Number.isFinite(y0) || !Number.isFinite(k)) {
-          c.error = `Точка x = ${fmtNum(c.tangentAt)} вне кривой «${c.ref}»`;
+          c.error = `Точка x = ${formatPlotCoordinate(c.tangentAt)} вне кривой «${c.ref}»`;
           model.errors.push(c.error);
           continue;
         }
@@ -839,6 +871,48 @@ function tickMiddle(t, size) {
   return (ascent - descent) / 2;
 }
 
+function addProjectionTick(ticks, positions, v) {
+  if (positions.has(v)) return;
+  positions.add(v);
+  ticks.push({ v, label: formatPlotCoordinate(v), bold: false });
+}
+
+function extendProjection(guides, axis, coordinate, extent) {
+  if (extent === 0) return;
+  const key = `${axis}:${coordinate}:${Math.sign(extent)}`;
+  const previous = guides.get(key);
+  if (!previous || Math.abs(extent) > Math.abs(previous.extent)) guides.set(key, { axis, coordinate, extent });
+}
+
+function angleSvg(angle, sx, sy) {
+  const x = sx(angle.x); const y = sy(angle.y);
+  const ax = sx(angle.x1) - x; const ay = sy(angle.y1) - y;
+  const bx = sx(angle.x2) - x; const by = sy(angle.y2) - y;
+  const radius = Math.min(16, Math.hypot(ax, ay) * 0.4, Math.hypot(bx, by) * 0.4);
+  const delta = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+  if (radius < 1 || Math.abs(delta) < 1e-7) return '';
+
+  const start = Math.atan2(ay, ax);
+  const end = start + delta;
+  const dx1 = radius * Math.cos(start); const dy1 = radius * Math.sin(start);
+  const dx2 = radius * Math.cos(end); const dy2 = radius * Math.sin(end);
+  const from = `${r2(x + dx1)},${r2(y + dy1)}`;
+  const to = `${r2(x + dx2)},${r2(y + dy2)}`;
+  const right = Math.abs(Math.abs(delta) - Math.PI / 2) < 1e-7;
+  const d = right
+    ? `M${from} L${r2(x + dx1 + dx2)},${r2(y + dy1 + dy2)} L${to}`
+    : `M${from} A${r2(radius)},${r2(radius)} 0 0 ${delta > 0 ? 1 : 0} ${to}`;
+  const color = colorOf(angle.color);
+  const mark = `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.2"/>`;
+  if (!angle.label) return mark;
+  const bisector = start + delta / 2;
+  return mark + mathSvgText(angle.label, {
+    x: x + (radius + 12) * Math.cos(bisector),
+    y: y + (radius + 12) * Math.sin(bisector) + 4,
+    size: 11, color, anchor: 'middle',
+  });
+}
+
 // Треугольная стрелка остриём в (x,y) вдоль единичного вектора (ux,uy).
 function arrowHead(x, y, ux, uy, color, len = 7, half = 3.1) {
   const bx = x - ux * len; const by = y - uy * len;
@@ -861,9 +935,6 @@ function vecLabel(text, cx, cy, color, bold) {
   ].join('');
 }
 
-/**
- * Построить SVG-строку координатной плоскости по модели.
- */
 /**
  * Геометрия холста: размеры и перевод «координаты ↔ пиксели viewBox».
  * Её же берёт интерактивный холст конструктора, чтобы клик попадал ровно
@@ -892,13 +963,120 @@ export function plotGeometry(model, opts = {}) {
   };
 }
 
-export function coordPlotSvg(model, opts = {}) {
-  const m = model || parseCoordPlot('');
-  const {
-    x0, x1, y0, y1, W, H, sx, sy,
-  } = plotGeometry(m, opts);
+function drawPlotAxes(m, { x0, x1, y0, y1, W, H, sx, sy, axisX0, axisY0 }, parts) {
   const inX = 0 >= x0 && 0 <= x1;
   const inY = 0 >= y0 && 0 <= y1;
+  // Проекции начала и конца лежат под осями и стрелками. Явные засечки
+  // сохраняют свои подписи, а совпадающие координаты подписываются один раз.
+  const xticks = [...m.xticks];
+  const yticks = [...m.yticks];
+  const xtickAt = new Set(xticks.map((t) => t.v));
+  const ytickAt = new Set(yticks.map((t) => t.v));
+  const guides = new Map();
+  let yProjectionAtTop = false;
+  for (const vector of m.vectors) {
+    const selected = vectorProjections(vector);
+    if (!selected.length) continue;
+    for (const end of [1, 2]) {
+      const x = vector[`x${end}`];
+      const y = vector[`y${end}`];
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (inY && x !== 0 && selected.includes(`x${end}`)) {
+        extendProjection(guides, 'x', x, y);
+        addProjectionTick(xticks, xtickAt, x);
+      }
+      if (inX && y !== 0 && selected.includes(`y${end}`)) {
+        extendProjection(guides, 'y', y, x);
+        addProjectionTick(yticks, ytickAt, y);
+        if (sy(y) - PAD.t < 10) yProjectionAtTop = true;
+      }
+    }
+  }
+  for (const { axis, coordinate, extent } of guides.values()) {
+    const [x1, y1, x2, y2] = axis === 'x'
+      ? [sx(coordinate), axisX0, sx(coordinate), sy(extent)]
+      : [axisY0, sy(coordinate), sx(extent), sy(coordinate)];
+    parts.push(`<line x1="${r2(x1)}" y1="${r2(y1)}" x2="${r2(x2)}" y2="${r2(y2)}" stroke="${PALETTE.gray}" stroke-width="1" stroke-dasharray="4 3"/>`);
+  }
+
+  // 2) Оси со стрелками и буквами
+  parts.push(`<line x1="${r2(PAD.l)}" y1="${r2(axisX0)}" x2="${r2(W - PAD.r + 4)}" y2="${r2(axisX0)}" stroke="${COLORS.axis}" stroke-width="1.4"/>`);
+  parts.push(arrowHead(W - PAD.r + 4, axisX0, 1, 0, COLORS.axis));
+  parts.push(mathSvgText(m.axisX || 'x', {
+    x: W - 1, y: axisX0 + 12, size: 12, color: COLORS.axis, anchor: 'end',
+  }));
+
+  parts.push(`<line x1="${r2(axisY0)}" y1="${r2(H - PAD.b)}" x2="${r2(axisY0)}" y2="${r2(PAD.t - 4)}" stroke="${COLORS.axis}" stroke-width="1.4"/>`);
+  parts.push(arrowHead(axisY0, PAD.t - 4, 0, -1, COLORS.axis));
+  // Если у верхнего края есть отметка на оси Y, переносим букву вправо.
+  const yUnitAtTop = m.units && inX && 1 >= y0 && 1 <= y1 && sy(1) - PAD.t < 10;
+  const yLabelAtTop = yUnitAtTop || yProjectionAtTop;
+  parts.push(mathSvgText(m.axisY || 'y', {
+    x: yLabelAtTop ? axisY0 + 6 : axisY0 - 5,
+    y: PAD.t + 2,
+    size: 12,
+    color: COLORS.axis,
+    anchor: yLabelAtTop ? 'start' : 'end',
+  }));
+
+  // 3) Единичные отрезки и начало координат (как на бланках «Решу ЕГЭ»)
+  if (m.units) {
+    if (inY && 1 >= x0 && 1 <= x1 && !xtickAt.has(1)) {
+      parts.push(mathSvgText('1', {
+        x: sx(1), y: axisX0 + 13, size: 11, color: COLORS.label, anchor: 'middle',
+      }));
+    }
+    if (inX && 1 >= y0 && 1 <= y1 && !ytickAt.has(1)) {
+      parts.push(mathSvgText('1', {
+        x: axisY0 - 5, y: sy(1) + 4, size: 11, color: COLORS.label, anchor: 'end',
+      }));
+    }
+  }
+  if (m.origin ?? m.units) {
+    // Подписи засечек от −1 до 0 занимают место буквы «O».
+    const labelNearOrigin = xticks.some((t) => t.label && t.v <= 0 && t.v >= -1);
+    if (inX && inY && !labelNearOrigin) {
+      // На мелком масштабе отрицательная отметка Y может попасть на букву «O».
+      const unitY = m.units && !ytickAt.has(1) && 1 >= y0 && 1 <= y1 ? sy(1) + 4 : null;
+      const overlapsYTick = (y) => (unitY !== null && Math.abs(y - unitY) < 11)
+        || yticks.some((t) => t.v >= y0 && t.v <= y1 && Math.abs(y - sy(t.v) - tickMiddle(t, 11)) < 11);
+      const below = axisX0 + 13;
+      const above = axisX0 - 4;
+      const moveUp = overlapsYTick(below);
+      const moveRight = moveUp && (overlapsYTick(above) || (!yLabelAtTop && above - PAD.t < 13));
+      parts.push(mathSvgText('O', {
+        x: axisY0 + (moveRight ? 5 : -4), y: moveUp ? above : below,
+        size: 11, color: COLORS.label, anchor: moveRight ? 'start' : 'end',
+      }));
+    }
+  }
+
+  // 4) Явные и автоматические засечки с подписями
+  for (const t of xticks) {
+    if (t.v < x0 || t.v > x1) continue;
+    const px = r2(sx(t.v));
+    parts.push(`<line x1="${px}" y1="${r2(axisX0 - 3)}" x2="${px}" y2="${r2(axisX0 + 3)}" stroke="${COLORS.axis}" stroke-width="1.2"/>`);
+    parts.push(mathSvgText(t.label, {
+      x: px, y: axisX0 + 13 + tickDrop(t, 11), size: 11, color: COLORS.label,
+      anchor: 'middle', bold: t.bold,
+    }));
+  }
+  for (const t of yticks) {
+    if (t.v < y0 || t.v > y1) continue;
+    const py = r2(sy(t.v));
+    parts.push(`<line x1="${r2(axisY0 - 3)}" y1="${py}" x2="${r2(axisY0 + 3)}" y2="${py}" stroke="${COLORS.axis}" stroke-width="1.2"/>`);
+    parts.push(mathSvgText(t.label, {
+      x: axisY0 - 5, y: py + tickMiddle(t, 11), size: 11, color: COLORS.label,
+      anchor: 'end', bold: t.bold,
+    }));
+  }
+}
+
+/** Построить SVG-строку координатной плоскости по модели. */
+export function coordPlotSvg(model, opts = {}) {
+  const m = model || parseCoordPlot('');
+  const geometry = plotGeometry(m, opts);
+  const { x0, x1, y0, y1, W, H, sx, sy } = geometry;
   // Если начало координат вне окна — ось прижимаем к краю, картинка остаётся читаемой.
   const axisX0 = sy(Math.min(Math.max(0, y0), y1)); // экранный Y горизонтальной оси
   const axisY0 = sx(Math.min(Math.max(0, x0), x1)); // экранный X вертикальной оси
@@ -918,70 +1096,7 @@ export function coordPlotSvg(model, opts = {}) {
     }
   }
 
-  // 2) Оси со стрелками и буквами
-  parts.push(`<line x1="${r2(PAD.l)}" y1="${r2(axisX0)}" x2="${r2(W - PAD.r + 4)}" y2="${r2(axisX0)}" stroke="${COLORS.axis}" stroke-width="1.4"/>`);
-  parts.push(arrowHead(W - PAD.r + 4, axisX0, 1, 0, COLORS.axis));
-  parts.push(mathSvgText(m.axisX || 'x', {
-    x: W - 1, y: axisX0 + 12, size: 12, color: COLORS.axis, anchor: 'end',
-  }));
-
-  parts.push(`<line x1="${r2(axisY0)}" y1="${r2(H - PAD.b)}" x2="${r2(axisY0)}" y2="${r2(PAD.t - 4)}" stroke="${COLORS.axis}" stroke-width="1.4"/>`);
-  parts.push(arrowHead(axisY0, PAD.t - 4, 0, -1, COLORS.axis));
-  // Буква оси стоит слева от стрелки — там же, где «1» на оси y, когда
-  // единица приходится на верх окна (y до 1). Тогда букву переносим вправо.
-  const yUnitAtTop = m.units && inX && 1 >= y0 && 1 <= y1 && sy(1) - PAD.t < 10;
-  parts.push(mathSvgText(m.axisY || 'y', {
-    x: yUnitAtTop ? axisY0 + 6 : axisY0 - 5,
-    y: PAD.t + 2,
-    size: 12,
-    color: COLORS.axis,
-    anchor: yUnitAtTop ? 'start' : 'end',
-  }));
-
-  // 3) Единичные отрезки и начало координат (как на бланках «Решу ЕГЭ»)
-  const xtickAt = new Set(m.xticks.map((t) => t.v));
-  const ytickAt = new Set(m.yticks.map((t) => t.v));
-  if (m.units) {
-    if (inY && 1 >= x0 && 1 <= x1 && !xtickAt.has(1)) {
-      parts.push(mathSvgText('1', {
-        x: sx(1), y: axisX0 + 13, size: 11, color: COLORS.label, anchor: 'middle',
-      }));
-    }
-    if (inX && 1 >= y0 && 1 <= y1 && !ytickAt.has(1)) {
-      parts.push(mathSvgText('1', {
-        x: axisY0 - 5, y: sy(1) + 4, size: 11, color: COLORS.label, anchor: 'end',
-      }));
-    }
-    // Буква «O» стоит слева-снизу от начала координат — ровно там, где
-    // оказывается подпись засечки в нуле или в −1. Подпись важнее (это данные
-    // задачи, а не оформление), поэтому в таком соседстве «O» не рисуем.
-    const labelNearOrigin = m.xticks.some((t) => t.label && t.v <= 0 && t.v >= -1);
-    if (inX && inY && !labelNearOrigin) {
-      parts.push(mathSvgText('O', {
-        x: axisY0 - 4, y: axisX0 + 13, size: 11, color: COLORS.label, anchor: 'end',
-      }));
-    }
-  }
-
-  // 4) Явные засечки с подписями
-  for (const t of m.xticks) {
-    if (t.v < x0 || t.v > x1) continue;
-    const px = r2(sx(t.v));
-    parts.push(`<line x1="${px}" y1="${r2(axisX0 - 3)}" x2="${px}" y2="${r2(axisX0 + 3)}" stroke="${COLORS.axis}" stroke-width="1.2"/>`);
-    parts.push(mathSvgText(t.label, {
-      x: px, y: axisX0 + 13 + tickDrop(t, 11), size: 11, color: COLORS.label,
-      anchor: 'middle', bold: t.bold,
-    }));
-  }
-  for (const t of m.yticks) {
-    if (t.v < y0 || t.v > y1) continue;
-    const py = r2(sy(t.v));
-    parts.push(`<line x1="${r2(axisY0 - 3)}" y1="${py}" x2="${r2(axisY0 + 3)}" y2="${py}" stroke="${COLORS.axis}" stroke-width="1.2"/>`);
-    parts.push(mathSvgText(t.label, {
-      x: axisY0 - 5, y: py + tickMiddle(t, 11), size: 11, color: COLORS.label,
-      anchor: 'end', bold: t.bold,
-    }));
-  }
+  if (m.axes !== false) drawPlotAxes(m, { ...geometry, axisX0, axisY0 }, parts);
 
   // 4б) Отрезки оси x — промежуток (a; b) поверх оси, под графиками
   for (const b of m.bands || []) {
@@ -1023,6 +1138,8 @@ export function coordPlotSvg(model, opts = {}) {
       parts.push(vecLabel(v.label, (ax + bx) / 2 + nx * 13, (ay + by) / 2 + ny * 13 + 4, col, v.bold));
     }
   }
+
+  for (const angle of m.angles || []) parts.push(angleSvg(angle, sx, sy));
 
   // 8) Точки и подписи
   for (const pt of m.points) {
@@ -1210,13 +1327,11 @@ function curveLines(splines, annotations) {
 
 /**
  * Состояние конструктора → текст DSL.
- * `segments`/`xticks`/`yticks`/`raw` конструктор не редактирует — они приходят
- * из разбора готового блока (`specToPlotState`) и переписываются как есть,
- * чтобы правка подписи не стирала остальную разметку.
+ * Неизвестные команды из `raw` переписываются как есть.
  */
 export function plotToSpec({
   view = {}, curves = [], splines = [], annotations = [], vectors = [], points = [], labels = [],
-  segments = [], xticks = [], yticks = [], raw = [],
+  segments = [], angles = [], xticks = [], yticks = [], raw = [],
 } = {}) {
   const xr = view.xrange || DEFAULT_VIEW.xrange;
   const yr = view.yrange || DEFAULT_VIEW.yrange;
@@ -1230,7 +1345,11 @@ export function plotToSpec({
   if ((view.axisX && view.axisX !== 'x') || (view.axisY && view.axisY !== 'y')) {
     lines.push(`axis ${view.axisX || 'x'} ${view.axisY || 'y'}`);
   }
+  if (view.axes === false) lines.push('axes off');
   if (view.units === false) lines.push('units off');
+  if (view.origin != null && view.origin !== (view.units !== false)) {
+    lines.push(`origin ${view.origin ? 'on' : 'off'}`);
+  }
   if (view.width) lines.push(`size ${Math.round(view.width)}`);
 
   for (const c of curves) {
@@ -1245,6 +1364,12 @@ export function plotToSpec({
     if (v.color && v.color !== 'ink') s += ` color ${v.color}`;
     if (v.side === 'right') s += ' side right';
     if (v.dash) s += ' dash';
+    const selected = vectorProjections(v);
+    const projections = VECTOR_PROJECTIONS.filter((key) => selected.includes(key));
+    if (projections.length) {
+      s += ' project';
+      if (projections.join(' ') !== 'x2 y2') s += ` ${projections.join(' ')}`;
+    }
     if (v.bold) s += ' bold';
     lines.push(s);
   }
@@ -1267,10 +1392,15 @@ export function plotToSpec({
     if (g.dash) s += ' dash';
     lines.push(s);
   }
+  for (const a of angles) {
+    const coords = [a.x1, a.y1, a.x, a.y, a.x2, a.y2].map(numToken).join(' ');
+    const label = String(a.label || '').trim();
+    lines.push(`angle ${coords}${label ? ` ${label}` : ''}${a.color && a.color !== 'ink' ? ` color ${a.color}` : ''}`);
+  }
   for (const [cmd, ticks] of [['xtick', xticks], ['ytick', yticks]]) {
     for (const t of ticks) {
       // Подпись по умолчанию = само число; такую не выписываем.
-      const label = t.label && t.label !== fmtNum(t.v) ? ` ${t.label}` : '';
+      const label = t.label && t.label !== formatPlotCoordinate(t.v) ? ` ${t.label}` : '';
       lines.push(`${cmd} ${numToken(t.v)}${label}${t.bold ? ' bold' : ''}`);
     }
   }
@@ -1281,9 +1411,9 @@ export function plotToSpec({
 // Команды, которые конструктор понимает; всё остальное (комментарии, опечатки)
 // переносится в правку дословно.
 const KNOWN_CMDS = new Set([
-  'x', 'xrange', 'y', 'yrange', 'grid', 'size', 'width', 'axis', 'units',
+  'x', 'xrange', 'y', 'yrange', 'grid', 'size', 'width', 'axis', 'axes', 'units', 'origin',
   'f', 'plot', 'func', 'vec', 'vector', 'point', 'dot', 'seg', 'segment',
-  'label', 'text', 'xtick', 'ytick',
+  'label', 'text', 'angle', 'xtick', 'ytick',
 ]);
 
 const exprToken = (v) => (Number.isFinite(v) ? String(v) : '');
@@ -1394,7 +1524,9 @@ export function specToPlotState(spec) {
       grid: m.grid,
       axisX: m.axisX,
       axisY: m.axisY,
+      axes: m.axes,
       units: m.units,
+      origin: m.origin,
       width: m.width, // null = в блоке не было `size`, не дописываем его
     },
     // Следы кривых по точкам (ref) — не формулы и не точки конструктора: они
@@ -1407,7 +1539,7 @@ export function specToPlotState(spec) {
     annotations: curvesPart.annotations,
     vectors: m.vectors.map((v) => ({
       label: v.label, x1: v.x1, y1: v.y1, x2: v.x2, y2: v.y2,
-      color: v.color, side: v.side, dash: !!v.dash, bold: !!v.bold,
+      color: v.color, side: v.side, dash: !!v.dash, bold: !!v.bold, projections: v.projections,
     })),
     points: m.points.filter((p) => !p.ref).map((p) => {
       const l = takeLabel(p);
@@ -1421,6 +1553,7 @@ export function specToPlotState(spec) {
     }),
     labels: free, // подписи не при точке — конструктор их не показывает, но хранит
     segments: m.segments.filter((s) => !s.ref),
+    angles: m.angles,
     xticks: m.xticks,
     yticks: m.yticks,
     raw: [...unknown.filter((l) => !curveCmd(l)), ...curvesPart.raw],

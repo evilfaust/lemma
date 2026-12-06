@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Alert, Button, Card, Popover, Radio, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Card, Modal, Popover, Radio, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import MathRenderer from '../MathRenderer';
+import { searchTasksByText } from '../../utils/taskTextSearch';
 import TopicCreateModal from './TopicCreateModal';
+import ImportNoveltyModal from './ImportNoveltyModal';
+import { useAuth } from '../../contexts/AuthContext';
 import { TOPIC_SELECT, topicOptionLabel } from '../shared/topicSelect';
 
 const { Text } = Typography;
@@ -38,9 +41,38 @@ export default function TopicsStep({
   onScanDuplicates,
   onTopicCreated,
 }) {
+  const { aiEnabled } = useAuth();
+  const [noveltyOpen, setNoveltyOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalRowKey, setModalRowKey] = useState(null);
   const [bulkTopic, setBulkTopic] = useState(null);
+  const [comparison, setComparison] = useState(null);
+  const searchRef = useRef(null);
+
+  useEffect(() => () => searchRef.current?.abort(), []);
+
+  const closeComparison = () => {
+    searchRef.current?.abort();
+    setComparison(null);
+  };
+
+  const compare = async (row) => {
+    searchRef.current?.abort();
+    const controller = new AbortController();
+    searchRef.current = controller;
+    setComparison({ row, loading: true });
+    try {
+      const data = await searchTasksByText(row.task.statement_md, {
+        topicId: row.topicId, mode: 'duplicates', signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setComparison({
+        row, items: data.items,
+        error: data.reason === 'embedding_unavailable' ? 'Смысловой поиск временно недоступен.' : null,
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) setComparison({ row, error: error.message });
+    }
+  };
 
   // Темы сгруппированы по контексту: одинаковые названия в базовом и профильном
   // ЕГЭ иначе неразличимы в выпадающем списке.
@@ -63,7 +95,7 @@ export default function TopicsStep({
   }, [topics, examTypeHint]);
 
   const withoutTopic = rows.filter((r) => r.mode === 'create' && !r.topicId);
-  const duplicates = rows.filter((r) => r.duplicate);
+  const duplicates = rows.filter((r) => r.duplicate && r.duplicate.kind !== 'semantic');
   const modalRow = rows.find((r) => r.key === modalRowKey);
 
   const columns = [
@@ -96,6 +128,7 @@ export default function TopicsStep({
           <Select
             style={{ width: '100%' }}
             showSearch
+            disabled={scanning}
             allowClear
             placeholder={row.task.topicName ? `из файла: ${row.task.topicName}` : 'выберите тему'}
             status={row.mode === 'create' && !value ? 'warning' : undefined}
@@ -106,7 +139,7 @@ export default function TopicsStep({
             {...TOPIC_SELECT}
           />
           <Tooltip title="Создать новую тему">
-            <Button icon={<PlusOutlined />} onClick={() => { setModalRowKey(row.key); setModalOpen(true); }} />
+            <Button disabled={scanning} icon={<PlusOutlined />} onClick={() => { setModalRowKey(row.key); setModalOpen(true); }} />
           </Tooltip>
         </Space.Compact>
       ),
@@ -126,7 +159,7 @@ export default function TopicsStep({
               showSearch
               allowClear
               placeholder={row.topicId ? 'без подтемы' : 'сначала тема'}
-              disabled={!row.topicId}
+              disabled={scanning || !row.topicId}
               value={value || undefined}
               options={options}
               optionFilterProp="label"
@@ -144,8 +177,16 @@ export default function TopicsStep({
       title: 'В базе',
       dataIndex: 'duplicate',
       width: 150,
-      render: (duplicate) => {
-        if (!duplicate) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
+      render: (duplicate, row) => {
+        if (!duplicate || duplicate.kind === 'semantic') {
+          return (
+            <Space direction="vertical" size={0}>
+              {row.mode === 'reuse' && duplicate && <Tag>{duplicate.code}</Tag>}
+              <Button size="small" type="link" disabled={scanning || !row.topicId || row.mode === 'skip' || !row.task.statement_md?.trim()}
+                onClick={() => compare(row)}>Найти похожие</Button>
+            </Space>
+          );
+        }
         return (
           <Popover
             title={`Найдена задача ${duplicate.code || ''}`}
@@ -165,6 +206,7 @@ export default function TopicsStep({
       render: (mode, row) => (
         <Radio.Group
           size="small"
+          disabled={scanning}
           value={mode}
           onChange={(e) => onUpdateRow(row.key, {
             mode: e.target.value,
@@ -186,12 +228,16 @@ export default function TopicsStep({
           <Button icon={<SearchOutlined />} loading={scanning} onClick={onScanDuplicates}>
             Найти дубли в базе
           </Button>
+          {aiEnabled && (
+            <Button disabled={scanning} onClick={() => setNoveltyOpen(true)}>Оценить пополнение банка</Button>
+          )}
           {withoutTopic.length > 0 && (
             <>
               <Select
                 style={{ minWidth: 260 }}
                 showSearch
-                allowClear
+            disabled={scanning}
+            allowClear
                 placeholder={`Тема для всех без темы (${withoutTopic.length})`}
                 value={bulkTopic || undefined}
                 options={topicOptions}
@@ -200,7 +246,7 @@ export default function TopicsStep({
                 {...TOPIC_SELECT}
               />
               <Button
-                disabled={!bulkTopic}
+                disabled={scanning || !bulkTopic}
                 onClick={() => { onSetTopicForRows(withoutTopic.map((r) => r.key), bulkTopic); setBulkTopic(null); }}
               >
                 Проставить
@@ -238,6 +284,38 @@ export default function TopicsStep({
         rowClassName={(row) => (row.mode === 'skip' ? 'wi-row-skipped' : '')}
       />
 
+      <Modal open={!!comparison} title="Похожие задачи в банке" width={780} onCancel={closeComparison} footer={null}>
+        {comparison && (
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Card size="small" title={`Из файла · вариант ${comparison.row.variantNumber}, №${comparison.row.task.number || comparison.row.position + 1}`}>
+              <MathRenderer text={comparison.row.task.statement_md} />
+              <Text>Ответ · {comparison.row.task.answer || '—'}</Text>
+            </Card>
+            {comparison.loading && <Text>Ищу похожие задачи…</Text>}
+            {comparison.error && <Alert type="warning" showIcon message={comparison.error} />}
+            {comparison.items?.length === 0 && !comparison.error && <Text>Близких совпадений в теме не найдено.</Text>}
+            {comparison.items?.map((item) => (
+              <Card size="small" key={item.task_id} title={item.code || 'Задача из банка'}>
+                <MathRenderer text={item.statement} />
+                <Space wrap>
+                  <Text>Ответ · {item.answer || '—'}</Text>
+                  {item.answer && comparison.row.task.answer && item.answer.trim() !== comparison.row.task.answer.trim()
+                    && <Tag color="orange">Ответы записаны по-разному</Tag>}
+                  <Button disabled={scanning} onClick={() => {
+                    onUpdateRow(comparison.row.key, {
+                      mode: 'reuse', reuseTaskId: item.task_id,
+                      duplicate: { id: item.task_id, code: item.code, kind: 'semantic' },
+                    });
+                    closeComparison();
+                  }}>Взять из банка</Button>
+                </Space>
+              </Card>
+            ))}
+          </Space>
+        )}
+      </Modal>
+
+      {noveltyOpen && <ImportNoveltyModal rows={rows} topics={topics} onClose={() => setNoveltyOpen(false)} />}
       <TopicCreateModal
         open={modalOpen}
         topics={topics}

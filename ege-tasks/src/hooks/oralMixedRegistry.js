@@ -58,6 +58,10 @@ import {
   CATEGORY_LABELS_QUAD,
   DEFAULT_SETTINGS_QUAD,
 } from './useQuadraticEquations';
+import {
+  DEFAULT_IRRATIONAL_SETTINGS, generateIrrationalVariants, IRRATIONAL_GENERATOR, IRRATIONAL_TITLE,
+} from './useIrrationalEquations';
+import { IRRATIONAL_INSTRUCTION, IRRATIONAL_LABELS } from '../utils/oral/irrationalEquations';
 
 import {
   generateQuadraticInequalityVariants,
@@ -213,6 +217,17 @@ export const ORAL_TYPES = [
     categoryLabels: CATEGORY_LABELS_QINEQ,
     defaultCategories: DEFAULT_SETTINGS_QINEQ.categories,
     defaultSettings: DEFAULT_SETTINGS_QINEQ,
+  },
+  {
+    type:         IRRATIONAL_GENERATOR,
+    label:        IRRATIONAL_TITLE,
+    instruction:  IRRATIONAL_INSTRUCTION,
+    equationMode: true,
+    promptMode:   'answer',
+    generator:    generateIrrationalVariants,
+    categoryLabels: IRRATIONAL_LABELS,
+    defaultCategories: DEFAULT_IRRATIONAL_SETTINGS.categories,
+    defaultSettings: DEFAULT_IRRATIONAL_SETTINGS,
   },
   {
     type:         'linear_inequalities',

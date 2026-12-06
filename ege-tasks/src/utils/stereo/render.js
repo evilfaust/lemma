@@ -262,8 +262,14 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   });
   const toViewer = pr.basis.toViewer;
   const P = (v) => pr.project(v);
-  // Тело и непрозрачные листы (плоскости α) закрывают то, что за ними.
-  const body = model.sheets?.length ? { ...model.body, sheets: model.sheets } : model.body;
+  const { body: geometry, hiddenBodies } = model;
+  const bodyHidden = (part = 0) => hiddenBodies?.has(part);
+  // Скрытые тела участвуют в построениях, но не закрывают видимые линии.
+  let body = model.sheets?.length ? { ...geometry, sheets: model.sheets } : geometry;
+  if (hiddenBodies?.size) {
+    if (body.parts) body = { ...body, hiddenBodies };
+    else if (bodyHidden()) body = { ...body, faces: [], sphere: null, cells: null };
+  }
 
   // Заливки: сечения, плоскости, многоугольники, жидкость. Стенки сосуда
   // ниже уровня закрашиваются только те, что смотрят на зрителя — иначе
@@ -303,6 +309,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   // Группа тел: линии части закрывает и её каркас, остальные — только «сплошные» части.
   const ownerOcc = (part) => (body.parts && part != null ? groupOccluder(body, { owner: part }) : body);
   for (const o of model.lines) {
+    if (o.kind === 'edge' && bodyHidden(o.part)) continue;
     const color = pointColorHex(o.color) || o.color || (o.kind === 'edge' ? STEREO_COLORS.edge : STEREO_COLORS.construct);
     // Выделенная прямая толще — и в цвете, и в ч/б печати (там цвет — чёрный).
     const w = (WIDTH[o.kind] || 1.5) * (o.painted ? PAINTED_WIDTH : 1);
@@ -332,8 +339,10 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   }
   // Тело вращения: окружности оснований (экватор) — по рёбрам многогранника,
   // видимость как у рёбер; контур под ракурс — всегда виден своим телом.
-  if (body.curves) {
-    for (const cv of body.curves) {
+  if (geometry.curves) {
+    for (const curve of geometry.curves) {
+      const cv = bodyHidden(curve.part) ? curve.coincident?.find((c) => !bodyHidden(c.part)) : curve;
+      if (!cv) continue;
       const occ = ownerOcc(cv.part);
       const ref = cv.center ? [cv.center] : null;
       cv.pts.forEach((A, i) => {
@@ -346,9 +355,10 @@ export function renderStereo(model, camera, viewport, opts = {}) {
       pushSplit(circle.id, 'circle', a, circle.pts[(i + 1) % circle.pts.length], STEREO_COLORS.construct, WIDTH.segment, circle.step, body, circle.id);
     });
   }
-  if (body.silhouette) {
+  if (geometry.silhouette && (geometry.parts || !bodyHidden())) {
     const others = { ...body, faces: [], sphere: null, cells: null, curves: null };
-    body.silhouette(toViewer).forEach((s, i) => {
+    geometry.silhouette(toViewer).forEach((s, i) => {
+      if (bodyHidden(s.part)) return;
       // У группы контур части закрывают другие части, но не она сама
       const [A, B] = s.seg || s;
       const occ = s.seg ? groupOccluder(body, { exclude: s.part }) : others;
@@ -541,6 +551,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   for (const name of model.pointOrder) {
     const pt = model.points[name];
     if (pt.alias) continue;
+    if (pt.kind === 'vertex' && bodyHidden(pt.part)) continue;
     if (pt.concealed && !opts.showHidden) continue;
     const s = P(pt.pos);
     dots.push({
@@ -622,7 +633,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   }
 
   // Грани — для выбора кликом (передние первыми).
-  const faces = body.faces.map((f) => ({
+  const faces = geometry.faces.filter((f) => !bodyHidden(f.part)).map((f) => ({
     id: f.id,
     verts: f.verts,
     pts: (f.pts3 || f.verts.map((v) => body.vertices[v])).map(P),

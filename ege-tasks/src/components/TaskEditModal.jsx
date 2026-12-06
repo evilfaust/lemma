@@ -7,6 +7,7 @@ import TaskEditorToolbar from './task-editor/TaskEditorToolbar';
 import './task-editor/taskEditor.css';
 import RefreshFromSdamgiaModal from './RefreshFromSdamgiaModal';
 import SimilarTasksPanel from './SimilarTasksPanel';
+import TaskBasketButton from './task-basket/TaskBasketButton';
 import GeoGebraDrawingPanel from './GeoGebraDrawingPanel';
 import CropModal from './shared/CropModal';
 import LatexField from './shared/LatexField';
@@ -38,7 +39,7 @@ const PDF_SERVICE_URL = (() => {
 
 const { Option } = Select;
 
-const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [], allSources = [], allYears = [], allSubtopics = [], allTopics = [] }) => {
+const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescription, localOnly = false, allTags = [], allSources = [], allYears = [], allSubtopics = [], allTopics = [] }) => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -103,7 +104,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
   // LLM-fix состояние: loading + локальный override critериев (поле не в форме,
   // а в task — после fix храним новую версию здесь, при handleSave передаём в API).
   const [latexFixLoading, setLatexFixLoading] = useState(false);
-  const { aiEnabled } = useAuth(); // ИИ-тумблер: гейт LLM-кнопок
+  const { aiEnabled, canEdit } = useAuth(); // ИИ-тумблер: гейт LLM-кнопок
   const [criteriaOverride, setCriteriaOverride] = useState(null);
   // Модал «Перепарсить с Решу ЕГЭ» (Уровень 2). Он подставляет выбранное в
   // форму; балл и флаг «⚠ Проверить LaTeX» не в форме — держим их тут, как
@@ -403,7 +404,9 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
 
   const handleSave = async () => {
     try {
-      const values = await form.validateFields();
+      const values = localOnly
+        ? { ...form.getFieldsValue(true), ...await form.validateFields(['statement_md', 'answer', 'solution_md', 'image_url']) }
+        : await form.validateFields();
       setLoading(true);
 
       const taskData = {
@@ -688,7 +691,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
               Исправить LaTeX
             </Button>
           )}
-          {!isCreateMode && task?.sdamgia_url && (
+          {!localOnly && !isCreateMode && task?.sdamgia_url && (
             <Button
               size="small"
               type="default"
@@ -709,19 +712,22 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
       styles={{ content: { borderRadius: 0 } }}
       footer={
         <div className="task-editor-footer">
-          {!isCreateMode ? (
-            <Space>
-              <Popconfirm
-                title="Удаление задачи"
-                description={`Вы уверены, что хотите удалить задачу ${task?.code}?`}
-                onConfirm={handleDelete}
-                okText="Удалить"
-                cancelText="Отмена"
-                okButtonProps={{ danger: true }}
-                icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
-              >
-                <Button danger icon={<DeleteOutlined />} loading={deleting}>Удалить</Button>
-              </Popconfirm>
+          {!localOnly && !isCreateMode ? (
+            <Space wrap>
+              {canEdit && visible && <TaskBasketButton task={task} />}
+              {onDelete && (
+                <Popconfirm
+                  title="Удаление задачи"
+                  description={`Вы уверены, что хотите удалить задачу ${task?.code}?`}
+                  onConfirm={handleDelete}
+                  okText="Удалить"
+                  cancelText="Отмена"
+                  okButtonProps={{ danger: true }}
+                  icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
+                >
+                  <Button danger icon={<DeleteOutlined />} loading={deleting}>Удалить</Button>
+                </Popconfirm>
+              )}
               <Tooltip title="Скопировать задачу в базу геометрических задач">
                 <Button icon={<ExportOutlined />} loading={copyingToGeo} onClick={handleCopyToGeometry}>
                   В геометрию
@@ -743,7 +749,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
           className="task-editor-warning"
           type="warning"
           showIcon
-          message="Изменения будут применены ко всем работам, где используется эта задача."
+          message={localOnly ? "Изменения сохранятся только в черновике домашнего теста." : "Изменения будут применены ко всем работам, где используется эта задача."}
+          description={editDescription}
         />
       )}
       <Form form={form} layout="vertical" className="task-editor-form">
@@ -763,12 +770,12 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
               );
             }}
           </Form.Item>
-          <Button icon={<SettingOutlined />} onClick={() => setParametersOpen(open => !open)}
+          <Button hidden={localOnly} icon={<SettingOutlined />} onClick={() => setParametersOpen(open => !open)}
             aria-expanded={parametersOpen} aria-controls="task-editor-parameters">
             Параметры
           </Button>
         </div>
-        <div id="task-editor-parameters" className="task-editor-parameters" hidden={!parametersOpen}>
+        <div id="task-editor-parameters" className="task-editor-parameters" hidden={localOnly || !parametersOpen}>
           <Row gutter={[16, 0]}>
             {/* Уровень сложности */}
             <Col xs={24} sm={12} lg={6}>
@@ -1163,7 +1170,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, allTags = [],
                 items={[{
                   key: 'similar',
                   label: <strong>🔎 Похожие задачи</strong>,
-                  children: <SimilarTasksPanel taskId={task.id} />,
+                  children: visible && <SimilarTasksPanel key={task.id} taskId={task.id} allowBasket={canEdit && !task.isDraft} />,
                 }]}
               />
             )}

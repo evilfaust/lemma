@@ -7,6 +7,7 @@ import { FR_GENERATORS, FR_LABELS } from './oral/fractions';
 import { POW_GENERATORS, POW_LABELS } from './oral/powers';
 import { LOG_GENERATORS, LOG_LABELS } from './oral/logarithms';
 import { LOGEXP_GENERATORS, LOGEXP_LABELS } from './oral/logexp';
+import { IRRATIONAL_GENERATORS, IRRATIONAL_LABELS } from './oral/irrationalEquations';
 import { BY_VALUE_GENERATORS, BY_VALUE_LABELS, NUMERIC_TRIG_GENERATORS } from './trig/byValue';
 import { CATEGORY_LABELS_GRAPH, makeGraphTask, MATCH_LETTERS } from './derivativeGraphTasks';
 import { CATEGORY_LABELS_CHART, CATEGORY_GROUPS_CHART, makeChartTask } from './chartReadingTasks';
@@ -35,6 +36,7 @@ const exp = ['basicExp', 'fracBaseEqual', 'shiftedExp', 'negCoeffExp', 'productE
 const equationKeys = ['basicExp', 'shiftedExp', 'negCoeffExp', 'productExp', 'simpleLog', 'logLinear', 'logSumConst', 'logDiffConst', 'constPlusLog', 'logFraction', 'logRhsSum', 'logEqualArgs'];
 add('expEquation', 17, 'Показательные уравнения', LOGEXP_LABELS, LOGEXP_GENERATORS, equationKeys.filter(k => exp.includes(k)), 'Найдите корень уравнения');
 add('logEquation', 17, 'Логарифмические уравнения', LOGEXP_LABELS, LOGEXP_GENERATORS, equationKeys.filter(k => !exp.includes(k)), 'Найдите корень уравнения');
+add('irrationalEquation', 17, 'Иррациональные уравнения', IRRATIONAL_LABELS, IRRATIONAL_GENERATORS, ['squareConstant'], 'Найдите корень уравнения');
 // В банке базы есть нахождение функции по другой функции и четверти.
 // Профильные однородные дроби и сложные двойные углы сюда не переносим.
 add('trig', 16, 'Вычисление значений тригонометрических выражений', BY_VALUE_LABELS, BY_VALUE_GENERATORS,
@@ -101,9 +103,13 @@ export const EGE_BASE_GENERATORS = registry;
 const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 export function generatorsForTopic(topic, subtopics, selected = []) {
   if (topic?.exam_type !== 'ege_base') return [];
+  const candidates = subtopics.filter(s => s.topic === topic.id && (!selected.length || selected.includes(s.id)));
   return registry.filter(g => g.number === Number(topic.ege_number)).flatMap(g => {
-    const sub = subtopics.find(s => s.topic === topic.id && normalize(s.name) === normalize(g.subtopic));
-    return sub && (!selected.length || selected.includes(sub.id)) ? [{ ...g, topicId: topic.id, subtopicId: sub.id }] : [];
+    const name = normalize(g.subtopic);
+    // В импортированных подтемах встречаются мягкие переносы из каталога.
+    const sub = candidates.find(s => normalize(s.name) === name)
+      || candidates.find(s => normalize(s.name).replace(/\u00ad/g, '') === name);
+    return sub ? [{ ...g, topicId: topic.id, subtopicId: sub.id }] : [];
   });
 }
 
@@ -148,8 +154,8 @@ function graphStatement(task) {
   if (m) parts.push('| А | Б | В | Г |\n| --- | --- | --- | --- |\n|  |  |  |  |');
   return parts.filter(Boolean).join('\n\n');
 }
-export async function generateEgeBaseTask({ topic, subtopics, generatorId, used = new Set(), usedModels = new Set() }) {
-  const g = generatorsForTopic(topic, subtopics).find(g => g.id === generatorId);
+export async function generateEgeBaseTask({ topic, subtopics, generatorId, selectedSubtopics = [], used = new Set(), usedModels = new Set() }) {
+  const g = generatorsForTopic(topic, subtopics, selectedSubtopics).find(g => g.id === generatorId);
   if (!g) throw new Error('Для выбранной темы и подтемы нет подходящего генератора');
   for (let i = 0; i < 160; i++) {
     const task = await g.make({ used, usedModels });

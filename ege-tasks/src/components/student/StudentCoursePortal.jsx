@@ -12,6 +12,8 @@ import { homeworkFeed, isNextDue, resolveHomework } from '../../utils/homework';
 import { lessonsByDay, mergeRange, rangeToLoad } from '../../utils/studentWeek';
 import { itemResult, resultLabel, resultTone, itemRequired, itemSection } from '../../utils/lessonResults';
 import { retakeLabel } from '../../utils/attemptRetake';
+import { currentLesson } from '../../utils/studentHome';
+import LessonClassmates from './LessonClassmates';
 import StudentWeekView from './StudentWeekView';
 import MathRenderer from '../MathRenderer';
 import './StudentCoursePortal.css';
@@ -253,12 +255,16 @@ function GroupChip({ group }) {
 }
 
 // Компактная карточка занятия (расписание/прошедшие).
-function LessonCard({ lesson, hw, dimmed, group, results, showDate = true }) {
+function LessonCard({ lesson, hw, dimmed, group, results, targetRef, showDate = true }) {
   const d = dateOf(lesson);
   const cancelled = lesson.status === 'cancelled';
   const until = cancelled ? '' : untilLabel(lesson, d);
   return (
-    <div className={`sc-card${dimmed ? ' sc-card--dim' : ''}${cancelled ? ' sc-card--cancel' : ''}`}>
+    <div
+      className={`sc-card${dimmed ? ' sc-card--dim' : ''}${cancelled ? ' sc-card--cancel' : ''}`}
+      ref={targetRef}
+      tabIndex={targetRef ? -1 : undefined}
+    >
       {/* Дата — только в шапке: материалы ниже идут на всю ширину карточки. */}
       <div className="sc-card-head">
         {showDate && <div className="sc-date">
@@ -279,6 +285,7 @@ function LessonCard({ lesson, hw, dimmed, group, results, showDate = true }) {
           <div className="sc-card-time"><ClockCircleOutlined aria-hidden="true" /> {timeRange(lesson, d)}</div>
         </div>
       </div>
+      {results?.classmatesLessonId === lesson.id && <LessonClassmates lessonId={lesson.id} studentId={results.studentId} />}
       <LessonBody lesson={lesson} hw={hw} results={results} />
     </div>
   );
@@ -314,6 +321,7 @@ function NextLessonHero({ lesson, hw, group, results }) {
           </div>
         )}
       </div>
+      {results?.classmatesLessonId === lesson.id && <LessonClassmates lessonId={lesson.id} studentId={results.studentId} />}
       <div className="sc-hero-body"><LessonBody lesson={lesson} hw={hw} results={results} /></div>
     </div>
   );
@@ -323,14 +331,29 @@ function NextLessonHero({ lesson, hw, group, results }) {
 // ДЗ «для удобства» (справочный файл к ДЗ) остаётся в карточке урока.
 export default function StudentCoursePortal({ student, onOpenAttempt = null, initialLesson = null }) {
   const { token } = theme.useToken();
+  const [now, setNow] = useState(() => dayjs());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(dayjs()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [data, setData] = useState(undefined); // undefined — грузим, null — хук недоступен
   const [loaded, setLoaded] = useState(null);  // загруженное окно { from, to } в мс
   const [extending, setExtending] = useState(false);
   const [showPast, setShowPast] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [view, setView] = useState(readView);
-  const [day, setDay] = useState(() => dayjs().startOf('day'));
+  const [view, setView] = useState(() => initialLesson ? 'week' : readView());
+  const [day, setDay] = useState(() => dayjs(initialLesson?.date_plan).startOf('day'));
   const [attempts, setAttempts] = useState([]); // попытки ученика — результаты у пунктов урока
+  const targetRef = useRef(null);
+  const openedTarget = useRef(false);
+
+  useEffect(() => {
+    const card = targetRef.current;
+    if (!card || openedTarget.current) return;
+    openedTarget.current = true;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView?.({ block: 'start' });
+  }, [data]);
 
   useEffect(() => {
     let cancelled = false;
@@ -391,8 +414,9 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null, ini
   const groupOf = (l) => (groups.length > 1 ? groupsById.get(l.group) : null);
   const hw = useMemo(() => resolveHomework(lessons, (l) => l.items), [lessons]);
   const feed = useMemo(() => homeworkFeed(lessons).filter(({ item }) => itemRequired(item)), [lessons]);
-  const results = useMemo(() => ({ attempts, onOpenAttempt, focusLessonId: initialLesson?.id }),
-    [attempts, onOpenAttempt, initialLesson?.id]);
+  const classmatesLessonId = currentLesson(lessons, now)?.id;
+  const results = useMemo(() => ({ attempts, onOpenAttempt, classmatesLessonId, studentId: student.id, focusLessonId: initialLesson?.id }),
+    [attempts, onOpenAttempt, classmatesLessonId, student.id, initialLesson?.id]);
   const byDay = useMemo(() => lessonsByDay(lessons), [lessons]);
 
   if (data === undefined) return <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>;
@@ -475,7 +499,16 @@ export default function StudentCoursePortal({ student, onOpenAttempt = null, ini
           hw={hw}
           loading={extending}
           renderLesson={(l) => (
-            <LessonCard key={l.id} lesson={l} showDate={false} hw={hw} group={groupOf(l)} results={results} dimmed={dayjs(l.date_plan).isBefore(today)} />
+            <LessonCard
+              key={l.id}
+              lesson={l}
+              showDate={false}
+              hw={hw}
+              group={groupOf(l)}
+              results={results}
+              dimmed={dayjs(l.date_plan).isBefore(today)}
+              targetRef={l.id === initialLesson?.id ? targetRef : undefined}
+            />
           )}
         />
       )}

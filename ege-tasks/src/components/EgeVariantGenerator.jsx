@@ -24,10 +24,10 @@ import EgeBaseStructureTable from './worksheet/EgeBaseStructureTable';
 import KimTaskContent, { KimAnswer } from './worksheet/KimTaskContent';
 import KimTaskTools from './worksheet/KimTaskTools';
 import { kimPageHeader } from '../utils/kimCoverHead';
-import KimCoverHeading, { KimCoverTitleField } from './worksheet/KimCoverHeading';
 import KimViewSwitch, { useKimView } from './worksheet/KimViewSwitch';
 import useKimCoverHead from '../hooks/useKimCoverHead';
 import KimAnswersSheet from './worksheet/KimAnswersSheet';
+import KimCoverHeading, { KimCoverTitleField } from './worksheet/KimCoverHeading';
 import { printKimAnswers } from '../utils/printKimAnswers';
 import VariantRenderer from './worksheet/VariantRenderer';
 import AnswersPage from './worksheet/AnswersPage';
@@ -42,11 +42,14 @@ import TaskEditModal from './TaskEditModal';
 import './TaskWorksheet.css';
 import './EgeVariantGenerator.css';
 import { api } from '../services/pocketbase';
-import EgeBaseReferencePages, { EGE_BASE_REFERENCE_PDF } from './worksheet/EgeBaseReferencePages';
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { generatorsForTopic } from '../utils/egeBaseGeneratedTasks';
-import { buildEgeBaseVariants } from '../utils/buildEgeBaseVariants';
+import { buildEgeBaseVariants, newEgeBaseRecordId } from '../utils/buildEgeBaseVariants';
+import { workClassFields } from '../utils/workClass';
 import EgeBaseTaskGeneratorModal from './worksheet/EgeBaseTaskGeneratorModal';
+import EgeBaseDraftEditor from './worksheet/EgeBaseDraftEditor';
+import { dailyLocalTask } from '../utils/dailyTestEditor';
+import EgeBaseReferencePages, { EGE_BASE_REFERENCE_PDF } from './worksheet/EgeBaseReferencePages';
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -192,7 +195,7 @@ const KimVariantPrint = ({ variant, kimMeta, preview = false, editing = null }) 
   // задачи через редактор (id не меняется) не триггерит перерасчёт пагинации
   // и КИМ печатает устаревший текст из закэшированных страниц.
   const taskKey = tasks
-    .map((t) => `${t.id}|${t.statement_md || ''}|${t.image || ''}|${t.has_image ? 1 : 0}|${t.kimImageSize || ''}|${t.figurePlacement || ''}`)
+    .map((t) => `${t.id}|${t.isDraft ? 1 : 0}|${t.statement_md || ''}|${t.answer || ''}|${t.image || ''}|${t.has_image ? 1 : 0}|${t.kimImageSize || ''}|${t.figurePlacement || ''}`)
     .join('§');
   const needsMeasure = state.taskKey !== taskKey;
 
@@ -266,7 +269,7 @@ const KimVariantPrint = ({ variant, kimMeta, preview = false, editing = null }) 
 /**
  * Генератор полных вариантов ЕГЭ базового уровня (21 задание)
  */
-const EgeVariantGenerator = () => {
+const EgeVariantGenerator = ({ draftSession = null }) => {
   const { message } = App.useApp();
   const { egeBaseTopics, subtopics, tags, topics, years, sources, tasksSnapshot } = useReferenceData();
   const printRef = useRef();
@@ -279,7 +282,7 @@ const EgeVariantGenerator = () => {
   const [slots, setSlots] = useState([]);
 
   // Настройки генерации
-  const [variantsCount, setVariantsCount] = useState(1);
+  const [variantsCount, setVariantsCount] = useState(draftSession?.variantsCount || 1);
   const [variantsMode, setVariantsMode] = useState('different');
 
   // Настройки формата
@@ -309,7 +312,7 @@ const EgeVariantGenerator = () => {
     .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
     .replace(' г.', ' года');
   const kimBrand = kimShowYear ? APP_BRAND : '© Лемма';
-  const [currentWork, setCurrentWork] = useState(null);
+  const [currentWork, setCurrentWork] = useState(draftSession?.sourceWork || null);
   const kimHead = useKimCoverHead('base', currentWork?.id);
   const kimMeta = {
     ...kimHead,
@@ -325,6 +328,10 @@ const EgeVariantGenerator = () => {
   const [parallelOpen, setParallelOpen] = useState(false);
   const [savedWorks, setSavedWorks] = useState([]);
   const [loadingWorks, setLoadingWorks] = useState(false);
+  const draftWorkId = useRef(null);
+  const saveInProgress = useRef(false);
+  const [savingDrafts, setSavingDrafts] = useState(false);
+  const [draftToEdit, setDraftToEdit] = useState(null);
 
   // Модальное окно выбора задачи для фиксации
   const [pinModalSlotIndex, setPinModalSlotIndex] = useState(null);
@@ -343,7 +350,29 @@ const EgeVariantGenerator = () => {
     handleLoadWork,
     handleDeleteWork,
   } = useWorksheetActions();
+  const workSaving = saving || savingDrafts || !!draftSession?.saving;
+  useEffect(() => {
+    if (draftSession) setVariants(structuredClone(draftSession.variants || []));
+  }, []);
   const taskEditing = useTaskEditing(variants, setVariants);
+  const editTask = task => {
+    if (draftSession) taskEditing.handleEditTask({ ...task, image: '', image_url: task.image_url || (task.image ? api.getTaskImageUrl(task) : '') });
+    else if (task.isDraft) setDraftToEdit(task);
+    else taskEditing.handleEditTask(task);
+  };
+  const saveLocalEdit = async (id, values) => {
+    const task = taskEditing.taskToEdit;
+    const updated = await dailyLocalTask(task, values);
+    setVariants(prev => prev.map(v => ({ ...v, tasks: v.tasks.map(t => t.id === id ? updated : t) })));
+    taskEditing.handleCancelEdit();
+  };
+  const saveDraftEdit = values => {
+    setVariants(prev => prev.map(variant => ({
+      ...variant,
+      tasks: variant.tasks.map(task => task.id === draftToEdit.id ? { ...task, ...values } : task),
+    })));
+    setDraftToEdit(null);
+  };
 
   // Инициализируем слоты как только загрузятся egeBaseTopics
   useEffect(() => {
@@ -428,7 +457,7 @@ const EgeVariantGenerator = () => {
       message.warning('Темы ЕГЭ ещё загружаются...');
       return;
     }
-    if (loading) return;
+    if (loading || saveInProgress.current) return;
     if (!canGenerate && slots.some(s => s.source === 'generated' && !s.pinnedTask)) {
       message.error('Для создания задач нужны права редактора');
       return;
@@ -436,9 +465,10 @@ const EgeVariantGenerator = () => {
     setGenerationLoading(true);
     try {
       const generated = await buildEgeBaseVariants({ slots, topics: egeBaseTopics, subtopics, variantsCount, variantsMode, api });
+      draftWorkId.current = null;
       setVariants(generated);
       setCurrentWork(null);
-      message.success(`Собрано вариантов: ${generated.length}.${slots.some(s => s.source === 'generated' && !s.pinnedTask) ? ' Новые задачи сохранены в банк.' : ''}`);
+      message.success(`Собрано вариантов: ${generated.length}.`);
     } catch (error) {
       message.error(error.message || 'Ошибка при генерации варианта');
     } finally {
@@ -492,16 +522,45 @@ const EgeVariantGenerator = () => {
   };
 
   const handleSave = async (values) => {
-    if (currentWork?.id) {
-      await handleUpdateWork(currentWork.id, values, variants);
-    } else {
-      const work = await handleSaveWork(values, variants);
-      if (work) {
+    if (loading || saveInProgress.current) return;
+    saveInProgress.current = true;
+    try {
+      if (draftCount) {
+        setSavingDrafts(true);
+        draftWorkId.current ??= newEgeBaseRecordId();
+        const { work, tasks } = await api.createEgeBaseWorkWithDrafts(draftWorkId.current, {
+          title: values.title,
+          time_limit: values.timeLimit ?? 0,
+          ...workClassFields(values.workClass),
+        }, variants);
+        const savedById = new Map(tasks.map(task => [task.id, task]));
+        setVariants(variants.map(variant => ({
+          ...variant,
+          tasks: variant.tasks.map(task => {
+            if (!task.isDraft) return task;
+            const { isDraft, ...preview } = task;
+            return { ...preview, ...savedById.get(task.id) };
+          }),
+        })));
         kimHead.copyCoverToWork(work.id);
         setCurrentWork(work);
+        message.success(`Работа сохранена. Новых задач в банке: ${tasks.length}.`);
+      } else if (currentWork?.id) {
+        setCurrentWork(await handleUpdateWork(currentWork.id, values, variants));
+      } else {
+        const work = await handleSaveWork(values, variants);
+        if (work) {
+          kimHead.copyCoverToWork(work.id);
+          setCurrentWork(work);
+        }
       }
+      setSaveModalVisible(false);
+    } catch (error) {
+      if (draftCount) message.error(error.status ? error.message : 'Не получен ответ сервера. Повторите сохранение.');
+    } finally {
+      setSavingDrafts(false);
+      saveInProgress.current = false;
     }
-    setSaveModalVisible(false);
   };
 
   const handleOpenLoadModal = async () => {
@@ -520,6 +579,7 @@ const EgeVariantGenerator = () => {
     try {
       const { work, variants: loaded } = await handleLoadWork(workId);
       setVariants(loaded);
+      if (draftSession) setVariantsCount(loaded.length);
       setCurrentWork(work);
       setLoadModalVisible(false);
       message.success(`Работа "${work.title}" загружена`);
@@ -545,17 +605,20 @@ const EgeVariantGenerator = () => {
 
 
   const hasVariants = variants.length > 0;
+  const draftCount = new Set(variants.flatMap(v => v.tasks.filter(t => t.isDraft).map(t => t.id))).size;
+  const parallelNeedsSave = variants[0]?.tasks.some(task => task.isDraft && !task.daily_source_task);
 
   return (
-    <div className="task-worksheet-container ege-base-page">
+    <div className="task-worksheet-container ege-base-page" aria-busy={!!draftSession?.saving} style={draftSession?.saving ? { pointerEvents: 'none', opacity: 0.7 } : undefined}>
       <header className="ege-base-page-header no-print">
         <div>
-          <Typography.Title level={3}>Варианты ЕГЭ · базовый уровень</Typography.Title>
+          <Typography.Title level={3}>{draftSession?.title || "Варианты ЕГЭ · базовый уровень"}</Typography.Title>
           <p>Полный вариант из 21 задания. Выберите задачи из банка или создайте новые по готовым прототипам. Номера с генераторами отмечены молнией.</p>
         </div>
-        <Button icon={<FolderOpenOutlined />} onClick={handleOpenLoadModal}>Открыть работу</Button>
+        <Button icon={<FolderOpenOutlined />} onClick={handleOpenLoadModal} disabled={loading || workSaving}>Открыть работу</Button>
       </header>
 
+      {draftSession && <Alert showIcon type="info" message="Редактор домашнего теста" description="Соберите первый вариант, проверьте задачи и при необходимости подберите похожие. Исправления сохранятся только в этом черновике ЕДТ. Публикация выполняется отдельно в расписании." style={{ marginBottom: 16 }} />}
       {/* Настройки */}
       <Card
         title="Состав варианта"
@@ -594,12 +657,13 @@ const EgeVariantGenerator = () => {
               <Col>
                 <Space>
                   {hasVariants && (
-                    <Button onClick={handleReset} size="small">Сбросить</Button>
+                    <Button onClick={handleReset} size="small" disabled={loading || workSaving}>Сбросить</Button>
                   )}
                   <Button
                     type="primary"
                     icon={<ThunderboltOutlined />}
                     loading={loading}
+                    disabled={workSaving}
                     onClick={handleGenerate}
                     size="middle"
                   >
@@ -777,8 +841,8 @@ const EgeVariantGenerator = () => {
               hasVariants={hasVariants}
               onPrint={kimStyle || includeReference ? null : () => handlePrint(printRef)}
               onExportPDF={kimStyle || includeReference ? null : () => handleExportPDF(printRef, 'Вариант ЕГЭ базовый уровень')}
-              onSave={() => setSaveModalVisible(true)}
-              saving={saving}
+              onSave={loading || draftSession ? undefined : () => setSaveModalVisible(true)}
+              saving={workSaving}
               exporting={exporting}
             />
             {!kimStyle && includeReference && (
@@ -806,21 +870,26 @@ const EgeVariantGenerator = () => {
               </Button>
             )}
             {variants[0]?.tasks?.length > 0 && (
-              <Button onClick={() => setParallelOpen(true)}>
-                🧬 Параллельные варианты (по образцу)
-              </Button>
+              <Tooltip title={parallelNeedsSave ? (draftSession ? 'Для подбора по образцу нужны задачи из банка. Новые задачи можно заменить или сгенерировать по отдельности.' : 'Сохраните работу, чтобы использовать новые задачи как образец') : undefined}>
+                <span>
+                  <Button disabled={parallelNeedsSave} onClick={() => setParallelOpen(true)}>
+                    🧬 Параллельные варианты (по образцу)
+                  </Button>
+                </span>
+              </Tooltip>
             )}
           </div>
           <ParallelVariantsModal
             open={parallelOpen}
             onClose={() => setParallelOpen(false)}
             baseTasks={variants[0]?.tasks || []}
-            excludeTaskIds={variants.slice(1).flatMap((v) => (v.tasks || []).map((t) => t.id))}
+            excludeTaskIds={variants.slice(1).flatMap(v => v.tasks.filter(t => !t.isDraft).map(t => t.id))}
+            onApply={draftSession ? next => { setVariants(next); setVariantsCount(next.length); setParallelOpen(false); } : undefined}
             baseTitle="Вариант ЕГЭ"
           />
 
           {/* Область печати */}
-          <div ref={printRef}>
+          <div ref={printRef} className={kimStyle ? 'kim-print-root' : undefined}>
             {variants.map((variant, vi) => (
               <div key={variant.number}>
                 {/* Заголовок на экране */}
@@ -860,7 +929,7 @@ const EgeVariantGenerator = () => {
                     variantLabel="Вариант"
                     hideTaskPrefixes={false}
                     dragDropHandlers={dragDropHandlers}
-                    onEditTask={taskEditing.handleEditTask}
+                    onEditTask={editTask}
                     onReplaceTask={taskEditing.handleReplaceTask}
                     onGenerateTask={openTaskGenerator}
                     canGenerateTask={canGenerateTask}
@@ -885,7 +954,7 @@ const EgeVariantGenerator = () => {
                         variantLabel="Вариант"
                         hideTaskPrefixes={false}
                         dragDropHandlers={dragDropHandlers}
-                        onEditTask={taskEditing.handleEditTask}
+                        onEditTask={editTask}
                         onReplaceTask={taskEditing.handleReplaceTask}
                         onGenerateTask={openTaskGenerator}
                         canGenerateTask={canGenerateTask}
@@ -904,7 +973,7 @@ const EgeVariantGenerator = () => {
                         variantIndex: vi,
                         onSetImageSize: handleSetImageSize,
                         onSetFigurePlacement: handleSetFigurePlacement,
-                        onEditTask: taskEditing.handleEditTask,
+                        onEditTask: editTask,
                         onReplaceTask: taskEditing.handleReplaceTask,
                         onGenerateTask: openTaskGenerator,
                         canGenerateTask,
@@ -937,19 +1006,19 @@ const EgeVariantGenerator = () => {
           </div>
 
           {/* Онлайн-выдача */}
-          {currentWork?.id && (
+          {!draftSession && currentWork?.id && (
             <Card title="Онлайн-выдача варианта" className="no-print" style={{ marginTop: 16 }}>
               <SessionPanel workId={currentWork.id} />
             </Card>
           )}
 
-          {!currentWork?.id && (
+          {!draftSession && !currentWork?.id && (
             <Alert
               className="no-print"
               style={{ marginTop: 16 }}
-              message="Сохраните работу для онлайн-выдачи ученикам"
+              message={draftCount ? `Новые задачи (${draftCount}) попадут в банк при сохранении работы` : 'Сохраните работу для онлайн-выдачи ученикам'}
               description={
-                <Button icon={<SaveOutlined />} type="primary" onClick={() => setSaveModalVisible(true)}>
+                <Button icon={<SaveOutlined />} type="primary" disabled={loading} loading={workSaving} onClick={() => setSaveModalVisible(true)}>
                   Сохранить работу
                 </Button>
               }
@@ -960,6 +1029,8 @@ const EgeVariantGenerator = () => {
         </>
       )}
 
+      {draftSession && <div className="edt-editor-save"><Button type="primary" size="large" disabled={!hasVariants || loading} loading={draftSession.saving}
+        onClick={() => draftSession.onSave(variants, { source_work: currentWork?.id || '' })}>Сохранить вариант в ЕДТ</Button><span>Вариантов для класса: {variants.length}. {currentWork?.title ? `Основа: ${currentWork.title}. ` : 'Собран в редакторе. '}Публикация — отдельным действием.</span></div>}
       {/* Модалы */}
       <EgeBaseTaskGeneratorModal
         target={generatorTarget}
@@ -971,17 +1042,21 @@ const EgeVariantGenerator = () => {
       />
       <SaveWorkModal
         visible={saveModalVisible}
-        onCancel={() => setSaveModalVisible(false)}
+        onCancel={() => { if (!saveInProgress.current) setSaveModalVisible(false); }}
         onSave={handleSave}
-        saving={saving}
+        saving={workSaving}
+        variantsCount={variants.length}
+        tasksCount={variants.reduce((count, variant) => count + variant.tasks.length, 0)}
         currentWork={currentWork}
+        defaultClass="base"
         defaultTitle="Вариант ЕГЭ (база)"
       />
+      {draftToEdit && <EgeBaseDraftEditor task={draftToEdit} onSave={saveDraftEdit} onCancel={() => setDraftToEdit(null)} />}
       <LoadWorkModal
         visible={loadModalVisible}
         onCancel={() => setLoadModalVisible(false)}
         onLoad={handleLoad}
-        onDelete={handleDelete}
+        onDelete={draftSession ? undefined : handleDelete}
         works={savedWorks}
         loading={loadingWorks}
       />
@@ -1016,8 +1091,10 @@ const EgeVariantGenerator = () => {
           task={taskEditing.taskToEdit}
           visible={taskEditing.editModalVisible}
           onClose={taskEditing.handleCancelEdit}
-          onSave={taskEditing.handleSaveEdit}
-          onDelete={taskEditing.handleDeleteEdit}
+          localOnly={!!draftSession}
+          editDescription={draftSession ? "Исправления применяются только к черновику домашнего теста. Исходная карточка банка сохраняется." : undefined}
+          onSave={draftSession ? saveLocalEdit : taskEditing.handleSaveEdit}
+          onDelete={draftSession ? undefined : taskEditing.handleDeleteEdit}
           allTags={tags || []}
           allSources={sources || []}
           allYears={years || []}

@@ -27,23 +27,32 @@ export function showFromLocation(pathname, search = '') {
 }
 
 /**
- * id задач варианта по порядку: `order` ([{ taskId, position }]) главнее,
- * задачи без позиции — в конце в порядке `tasks`. Без `order` — как в `tasks`.
+ * ID задач варианта. `order` хранит позиции или, в старых записях, список ID.
+ * Задачи без позиции идут в конце в порядке `tasks`.
  */
 export function variantTaskIds(variant) {
-  const ids = (Array.isArray(variant?.tasks) ? variant.tasks : [])
+  const tasks = variant?.tasks ?? variant?.expand?.tasks;
+  const ids = (Array.isArray(tasks) ? tasks : [])
     .map((t) => (typeof t === 'string' ? t : t?.id))
     .filter(Boolean);
   const order = Array.isArray(variant?.order) ? variant.order : [];
   if (!order.length) return ids;
   const pos = new Map();
-  for (const o of order) {
-    if (o && o.taskId && Number.isFinite(Number(o.position)) && !pos.has(o.taskId)) pos.set(o.taskId, Number(o.position));
-  }
+  order.forEach((entry, index) => {
+    const id = typeof entry === 'string' ? entry : entry?.taskId;
+    const position = typeof entry === 'string' ? index : Number(entry?.position);
+    if (id && Number.isFinite(position) && !pos.has(id)) pos.set(id, position);
+  });
   return ids
     .map((id, i) => ({ id, i, p: pos.has(id) ? pos.get(id) : Infinity }))
     .sort((a, b) => (a.p - b.p) || (a.i - b.i))
     .map((x) => x.id);
+}
+
+/** Развёрнутые задачи в порядке, заданном при сохранении варианта. */
+export function orderedVariantTasks(variant) {
+  const byId = new Map((variant?.expand?.tasks ?? []).map(task => [task.id, task]));
+  return variantTaskIds(variant).map(id => byId.get(id)).filter(Boolean);
 }
 
 /** Вариант по номеру из ссылки; нет такого — null. */

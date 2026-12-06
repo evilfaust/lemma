@@ -13,6 +13,65 @@
 }
 .stereo-canvas svg { display: block; }
 
+.stereo-section-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: inline-size;
+}
+.stereo-section-view__stage {
+  --stereo-split-stacked: 0;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.stereo-section-view__motion {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: block;
+  overflow: hidden;
+  background: #fff;
+  border-radius: inherit;
+  touch-action: none;
+}
+.stereo-section-view__parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e5e7eb;
+}
+.stereo-section-view__parts .stereo-canvas {
+  min-height: 0;
+  border-radius: 0;
+}
+.stereo-section-view__controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-top: 1px solid var(--lemma-border, #e5e7eb);
+}
+.stereo-section-view__controls select {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ant-color-text, inherit);
+  background: var(--ant-color-bg-container, transparent);
+  font: inherit;
+  border: 1px solid var(--lemma-border, #d1d5db);
+  border-radius: 4px;
+}
+@container (max-width: 440px) {
+  .stereo-section-view__stage { --stereo-split-stacked: 1; }
+  .stereo-section-view__parts {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .stereo-label {
   /* как буквы готового чертежа (LABEL_FONT в utils/stereo/render.js) */
   font-family: KaTeX_Math, 'Times New Roman', Times, serif;
@@ -322,6 +381,24 @@
   animation: stereo-live-blink 1.2s ease-in-out infinite;
 }
 .ssb__off { color: #475569; background: #e2e8f0; }
+.ssb__head--manual .ssb__off { flex-shrink: 0; white-space: nowrap; }
+.ssb__manual-set-picker {
+  display: grid;
+  gap: 4px;
+  margin: 0 8px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ssb__manual-set-picker select {
+  width: 100%;
+  padding: 8px 10px;
+  min-height: 42px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  font: inherit;
+}
 .ssb__stage {
   position: relative;
   flex: 1;
@@ -358,7 +435,7 @@
   animation: ssb-spin 0.9s linear infinite;
 }
 @keyframes ssb-spin { to { transform: rotate(360deg); } }
-.ssb__hint, .ssb__banner, .ssb__notice, .ssb__lead {
+.ssb__hint, .ssb__notice, .ssb__lead {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -370,7 +447,16 @@
   pointer-events: none;
 }
 .ssb__hint { top: 10px; background: rgba(17, 24, 39, 0.75); color: #fff; }
-.ssb__banner { top: 10px; background: #e2e8f0; color: #334155; }
+.ssb__banner {
+  margin: 0 8px 8px;
+  padding: 8px 12px;
+  max-height: 25vh;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 14px;
+}
 /* «Все смотрят сюда»: учитель ведёт, крутить нельзя. */
 .ssb__lead {
   top: 10px;

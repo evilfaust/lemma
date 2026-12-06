@@ -30,6 +30,12 @@ export const EXAM_TYPE_LABELS = {
   notopic: 'Без темы',
 };
 
+export function topicContextOptions(activeTopics) {
+  return [...new Set(activeTopics.map((topic) => topic.exam_type || ''))]
+    .map((value) => ({ value, label: EXAM_TYPE_LABELS[value || 'none'] || value }))
+    .sort((a, b) => Number(!a.value) - Number(!b.value) || a.label.localeCompare(b.label, 'ru'));
+}
+
 // Тема экзамена считается «тонкой», если задач в ней меньше этого числа:
 // двух-трёх параллельных вариантов уже не собрать без повторов.
 export const THIN_TOPIC = 15;

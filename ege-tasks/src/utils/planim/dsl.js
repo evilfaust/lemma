@@ -18,6 +18,8 @@
 import { evaluateScene, tryAppendOps, applyAction } from './scene';
 import { parseCommand, opToCommand } from './commands';
 import { circleRefText } from './refs';
+import { validFigureSpec, figureMatches } from './constraints';
+import { figureVertexCount as figureMetaCount } from './figures';
 import {
   renderPlanim, planimSvgString, contentBox, fitView, POINT_COLORS, LABEL_SIZE,
 } from './render';
@@ -42,6 +44,18 @@ export function parsePlanimBlock(text) {
 
   lines.forEach((raw, i) => {
     const lineNo = i + 1;
+    const meta = /^\s*# planim-meta (.+)$/.exec(raw);
+    if (meta && scene.ops.length) {
+      try {
+        const data = JSON.parse(meta[1]);
+        const op = scene.ops[scene.ops.length - 1];
+        if (op.type === 'polygon' && validFigureSpec(data.figure) && op.pts.length === figureMetaCount(data.figure) && figureMatches(scene, op, data.figure)) op.figure = data.figure;
+        if (['arc', 'fill'].includes(op.type) && typeof data.color === 'string' && POINT_COLORS.some((c) => c.key === data.color)) op.color = data.color;
+        if (op.type === 'arc' && data.dash === true) op.dash = true;
+        if (op.name && data.labelHidden === true) op.labelHidden = true;
+      } catch { /* комментарий с повреждёнными метаданными не меняет чертёж */ }
+      return;
+    }
     const noComment = raw.replace(/^\s*#.*$/, '');
     const [cmdPart, ...noteParts] = noComment.split('//');
     const cmd = cmdPart.trim();
@@ -92,6 +106,12 @@ export function buildPlanimBlock(scene, { color = false, grid = false, size = nu
     const cmd = opToCommand(op);
     if (!cmd) { skipped += 1; out.push(`# шаг не выражается текстом: ${op.type}`); continue; }
     out.push(op.note ? `${cmd} // ${op.note}` : cmd);
+    const meta = {};
+    if (op.type === 'polygon' && op.figure) meta.figure = op.figure;
+    if (['arc', 'fill'].includes(op.type) && op.color) meta.color = op.color;
+    if (op.type === 'arc' && op.dash) meta.dash = true;
+    if (op.name && op.labelHidden) meta.labelHidden = true;
+    if (Object.keys(meta).length) out.push(`# planim-meta ${JSON.stringify(meta)}`);
     // Скрытый шаг — строкой сразу за ним.
     if (op.hidden) out.push('скрыть шаг');
     // Оформление самой окружности живёт в её шаге.

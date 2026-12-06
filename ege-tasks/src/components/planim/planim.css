@@ -17,21 +17,34 @@
 .planim-canvas .stereo-label { font-family: KaTeX_Math, 'Times New Roman', Times, serif; }
 .planim-canvas .planim-mark-text { font-family: KaTeX_Main, 'Times New Roman', Times, serif; }
 
-/* Инструментов 24 — четыре в ряд, ряд = смысловая группа (точки, линии,
-   построения, окружности, пометки, оформление). Панель шире, чем у стерео:
-   «Перпендикуляр» и «Многоугольник» должны читаться целиком. */
-.planim-editor { grid-template-columns: minmax(0, 1fr) 372px; }
-.stereo-embedded .planim-editor { grid-template-columns: minmax(0, 1fr) 356px; }
+/* Холст слева, инструменты и сворачиваемые свойства — в общей колонке справа. */
+.planim-workspace { container-type: inline-size; }
+.planim-editor,
+.stereo-embedded .planim-editor { grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
+.planim-controls { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.planim-controls [hidden] { display: none; }
+.planim-inspector { border: 1px solid var(--lemma-border, #e5e7eb); border-radius: 10px; overflow: hidden; }
+.planim-inspector__toggle { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: var(--lemma-surface, #fff); color: inherit; padding: 12px 10px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.planim-inspector .planim-sidebar { border: 0; border-top: 1px solid var(--lemma-border, #e5e7eb); border-radius: 0; }
+.planim-toolbox { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.planim-history { display: flex; gap: 6px; }
+.planim-history > * { flex: 1; }
+.planim-select { flex-direction: row; justify-content: center; padding: 10px 5px; font-size: 12px; }
+.planim-toolgroup { border: 1px solid var(--lemma-border, #e5e7eb); border-radius: 9px; overflow: hidden; }
+.planim-toolgroup__title { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 9px 10px; background: var(--lemma-surface, #fff); border: 0; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .planim-tools {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
+  padding: 0 5px 5px;
 }
 .planim-tools .stereo-tool {
   position: relative;
   padding: 5px 2px 4px;
   font-size: 11px;
-  white-space: nowrap;
+  min-height: 54px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .planim-tools .stereo-tool__glyph { font-size: 16px; }
 .planim-tools .stereo-tool__key {
@@ -41,9 +54,46 @@
   font-size: 9px;
   color: #9ca3af;
 }
-@media (max-width: 960px) {
+.planim-sidebar { border: 1px solid var(--lemma-border, #e5e7eb); border-radius: 12px; padding: 10px; }
+.planim-sidebar [hidden] { display: none; }
+.planim-panel-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--lemma-border, #e5e7eb); padding-bottom: 8px; }
+.planim-panel-tabs button { flex: 1; border: 0; border-radius: 6px; padding: 8px 5px; background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
+.planim-panel-tabs button[aria-selected='true'] { background: #eff6ff; color: #1d4ed8; }
+.planim-property-empty { font-size: 13px; padding: 12px 2px; color: var(--lemma-text-secondary, #6b7280); }
+.planim-paper-preview { overflow: auto; background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-radius: 6px; min-height: 220px; }
+.planim-property-empty strong { color: var(--lemma-text, #1f2937); }
+.planim-properties { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.planim-properties form { display: flex; flex-direction: column; gap: 10px; }
+.planim-property { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; font-size: 12px; }
+.planim-property .ant-input-number, .planim-property .ant-select { width: 100%; }
+.planim-property-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.planim-property-row > * { min-width: 75px; }
+.planim-property-section { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--lemma-border, #e5e7eb); padding-top: 10px; }
+.planim-properties .ant-checkbox-wrapper { margin-inline-start: 0; }
+.planim-object-list { list-style: none; margin: 8px 0; padding: 0; max-height: 55vh; overflow: auto; }
+.planim-object-list li { display: flex; align-items: center; gap: 6px; }
+.planim-object-list li > button { flex: 1; min-width: 0; }
+.planim-object-list button { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 9px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+.planim-object-list button:hover, .planim-object-list button.is-active { background: #eff6ff; border-color: #bfdbfe; }
+.planim-commands { border-top: 1px solid var(--lemma-border, #e5e7eb); padding-top: 10px; }
+.planim-commands summary { font-size: 12px; cursor: pointer; padding-bottom: 8px; }
+.planim-candidates { position: absolute; z-index: 3; top: 76px; left: 12px; display: flex; flex-direction: column; gap: 6px; max-width: calc(100% - 24px); padding: 12px; background: var(--lemma-surface, #fff); border: 1px solid var(--lemma-border, #e5e7eb); border-radius: 10px; box-shadow: 0 6px 20px #0002; }
+.planim-preview-error { font-size: 12px; background: #fff7ed; color: #9a3412; padding: 4px 8px; border-radius: 6px; }
+.planim-snap-hint { background: #e0f2fe; color: #075985; font-size: 12px; padding: 4px 8px; border-radius: 6px; }
+.planim-editor .stereo-editor__badge { border-radius: 10px; }
+.planim-editor .stereo-steps { max-height: 55vh; }
+.planim-editor button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@container (max-width: 720px) {
   .planim-editor, .stereo-embedded .planim-editor { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 640px) {
+  .planim-editor, .stereo-embedded .planim-editor { grid-template-columns: minmax(0, 1fr); }
+}
+[data-theme='dark'] .planim-toolgroup__title,
+[data-theme='dark'] .planim-inspector__toggle { background: #1f2937; }
+[data-theme='dark'] .planim-panel-tabs button[aria-selected='true'],
+[data-theme='dark'] .planim-object-list button:hover,
+[data-theme='dark'] .planim-object-list button.is-active { background: #1e3a5f; color: #bfdbfe; }
 
 /* Настройки пометки (число дуг, подпись) — под инструментами. */
 .planim-toolopts {

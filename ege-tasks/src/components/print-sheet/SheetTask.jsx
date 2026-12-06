@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dropdown, Tooltip, Segmented } from 'antd';
 import {
   EditOutlined, SwapOutlined, HolderOutlined, PicLeftOutlined, PicCenterOutlined, PicRightOutlined,
-  ColumnHeightOutlined,
+  ColumnHeightOutlined, EyeOutlined, EyeInvisibleOutlined,
 } from '@ant-design/icons';
 import MathRenderer from '../MathRenderer';
 import { api } from '../../services/pocketbase';
@@ -101,8 +101,9 @@ function solutionMenu(task, sheetMm) {
 export const hasFigure = (task) => {
   const md = task.statement_md || '';
   return !!task.has_image
+    || !!task.figureUrl
     || /!\[/.test(md)
-    || /```\s*(numline|plot|vectors|chart|stereo|planim)\b/i.test(md)
+    || /(?:`{3,}|~{3,})\s*(numline|plot|vectors|chart|stereo|planim)\b/i.test(md)
     || /`\s*(numline|plot|vectors|chart|stereo|planim)\s*:/i.test(md);
 };
 
@@ -122,6 +123,7 @@ export const hasFigure = (task) => {
  */
 export default function SheetTask({
   task, number, taskIndex, options, solutionMm = 0, sheetSolutionMm = solutionMm, editing, contentWidthMm = BODY_W_MM,
+  figureScale = 1,
 }) {
   const {
     answerStyle = 'line',
@@ -129,7 +131,9 @@ export default function SheetTask({
     hideTaskPrefixes = false,
     showTaskCode = false,
     showAnswersInline = false,
+    showFigures = true,
   } = options;
+  const figureVisible = showFigures !== false && task.showFigure !== false;
 
   const numberLabel = task.numberLabel || '';
   const raw = task.statement_md || '';
@@ -149,7 +153,7 @@ export default function SheetTask({
   // рисунок задачи — с несколькими рисунками задача остаётся как есть
   // (см. sideFigure.js).
   const sheetPlacement = options.figurePlacement || 'below';
-  const sideMode = options.showFigures !== false && isSidePlacement(sheetPlacement);
+  const sideMode = figureVisible && isSidePlacement(sheetPlacement);
   const side = sideMode ? splitSideFigure(text, { externalImage: !!imageUrl }) : null;
   const placement = sideMode ? (task.figurePlacement || sheetPlacement) : 'below';
   const aside = side?.figure && isSidePlacement(placement) ? side.figure : null;
@@ -162,10 +166,14 @@ export default function SheetTask({
   const showBox = answerStyle === 'box' && !showAnswersInline;
   const textWidthMm = contentWidthMm - (numberLabel ? NUM_COL_WIDE_MM : NUM_COL_MM) - (showBox ? ANSWER_BOX_MM : 0);
   const figSize = task.kimImageSize || options.figureSize || 'm';
-  const letterMm = psLetterMm(options.fontScale);
+  const letterMm = psLetterMm(options.fontScale) * figureScale;
   // Шкала построенных чертежей — по самому телу (drawingBoxMm), см. kimImageSize.js
-  const belowPlace = { ...drawingBoxMm(figSize, textWidthMm, { letterMm }), letterMm };
-  const sidePlace = { ...drawingBoxMm(figSize, textWidthMm, { side: true, letterMm }), letterMm };
+  const printPlace = (side) => {
+    const box = drawingBoxMm(figSize, textWidthMm, { side, letterMm: psLetterMm(options.fontScale) });
+    return { widthMm: box.widthMm * figureScale, heightMm: box.heightMm * figureScale, letterMm };
+  };
+  const belowPlace = printPlace(false);
+  const sidePlace = printPlace(true);
   const asideFits = aside?.kind === 'drawing' && FIT_FENCE.test(aside.md);
 
   // Место для решения обтекает чертёж сбоку: начинается сразу под текстом и
@@ -230,7 +238,7 @@ export default function SheetTask({
       <DrawingPrintContext.Provider value={belowPlace}>
         <MathRenderer text={text} />
       </DrawingPrintContext.Provider>
-      {imageUrl && (
+      {figureVisible && imageUrl && (
         <div className="ps-task-image">
           <img src={imageUrl} alt="" />
         </div>
@@ -244,6 +252,7 @@ export default function SheetTask({
 
   const className = [
     'ps-task',
+    figureVisible ? '' : 'ps-task--nofig',
     editing ? 'ps-task--draggable' : '',
     dragging ? 'ps-task--dragging' : '',
     dragOver ? 'ps-task--dragover' : '',
@@ -251,7 +260,7 @@ export default function SheetTask({
 
   // Личный размер чертежа задачи перебивает общий по листу (переменные листа
   // ставит PrintSheet на .ps-root).
-  const figVars = task.kimImageSize ? figureSizeVars(task.kimImageSize) : undefined;
+  const figVars = figureSizeVars(figSize, figureScale);
 
   return (
     <article
@@ -296,7 +305,20 @@ export default function SheetTask({
       {editing && (
         <div className="ps-task-controls no-print">
           {dnd && <HolderOutlined className="ps-task-grip" />}
-          {editing.onSetFigureSize && hasFigure(task) && (
+          {showFigures !== false && editing.onSetShowFigure && hasFigure(task) && (
+            <Tooltip title={figureVisible ? 'Скрыть чертёж этой задачи при печати' : 'Показать чертёж этой задачи при печати'}>
+              <Button
+                type={figureVisible ? 'text' : 'primary'}
+                ghost={!figureVisible}
+                size="small"
+                icon={figureVisible ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+                aria-label={figureVisible ? 'Скрыть чертёж' : 'Показать чертёж'}
+                aria-pressed={!figureVisible}
+                onClick={() => editing.onSetShowFigure(vi, taskIndex, !figureVisible)}
+              />
+            </Tooltip>
+          )}
+          {figureVisible && editing.onSetFigureSize && hasFigure(task) && (
             <Tooltip title="Размер чертежа этой задачи (общий для листа — в «Оформлении»)">
               <Segmented
                 size="small"

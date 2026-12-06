@@ -72,12 +72,15 @@ export const sessionsApi = {
     });
   },
 
-  async getGroupTestSessions(groupIds) {
+  async getGroupTestSessions(groupIds, { since = null } = {}) {
     return getFullListByOr('work_sessions', 'groups.id', groupIds, {
       sort: '-created', expand: 'work,mc_test',
       fields: 'id,owner,groups,is_open,deadline,student_title,created,work,mc_test,'
         + 'expand.work.title,expand.mc_test.title',
-    }, { op: '?=', extraFilter: andOwner() });
+    }, {
+      op: '?=',
+      extraFilter: andOwner(since ? `created >= "${escapeFilter(since)}" && work != ""` : ''),
+    });
   },
 
   // Ошибку чтения нельзя превращать в []: это ошибочно пометит весь класс
@@ -123,7 +126,8 @@ export const sessionsApi = {
 
   async createSession(data) {
     try {
-      return await pb.collection('work_sessions').create(withOwner(data));
+      const fields = data.work ? { achievements_enabled: true, ...data } : data;
+      return await pb.collection('work_sessions').create(withOwner(fields));
     } catch (error) {
       console.error('Error creating session:', error);
       throw error;
@@ -173,7 +177,7 @@ export const sessionsApi = {
     }
   },
 
-  async getSessionsByWork(workId) {
+  async getSessionsByWork(workId, { strict = false } = {}) {
     try {
       return await pb.collection('work_sessions').getFullList({
         filter: `work = "${escapeFilter(workId)}"`,
@@ -181,6 +185,7 @@ export const sessionsApi = {
       });
     } catch (error) {
       console.error('Error fetching sessions by work:', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -188,7 +193,7 @@ export const sessionsApi = {
   // Список работ у учителя доходит до сотен — одним OR-фильтром такой запрос
   // не проходит (400 от PB / 414 от nginx, в браузере видно как ошибку CORS),
   // поэтому идём кусками через getFullListByOr.
-  async getSessionsByWorks(workIds = []) {
+  async getSessionsByWorks(workIds = [], { strict = false } = {}) {
     try {
       const records = await getFullListByOr('work_sessions', 'work', workIds, {
         fields: 'id,work,created,is_open,results_hidden,max_attempts',
@@ -196,8 +201,15 @@ export const sessionsApi = {
       return records.sort((a, b) => new Date(b.created) - new Date(a.created));
     } catch (error) {
       console.error('Error fetching sessions by works:', error);
+      if (strict) throw error;
       return [];
     }
+  },
+
+  async getAttemptsForHeatmap(sessionIds) {
+    return getFullListByOr('attempts', 'session', sessionIds, {
+      fields: 'id,session,student,student_name,status,score,total,submitted_at,created',
+    }, { extraFilter: '(status = "submitted" || status = "corrected")' });
   },
 
   async updateSession(id, data) {
@@ -393,21 +405,16 @@ export const sessionsApi = {
   },
 
   async getAttemptsCountByWork(workId) {
-    try {
-      const sessions = await this.getSessionsByWork(workId);
-      if (sessions.length === 0) return 0;
+    const sessions = await this.getSessionsByWork(workId, { strict: true });
+    if (sessions.length === 0) return 0;
 
-      const attempts = await getFullListByOr(
-        'attempts',
-        'session',
-        sessions.map(s => s.id),
-        { fields: 'id' },
-      );
-      return attempts.length;
-    } catch (error) {
-      console.error('Error fetching attempts count by work:', error);
-      return 0;
-    }
+    const attempts = await getFullListByOr(
+      'attempts',
+      'session',
+      sessions.map(s => s.id),
+      { fields: 'id' },
+    );
+    return attempts.length;
   },
 
   async updateAttempt(id, data, options) {

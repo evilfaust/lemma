@@ -224,6 +224,7 @@ routerAdd("POST", "/api/students/delete", (c) => {
       { collection: "teacher_todos", field: "student", label: "дела учителя" },
       { collection: "group_memberships", field: "student", label: "членство в группах" },
       { collection: "journal_marks", field: "student", label: "отметки в журнале" },
+      { collection: "daily_test_assignments", field: "student", label: "назначения домашних тестов" },
     ];
 
     function countRelated(app, collection, field, studentId) {

@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   cosF32, shuffled, normalizeAnswer, isDiscriminativeAnswer, applyAllowed,
-  seedTargetCos, pickByTargetCos, distributeParallel, mmrSelect, kmeansMedoids,
+  seedTargetCos, pickByTargetCos, distributeParallel, parallelMatch, mmrSelect, kmeansMedoids,
   noveltyScore, SEED_COS_MIN, SEED_COS_MAX,
   answerKind, answerClass, lengthBucket, taskSignature, signaturesCompatible,
+  topicFamilyCoverage,
+  compareWorkVariants, repeatedFamilyErrors,
 } from '../../../pocketbase/vec-lib.mjs';
 
 // Детерминированный «рандом» для проверок раздачи (LCG).
@@ -13,6 +15,55 @@ function seededRnd(seed = 1) {
 }
 const vec = (...xs) => Float32Array.from(xs);
 const cand = (id, cos, sameAnswer = false) => ({ id, cos, sameAnswer });
+
+describe('сопоставление вариантов', () => {
+  it('оставляет точное совпадение на его позиции и не использует кандидата дважды', () => {
+    const family = new Map([['a', 'f'], ['b', 'f'], ['c', 'f']]);
+    const result = compareWorkVariants(['b', 'a', 'extra'], ['a', 'c', 'other', 'more'], family);
+    expect(result.score).toBe(0.5);
+    expect(result.pairs.map(({ base_id, candidate_id, kind }) => [base_id, candidate_id, kind]))
+      .toEqual([['b', 'c', 'family'], ['a', 'a', 'exact']]);
+    expect(result.unmatched_base).toEqual(['extra']);
+    expect(result.unmatched_candidate).toEqual(['other', 'more']);
+  });
+});
+
+describe('повторяющиеся ошибки в семействе', () => {
+  it('требует разные задачи и работы и учитывает в знаменателе верные ответы', () => {
+    const cells = [
+      { task_id: 'a', total: 3, wrong: 2, work_indexes: [0, 1] },
+      { task_id: 'b', total: 4, wrong: 1, work_indexes: [1] },
+      { task_id: 'c', total: 5, wrong: 0, work_indexes: [] },
+    ];
+    expect(repeatedFamilyErrors(cells, [['a', 'b', 'c', 'd'], ['a', 'unused']]))
+      .toEqual([expect.objectContaining({ work_count: 2, wrong: 3, total: 12, practice_ids: ['d'] })]);
+  });
+});
+
+describe('topicFamilyCoverage', () => {
+  it('считает уникальные выданные задачи и предлагает пример из ещё не выданных', () => {
+    const tasks = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({
+      id, code: id.toUpperCase(), indexed: id !== 'g',
+    }));
+    const result = topicFamilyCoverage(tasks, [
+      ['a', 'b', 'deleted'], ['c', 'd', 'd'], ['e', 'other-topic'], ['f', 'g'],
+    ], ['a', 'a', 'g', 'other-topic']);
+    expect(result).toMatchObject({
+      total_tasks: 7, indexed_tasks: 6, ungrouped_tasks: 2,
+      assigned_tasks: 2, assigned_without_vector: 1, covered_families: 1,
+      groups: [
+        { id: 'c', total: 2, assigned: 0, example_id: 'c' },
+        { id: 'a', total: 2, assigned: 1, assigned_examples: ['A'], example_id: 'b' },
+      ],
+    });
+  });
+
+  it('показывает пример и для семейства, выданного целиком', () => {
+    const tasks = ['a', 'b'].map((id) => ({ id, indexed: true }));
+    expect(topicFamilyCoverage(tasks, [['a', 'b']], ['a', 'b']).groups[0])
+      .toMatchObject({ example_id: 'a', assigned: 2 });
+  });
+});
 
 describe('cosF32', () => {
   it('одинаковые векторы дают 1, ортогональные 0', () => {
@@ -126,6 +177,63 @@ describe('distributeParallel', () => {
     expect(variants[0][0]).toBeNull();
     expect(variants[0][1].id).toBe('x');
     expect(shortage).toEqual([{ position: 1 }]);
+  });
+
+  it('освобождает единственного кандидата для следующей позиции цепочкой замен', () => {
+    const { variants, shortage } = distributeParallel([
+      [cand('a', 0.98), cand('b', 0.95)],
+      [cand('b', 0.97), cand('c', 0.91)],
+      [cand('a', 0.96)],
+    ], 1, () => 0.99);
+    expect(variants[0].map(c => c.id)).toEqual(['b', 'c', 'a']);
+    expect(shortage).toEqual([]);
+  });
+
+  it('использует совместимые задания с разными ответами раньше запасных', () => {
+    const { variants } = distributeParallel([[
+      { ...cand('off-spec', 0.99), offSpec: true },
+      cand('same-answer', 0.98, true),
+      cand('fit', 0.91),
+    ]], 2, () => 0);
+    expect(variants.flat().map(c => c.id).sort()).toEqual(['fit', 'same-answer']);
+  });
+
+  it('сохраняет закреплённую ячейку и исключает её задачу из остальных позиций', () => {
+    const fixed = { ...cand('fixed', 0.95), locked: true };
+    const { variants, shortage } = distributeParallel([
+      [fixed, cand('a', 0.94)],
+      [fixed, cand('b', 0.94), cand('c', 0.93)],
+    ], 2, seededRnd(5), [[fixed]]);
+    expect(variants[0][0]).toBe(fixed);
+    expect(new Set(variants.flat().map(c => c.id))).toEqual(new Set(['fixed', 'a', 'b', 'c']));
+    expect(shortage).toEqual([]);
+  });
+
+  it('берёт задачу с подтверждающими признаками раньше запасной в той же категории', () => {
+    const { variants } = distributeParallel([[
+      { ...cand('condition', 0.99), fallback: true },
+      cand('family', 0.95),
+    ]], 1, () => 0);
+    expect(variants[0][0].id).toBe('family');
+  });
+});
+
+describe('parallelMatch', () => {
+  const template = { minCos: 0.85, maxCos: 0.995, cosine: 0.998, sameFamily: true, differentAnswer: true };
+  const diverse = { minCos: 0.70, maxCos: 0.90, cosine: 0.80 };
+
+  it('пропускает близкого члена семейства с другим ответом и помечает векторный запасной вариант', () => {
+    expect(parallelMatch('template', template)).toEqual({ match: 'family' });
+    expect(parallelMatch('template', { ...template, differentAnswer: false })).toBeNull();
+    expect(parallelMatch('template', { ...template, sameFamily: false, cosine: 0.92 }))
+      .toEqual({ match: 'condition', fallback: true });
+  });
+
+  it('для другого сюжета исключает своё семейство и явно другую подтему', () => {
+    expect(parallelMatch('different', { ...diverse, sameFamily: true, sameSubtopic: true })).toBeNull();
+    expect(parallelMatch('different', { ...diverse, bothHaveSubtopics: true })).toBeNull();
+    expect(parallelMatch('different', { ...diverse, sameSubtopic: true })).toEqual({ match: 'subtopic' });
+    expect(parallelMatch('different', diverse)).toEqual({ match: 'topic', fallback: true });
   });
 });
 

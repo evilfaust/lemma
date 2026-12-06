@@ -103,7 +103,7 @@ describe('геометрия в листе: наш чертёж — блоком
     expect(t.figureUrl).toBe('');
     expect(t.has_image).toBe(false);
     expect(t.statement_md.startsWith('Найдите периметр $BCDK$.\n\n```planim\n')).toBe(true);
-    expect(t.statement_md).toMatch(/многоугольник ABCD\nK на AD 3:1/);
+    expect(t.statement_md).toMatch(/многоугольник ABCD\n(?:# planim-meta [^\n]+\n)?K на AD 3:1/);
     expect(t.statement_md.trimEnd().endsWith('```')).toBe(true);
   });
 

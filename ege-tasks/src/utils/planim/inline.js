@@ -35,7 +35,7 @@ export function planimSpecFromInline(inline) {
 export function planimInlineFromSpec(spec) {
   return String(spec || '')
     .split(/\r?\n/)
-    .filter((l) => !/^\s*#/.test(l))
+    .filter((l) => !/^\s*#/.test(l) || /^\s*# planim-meta /.test(l))
     .map((l) => splitTopLevel(l.split('//')[0]).join(',').trim())
     .filter(Boolean)
     .join('; ')

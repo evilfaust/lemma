@@ -156,6 +156,26 @@ alias vecindex='cd ~/Documents/APP/generation-test/vector-benchmark && npm run i
 
 ---
 
+## Смысловой поиск по тексту задачи
+
+`POST /tasks/search` в `pdf-service` получает вектор нового запроса через
+Ollama (`TASK_OLLAMA_URL`) или совместимый сервис `/v1/embeddings`
+(`TASK_EMBED_URL`). Задайте адрес в окружении pdf-service. Сервис должен
+быть доступен только локально или по закрытой сети и использовать
+`bge-m3` в пространстве текущего индекса основного банка. При выкладке положите
+`pocketbase/task-embedding-text.mjs` рядом с `vec-search.js` и `pdf-service.js`.
+
+При недоступном сервисе эмбеддингов работают поиск по коду, фрагменту
+условия и фразе в решениях или тегах.
+
+В релизе 3.9.454 на VPS используется `lemma-task-embeddings.service`
+с llama.cpp и `bge-m3` Q8, привязанный к `127.0.0.1:11435`.
+`TASK_EMBED_URL` задан в
+`/etc/systemd/system/pdf-service-ege.service.d/task-embeddings.conf`.
+Проверка сервиса на VPS — `curl -fsS http://127.0.0.1:11435/health`.
+
+---
+
 ## Прочие (разовые, для калибровки — обычно не нужны)
 
 ```bash

@@ -103,7 +103,14 @@ describe('редактор', () => {
   beforeEach(() => localStorage.clear());
 
   const mount = (props) => render(<AntApp><PlanimEditor {...props} /></AntApp>);
+  const openInspector = () => {
+    const button = screen.getByRole('button', { name: 'Свойства, объекты и шаги' });
+    if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  };
   const runCmd = async (text) => {
+    openInspector();
+    const details = document.querySelector('.planim-commands');
+    if (!details.open) fireEvent.click(within(details).getByText('Команды и справка'));
     const input = screen.getByLabelText('Строка команд');
     fireEvent.change(input, { target: { value: text } });
     // antd держит «замок» Enter до отпускания клавиши — отпускаем, как настоящая клавиатура.
@@ -113,10 +120,10 @@ describe('редактор', () => {
     });
   };
   const ev = (x, y, extra = {}) => ({ clientX: x, clientY: y, pointerId: 1, button: 0, pointerType: 'mouse', ...extra });
-  const click = async (svg, x, y) => {
+  const click = async (svg, x, y, extra = {}) => {
     await act(async () => {
-      fireEvent.pointerDown(svg, ev(x, y));
-      fireEvent.pointerUp(svg, ev(x, y));
+      fireEvent.pointerDown(svg, ev(x, y, extra));
+      fireEvent.pointerUp(svg, ev(x, y, extra));
     });
   };
 
@@ -290,5 +297,260 @@ describe('редактор', () => {
     expect(scene.ops).toHaveLength(5);
     expect(opts).toEqual({ color: false, grid: true });
     expect(localStorage.getItem('planim.editor.v1')).toBeNull(); // черновик страницы не тронут
+  });
+
+  const selectObject = (text) => {
+    openInspector();
+    fireEvent.click(screen.getByRole('tab', { name: 'Объекты' }));
+    fireEvent.click(within(document.querySelector('.planim-object-list')).getByRole('button', { name: text }));
+    return within(screen.getByRole('region', { name: 'Свойства объекта' }));
+  };
+
+  it('клик по окружности открывает форму: радиус меняется, отменяется и повторяется', async () => {
+    const scene = parsePlanimBlock('O = (0; 0)\nокружность O 2').scene;
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: scene, onApply });
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const at = frame.project({ x: 2, y: 0 });
+    await click(document.querySelector('.planim-canvas svg'), at.x, at.y);
+    openInspector();
+    const properties = within(screen.getByRole('region', { name: 'Свойства объекта' }));
+    fireEvent.change(properties.getByLabelText('Радиус'), { target: { value: '3' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0].ops.find((o) => o.type === 'circle').circle.r).toBe(3);
+    fireEvent.click(screen.getByLabelText('Отменить'));
+    expect(properties.getByLabelText('Радиус').value).toBe('2');
+    await act(async () => { fireEvent.keyDown(window, { code: 'KeyZ', ctrlKey: true, shiftKey: true }); });
+    expect(properties.getByLabelText('Радиус').value).toBe('3');
+    expect(screen.getByLabelText('Повторить').disabled).toBe(true);
+  });
+
+  it('координаты и имя точки меняются через форму вместе с зависимым отрезком', async () => {
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: parsePlanimBlock('A = (0; 0)\nB = (4; 0)\nAB').scene, onApply });
+    const properties = selectObject('Точка A (0; 0)');
+    fireEvent.change(properties.getByLabelText('Имя точки'), { target: { value: 'K' } });
+    fireEvent.change(properties.getByLabelText('Координата X'), { target: { value: '1' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    const scene = onApply.mock.lastCall[0];
+    expect(evaluateScene(scene).points.K.pos).toEqual({ x: 1, y: 0 });
+    expect(scene.ops.find((o) => o.type === 'segment').ref).toEqual(['K', 'B']);
+    fireEvent.click(screen.getByLabelText('Отменить'));
+    expect(screen.getByLabelText('Повторить').disabled).toBe(false);
+    const again = within(screen.getByRole('region', { name: 'Свойства объекта' }));
+    fireEvent.change(again.getByLabelText('Координата Y'), { target: { value: '1' } });
+    fireEvent.click(again.getByRole('button', { name: 'Применить свойства' }));
+    expect(screen.getByLabelText('Повторить').disabled).toBe(true);
+  });
+
+  it('высота из свойств треугольника строится одним действием и сохраняет зависимость', () => {
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: parsePlanimBlock('треугольник ABC 5 6 7').scene, onApply });
+    const properties = selectObject('Треугольник ABC');
+    fireEvent.click(properties.getByRole('button', { name: 'Высота', exact: true }));
+    fireEvent.click(screen.getByText('Вставить'));
+    const scene = onApply.mock.lastCall[0];
+    expect(scene.ops.find((o) => o.type === 'foot')).toMatchObject({ from: 'A', ref: ['B', 'C'] });
+    expect(evaluateScene(scene).steps.every((s) => s.ok)).toBe(true);
+    fireEvent.click(screen.getByLabelText('Отменить'));
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0].ops).toHaveLength(4);
+  });
+
+  it('форма отношения частей перемещает точку и зависимый отрезок', () => {
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: parsePlanimBlock('A = (0; 0)\nB = (6; 0)\nC = (0; 3)\nM на AB 1:1\nCM').scene, onApply });
+    const properties = selectObject('M — середина AB');
+    fireEvent.change(properties.getByLabelText('Вторая часть'), { target: { value: '2' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    const model = evaluateScene(onApply.mock.lastCall[0]);
+    expect(model.points.M.pos).toEqual({ x: 2, y: 0 });
+    expect(model.lines[0].b).toEqual({ x: 2, y: 0 });
+    expect(onApply.mock.lastCall[0].ops.find((o) => o.name === 'M').ratio).toEqual([1, 2]);
+  });
+
+  it('ошибка зависимого пересечения остаётся в форме, исходная окружность сохраняется', () => {
+    const onApply = vi.fn();
+    const scene = parsePlanimBlock('O = (0; 0)\nA = (-3; 1,5)\nB = (3; 1,5)\nокружность O 2\nX = AB ∩ окр(O) 1').scene;
+    mount({ embedded: true, initialScene: scene, onApply });
+    const properties = selectObject('Окружность (O; 2)');
+    fireEvent.change(properties.getByLabelText('Радиус'), { target: { value: '1' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    expect(properties.getByRole('alert').textContent).toMatch(/не пересекает окружность/);
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0]).toEqual(scene);
+    expect(screen.getByLabelText('Отменить').disabled).toBe(false); // исходный чертёж можно откатить по шагам
+  });
+
+  it('скрытый шаг доступен в объектах и возвращается на чертёж через свойства', () => {
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: parsePlanimBlock('A = (0; 0)\nB = (4; 0)\nAB\nскрыть шаг').scene, onApply });
+    const properties = selectObject(/Отрезок AB.*Скрыт/);
+    const hidden = properties.getByLabelText('Скрыть отрезок');
+    expect(hidden.checked).toBe(true);
+    fireEvent.click(hidden);
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    const scene = onApply.mock.lastCall[0];
+    expect(evaluateScene(scene).lines[0].hidden).not.toBe(true);
+    expect(scene.segStyles?.['A-B']?.hide).not.toBe(true);
+  });
+
+  it('предпросмотр высоты не попадает во вставляемую сцену и исчезает при уходе курсора', async () => {
+    const scene = parsePlanimBlock('A = (0; 0)\nB = (2; 4)\nC = (6; 0)\nмногоугольник ABC').scene;
+    const onApply = vi.fn();
+    mount({ embedded: true, initialScene: scene, onApply });
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const svg = document.querySelector('.planim-canvas svg');
+    const b = frame.project({ x: 2, y: 4 });
+    const side = frame.project({ x: 3, y: 0 });
+    fireEvent.keyDown(window, { code: 'KeyH' });
+    await click(svg, b.x, b.y);
+    fireEvent.pointerMove(svg, ev(side.x, side.y));
+    const preview = screen.getByLabelText('Предварительное построение');
+    expect(preview.querySelector('line')).toBeTruthy();
+    expect(preview.querySelector('polyline')).toBeTruthy();
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0]).toEqual(scene);
+    fireEvent.pointerLeave(svg);
+    expect(screen.queryByLabelText('Предварительное построение')).toBeNull();
+    await click(svg, side.x, side.y);
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0].ops.some((o) => o.type === 'foot')).toBe(true);
+  });
+
+  it('группы инструментов раскрываются независимо, сохраняются и не закрываются горячей клавишей', () => {
+    const first = mount();
+    const group = (name) => screen.getByRole('button', { name, exact: true });
+    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(group('Линии'));
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('false');
+    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(group('Точки')); fireEvent.click(group('Точки'));
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(window, { code: 'KeyS' });
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
+    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(group('Оформление'));
+    first.unmount(); mount();
+    expect(group('Оформление').getAttribute('aria-expanded')).toBe('false');
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('сектор строится тремя кликами, показывается до последнего клика и меняется через свойства', async () => {
+    const scene = parsePlanimBlock('O = (0; 0)\nокружность O 2').scene;
+    const onApply = vi.fn(); mount({ embedded: true, initialScene: scene, onApply });
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const svg = document.querySelector('.planim-canvas svg');
+    const a = frame.project({ x: 2, y: 0 }); const b = frame.project({ x: 0, y: 2 });
+    fireEvent.keyDown(window, { code: 'Digit2' });
+    await click(svg, a.x, a.y); await click(svg, a.x, a.y);
+    fireEvent.pointerMove(svg, ev(b.x, b.y));
+    expect(screen.getByLabelText('Предварительное построение').querySelector('path')).toBeTruthy();
+    await click(svg, b.x, b.y);
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(evaluateScene(onApply.mock.lastCall[0]).curves[0]).toMatchObject({ start: 0, end: 90, region: 'sector' });
+    const objectButton = onApply.mock.lastCall[0].ops.at(-1);
+    const properties = selectObject(/Сектор/);
+    fireEvent.change(properties.getByLabelText('Конечный угол, °'), { target: { value: '120' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0].ops.find((o) => o.id === objectButton.id).end).toBe(120);
+  });
+
+  it('несколько объектов выбираются через Shift и переносятся одним действием', async () => {
+    const scene = parsePlanimBlock('A = (0; 0)\nB = (4; 0)\nAB').scene;
+    const onApply = vi.fn(); mount({ embedded: true, initialScene: scene, onApply });
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const a = frame.project({ x: 0, y: 0 }); const b = frame.project({ x: 4, y: 0 });
+    const svg = document.querySelector('.planim-canvas svg');
+    await click(svg, a.x, a.y); await click(svg, b.x, b.y, { shiftKey: true });
+    const panel = within(screen.getByRole('region', { name: 'Преобразование объектов' }));
+    fireEvent.change(panel.getByLabelText('Сдвиг X'), { target: { value: '3' } });
+    fireEvent.change(panel.getByLabelText('Сдвиг Y'), { target: { value: '2' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Применить преобразование' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(evaluateScene(onApply.mock.lastCall[0]).points.A.pos).toEqual({ x: 3, y: 2 });
+    expect(evaluateScene(onApply.mock.lastCall[0]).points.B.pos).toEqual({ x: 7, y: 2 });
+    fireEvent.click(screen.getByLabelText('Отменить')); fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0]).toEqual(scene);
+  });
+
+  it('параметры связанного прямоугольника меняются формой, копия сохраняет свою конструкцию', () => {
+    const scene = parsePlanimBlock('прямоугольник ABCD 7 4').scene;
+    const onApply = vi.fn(); mount({ embedded: true, initialScene: scene, onApply });
+    const properties = selectObject('Четырёхугольник ABCD');
+    fireEvent.change(properties.getByLabelText('Размер фигуры: AD'), { target: { value: '9' } });
+    fireEvent.click(properties.getByRole('button', { name: 'Применить свойства' }));
+    fireEvent.click(properties.getByRole('button', { name: 'Копировать', exact: true }));
+    fireEvent.click(screen.getByText('Вставить'));
+    const copied = onApply.mock.lastCall[0];
+    expect(copied.ops.filter((o) => o.figure)).toHaveLength(2);
+    expect(copied.ops.filter((o) => o.figure).every((o) => o.figure.a === 9)).toBe(true);
+    expect(new Set(copied.ops.filter((o) => o.name).map((o) => o.name)).size).toBe(8);
+  });
+
+  it('фигуру можно перетащить за внутреннюю область, вся операция отменяется одним действием', async () => {
+    const scene = parsePlanimBlock('прямоугольник ABCD 7 4').scene;
+    const onApply = vi.fn(); mount({ embedded: true, initialScene: scene, onApply });
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const from = frame.project({ x: 3.5, y: 2 }); const to = frame.project({ x: 4.5, y: 3 });
+    const svg = document.querySelector('.planim-canvas svg');
+    await act(async () => { fireEvent.pointerDown(svg, ev(from.x, from.y)); fireEvent.pointerMove(svg, ev(to.x, to.y)); fireEvent.pointerUp(svg, ev(to.x, to.y)); });
+    fireEvent.click(screen.getByText('Вставить'));
+    const moved = evaluateScene(onApply.mock.lastCall[0]);
+    expect(moved.points.A.pos.x).toBeCloseTo(1, 7); expect(moved.points.A.pos.y).toBeCloseTo(1, 7);
+    expect(moved.points.D.pos.x - moved.points.A.pos.x).toBeCloseTo(7, 7);
+    fireEvent.click(screen.getByLabelText('Отменить')); fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0]).toEqual(scene);
+  });
+
+  it('предпросмотр бумаги использует физические размеры и не изменяет чертёж', async () => {
+    const scene = parsePlanimBlock('квадрат ABCD 4').scene;
+    const onApply = vi.fn(); mount({ embedded: true, initialScene: scene, onApply });
+    fireEvent.click(screen.getByText('Вид на бумаге'));
+    const preview = await screen.findByLabelText('Предпросмотр печати');
+    expect(preview.querySelector('svg').getAttribute('width')).toMatch(/mm$/);
+    fireEvent.change(screen.getByLabelText('Ширина на бумаге, мм'), { target: { value: '100' } });
+    expect(scene.ops).toHaveLength(5);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByText('Вставить'));
+    expect(onApply.mock.lastCall[0]).toEqual(scene);
+  });
+
+  it.each([false, true])('инструменты справа, свойства под ними свёрнуты; embedded=%s', async (embedded) => {
+    const scene = parsePlanimBlock('A = (0; 0)\nB = (4; 0)\nAB').scene;
+    localStorage.setItem('planim.editor.v1', JSON.stringify({ scene }));
+    const first = mount({ embedded, initialScene: scene });
+    const root = document.querySelector('.planim-editor');
+    expect(root.children[0].classList.contains('stereo-editor__stage')).toBe(true);
+    expect(root.children[1].classList.contains('planim-controls')).toBe(true);
+    const controls = root.children[1];
+    expect(controls.children[0].classList.contains('planim-toolbox')).toBe(true);
+    expect(controls.children[1].classList.contains('planim-inspector')).toBe(true);
+    const toggle = screen.getByRole('button', { name: 'Свойства, объекты и шаги' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const model = evaluateScene(scene);
+    const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const a = frame.project({ x: 0, y: 0 });
+    await click(document.querySelector('.planim-canvas svg'), a.x, a.y);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('region', { name: 'Свойства объекта' })).toBeNull();
+    fireEvent.keyDown(window, { code: 'KeyZ' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Координата X').value).toBe('0');
+    fireEvent.click(toggle);
+    first.unmount(); mount({ embedded, initialScene: scene });
+    expect(screen.getByRole('button', { name: 'Свойства, объекты и шаги' }).getAttribute('aria-expanded')).toBe('false');
   });
 });

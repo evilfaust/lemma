@@ -34,10 +34,12 @@ export default function PlanimCanvas({
   onViewChange,
   onClick,
   onHover,
+  onLeave,
   onDoubleClick,
   getDragTarget,
   onDrag,
   highlight = null,
+  preview = null,
   flashStep = null,
   showGrid = true,
   showHidden = true,
@@ -86,6 +88,9 @@ export default function PlanimCanvas({
   }, [model, effView, size, ready, showGrid, showHidden]);
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  const previewFrame = useMemo(() => (
+    preview?.model && ready && effView ? renderPlanim(preview.model, effView, size, { showHidden: false }) : null
+  ), [preview, ready, effView, size]);
 
   // --- жесты ------------------------------------------------------------------
   const gesture = useRef({ pointers: new Map(), mode: null, start: null });
@@ -162,7 +167,7 @@ export default function PlanimCanvas({
     }
     g.pointers.delete(e.pointerId);
     if (wasPress && onClick && frameRef.current) {
-      onClick({ ...local(e), frame: frameRef.current, shiftKey: e.shiftKey, altKey: e.altKey });
+      onClick({ ...local(e), frame: frameRef.current, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey });
     }
     if (g.pointers.size === 1) {
       g.mode = 'pan';
@@ -212,6 +217,7 @@ export default function PlanimCanvas({
         onPointerMove={handleMove}
         onPointerUp={handleUp}
         onPointerCancel={handleUp}
+        onPointerLeave={onLeave}
         onDoubleClick={onDoubleClick && ((e) => {
           if (frameRef.current) onDoubleClick({ ...local(e), frame: frameRef.current });
         })}
@@ -251,6 +257,12 @@ export default function PlanimCanvas({
                 />
               );
             })}
+            {(frame.curves || []).map((c) => (
+              <path key={c.id} d={c.d} fill={c.fill ? c.color : 'none'} fillOpacity="0.2"
+                stroke={highlight?.curves?.has(c.id) ? PLANIM_COLORS.active : c.color}
+                strokeWidth={highlight?.curves?.has(c.id) ? 2.8 : 1.5} strokeDasharray={c.dash ? DASH : undefined}
+                opacity={c.ghost ? GHOST : 1} className={isFlash(c.step) ? 'stereo-flash' : undefined} />
+            ))}
             {frame.strokes.map((s) => {
               const hl = hlLine(s);
               return (
@@ -271,8 +283,8 @@ export default function PlanimCanvas({
                 key={a.id}
                 d={a.d}
                 fill="none"
-                stroke={PLANIM_COLORS.ink}
-                strokeWidth={1.1}
+                stroke={highlight?.marks?.has(a.id) ? PLANIM_COLORS.active : PLANIM_COLORS.ink}
+                strokeWidth={highlight?.marks?.has(a.id) ? 2.3 : 1.1}
                 opacity={a.ghost ? GHOST : 1}
                 className={isFlash(a.step) ? 'stereo-flash' : undefined}
               />
@@ -281,8 +293,8 @@ export default function PlanimCanvas({
               <line
                 key={s.id}
                 x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
-                stroke={PLANIM_COLORS.ink}
-                strokeWidth={1.2}
+                stroke={highlight?.marks?.has(s.opId) ? PLANIM_COLORS.active : PLANIM_COLORS.ink}
+                strokeWidth={highlight?.marks?.has(s.opId) ? 2.4 : 1.2}
                 strokeLinecap="round"
                 opacity={s.ghost ? GHOST : 1}
                 className={isFlash(s.step) ? 'stereo-flash' : undefined}
@@ -327,12 +339,32 @@ export default function PlanimCanvas({
                 data-y={t.y}
                 opacity={t.ghost ? GHOST : 1}
                 // подпись — формулой (дробь, корень…): utils/drawingLabel
-                dangerouslySetInnerHTML={{ __html: drawingLabelSvg(t.raw, t.x, t.by, { size: t.size, color: PLANIM_COLORS.label, halo: true }) }}
+                dangerouslySetInnerHTML={{ __html: drawingLabelSvg(t.raw, t.x, t.by, { size: t.size, color: highlight?.marks?.has(t.opId) ? PLANIM_COLORS.active : PLANIM_COLORS.label, halo: true }) }}
               />
             ))}
+            {previewFrame && <PlanimPreview frame={previewFrame} fromStep={preview.fromStep} />}
           </>
         )}
       </svg>
     </div>
+  );
+}
+
+function PlanimPreview({ frame, fromStep }) {
+  const fresh = (items) => items.filter((item) => item.step >= fromStep);
+  return (
+    <g className="planim-preview" aria-label="Предварительное построение" pointerEvents="none" opacity="0.7">
+      {fresh(frame.curves || []).map((c) => <path key={c.id} d={c.d} fill={c.fill ? PLANIM_COLORS.active : 'none'} fillOpacity="0.2" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
+      {fresh(frame.polys).map((p) => <polygon key={p.id} points={p.points} fill={PLANIM_COLORS.active} fillOpacity="0.15" />)}
+      {fresh(frame.circles).map((c) => <circle key={c.id} cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
+      {fresh(frame.strokes).map((s) => <line key={s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
+      {fresh(frame.arcs).map((a) => a.right
+        ? <polyline key={a.id} points={a.pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.5" />
+        : <path key={a.id} d={a.d} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.5" />)}
+      {fresh(frame.tickMarks).map((s) => <line key={s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={PLANIM_COLORS.active} strokeWidth="1.5" />)}
+      {fresh(frame.dots).map((p) => <circle key={p.name} cx={p.x} cy={p.y} r="4" fill={PLANIM_COLORS.active} />)}
+      {fresh(frame.labels).map((l) => <text key={l.name} x={l.x} y={l.y} className="stereo-label" textAnchor="middle" dominantBaseline="central" fill={PLANIM_COLORS.active}>{l.base}{l.sub && <tspan baselineShift="sub" fontSize="11">{l.sub}</tspan>}</text>)}
+      {fresh(frame.texts).map((t) => <g key={t.id} dangerouslySetInnerHTML={{ __html: drawingLabelSvg(t.raw, t.x, t.by, { size: t.size, color: PLANIM_COLORS.active, halo: true }) }} />)}
+    </g>
   );
 }

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent, screen } from '@testing-library/react';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { render, fireEvent, screen, within } from '@testing-library/react';
 import { App } from 'antd';
 import {
   buildPickerItems, pickerSections, filterPickerItems, sectionOfValue,
@@ -32,6 +32,16 @@ const items = buildPickerItems({
   programWorkIds: new Set(['w4', 'w5']),
 });
 
+const nestedItems = buildPickerItems({
+  works: [
+    { id: 'parent', title: 'Общий вариант', folder: 'ЕГЭ', class: 10 },
+    { id: 'nested', title: 'Сечения призмы', folder: 'ЕГЭ', folder_path: ['ЕГЭ', 'Геометрия', 'Практика'], class: 10 },
+    { id: 'other-grade', title: 'Сечения куба', folder: 'ЕГЭ', folder_path: ['ЕГЭ', 'Геометрия', 'Практика'], class: 11 },
+    { id: 'other-branch', title: 'Сечения пирамиды', folder: 'ОГЭ', folder_path: ['ОГЭ', 'Геометрия', 'Практика'], class: 10 },
+    { id: 'legacy', title: 'Работа со старым путём', folder: 'Архив', folder_path: ['Другая папка', 'Старые'] },
+  ],
+});
+
 describe('lessonWorkPicker — разделы', () => {
   it('пункты: значение как у прежнего селекта, класс, выдачи, программа', () => {
     expect(items.map((i) => i.value)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', testOption('t1'), geoOption('g1')]);
@@ -46,13 +56,30 @@ describe('lessonWorkPicker — разделы', () => {
     expect(keys).toEqual([
       ['recent', 5],
       ['pinned', 1],
-      [folderSection('Алгебра 10'), 2],
+      [folderSection(['Алгебра 10']), 2],
       [NO_FOLDER, 1],
       ['tests', 1],
       ['geo', 1],
       ['program', 2],
     ]);
-    expect(pickerSections(items).some((s) => s.key === folderSection('Алгебра 11'))).toBe(true);
+    expect(pickerSections(items).some((s) => s.key === folderSection(['Алгебра 11']))).toBe(true);
+  });
+
+  it('дерево сохраняет предков, считает работы в ветке и различает одноимённые подпапки', () => {
+    const root = folderSection(['ЕГЭ']);
+    const geometry = folderSection(['ЕГЭ', 'Геометрия']);
+    const practice = folderSection(['ЕГЭ', 'Геометрия', 'Практика']);
+    const sections = pickerSections(nestedItems, { grade: '10' });
+    expect(sections.find((s) => s.key === geometry)).toMatchObject({ count: 1, ancestors: [root] });
+    expect(sections.find((s) => s.key === practice)).toMatchObject({ count: 1, ancestors: [root, geometry] });
+    expect(sections.find((s) => s.key === root).count).toBe(2);
+    expect(filterPickerItems(nestedItems, { section: practice, grade: '10' })).toMatchObject({
+      items: [{ value: 'nested' }], hiddenByGrade: 1,
+    });
+    expect(filterPickerItems(nestedItems, { section: root, grade: '10' }).items.map((it) => it.value))
+      .toEqual(['parent', 'nested']);
+    expect(filterPickerItems(nestedItems, { query: 'практика егэ призмы' }).items.map((it) => it.value)).toEqual(['nested']);
+    expect(sectionOfValue(nestedItems, 'legacy')).toBe(folderSection(['Архив']));
   });
 
   it('недавние — свежие сверху, без каникулярных программ', () => {
@@ -66,7 +93,7 @@ describe('lessonWorkPicker — разделы', () => {
     const r = filterPickerItems(items, { section: 'program', grade: '11' });
     expect(r.items).toHaveLength(0);
     expect(r.hiddenByGrade).toBe(2);
-    expect(filterPickerItems(items, { section: folderSection('Алгебра 10'), grade: '10' }).items.map((i) => i.value))
+    expect(filterPickerItems(items, { section: folderSection(['Алгебра 10']), grade: '10' }).items.map((i) => i.value))
       .toEqual(['w1', 'w6']);
   });
 
@@ -85,7 +112,7 @@ describe('lessonWorkPicker — разделы', () => {
   });
 
   it('окно открывается в разделе выбранной работы', () => {
-    expect(sectionOfValue(items, 'w1')).toBe(folderSection('Алгебра 10'));
+    expect(sectionOfValue(items, 'w1')).toBe(folderSection(['Алгебра 10']));
     expect(sectionOfValue(items, 'w2')).toBe('pinned');
     expect(sectionOfValue(items, 'w4')).toBe('program');
     expect(sectionOfValue(items, testOption('t1'))).toBe('tests');
@@ -95,6 +122,8 @@ describe('lessonWorkPicker — разделы', () => {
 });
 
 describe('LessonWorkPickerModal', () => {
+  beforeEach(() => localStorage.removeItem('lessonPicker.section'));
+
   const renderModal = (props = {}) => {
     const onPick = vi.fn();
     const onClose = vi.fn();
@@ -131,5 +160,48 @@ describe('LessonWorkPickerModal', () => {
     const row = screen.getByRole('option', { name: /Контрольная №2/ });
     expect(row.getAttribute('aria-selected')).toBe('true');
     expect(row.textContent).toContain('выдана ×2');
+  });
+
+  it('ветки раскрываются независимо, результат выбирается из подпапки', () => {
+    const { onPick } = renderModal({ items: nestedItems });
+    const nav = within(screen.getByRole('navigation', { name: 'Разделы' }));
+    expect(nav.queryByRole('button', { name: /Практика/ })).not.toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Раскрыть папку «ЕГЭ»' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Раскрыть папку «ЕГЭ › Геометрия»' }));
+    fireEvent.click(nav.getByRole('button', { name: /Практика/ }));
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Ещё 1 — для других классов/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /Сечения призмы/ }));
+    expect(onPick).toHaveBeenCalledWith('nested');
+    fireEvent.click(nav.getByRole('button', { name: 'Свернуть папку «ЕГЭ»' }));
+    expect(nav.queryByRole('button', { name: /Практика/ })).not.toBeInTheDocument();
+  });
+
+  it('при открытии в сохранённой подпапке раскрывает весь путь', () => {
+    localStorage.setItem('lessonPicker.section', folderSection(['ЕГЭ', 'Геометрия', 'Практика']));
+    renderModal({ items: nestedItems });
+    expect(screen.getByRole('button', { name: /Практика/, current: true })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Сечения призмы/ })).toBeInTheDocument();
+  });
+
+  it('на телефоне дерево открывается из переключателя разделов и сворачивается при выборе', () => {
+    const matchMedia = window.matchMedia;
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === '(max-width: 767.98px)',
+    }));
+    try {
+      renderModal({ items: nestedItems });
+      expect(screen.queryByRole('navigation', { name: 'Разделы' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Недавние/, expanded: false }));
+      fireEvent.click(screen.getByRole('button', { name: 'Раскрыть папку «ЕГЭ»' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Раскрыть папку «ЕГЭ › Геометрия»' }));
+      fireEvent.click(screen.getByRole('button', { name: /Практика/ }));
+      expect(screen.queryByRole('navigation', { name: 'Разделы' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /ЕГЭ › Геометрия › Практика/, expanded: false })).toHaveFocus();
+      expect(screen.getByRole('option', { name: /Сечения призмы/ })).toBeInTheDocument();
+    } finally {
+      media.mockRestore();
+    }
   });
 });

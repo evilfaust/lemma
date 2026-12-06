@@ -153,7 +153,7 @@ export function figureOps(specIn, names, origin = { x: 0, y: 0 }) {
     ops.push({ id: newOpId(), type: 'circle', circle: { k: 'cr', o: names[0], r: s.r } });
     return { ops };
   }
-  ops.push({ id: newOpId(), type: 'polygon', pts: [...names] });
+  ops.push({ id: newOpId(), type: 'polygon', pts: [...names], ...(!['triangle', 'quad'].includes(s.kind) ? { figure: s } : {}) });
   if (s.kind === 'rightTriangle') {
     ops.push({ id: newOpId(), type: 'angle', pts: [names[0], names[2], names[1]], right: true });
   }

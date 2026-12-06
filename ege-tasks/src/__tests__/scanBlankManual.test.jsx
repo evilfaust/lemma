@@ -93,6 +93,11 @@ afterEach(() => {
 
 describe('ScanBlankModal — ручной ввод', () => {
   it('без фото: ответы руками → попытка, ответы и колонка журнала', async () => {
+    mockApi.getVariantsByWork.mockResolvedValue([{
+      ...VARIANT,
+      tasks: ['t1', 't2', 't3'],
+      order: [{ taskId: 't3', position: 2 }, { taskId: 't2', position: 0 }, { taskId: 't1', position: 1 }],
+    }]);
     setup();
     await screen.findByText('Ввести ответы вручную');
     // Без ИИ нет зоны для фото, но ручной ввод есть

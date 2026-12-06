@@ -7,12 +7,27 @@
 // `testOption(id)` или `geoOption(id)`.
 
 import { testOption, geoOption } from './lessonMaterials';
+import { getWorkFolderPath, indexWorkFolders, isInWorkFolder, workFolderKey } from './workFolders';
 
 export const RECENT_LIMIT = 15;
 export const NO_FOLDER = '__none__';
 
 const FOLDER_PREFIX = 'folder:';
-export const folderSection = (name) => `${FOLDER_PREFIX}${name}`;
+const SUBFOLDER_PREFIX = 'subfolder:';
+export const folderSection = (path) => path.length === 1
+  ? `${FOLDER_PREFIX}${path[0]}`
+  : `${SUBFOLDER_PREFIX}${workFolderKey(path)}`;
+
+export function folderPathOfSection(section) {
+  if (section?.startsWith(FOLDER_PREFIX)) return [section.slice(FOLDER_PREFIX.length)];
+  if (!section?.startsWith(SUBFOLDER_PREFIX)) return [];
+  try {
+    const path = JSON.parse(section.slice(SUBFOLDER_PREFIX.length));
+    return Array.isArray(path) && path.every((name) => typeof name === 'string') ? path : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Регистр, «ё», лишние пробелы — поиск по словам в любом порядке. */
 export const normalizeQuery = (s) => String(s || '')
@@ -37,12 +52,15 @@ export function buildPickerItems({
 } = {}) {
   const items = [];
   works.forEach((w) => {
+    const path = getWorkFolderPath(w);
+    const folder = (path[0] || '').trim();
     items.push({
       value: w.id,
       kind: 'work',
       title: w.title || 'Без названия',
       date: dateOf(w),
-      folder: (w.folder || '').trim(),
+      folder,
+      folder_path: folder ? [folder, ...path.slice(1)] : [],
       pinned: !!w.is_pinned,
       program: programWorkIds.has(w.id),
       grade: w.class != null && w.class !== '' ? String(w.class) : '',
@@ -84,15 +102,13 @@ export function buildPickerItems({
 /** Подходит ли пункт классу урока. У теста класса нет — подходит всегда. */
 export const fitsGrade = (item, grade) => !grade || !item.grade || item.grade === String(grade);
 
-const inSection = (item, section) => {
+const inSection = (item, section, path = []) => {
   if (section === 'pinned') return item.pinned && !item.program;
   if (section === 'tests') return item.kind === 'test';
   if (section === 'geo') return item.kind === 'geo';
   if (section === 'program') return item.program;
   if (section === NO_FOLDER) return item.kind === 'work' && !item.program && !item.folder;
-  if (section?.startsWith(FOLDER_PREFIX)) {
-    return item.kind === 'work' && !item.program && item.folder === section.slice(FOLDER_PREFIX.length);
-  }
+  if (path.length) return item.kind === 'work' && !item.program && isInWorkFolder(item.folder_path, path);
   return true;
 };
 
@@ -110,16 +126,23 @@ const recentOf = (items) => items
 export function pickerSections(items, { grade = '' } = {}) {
   const visible = items.filter((it) => fitsGrade(it, grade));
   const count = (section) => visible.filter((it) => inSection(it, section)).length;
-  const folders = [...new Set(visible
-    .filter((it) => it.kind === 'work' && !it.program && it.folder)
-    .map((it) => it.folder))]
-    .sort((a, b) => a.localeCompare(b, 'ru'));
+  const { root } = indexWorkFolders(visible.filter((it) => it.kind === 'work' && !it.program));
+  const folderSections = (folders, ancestors = []) => folders.flatMap((folder) => {
+    const key = folderSection(folder.path);
+    return [
+      {
+        key, label: folder.name, count: folder.count, path: folder.path, ancestors,
+        hasChildren: folder.children.length > 0,
+      },
+      ...folderSections(folder.children, [...ancestors, key]),
+    ];
+  });
 
   const sections = [
     { key: 'recent', label: 'Недавние', count: recentOf(visible).length },
     { key: 'pinned', label: 'Закреплённые', count: count('pinned') },
-    ...folders.map((f) => ({ key: folderSection(f), label: f, count: count(folderSection(f)), folder: true })),
-    { key: NO_FOLDER, label: folders.length ? 'Без папки' : 'Работы', count: count(NO_FOLDER) },
+    ...folderSections(root.children),
+    { key: NO_FOLDER, label: root.children.length ? 'Без папки' : 'Работы', count: root.works.length },
     { key: 'tests', label: 'Тесты', count: count('tests') },
     { key: 'geo', label: 'Работы по геометрии', count: count('geo') },
     { key: 'program', label: 'Каникулярные программы', count: count('program') },
@@ -136,7 +159,7 @@ export function filterPickerItems(items, { section = 'recent', query = '', grade
   const words = normalizeQuery(query).split(' ').filter(Boolean);
   const matches = (it) => {
     if (!words.length) return true;
-    const hay = normalizeQuery(`${it.title} ${it.folder} ${it.topic}`);
+    const hay = normalizeQuery(`${it.title} ${it.folder_path?.join(' ') || ''} ${it.topic}`);
     return words.every((w) => hay.includes(w));
   };
 
@@ -148,11 +171,13 @@ export function filterPickerItems(items, { section = 'recent', query = '', grade
     return { items: list, hiddenByGrade: found.length - list.length };
   }
 
-  const visible = items.filter((it) => fitsGrade(it, grade));
-  if (section === 'recent') return { items: recentOf(visible), hiddenByGrade: 0 };
-  const list = visible.filter((it) => inSection(it, section)).sort(byDate);
-  const all = items.filter((it) => inSection(it, section)).length;
-  return { items: list, hiddenByGrade: all - list.length };
+  if (section === 'recent') {
+    return { items: recentOf(items.filter((it) => fitsGrade(it, grade))), hiddenByGrade: 0 };
+  }
+  const path = folderPathOfSection(section);
+  const found = items.filter((it) => inSection(it, section, path));
+  const list = found.filter((it) => fitsGrade(it, grade)).sort(byDate);
+  return { items: list, hiddenByGrade: found.length - list.length };
 }
 
 /** Раздел, в котором лежит пункт (открыть окно там, где выбранная работа). */
@@ -163,5 +188,5 @@ export function sectionOfValue(items, value) {
   if (it.kind === 'geo') return 'geo';
   if (it.program) return 'program';
   if (it.pinned) return 'pinned';
-  return it.folder ? folderSection(it.folder) : NO_FOLDER;
+  return it.folder ? folderSection(it.folder_path) : NO_FOLDER;
 }

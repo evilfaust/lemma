@@ -110,6 +110,31 @@ describe('экран ученика: учитель ведёт', () => {
     fireEvent.wheel(svg(), { deltaY: -100 });
     expect(screen.getByText('Как у учителя')).toBeTruthy();
   });
+
+  it('ученик раздвигает части до команды учителя, повторная загрузка сцены сохраняет вид', async () => {
+    const withSection = room({ scene: { body: cube, ops: [{ id: 'cut', type: 'section', pts: ['A', 'C', 'C1'] }] } });
+    const split = () => screen.getByRole('button', { name: /Раздвинуть части/ });
+    mockApi.findLiveStereoRoom.mockResolvedValue(withSection);
+    render(<StudentStereoBoard code="10a" />);
+    await act(async () => {});
+    fireEvent.click(split());
+    expect(screen.getByRole('img', { name: 'Первая часть тела' })).toBeInTheDocument();
+    await act(async () => {
+      handler({ action: 'update', record: JSON.parse(JSON.stringify(withSection)) });
+    });
+    expect(screen.getByRole('img', { name: 'Первая часть тела' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Как у учителя' }));
+    fireEvent.click(split());
+    await act(async () => {
+      handler({ action: 'update', record: { ...withSection, camera: { ...withSection.camera, seq: 2 } } });
+    });
+    fireEvent.click(split());
+    await act(async () => {
+      handler({ action: 'update', record: { ...withSection, camera: { ...withSection.camera, seq: 3, lead: true } } });
+    });
+    expect(screen.queryByRole('button', { name: /Раздвинуть части|Соединить части/ })).toBeNull();
+    expect(svg()).toHaveAccessibleName(/Чертёж учителя/);
+  });
 });
 
 describe('панель эфира: кнопка «Все смотрят сюда»', () => {

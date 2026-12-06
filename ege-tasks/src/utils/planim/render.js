@@ -1,3 +1,4 @@
+import { curvePoints, curvePath } from './curves';
 // Модель сцены + вид → примитивы для SVG. Чистая функция: её рисует
 // React-холст редактора, из неё же собирается SVG-строка для задач, теории и
 // печати, по ней же ищется объект под курсором.
@@ -123,6 +124,7 @@ function placeLabels(dots, obstacles, center, extraBoxes) {
   const placed = [...extraBoxes];
   const out = [];
   for (const d of dots) {
+    if (d.labelHidden) continue;
     const box = labelBox(d.name);
     const lb = splitLabel(d.name);
     const push = (cx, cy, dir) => {
@@ -266,9 +268,18 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     };
   });
 
+  const curves = (model.curves || []).filter((c) => keep(c.hidden)).map((c) => ({
+    id: c.id, d: curvePath(c, P, scale), pts: curvePoints(c, 144).map(P),
+    step: c.step, ghost: !!c.hidden, region: c.region,
+    fill: c.region !== 'arc', color: pointColorHex(c.color) || PLANIM_COLORS.ink, dash: c.dash,
+  }));
+
   // Препятствия для подписей: линии и окружности (ломаной из 24 звеньев).
   // Скрытое — не препятствие: буквы стоят так же, как на печати.
   const obstacles = strokes.filter((s) => !s.ghost).map((s) => ({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 }));
+  for (const c of curves) if (!c.ghost) {
+    for (let i = 1; i < c.pts.length; i++) obstacles.push({ x1: c.pts[i-1].x, y1: c.pts[i-1].y, x2: c.pts[i].x, y2: c.pts[i].y });
+  }
   for (const c of circles) {
     if (c.ghost) continue;
     for (let k = 0; k < 24; k++) {
@@ -440,10 +451,10 @@ export function renderPlanim(model, view, viewport, opts = {}) {
   const dots = [];
   for (const name of model.pointOrder) {
     const pt = model.points[name];
-    if (pt.alias) continue;
+    if (pt.alias || !keep(pt.hidden)) continue;
     const s = P(pt.pos);
     dots.push({
-      name, x: s.x, y: s.y, step: pt.step, free: pt.kind === 'free',
+      name, x: s.x, y: s.y, step: pt.step, free: pt.kind === 'free', labelHidden: !!pt.labelHidden,
       corner: !!pt.corner, ghost: !!pt.hidden,
       color: pointColorHex(pt.color), labelAngle: pt.labelAngle,
     });
@@ -466,7 +477,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
 
   return {
     width, height, scale, view, project: P, toWorld,
-    polys, strokes, circles, arcs, tickMarks, texts, dots, labels, grid,
+    polys, strokes, circles, curves, arcs, tickMarks, texts, dots, labels, grid,
     hits: { lines: hitLines, circles, points: dots.filter((d) => keep(d.ghost)), polys },
   };
 }
@@ -572,6 +583,18 @@ export function pickMark(frame, x, y, tol = 6) {
   return null;
 }
 
+/** Дуга или заливка сектора под курсором. */
+export function pickCurve(frame, x, y, tol = 8) {
+  for (const curve of [...(frame.curves || [])].reverse()) {
+    for (let i = 1; i < curve.pts.length; i++) {
+      const a = curve.pts[i-1]; const b = curve.pts[i];
+      if (segDist(x, y, a.x, a.y, b.x, b.y) <= tol) return curve;
+    }
+    if (curve.fill && pointInPoly(x, y, curve.pts)) return curve;
+  }
+  return null;
+}
+
 /** Буква точки под курсором (её можно перетащить вокруг точки). */
 export function pickLabel(frame, x, y) {
   for (const l of frame.labels) {
@@ -595,6 +618,7 @@ export function contentBox(frame, pad = 8) {
   for (const s of shown(frame.strokes)) { add(s.x1, s.y1); add(s.x2, s.y2); }
   for (const s of shown(frame.tickMarks)) { add(s.x1, s.y1); add(s.x2, s.y2); }
   for (const c of shown(frame.circles)) { add(c.cx - c.r, c.cy - c.r); add(c.cx + c.r, c.cy + c.r); }
+  for (const c of shown(frame.curves || [])) for (const p of c.pts) add(p.x, p.y);
   for (const a of shown(frame.arcs)) { add(a.box.x0, a.box.y0); add(a.box.x1, a.box.y1); }
   for (const pg of shown(frame.polys)) for (const p of pg.pts) add(p.x, p.y);
   for (const d of frame.dots) if (!d.ghost) { add(d.x - 4, d.y - 4); add(d.x + 4, d.y + 4); }
@@ -675,6 +699,10 @@ export function planimSvgString(frame, opts = {}) {
   for (const c of frame.circles) {
     if (c.ghost) continue;
     parts.push(`<circle cx="${c.cx.toFixed(2)}" cy="${c.cy.toFixed(2)}" r="${c.r.toFixed(2)}" fill="none" stroke="${esc(ink(c.color))}" stroke-width="${c.width.toFixed(2)}"${dashAttr(c.dash)}/>`);
+  }
+  for (const c of frame.curves || []) {
+    if (c.ghost) continue;
+    parts.push(`<path d="${c.d}" fill="${c.fill ? esc(ink(c.color)) : 'none'}" fill-opacity="${mono ? 0.12 : 0.2}" stroke="${esc(ink(c.color))}" stroke-width="1.5"${dashAttr(c.dash)}/>`);
   }
   for (const s of frame.strokes) {
     if (s.ghost) continue;

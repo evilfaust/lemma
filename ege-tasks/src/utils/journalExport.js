@@ -1,4 +1,4 @@
-import { blockKindLabel, columnScale, columnView, formatAvg, shortDay, SCALE_LABELS } from './classJournal';
+import { blockKindLabel, columnScale, columnView, formatAvg, journalColumnGroup, shortDay, SCALE_LABELS } from './classJournal';
 import { columnLetter } from './xlsxWriter';
 
 const cell = (v, s = 'cellCenter') => ({ v, s });
@@ -25,7 +25,8 @@ export function journalSheets(grid, columns, { groupName = '', block = null, blo
     [cell([groupName, block && shortDay(String(block.date_from || '').slice(0, 10))].filter(Boolean).join(' · '), 'muted')],
     [],
     ['№', 'Ученик', ...columns.map((col) => {
-      const owner = byId.get(col.blockId);
+      if (col.topicSummary) return `${col.title}\nСдано работ · средний результат`;
+      const owner = byId.get(journalColumnGroup(col));
       const label = !block && owner ? `${blockKindLabel(owner)} · ${owner.title}\n` : '';
       const view = columnView(col, mode) || columnScale(col);
       const scale = view === 'points' ? `Баллы из ${col.max_score ?? col.max ?? ''}`

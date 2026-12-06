@@ -291,7 +291,7 @@ export default function JournalColumnModal({
     if (online && ['work', 'session'].includes(column?.source)) {
       data.ref = { ...column.ref, journalLessonMode: lessonChanged.current ? 'manual' : (column.lessonMode || 'manual') };
     }
-    if (blocksEnabled && (v.block || !isNew)) {
+    if (blocksEnabled && !column?.topicId && (v.block || !isNew)) {
       data.block = v.block || '';
       data.role = v.block ? (v.role || 'work') : '';
       // Роль из интенсива («за день», «зачётная работа») у зачёта — часть.
@@ -374,7 +374,7 @@ export default function JournalColumnModal({
             notFoundContent="Уроков не найдено"
           />
         </Form.Item>
-        {blocksEnabled && blocks.length > 0 && (
+        {blocksEnabled && !column?.topicId && blocks.length > 0 && (
           <Space.Compact block style={{ gap: 12, display: 'flex', flexWrap: 'wrap' }}>
             <Form.Item
               name="block"

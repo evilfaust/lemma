@@ -11,7 +11,7 @@ import PlanimSVG from '../../components/shared/PlanimSVG';
 import { stereoSpecFromInline, STEREO_INLINE_WIDTH } from '../../utils/stereo/inline';
 import { planimSpecFromInline, PLANIM_INLINE_WIDTH } from '../../utils/planim/inline';
 import { prepareMarkdownTables } from '../../utils/markdownTables';
-import remarkTableModifiers from '../../utils/remarkTableModifiers';
+import remarkTableModifiers, { rehypeTableTitles } from '../../utils/remarkTableModifiers';
 import remarkImageSize from '../../utils/remarkImageSize';
 import './markdownTables.css';
 import './imageSize.css';
@@ -208,7 +208,7 @@ const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => 
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath, remarkTableModifiers, remarkImageSize]}
-      rehypePlugins={[[rehypeKatex, rehypeKatexOptions]]}
+      rehypePlugins={[rehypeTableTitles, [rehypeKatex, rehypeKatexOptions]]}
       components={components}
     >
       {processedText}

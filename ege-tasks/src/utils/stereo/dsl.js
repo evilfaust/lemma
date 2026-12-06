@@ -642,6 +642,7 @@ export function buildStereoBlock(scene, camera = DEFAULT_CAMERA, { color = false
   if (hl.length) out.push(`скрыть ${hl.length > 1 ? 'прямые' : 'прямую'} ${hl.join(', ')}`);
   const hs = pairsOf(scene?.hiddenSegments);
   if (hs.length) out.push(`скрыть ${hs.length > 1 ? 'отрезки' : 'отрезок'} ${hs.join(', ')}`);
+  for (const part of scene?.hiddenBodies || []) out.push(`скрыть тело ${part + 1}`);
   const c = clampCamera(camera);
   out.push(`вид ${fmt(c.yaw)} ${fmt(c.pitch)}${Math.abs(c.zoom - 1) > 0.01 ? ` ${fmt(c.zoom)}` : ''}`);
   if (color) out.push('цвет');

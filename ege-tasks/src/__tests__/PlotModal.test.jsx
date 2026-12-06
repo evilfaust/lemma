@@ -48,6 +48,72 @@ describe('PlotModal', () => {
     expect(onInsert.mock.calls[0][0]).toContain('vec a 0 0 3 2');
   });
 
+  it('выключает сетку отдельно от осей, возвращает прежний шаг и сохраняет grid off', () => {
+    const onInsert = open({ kind: 'vectors', initialSpec: 'grid 2\nvec a 0 0 3 2' });
+    const checkbox = screen.getByRole('checkbox', { name: 'Сетка' });
+    const grid = () => document.querySelector('svg.coordplot-svg line[stroke="#d6dae0"]');
+    expect(checkbox).toBeChecked();
+    expect(grid()).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    expect(grid()).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Оси', exact: true })).toBeChecked();
+    fireEvent.click(checkbox);
+    expect(screen.getByRole('spinbutton', { name: 'Шаг сетки' })).toHaveAttribute('aria-valuenow', '2');
+    expect(grid()).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByText('Сохранить'));
+    expect(onInsert.mock.calls[0][0]).toContain('grid off\n');
+  });
+
+  it('дорисовывает проекции начала и конца у обоих векторов из П2-033', () => {
+    const onInsert = open({
+      kind: 'vectors',
+      initialSpec: 'x -1 11\ny -1 11\ngrid 2\nvec a 2 4 4 10 color orange project\nvec b 2 2 10 6 color blue project',
+    });
+    for (const name of ['X конца', 'Y конца']) {
+      screen.getAllByRole('checkbox', { name }).forEach((box) => expect(box).toBeChecked());
+    }
+    for (const name of ['X начала', 'Y начала']) {
+      screen.getAllByRole('checkbox', { name }).forEach((box) => fireEvent.click(box));
+    }
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Шаг сетки' }), { target: { value: '0' } });
+    expect(screen.getByRole('checkbox', { name: 'Сетка' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('switch', { name: 'Единичные отметки' }));
+    expect(screen.getByRole('switch', { name: 'Начало координат O' })).toBeChecked();
+
+    const svg = document.querySelector('svg.coordplot-svg');
+    expect(svg.querySelectorAll('line[stroke-dasharray]').length).toBe(7);
+    expect(svg.querySelector('line[stroke="#d6dae0"]')).toBeNull();
+    const texts = Array.from(svg.querySelectorAll('text'), (node) => node.textContent);
+    expect(texts).toEqual(expect.arrayContaining(['O', '2', '4', '6']));
+    expect(svg.textContent.match(/10/g)).toHaveLength(2);
+    expect(texts.filter((text) => text === '2')).toHaveLength(2);
+    fireEvent.click(screen.getByText('Сохранить'));
+    expect(onInsert.mock.calls[0][0]).toContain([
+      'grid off', 'units off', 'origin on',
+      'vec a 2 4 4 10 color orange project x1 y1 x2 y2', 'vec b 2 2 10 6 color blue project x1 y1 x2 y2',
+    ].join('\n'));
+  });
+
+  it('в режиме векторов редактирует отрезок, отметку оси и угол', () => {
+    const onInsert = open({ kind: 'vectors', initialSpec: 'vec a 0 0 3 2\nxtick 2' });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Координата отметки на X' }), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отрезок', exact: true }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Пунктир' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Угол', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Подпись угла' }), { target: { value: '90°' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Оси', exact: true }));
+    expect(document.querySelector('svg.coordplot-svg').textContent).not.toContain('O');
+    fireEvent.click(screen.getByText('Сохранить'));
+    const snippet = onInsert.mock.calls[0][0];
+    expect(snippet).toContain('axes off');
+    expect(snippet).toContain('seg 0 0 2 0 dash');
+    expect(snippet).toContain('angle 2 0 0 0 0 2 90°');
+    expect(snippet).toContain('xtick 3\n');
+  });
+
   it('правка: открывается на готовой спеке и возвращает её же', () => {
     const spec = 'x -5 5\ny -5 5\nf 2-2x\npoint 0 2 fill\nlabel 0 2 A at nw';
     const onInsert = open({ kind: 'function', initialSpec: spec });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import dayjs from 'dayjs';
 import {
   weekStart, weekDays, weekLabel, lessonsByDay, dayMarks, rangeToLoad, mergeRange,
@@ -7,7 +7,7 @@ import {
 
 // Календарь «неделя» в «Моих уроках» ученика (v3.9.292).
 
-const mockApi = vi.hoisted(() => ({ getMyLessons: vi.fn() }));
+const mockApi = vi.hoisted(() => ({ getMyLessons: vi.fn(), getLessonClassmates: vi.fn() }));
 vi.mock('../shared/services/pocketbase', () => ({ api: mockApi, default: {} }));
 
 // eslint-disable-next-line import/first
@@ -83,6 +83,7 @@ describe('вкладка «Уроки»: неделя', () => {
     try { localStorage.clear(); } catch { /* нет хранилища */ }
     mockApi.getMyLessons.mockReset();
     mockApi.getMyLessons.mockResolvedValue({ groups: GROUPS, lessons: LESSONS });
+    mockApi.getLessonClassmates.mockReset().mockResolvedValue({ attendance_started: false, students: [] });
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -123,6 +124,34 @@ describe('вкладка «Уроки»: неделя', () => {
     await screen.findByText('Тема среды');
     fireEvent.click(screen.getByText('Списком'));
     expect(screen.getByText(/Прошедшие уроки/)).toBeTruthy();
+    expect(localStorage.getItem('student.lessons.view')).toBe('list');
+  });
+
+  it('показывает одноклассников текущего урока в неделе и списке, убирает после его окончания', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-10-07T16:15:00'));
+    mockApi.getMyLessons.mockResolvedValue({ groups: GROUPS, lessons: [{ ...LESSONS[1], time_slot: '' }] });
+    render(<StudentCoursePortal student={{ id: 's1' }} />);
+    await screen.findByRole('button', { name: /Кто сегодня с нами/ });
+    fireEvent.click(screen.getByText('Списком'));
+    expect(screen.getAllByRole('button', { name: /Кто сегодня с нами/ })).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(31 * 60000); });
+    expect(screen.queryByRole('button', { name: /Кто сегодня с нами/ })).not.toBeInTheDocument();
+  });
+
+  it('переход с главной выбирает день и фокусирует нужную карточку среди уроков', async () => {
+    localStorage.setItem('student.lessons.view', 'list');
+    const target = LESSONS[0];
+    mockApi.getMyLessons.mockResolvedValue({ groups: GROUPS, lessons: [
+      { ...target, id: 'earlier', title: 'Другой урок', date_plan: '2026-10-05T08:00:00', items: [] },
+      ...LESSONS,
+    ] });
+    render(<StudentCoursePortal student={{ id: 's1' }} initialLesson={target} />);
+
+    const card = (await screen.findByText(target.title, { selector: '.sc-card-title' })).closest('.sc-card');
+    expect(screen.getByLabelText(/понедельник, 5 октября/)).toHaveAttribute('aria-pressed', 'true');
+    expect(card).toHaveFocus();
     expect(localStorage.getItem('student.lessons.view')).toBe('list');
   });
 });

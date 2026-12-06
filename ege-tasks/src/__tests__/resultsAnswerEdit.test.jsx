@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { regradeAnswer } from '../utils/answerChecker';
 
@@ -78,7 +78,26 @@ describe('regradeAnswer', () => {
 });
 
 describe('TeacherResultsDashboard — правка ответа', { timeout: 20000 }, () => {
+  it('показывает ответы из бланка в порядке заданий варианта', async () => {
+    const variant = {
+      ...VARIANT,
+      tasks: ['t2', 't1'],
+      order: JSON.stringify([{ taskId: 't2', position: 1 }, { taskId: 't1', position: 0 }]),
+    };
+    mockApi.getAttemptsBySession.mockResolvedValue([{ ...ATTEMPT, expand: { variant } }]);
+    answers.reverse();
+
+    await openAnswers();
+
+    const rows = screen.getAllByRole('row').filter(row => ['x1', 'x2'].includes(row.dataset.rowKey));
+    expect(rows.map(row => row.dataset.rowKey)).toEqual(['x1', 'x2']);
+    expect(within(rows[0]).getByText('1', { selector: '.ant-tag' })).toBeTruthy();
+    expect(within(rows[0]).getByText('17')).toBeTruthy();
+    expect(within(rows[1]).getByText('2', { selector: '.ant-tag' })).toBeTruthy();
+  });
+
   it('исправленный верный ответ засчитывается, балл +1', async () => {
+    answers.reverse();
     await openAnswers();
     fireEvent.click(screen.getAllByRole('button', { name: 'Исправить ответ' })[0]);
     const input = screen.getByLabelText('Исправленный ответ');

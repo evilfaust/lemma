@@ -111,6 +111,10 @@ export default function TableModifiersHelp({ onInsert, label = null }) {
           вид подбирается сам: пустая таблица под шапкой становится бланком
           ответа, а два столбца «А) …» / «1) …» — таблицей без линий.
         </p>
+        <p style={{ color: '#666', marginBottom: 16 }}>
+          <code>{'{заголовок: Графики}'}</code> отдельной строкой над таблицей добавляет общий заголовок.
+          Чтобы центрировать содержимое столбца, в строке-разделителе напишите <code>:---:</code>.
+        </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {Object.entries(MODIFIER_INFO).map(([key, info]) => (
             <div key={key} style={{ border: '1px solid #eee', borderRadius: 8, padding: 12 }}>

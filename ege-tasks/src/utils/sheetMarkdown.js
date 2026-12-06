@@ -70,6 +70,7 @@ const PROMPT_BY_GENERATOR = {
   trig_inequalities:       'answer',
   trig_basics:             'answer',
   quadratic_equations:     'answer',
+  irrational_equations:    'answer',
   quadratic_inequalities:  'answer',
   linear_inequalities:     'answer',
   double_inequalities:     'answer',

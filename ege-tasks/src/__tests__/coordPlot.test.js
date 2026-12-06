@@ -207,6 +207,81 @@ describe('coordPlotSvg', () => {
     expect(svg).toContain('<circle');
   });
 
+  it('проводит проекции от конца вектора к осям и не дублирует засечки', () => {
+    const spec = [
+      'size 232', 'grid off', 'units off', 'origin on',
+      'vec a 1 1 -3 2 project', 'vec b 4 2 project', 'vec c 5 9 project', 'xtick -3 p',
+    ].join('\n');
+    const svg = coordPlotSvgFromSpec(spec);
+    const projections = svg.match(/<line [^>]+stroke-dasharray="4 3"[^>]*>/g);
+    expect(projections).toHaveLength(4);
+    expect(projections[0]).toContain('x1="58" y1="112" x2="58" y2="72"');
+    expect(projections[1]).toContain('x1="118" y1="72" x2="58" y2="72"');
+    expect(svg.match(/>2<\/text>/g)).toHaveLength(1);
+    expect(svg).toContain('>p</text>');
+    expect(svg).not.toContain('>−</text>');
+  });
+
+  it('пропускает проекцию на ось вне окна и оставляет засечку конца на самой оси', () => {
+    const svg = coordPlotSvgFromSpec('x 1 9\nunits off\nvec a 2 3 project\nvec b 4 0 project');
+    expect(svg.match(/stroke-dasharray="4 3"/g)).toHaveLength(1);
+    expect(svg).toContain('>2</text>');
+    expect(svg).toContain('>4</text>');
+    expect(svg).not.toContain('>3</text>');
+  });
+
+  it('проецирует только выбранные координаты начала и конца', () => {
+    const spec = 'units off\nvec a -3 1 2 4 project x1 y2';
+    const svg = coordPlotSvgFromSpec(spec);
+    expect(svg.match(/stroke-dasharray="4 3"/g)).toHaveLength(2);
+    expect(svg).toContain('>−3</text>');
+    expect(svg).toContain('>4</text>');
+    expect(svg).not.toContain('>1</text>');
+    expect(svg).not.toContain('>2</text>');
+    expect(plotToSpec(specToPlotState(spec))).toContain('vec a -3 1 2 4 project x1 y2');
+  });
+
+  it('совмещает выноски к одной отметке и оставляет дальнюю линию', () => {
+    const spec = 'units off\nsize 232\nvec a 2 2 2 4 project x1 x2\nvec b 2 3 1 4 project x1';
+    const svg = coordPlotSvgFromSpec(spec);
+    const guides = svg.match(/<line [^>]+stroke-dasharray="4 3"[^>]*>/g);
+    expect(guides).toHaveLength(1);
+    expect(guides[0]).toContain('x1="158" y1="112" x2="158" y2="32"');
+    expect(svg.match(/>2<\/text>/g)).toHaveLength(1);
+  });
+
+  it('сдвигает O выше оси, если рядом подписана отрицательная координата Y', () => {
+    const spec = 'x -2 22\ny -3 10\ngrid off\nunits off\norigin on\nxtick 13\nvec 13 -1 10 8 project y1';
+    const svg = coordPlotSvgFromSpec(spec);
+    const captionY = (label) => Number(new RegExp(`<text[^>]* y="([\\d.]+)"[^>]*>${label}</text>`).exec(svg)[1]);
+    expect(captionY('−1') - captionY('O')).toBeGreaterThan(11);
+  });
+
+  it('рисует сетку, вектор и углы при скрытых осях', () => {
+    const spec = [
+      'axes off', 'seg 0 0 2 0', 'vec 0 0 2 2 project',
+      'angle 2 0 0 0 2 2 \\alpha', 'angle 2 0 0 0 0 2 color orange',
+      'angle 0 0 0 0 0 2 invalid', 'xtick 2',
+    ].join('\n');
+    const svg = coordPlotSvgFromSpec(spec);
+    expect(svg).toContain('#d6dae0');
+    expect(svg).toMatch(/<path d="M[^"]+ A[^"]+" fill="none"/);
+    expect(svg).toMatch(/<path d="M[^"]+ L[^"]+ L[^"]+" fill="none" stroke="#c8772e"/);
+    expect(svg).toContain('>α</text>');
+    expect(svg).not.toMatch(/>O<\/text>|>x<\/text>|>y<\/text>|>2<\/text>|stroke-dasharray/);
+    const state = specToPlotState(spec);
+    expect(state.view.axes).toBe(false);
+    expect(specToPlotState(plotToSpec(state))).toEqual(state);
+  });
+
+  it('учитывает origin отдельно, сохраняя поведение старых блоков с units off', () => {
+    expect(coordPlotSvgFromSpec('units off')).not.toContain('>O</text>');
+    expect(coordPlotSvgFromSpec('units off\norigin on')).toContain('>O</text>');
+    const svg = coordPlotSvgFromSpec('origin off');
+    expect(svg).not.toContain('>O</text>');
+    expect(svg.match(/>1<\/text>/g)).toHaveLength(2);
+  });
+
   it('высота ограничена maxHeight (узкая колонка печати)', () => {
     const svg = coordPlotSvgFromSpec('x -2 2\ny -20 20', { width: 280, maxHeight: 200 });
     expect(Number(/height="(\d+)"/.exec(svg)[1])).toBeLessThanOrEqual(200);
@@ -394,6 +469,18 @@ describe('plotToSpec / buildPlotSnippet', () => {
 
   it('без `size` в блоке правка его не дописывает', () => {
     expect(plotToSpec(specToPlotState('x -5 5\nf x'))).not.toContain('size');
+  });
+
+  it('настройки проекций и начала координат сохраняются при повторном редактировании', () => {
+    const input = 'units off\norigin on\nvec a 2 3 bold project\nvec project 2 4';
+    const state = specToPlotState(input);
+    expect(state.vectors[1]).toMatchObject({ label: 'project', projections: [] });
+    state.vectors[0].x2 = 4;
+    const spec = plotToSpec(state);
+    expect(spec).toContain('units off\norigin on\nvec a 0 0 4 3 project bold');
+    expect(specToPlotState(spec)).toEqual(state);
+    expect(coordPlotSvgFromSpec(spec)).toContain('>4</text>');
+    expect(coordPlotSvgFromSpec(spec)).not.toContain('>2</text>');
   });
 
   it('сниппеты: блок и inline', () => {

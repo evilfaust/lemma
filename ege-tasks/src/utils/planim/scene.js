@@ -10,6 +10,7 @@
 // двигать. Операция с ошибкой ничего не создаёт; её текст показывается
 // учителю («Прямые AB и CD параллельны — общей точки нет»).
 
+import { arcSweep, curvePoints } from './curves';
 import {
   add, sub, mul, cross, len, dist, unit, rot90, paramOnLine, distToLine,
 } from './vec2';
@@ -25,7 +26,7 @@ export const OP_TYPES = [
   'point', 'pointOnLine', 'pointOnCircle', 'intersect', 'lineCircle', 'circleCircle',
   'foot', 'center', 'tangent',
   'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'fill', 'angle', 'tick', 'measure', 'text',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text',
 ];
 
 /**
@@ -35,7 +36,7 @@ export const OP_TYPES = [
  */
 export const HIDEABLE_OPS = new Set([
   'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'fill', 'angle', 'tick', 'measure', 'text',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text',
 ]);
 
 let idSeq = 0;
@@ -96,6 +97,7 @@ export function evaluateScene(scene, opts = {}) {
   const pointOrder = [];
   const lines = [];
   const circles = [];
+  const curves = [];
   const polys = [];
   const angles = [];
   const ticks = [];
@@ -176,7 +178,7 @@ export function evaluateScene(scene, opts = {}) {
       created.note = `Это точка ${P(same)}`;
       return;
     }
-    points[name] = { name, pos, kind, step: stepIdx };
+    points[name] = { name, pos, kind, step: stepIdx, labelHidden: !!ops[stepIdx]?.labelHidden };
     pointOrder.push(name);
     created.points.push(name);
   };
@@ -225,7 +227,7 @@ export function evaluateScene(scene, opts = {}) {
     const created = { opId, points: [], lines: [], circles: [], polys: [], marks: [], note: null };
     const step = { index: stepIdx, op, ok: true, error: null, created };
     const mark = {
-      lines: lines.length, circles: circles.length, polys: polys.length,
+      lines: lines.length, circles: circles.length, curves: curves.length, polys: polys.length,
       angles: angles.length, ticks: ticks.length, measures: measures.length, texts: texts.length,
       order: pointOrder.length,
     };
@@ -359,6 +361,17 @@ export function evaluateScene(scene, opts = {}) {
           created.circles.push(opId);
           break;
         }
+        case 'arc': {
+          const C = circleOf(op.circle);
+          const start = Number(op.start); const end = Number(op.end);
+          if (!Number.isFinite(start) || !Number.isFinite(end)) fail('Укажите начальный и конечный углы дуги');
+          const sweep = arcSweep(start, end, !!op.clockwise);
+          if (Math.abs(sweep) < 1e-9) fail('Начало и конец дуги совпадают');
+          if (!['arc', 'sector', 'segment'].includes(op.region || 'arc')) fail('Неизвестный вид дуги');
+          curves.push({ id: opId, ref: op.circle, ...C, start, end, sweep, region: op.region || 'arc', color: op.color || null, dash: !!op.dash, step: stepIdx });
+          created.marks.push(opId);
+          break;
+        }
         case 'fill': {
           if (!Array.isArray(op.pts) || op.pts.length < 3) fail('Многоугольник — не меньше трёх точек');
           polys.push({ id: opId, names: op.pts, pts: op.pts.map(pointPos), step: stepIdx, color: op.color || null });
@@ -422,7 +435,7 @@ export function evaluateScene(scene, opts = {}) {
       // прямые и окружности по-прежнему можно опираться.
       if (op.hidden && HIDEABLE_OPS.has(op.type)) {
         const made = [
-          [lines, mark.lines], [circles, mark.circles], [polys, mark.polys], [angles, mark.angles],
+          [lines, mark.lines], [circles, mark.circles], [curves, mark.curves], [polys, mark.polys], [angles, mark.angles],
           [ticks, mark.ticks], [measures, mark.measures], [texts, mark.texts],
         ];
         for (const [arr, from] of made) for (let i = from; i < arr.length; i++) arr[i].hidden = true;
@@ -434,6 +447,7 @@ export function evaluateScene(scene, opts = {}) {
       // Частично созданное откатываем.
       lines.length = mark.lines;
       circles.length = mark.circles;
+      curves.length = mark.curves;
       polys.length = mark.polys;
       angles.length = mark.angles;
       ticks.length = mark.ticks;
@@ -454,6 +468,7 @@ export function evaluateScene(scene, opts = {}) {
   };
   for (const n of real) grow(box, points[n].pos.x, points[n].pos.y);
   for (const c of circles) { grow(box, c.c.x - c.r, c.c.y - c.r); grow(box, c.c.x + c.r, c.c.y + c.r); }
+  for (const curve of curves) for (const p of curvePoints(curve)) grow(box, p.x, p.y);
   const diag = Number.isFinite(box.x0) ? Math.hypot(box.x1 - box.x0, box.y1 - box.y0) : 0;
   const size = diag > 0 ? diag : 4;
 
@@ -553,6 +568,8 @@ export function evaluateScene(scene, opts = {}) {
   for (const t of texts) if (!t.hidden) grow(bbox, t.pos.x, t.pos.y);
   for (const pg of polys) if (!pg.hidden) for (const q of pg.pts) grow(bbox, q.x, q.y);
 
+  for (const curve of curves) if (!curve.hidden) for (const p of curvePoints(curve)) grow(bbox, p.x, p.y);
+
   let cx = 0;
   let cy = 0;
   for (const n of real) { cx += points[n].pos.x; cy += points[n].pos.y; }
@@ -563,7 +580,7 @@ export function evaluateScene(scene, opts = {}) {
   };
 
   return {
-    points, pointOrder, lines, circles, polys, angles, ticks, measures, texts, steps,
+    points, pointOrder, lines, circles, curves, polys, angles, ticks, measures, texts, steps,
     size, tol, center, bbox: Number.isFinite(bbox.x0) ? bbox : null,
     lineOf: safe(lineOf), circleOf: safe(circleOf),
   };
@@ -597,7 +614,7 @@ export function opPointNames(op) {
     case 'segment': case 'line': case 'ray': case 'measure': return refNames(op.ref);
     case 'parallel': case 'perp': return [op.through, ...refNames(op.ref)];
     case 'bisector': case 'polygon': case 'fill': case 'angle': return [...(op.pts || [])];
-    case 'circle': return refNames(op.circle);
+    case 'circle': case 'arc': return refNames(op.circle);
     case 'tick': return (op.segs || []).flat();
     default: return [];
   }

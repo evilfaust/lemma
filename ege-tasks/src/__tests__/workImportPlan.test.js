@@ -164,6 +164,11 @@ describe('applyDuplicates', () => {
     expect(result[2].mode).toBe('skip');
   });
 
+  it('повторная проверка сохраняет вручную выбранного кандидата из смыслового поиска', () => {
+    const selected = { ...rows[0], mode: 'reuse', reuseTaskId: 'manual', duplicate: { id: 'manual', kind: 'semantic' } };
+    expect(applyDuplicates([selected], byTopic)).toEqual([selected]);
+  });
+
   it('принимает обычный объект вместо Map', () => {
     const r = applyDuplicates([rows[0]], { 't-prof': [{ id: 'x9', code: '7-009', statement_md: 'Найдите производную $x^2$.' }] });
     expect(r[0].reuseTaskId).toBe('x9');

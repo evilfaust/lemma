@@ -483,6 +483,13 @@ export function parseCommand(text, model) {
     let m = /^(?:измерить|измерь|measure)\s+(.+)$/i.exec(src);
     if (m) return { action: 'measure', measure: parseMeasure(m[1], model) };
 
+    // «скрыть тело 2», «показать тело 2» — номера в порядке задания тел.
+    m = /^(скрыть|спрятать|hide|показать|show)\s+(?:тело|body)(?:\s+(.+))?$/i.exec(src);
+    if (m) {
+      if (!/^[1-9]\d*$/.test(m[2] || '')) throw new Error('Укажите номер тела: «скрыть тело 2»');
+      return { action: 'hide', bodyPart: Number(m[2]) - 1, hidden: /^(скрыть|спрятать|hide)$/i.test(m[1]) };
+    }
+
     // «скрыть прямую AB», «скрыть отрезки AM, BK», «показать отрезок AM».
     m = /^(скрыть|спрятать|hide|показать|show)\s+(прям|отрез|лини|line|seg)[а-яёa-z]*\s+(.+)$/i.exec(src);
     if (m) {

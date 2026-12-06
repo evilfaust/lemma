@@ -1,26 +1,44 @@
 import { shuffleArray } from './shuffle';
+import { decimal, modelKey, randomInt, table } from './egeBase6Table';
+import { priceTasks } from './egeBase6PriceTasks';
+import { selectionTasks } from './egeBase6SelectionTasks';
 import { generateTextTaskVariants, generateUniqueTextTask } from './textTaskGeneration';
 
+const TWO = 'Выбор варианта из двух возможных';
+const THREE = 'Выбор варианта из трех возможных';
+const FOUR = 'Выбор варианта из четырех возможных';
+const COMBINATION = 'Подбор комплекта или комбинации';
+
 export const EGE_BASE_6_TYPES = {
-  delivery: { label: 'Покупка с доставкой', subtopic: 'Выбор варианта из трех возможных' },
-  tariffs: { label: 'Сравнение тарифов', subtopic: 'Выбор варианта из трех возможных' },
-  luggage: { label: 'Ручная кладь', subtopic: 'Подбор комплекта или комбинации' },
+  delivery: { label: 'Покупка с доставкой', subtopic: THREE },
+  tariffs: { label: 'Сравнение тарифов', subtopic: THREE },
+  luggage: { label: 'Ручная кладь', subtopic: COMBINATION },
+  rental: { label: 'Аренда авто и топливо', subtopic: THREE },
+  freight: { label: 'Грузоперевозка', subtopic: THREE },
+  rating: { label: 'Рейтинг по формуле', subtopic: FOUR },
+  hotel: { label: 'Выбор гостиницы', subtopic: COMBINATION },
+  nearbyShop: { label: 'Магазин в пределах расстояния', subtopic: COMBINATION },
+  checkedBaggage: { label: 'Багаж по сумме габаритов', subtopic: COMBINATION },
+  tickets: { label: 'Комплект билетов или услуг', subtopic: COMBINATION },
+  pizzas: { label: 'Заказ пиццы в рамках бюджета', subtopic: COMBINATION },
+  routeTime: { label: 'Время в пути по маршруту', subtopic: THREE },
+  train: { label: 'Выбор поезда по расписанию', subtopic: COMBINATION },
+  familyTrip: { label: 'Поездка семьи: поезд или автомобиль', subtopic: TWO },
+  tiles: { label: 'Плитка целыми упаковками', subtopic: THREE },
+  glass: { label: 'Стекло с обработкой', subtopic: THREE },
+  nextDiscount: { label: 'Скидка на следующую покупку', subtopic: THREE },
 };
+
 export const TABLE_CHOICE_LABELS = Object.fromEntries(
   Object.entries(EGE_BASE_6_TYPES).map(([type, { label }]) => [type, label]),
 );
 
-const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
-const table = (headers, rows) => [
-  headers,
-  headers.map(() => '---'),
-  ...rows,
-].map(row => `| ${row.join(' | ')} |`).join('\n');
-
-function modelKey(type, parameters, rows) {
-  // Названия и порядок предложений не меняют математическую задачу.
-  return JSON.stringify([type, parameters, rows.map(row => JSON.stringify(row)).sort()]);
-}
+export const TABLE_CHOICE_GROUPS = [
+  { label: 'Стоимость и тарифы', keys: ['delivery', 'tariffs', 'tiles', 'glass', 'nextDiscount'] },
+  { label: 'Поездки и перевозки', keys: ['rental', 'freight', 'familyTrip', 'routeTime', 'train'] },
+  { label: 'Сравнение и отбор по условиям', keys: ['rating', 'nearbyShop', 'hotel', 'luggage', 'checkedBaggage'] },
+  { label: 'Подбор комплекта', keys: ['tickets', 'pizzas'] },
+];
 
 function delivery() {
   const quantity = randomInt(8, 24);
@@ -57,29 +75,37 @@ function delivery() {
 }
 
 function tariffs() {
+  const internet = randomInt(0, 1) === 1;
   const included = randomInt(15, 40) * 10;
-  const minutes = included + randomInt(3, 14) * 10;
-  const perMinute = randomInt(2, 5);
-  const overage = randomInt(1, perMinute - 1);
-  const payAsYouGo = minutes * perMinute;
-  const packageFee = randomInt(25, 90) * 10;
-  const packageTotal = packageFee + (minutes - included) * overage;
-  const unlimitedFee = Math.max(packageFee + 10, Math.min(payAsYouGo, packageTotal) + randomInt(-16, 16) * 10);
-  const totals = [payAsYouGo, packageTotal, unlimitedFee];
+  const usage = included + randomInt(3, 14) * 10;
+  // Храним цены в копейках, в том числе для дробных тарифов за трафик.
+  const rate = randomInt(2, 5) * (internet ? 20 : 100);
+  const overage = rate - randomInt(1, internet ? 3 : rate / 100 - 1) * (internet ? 10 : 100);
+  const feeStep = internet ? 200 : 1000;
+  const fee = randomInt(25, 90) * feeStep;
+  const cheapestOfFirstTwo = Math.min(usage * rate, fee + (usage - included) * overage);
+  const thirdFee = Math.max(fee + feeStep, cheapestOfFirstTwo + randomInt(-16, 16) * feeStep);
+  const offers = [[0, 0, rate], [fee, included, overage], internet
+    ? [thirdFee, usage + randomInt(0, 15) * 10, overage - 5]
+    : [thirdFee, null, null]];
+  const totals = offers.map(([fixed, limit, extra]) => fixed + (limit === null ? 0 : Math.max(usage - limit, 0) * extra));
   if (new Set(totals).size !== 3) return null;
 
-  const offers = [[0, 0, perMinute], [packageFee, included, overage], [unlimitedFee, null, null]];
-  const rows = shuffleArray(offers).map(([fee, limit, rate], index) => [
-    'АБВ'[index], fee, limit ?? 'Без ограничений', rate ?? '—',
+  const unit = internet ? 'МБ' : 'Минута';
+  const rows = shuffleArray(offers).map(([fixed, limit, extra], index) => [
+    'АБВ'[index], decimal(fixed / 100), limit ?? 'Без ограничений', extra === null ? '—' : decimal(extra / 100),
   ]);
   return {
     statement_md: [
-      `Клиент выбирает тариф мобильной связи. Плата за минуты сверх пакета начисляется дополнительно к абонентской плате. За месяц клиент разговаривает по телефону ${minutes} минут.`,
-      table(['Тариф', 'Абонентская плата, руб. в месяц', 'Минуты в пакете', 'Цена минуты сверх пакета, руб.'], rows),
-      'Сколько рублей клиент заплатит за месяц по самому дешёвому для него тарифу?',
+      internet
+        ? `Пользователь выбирает тариф домашнего интернета. За месяц он расходует ${usage} МБ трафика.`
+        : `Клиент выбирает тариф мобильной связи. За месяц клиент разговаривает по телефону ${usage} минут.`,
+      `К абонентской плате добавляется оплата за ${internet ? 'трафик' : 'минуты'} сверх пакета.`,
+      table(['Тариф', 'Абонентская плата, руб. в месяц', internet ? 'МБ в пакете' : 'Минуты в пакете', `${unit} сверх пакета, руб.`], rows),
+      'Сколько рублей придётся заплатить за месяц по самому дешёвому тарифу?',
     ].join('\n\n'),
-    answer: String(Math.min(...totals)),
-    modelKey: modelKey('tariffs', minutes, offers),
+    answer: decimal(Math.min(...totals) / 100),
+    modelKey: modelKey('tariffs', usage, offers),
   };
 }
 
@@ -107,7 +133,7 @@ function luggage() {
   };
 }
 
-const makeTask = { delivery, tariffs, luggage };
+const makeTask = { delivery, tariffs, luggage, ...priceTasks, ...selectionTasks };
 
 export function generateEgeBase6Task(type, usedModels, usedStatements) {
   return generateUniqueTextTask(makeTask[type], EGE_BASE_6_TYPES[type].label, usedModels, usedStatements);

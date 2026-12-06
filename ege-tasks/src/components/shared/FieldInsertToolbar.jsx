@@ -88,7 +88,7 @@ export default function FieldInsertToolbar({
         </Tooltip>
       )}
       {has('planim') && tools.openPlanim && (
-        <Tooltip title="Планиметрический чертёж: треугольники, четырёхугольники, окружности, высоты, углы, равные отрезки. Курсор внутри готового чертежа — откроется его правка">
+        <Tooltip title="Планиметрический чертёж: треугольники, четырёхугольники, окружности, дуги, секторы, высоты, углы, равные отрезки. Курсор внутри готового чертежа — откроется его правка">
           <Button size="small" type={buttonType} icon={<RadiusSettingOutlined />} onClick={() => tools.openPlanim(field)} style={btn}>
             Планиметрия
           </Button>

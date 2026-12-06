@@ -26,6 +26,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../shared/services/pocketbase';
 import StudentEditModal from '../students/StudentEditModal';
 import StudentLoginsModal from '../students/StudentLoginsModal';
+import StudentAvatar, { useStudentImageToken } from '../students/StudentAvatar';
 import { useAuth } from '../../contexts/AuthContext';
 import { WorkspacePageHeader, EmptyState, SectionCard, Chip, groupTone, groupHex } from './ui';
 import GroupCampaignsSection from './summer/GroupCampaignsSection';
@@ -61,6 +62,8 @@ export default function GroupDetail() {
   const [editStudent, setEditStudent] = useState(null);
   // Создание полноценных аккаунтов учеников (v3.9.120)
   const [accOpen, setAccOpen] = useState(false);
+  const rosterHasImages = group && group.kind !== 'course' && students.some((s) => s.avatar || s.avatar_badge_image);
+  const avatarToken = useStudentImageToken(rosterHasImages ? students : null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -303,7 +306,14 @@ export default function GroupDetail() {
             const initials = (s.name || '?').replace(/[«»"]/g, '').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
             return (
               <div key={s.id} className="ws-roster__item">
-                <span className="ws-roster__avatar" style={{ color: hex.base, background: hex.soft }}>{initials || '?'}</span>
+                <StudentAvatar
+                  student={s}
+                  size={32}
+                  preview
+                  imageToken={avatarToken}
+                  initials={initials || '?'}
+                  fallbackStyle={{ color: hex.base, background: hex.soft, fontSize: 12, fontWeight: 600 }}
+                />
                 <div className="ws-roster__main">
                   <div className="ws-roster__name">{s.name || '—'}</div>
                   <div className="ws-roster__sub">

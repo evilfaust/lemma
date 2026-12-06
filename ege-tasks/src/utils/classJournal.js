@@ -37,6 +37,7 @@
 // отметка, поэтому текст.
 
 import { collectAcademicYears, parseAcademicYear } from './academicYear';
+import { dailyJournalStatus } from './dailyTestJournal';
 import { journalLessonCandidates } from './journalLessonLinks';
 import { currentScore, remediationOf } from './workRemediation';
 
@@ -57,20 +58,23 @@ export const DEFAULT_FINAL_SHARE = 40;
 
 // ─── Виды блока: интенсив, зачёт, экзамен (v3.9.334) ────────────────────────
 
-export const BLOCK_KINDS = ['intensive', 'credit', 'exam'];
-export const BLOCK_KIND_LABELS = { intensive: 'Интенсив', credit: 'Зачёт', exam: 'Экзамен' };
+export const BLOCK_KINDS = ['intensive', 'credit', 'exam', 'topic'];
+export const BLOCK_KIND_LABELS = { intensive: 'Интенсив', credit: 'Зачёт', exam: 'Экзамен', topic: 'Тема' };
 // Родительный падеж: «итог зачёта», «часть экзамена».
-const BLOCK_KIND_GEN = { intensive: 'интенсива', credit: 'зачёта', exam: 'экзамена' };
+const BLOCK_KIND_GEN = { intensive: 'интенсива', credit: 'зачёта', exam: 'экзамена', topic: 'темы' };
 
 /** Вид блока; пусто и неизвестное — интенсив (так заведены все блоки до v3.9.334). */
 export function blockKind(block) {
-  return block?.kind === 'credit' || block?.kind === 'exam' ? block.kind : 'intensive';
+  return BLOCK_KINDS.includes(block?.kind) ? block.kind : 'intensive';
 }
 
 /** Зачёт или экзамен — контрольное мероприятие одного дня с частями. */
 export function isExamBlock(block) {
-  return blockKind(block) !== 'intensive';
+  return block?.kind === 'credit' || block?.kind === 'exam';
 }
+
+export const isTopicBlock = (block) => block?.kind === 'topic';
+export const journalColumnGroup = (column) => column?.topicId || column?.blockId || '';
 
 export function blockKindLabel(block) {
   return BLOCK_KIND_LABELS[blockKind(block)];
@@ -132,7 +136,7 @@ const MONTHS = [
 // ─── Колонка ────────────────────────────────────────────────────────────────
 
 export function isOnlineSource(source) {
-  return source === 'work' || source === 'session';
+  return source === 'work' || source === 'session' || source === 'daily_test';
 }
 
 /** Шкала колонки. Онлайн-колонка всегда в процентах: это доля верных в попытке. */
@@ -703,6 +707,9 @@ export function collectOnline(attempts = []) {
  * → { kind: passed|late|failed|overdue|in_progress|none, pct, tip }
  */
 export function onlineStatus(col, agg, { now = new Date(), assigned = false } = {}) {
+  if (col?.dailyTestId) return col.dailyAvailable === false
+    ? { kind: 'none', pct: null, tip: 'Данные ЕДТ временно недоступны' }
+    : dailyJournalStatus(agg?.daily, now);
   const fmt = (v) => {
     const d = new Date(String(v).replace(' ', 'T'));
     if (Number.isNaN(d.getTime())) return '';
@@ -757,10 +764,11 @@ export function mergeColumns(stored = [], online = new Map(), {
   const used = new Set();
 
   for (const rec of stored) {
-    const source = rec.source || 'manual';
+    const source = rec.ref?.type === 'daily_test' ? 'daily_test' : rec.source || 'manual';
     const isOnline = isOnlineSource(source);
     const key = source === 'work' && rec.work ? `w:${rec.work}`
       : source === 'session' && rec.session ? `s:${rec.session}`
+        : source === 'daily_test' ? `d:${rec.ref.id}`
         : `m:${rec.id}`;
     const info = isOnline ? online.get(key) : null;
     used.add(key);
@@ -777,7 +785,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       thresholds: rec.thresholds || null,
       view: rec.view || '',
       weight: rec.weight,
-      no_avg: !!rec.no_avg,
+      no_avg: !!rec.no_avg || !!info?.cancelled,
       hidden: !!rec.hidden,
       category: rec.category || '',
       note: rec.note || '',
@@ -785,6 +793,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       workId: rec.work || info?.workId || '',
       sessionId: rec.session || info?.sessionId || '',
       mcTestId: info?.mcTestId || '',
+      ...(source === 'daily_test' ? { dailyTestId: rec.ref.id, dailySeriesId: info?.dailySeriesId, dailyAvailable: !!info } : {}),
       lessonId: rec.lesson || '',
       // Материал без своей связи: { type: 'sheet', id, generator, title } —
       // лист генератора, из которого завели колонку (v3.9.240).
@@ -821,7 +830,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       thresholds: null,
       view: '',
       weight: 1,
-      no_avg: false,
+      no_avg: !!info.cancelled,
       hidden: false,
       category: '',
       note: '',
@@ -829,6 +838,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       workId: info.workId,
       sessionId: info.sessionId,
       mcTestId: info.mcTestId || '',
+      ...(info.dailyTestId ? { dailyTestId: info.dailyTestId, dailySeriesId: info.dailySeriesId, dailyAvailable: true } : {}),
       lessonId: '',
       ref: null,
       blockId: '',
@@ -857,9 +867,12 @@ export function mergeColumns(stored = [], online = new Map(), {
 
   const blocksById = new Map(blocks.map((b) => [b.id, b]));
   for (const col of out) {
-    if (col.blockId && !blocksById.has(col.blockId)) { col.blockId = ''; col.role = ''; }
+    if (!col.blockId) continue;
+    const block = blocksById.get(col.blockId);
+    if (isTopicBlock(block)) col.topicId = block.id;
+    if (!block || col.topicId) { col.blockId = ''; col.role = ''; }
   }
-  return out.sort((a, b) => compareColumns(a, b, blocksById));
+  return sortJournalColumns(out, blocksById);
 }
 
 const ROLE_ORDER = { work: 0, day: 1, final: 2, total: 3 };
@@ -876,15 +889,28 @@ function compareDays(a, b) {
  * Порядок колонок: по дате, но интенсив — одним куском с его первого дня:
  * внутри — по дням (работы, потом оценка за день), зачёт и итог в конце.
  */
-export function compareColumns(a, b, blocksById = new Map()) {
-  const anchor = (c) => (c.blockId ? dayOf(blocksById.get(c.blockId)?.date_from) || c.day : c.day);
+export function sortJournalColumns(columns, blocksById) {
+  const topicStarts = new Map();
+  for (const { topicId, day } of columns) {
+    if (!topicId || !day) continue;
+    const first = topicStarts.get(topicId);
+    if (!first || day < first) topicStarts.set(topicId, day);
+  }
+  return [...columns].sort((a, b) => compareColumns(a, b, blocksById, topicStarts));
+}
+
+export function compareColumns(a, b, blocksById = new Map(), topicStarts = new Map()) {
+  const anchor = (c) => c.topicId ? topicStarts.get(c.topicId) || null
+    : c.blockId ? dayOf(blocksById.get(c.blockId)?.date_from) || c.day : c.day;
   const byAnchor = compareDays(anchor(a), anchor(b));
   if (byAnchor) return byAnchor;
-  if (a.blockId !== b.blockId) {
+  const aGroup = journalColumnGroup(a);
+  const bGroup = journalColumnGroup(b);
+  if (aGroup !== bGroup) {
     // Обычные колонки дня — перед интенсивом, два интенсива с одного дня не смешиваем.
-    if (!a.blockId) return -1;
-    if (!b.blockId) return 1;
-    return a.blockId < b.blockId ? -1 : 1;
+    if (!aGroup) return -1;
+    if (!bGroup) return 1;
+    return aGroup < bGroup ? -1 : 1;
   }
   if (a.blockId) {
     const tail = Number(TAIL_ROLES.has(a.role)) - Number(TAIL_ROLES.has(b.role));
@@ -1094,19 +1120,88 @@ export function rangeLabel(from, to) {
 export function headerSpans(columns = [], blocksById = new Map()) {
   const spans = [];
   for (const c of columns) {
-    const block = c.blockId ? blocksById.get(c.blockId) : null;
+    const block = blocksById.get(journalColumnGroup(c));
     const k = block ? `b:${block.id}` : `m:${monthKey(c.day) || 'none'}`;
     const last = spans[spans.length - 1];
     if (last && last.key === k) { last.span += 1; continue; }
     if (block) {
       const dates = rangeLabel(block.date_from, block.date_to);
-      spans.push({ key: k, span: 1, blockId: block.id, label: `${blockKindLabel(block)} · ${block.title}${dates ? ` · ${dates}` : ''}` });
+      spans.push({
+        key: k, span: 1, blockId: block.id,
+        label: isTopicBlock(block) ? block.title : `${blockKindLabel(block)} · ${block.title}${dates ? ` · ${dates}` : ''}`,
+      });
     } else {
       const m = monthKey(c.day);
       spans.push({ key: k, span: 1, label: m ? monthLabel(m) : 'Без даты' });
     }
   }
   return spans;
+}
+
+const hasSubmittedResult = (kind) => ['passed', 'late', 'failed'].includes(kind);
+
+/** Свёртка меняет только представление. Итоги строк уже посчитаны по работам. */
+export function projectJournalTopics(columns, grid, blocksById, expandedTopics) {
+  const indicesByTopic = new Map();
+  const projected = [];
+  const indices = [];
+  columns.forEach((column, index) => {
+    const topic = blocksById.get(column.topicId);
+    if (!topic || expandedTopics.has(topic.id)) {
+      projected.push(column);
+      indices.push([index]);
+      return;
+    }
+    const members = indicesByTopic.get(topic.id);
+    if (members) {
+      members.push(index);
+    } else {
+      const first = [index];
+      indicesByTopic.set(topic.id, first);
+      projected.push({ key: `topic:${topic.id}`, topicId: topic.id, topicSummary: true, title: topic.title });
+      indices.push(first);
+    }
+  });
+  if (!indicesByTopic.size) return { columns, grid };
+  const rows = grid.rows.map((row) => ({
+    ...row,
+    cells: projected.map((column, index) => {
+      const members = indices[index];
+      if (!column.topicSummary) return row.cells[members[0]];
+      let completed = 0;
+      let percentSum = 0;
+      let scored = 0;
+      for (const member of members) {
+        const cell = row.cells[member];
+        const submitted = cell.kind === 'online' && hasSubmittedResult(cell.status?.kind);
+        if (cell.value != null || submitted) completed += 1;
+        // Для попытки округляем только среднее. Ручная правка берётся из value.
+        const percent = submitted && cell.status.total > 0
+          ? (cell.status.score * 100) / cell.status.total
+          : percentOf(columns[member], cell.value);
+        if (Number.isFinite(percent)) {
+          percentSum += percent;
+          scored += 1;
+        }
+      }
+      const average = scored ? Math.round(percentSum / scored) : null;
+      const result = average == null ? '—' : `${average}%`;
+      const summary = average == null ? 'средний результат пока недоступен' : `средний результат ${result}`;
+      return {
+        kind: 'topic',
+        text: `${completed}/${members.length} · ${result}`,
+        tone: average == null ? null : GRADE_TONE[gradeFromPercent(average)],
+        tip: `Сдано ${completed} из ${members.length}, ${summary}. Процент считается по работам с результатом в баллах или процентах.`,
+      };
+    }),
+  }));
+  return {
+    columns: projected.map((column, index) => column.topicSummary ? { ...column, topicSize: indices[index].length } : column),
+    grid: {
+      rows,
+      colStats: projected.map((column, index) => column.topicSummary ? { avg: null } : grid.colStats[indices[index][0]]),
+    },
+  };
 }
 
 /** Колонка начинает новый день интенсива (или его хвост: зачёт, итог) — граница в сетке. */
@@ -1484,7 +1579,7 @@ export function resolveCell(col, mark, agg, {
   }
 
   if (col.online && status) {
-    const submitted = ['passed', 'late', 'failed'].includes(status.kind);
+    const submitted = hasSubmittedResult(status.kind);
     const grade = submitted && status.pct != null
       ? gradeFromPercent(status.pct, col.thresholds) : null;
     let text = '';
@@ -1497,6 +1592,9 @@ export function resolveCell(col, mark, agg, {
     } else if (status.kind === 'in_progress') {
       text = 'пишет';
       textTone = 'blue';
+    } else if (status.kind === 'exempt') {
+      text = '—';
+      textTone = 'muted';
     } else if (status.kind === 'overdue') {
       text = 'долг';
       textTone = 'rose';

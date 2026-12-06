@@ -42,6 +42,7 @@ export default function StereoCanvas({
   cursor = 'grab',
   wheelZoom = 'always',
   showHidden = false,
+  allowBelow = false,
   className = '',
   style,
   ariaLabel = 'Стереометрический чертёж',
@@ -112,7 +113,7 @@ export default function StereoCanvas({
     g.pointers.set(e.pointerId, pt);
     if (g.mode === 'pinch' && g.pointers.size >= 2) {
       const d = pinchDist();
-      if (d > 0) onCameraChange?.(clampCamera({ ...camRef.current, zoom: g.start.zoom * (d / g.start.dist) }));
+      if (d > 0) onCameraChange?.(clampCamera({ ...camRef.current, zoom: g.start.zoom * (d / g.start.dist) }, { allowBelow }));
       return;
     }
     if (g.mode === 'drag') {
@@ -134,7 +135,7 @@ export default function StereoCanvas({
         ...camRef.current,
         yaw: g.start.yaw - dx * YAW_PER_PX,
         pitch: g.start.pitch + dy * PITCH_PER_PX,
-      }));
+      }, { allowBelow }));
     }
   };
 
@@ -171,13 +172,38 @@ export default function StereoCanvas({
       if (wheelZoom === 'modifier' && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const k = Math.exp(-e.deltaY * 0.0015);
-      onCameraChange?.(clampCamera({ ...camRef.current, zoom: (camRef.current.zoom || 1) * k }));
+      onCameraChange?.(clampCamera({ ...camRef.current, zoom: (camRef.current.zoom || 1) * k }, { allowBelow }));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [onCameraChange, wheelZoom]);
+  }, [onCameraChange, wheelZoom, allowBelow]);
 
-  // --- отрисовка ----------------------------------------------------------------
+  return (
+    <div ref={wrapRef} className={`stereo-canvas ${className}`} style={style}>
+      <svg
+        ref={svgRef}
+        width={size.width}
+        height={size.height}
+        viewBox={`0 0 ${size.width || 1} ${size.height || 1}`}
+        role="img"
+        aria-label={ariaLabel}
+        style={{ cursor, touchAction: 'none' }}
+        onPointerDown={handleDown}
+        onPointerMove={handleMove}
+        onPointerUp={handleUp}
+        onPointerCancel={handleUp}
+        onDoubleClick={onDoubleClick && ((e) => {
+          if (frameRef.current) onDoubleClick({ ...local(e), frame: frameRef.current });
+        })}
+      >
+        {frame && <StereoFrame frame={frame} highlight={highlight} flashStep={flashStep} pulse={pulse} />}
+      </svg>
+    </div>
+  );
+}
+
+/** SVG-содержимое кадра для интерактивного холста и анимации. */
+export function StereoFrame({ frame, highlight, flashStep, pulse }) {
   const hlLine = (s) => highlight?.lines?.has(s.objId) || [...(highlight?.lines || [])].some((id) => s.objId.startsWith(`${id}:e`));
   const isFlash = (step) => flashStep != null && step === flashStep;
   const pulseLine = (s) => pulse?.lines?.has(s.objId);
@@ -204,90 +230,69 @@ export default function StereoCanvas({
   };
 
   return (
-    <div ref={wrapRef} className={`stereo-canvas ${className}`} style={style}>
-      <svg
-        ref={svgRef}
-        width={size.width}
-        height={size.height}
-        viewBox={`0 0 ${size.width || 1} ${size.height || 1}`}
-        role="img"
-        aria-label={ariaLabel}
-        style={{ cursor, touchAction: 'none' }}
-        onPointerDown={handleDown}
-        onPointerMove={handleMove}
-        onPointerUp={handleUp}
-        onPointerCancel={handleUp}
-        onDoubleClick={onDoubleClick && ((e) => {
-          if (frameRef.current) onDoubleClick({ ...local(e), frame: frameRef.current });
-        })}
-      >
-        {frame && (
-          <>
-            {highlight?.faces?.size > 0 && frame.hits.faces
-              .filter((f) => highlight.faces.has(f.id))
-              .map((f) => (
-                <polygon
-                  key={`hf-${f.id}`}
-                  points={f.pts.map((p) => `${p.x},${p.y}`).join(' ')}
-                  fill={STEREO_COLORS.plane}
-                  fillOpacity={0.22}
-                  stroke="none"
-                />
-              ))}
-            {frame.polys.map((pg) => (
-              <polygon
-                key={pg.id}
-                points={pg.points}
-                fill={pg.fill}
-                fillOpacity={highlight?.polys?.has(pg.id) ? Math.min(0.6, pg.opacity + 0.25) : pg.opacity}
-                stroke="none"
-                className={isFlash(pg.step) ? 'stereo-flash-fill' : undefined}
-              />
-            ))}
-            {frame.strokes.filter((s) => s.hidden).map(renderStroke)}
-            {frame.strokes.filter((s) => !s.hidden).map(renderStroke)}
-            {frame.dots.map((d) => {
-              const hl = highlight?.points?.has(d.name);
-              const pl = pulse?.points?.has(d.name);
-              return (
-                <circle
-                  key={`p-${d.name}`}
-                  cx={d.x}
-                  cy={d.y}
-                  r={(d.color ? 4.4 : d.vertex ? 2.6 : 3.4) + (hl ? 2 : 0)}
-                  fill={hl ? STEREO_COLORS.newPoint : d.color || STEREO_COLORS.point}
-                  stroke={d.color ? '#ffffff' : undefined}
-                  strokeWidth={d.color ? 1.2 : undefined}
-                  opacity={d.ghost ? 0.3 : undefined}
-                  className={[isFlash(d.step) ? 'stereo-flash-dot' : '', pl ? 'stereo-pulse-dot' : ''].filter(Boolean).join(' ') || undefined}
-                />
-              );
-            })}
-            {frame.labels.map((l) => (
-              <text
-                key={`l-${l.name}`}
-                x={l.x}
-                y={l.y + 5}
-                textAnchor="middle"
-                className="stereo-label"
-                style={l.color ? { fill: l.color, fontWeight: 600 } : undefined}
-                opacity={l.ghost ? 0.35 : undefined}
-              >
-                {l.base}
-                {l.sub && <tspan dy="4" fontSize="11">{l.sub}</tspan>}
-              </text>
-            ))}
-            {[...(frame.angleTexts || []), ...(frame.lengthTexts || [])].map((t) => (
-              <g
-                key={t.id}
-                className={`stereo-tex${isFlash(t.step) ? ' stereo-flash' : ''}`}
-                // подпись — формулой (дробь, корень…): utils/drawingLabel
-                dangerouslySetInnerHTML={{ __html: stereoTexSvg(t, { halo: true }) }}
-              />
-            ))}
-          </>
-        )}
-      </svg>
-    </div>
+    <>
+      {highlight?.faces?.size > 0 && frame.hits.faces
+        .filter((f) => highlight.faces.has(f.id))
+        .map((f) => (
+          <polygon
+            key={`hf-${f.id}`}
+            points={f.pts.map((p) => `${p.x},${p.y}`).join(' ')}
+            fill={STEREO_COLORS.plane}
+            fillOpacity={0.22}
+            stroke="none"
+          />
+        ))}
+      {frame.polys.map((pg) => (
+        <polygon
+          key={pg.id}
+          points={pg.points}
+          fill={pg.fill}
+          fillOpacity={highlight?.polys?.has(pg.id) ? Math.min(0.6, pg.opacity + 0.25) : pg.opacity}
+          stroke="none"
+          className={isFlash(pg.step) ? 'stereo-flash-fill' : undefined}
+        />
+      ))}
+      {frame.strokes.filter((s) => s.hidden).map(renderStroke)}
+      {frame.strokes.filter((s) => !s.hidden).map(renderStroke)}
+      {frame.dots.map((d) => {
+        const hl = highlight?.points?.has(d.name);
+        const pl = pulse?.points?.has(d.name);
+        return (
+          <circle
+            key={`p-${d.name}`}
+            cx={d.x}
+            cy={d.y}
+            r={(d.color ? 4.4 : d.vertex ? 2.6 : 3.4) + (hl ? 2 : 0)}
+            fill={hl ? STEREO_COLORS.newPoint : d.color || STEREO_COLORS.point}
+            stroke={d.color ? '#ffffff' : undefined}
+            strokeWidth={d.color ? 1.2 : undefined}
+            opacity={d.ghost ? 0.3 : undefined}
+            className={[isFlash(d.step) ? 'stereo-flash-dot' : '', pl ? 'stereo-pulse-dot' : ''].filter(Boolean).join(' ') || undefined}
+          />
+        );
+      })}
+      {frame.labels.map((l) => (
+        <text
+          key={`l-${l.name}`}
+          x={l.x}
+          y={l.y + 5}
+          textAnchor="middle"
+          className="stereo-label"
+          style={l.color ? { fill: l.color, fontWeight: 600 } : undefined}
+          opacity={l.ghost ? 0.35 : undefined}
+        >
+          {l.base}
+          {l.sub && <tspan dy="4" fontSize="11">{l.sub}</tspan>}
+        </text>
+      ))}
+      {[...(frame.angleTexts || []), ...(frame.lengthTexts || [])].map((t) => (
+        <g
+          key={t.id}
+          className={`stereo-tex${isFlash(t.step) ? ' stereo-flash' : ''}`}
+          // подпись — формулой (дробь, корень…): utils/drawingLabel
+          dangerouslySetInnerHTML={{ __html: stereoTexSvg(t, { halo: true }) }}
+        />
+      ))}
+    </>
   );
 }

@@ -5,6 +5,8 @@ import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import MathRenderer from '../MathRenderer';
 import { drillAttemptRows } from '../../utils/drillTest';
+import { variantTaskIds } from '../../utils/workShowLink';
+import { studentAnswersInTaskOrder } from '../../utils/studentAnswerOrder';
 import { visibleResultAttempts } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { averageAttemptDuration, formatAttemptDuration, getAttemptTiming } from '../../utils/attemptTiming';
@@ -180,6 +182,7 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack, remediationAvail
         <div className="sp-answers-list">
           {answers.map((answer, idx) => {
             const task = answer.expand?.task;
+            const taskNumber = answer.taskNumber ?? idx + 1;
             return (
               <div
                 key={answer.id}
@@ -188,7 +191,7 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack, remediationAvail
               >
                 <div className="sp-answer-num">
                   <span className={`sp-answer-badge sp-answer-badge--${answer.is_correct ? 'correct' : 'wrong'}`}>
-                    {idx + 1}
+                    {taskNumber}
                   </span>
                 </div>
                 <div className="sp-answer-body">
@@ -198,7 +201,7 @@ const AttemptDetailView = ({ attempt, answers, loading, onBack, remediationAvail
                     </div>
                   ) : (
                     <div className="sp-answer-statement sp-answer-statement--empty">
-                      Задача #{task?.code || (idx + 1)}
+                      Задача #{task?.code || taskNumber}
                     </div>
                   )}
                   {task && (task.image_url || task.image) && (
@@ -311,37 +314,18 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
         attempt.variant ? api.getVariant(attempt.variant) : Promise.resolve(null),
       ]);
 
-      // Строим карту taskId → task из варианта (доступ к tasks через variant)
-      const taskMap = new Map();
-      if (variantData?.expand?.tasks) {
-        variantData.expand.tasks.forEach(t => taskMap.set(t.id, t));
-      }
-
-      // Определяем порядок задач из варианта
-      // order хранится как массив строк [taskId1, taskId2, ...]
-      let taskOrder = [];
-      if (variantData?.order && Array.isArray(variantData.order)) {
-        taskOrder = variantData.order;
-      } else if (variantData?.tasks && Array.isArray(variantData.tasks)) {
-        taskOrder = variantData.tasks;
-      }
-
-      // Обогащаем ответы данными задач и сортируем по порядку варианта
+      const taskMap = new Map((variantData?.expand?.tasks ?? []).map(task => [task.id, task]));
+      const mcTest = attempt.expand?.session?.expand?.mc_test;
+      const mcVariant = mcTest?.variants?.find(v => String(v.number) === String(attempt.mc_variant ?? attempt.variant));
+      const taskIds = mcVariant
+        ? mcVariant.tasks.map(task => task.task_id)
+        : variantTaskIds(variantData);
       const enrichedAnswers = answers.map(a => ({
         ...a,
         expand: { ...a.expand, task: taskMap.get(a.task) || a.expand?.task || null },
       }));
 
-      if (taskOrder.length > 0) {
-        const orderIndex = new Map(taskOrder.map((id, i) => [id, i]));
-        enrichedAnswers.sort((a, b) => {
-          const ia = orderIndex.has(a.task) ? orderIndex.get(a.task) : 999;
-          const ib = orderIndex.has(b.task) ? orderIndex.get(b.task) : 999;
-          return ia - ib;
-        });
-      }
-
-      setAttemptAnswers(enrichedAnswers);
+      setAttemptAnswers(studentAnswersInTaskOrder(enrichedAnswers, taskIds));
     } catch (err) {
       console.error('Error loading attempt answers:', err);
       setAttemptAnswers([]);

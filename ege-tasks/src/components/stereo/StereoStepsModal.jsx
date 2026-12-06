@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { LeftOutlined, RightOutlined, UndoOutlined } from '@ant-design/icons';
-import StereoCanvas from './StereoCanvas';
+import StereoSectionView from './StereoSectionView';
 import { evaluateScene } from '../../utils/stereo/scene';
 import { describeOp } from '../../utils/stereo/commands';
 import { DEFAULT_CAMERA } from '../../utils/stereo/camera';
@@ -66,24 +66,27 @@ export default function StereoStepsModal({
     <Modal title={title} open={open} onCancel={onClose} footer={null} width={760} zIndex={1200} destroyOnHidden>
       {header}
       <div style={{ height: 380, border: '1px solid #f0f0f0', borderRadius: 8, position: 'relative' }}>
-        {model && (
-          <StereoCanvas
+        {open && model && (
+          <StereoSectionView
             model={model}
             camera={camera}
             onCameraChange={setCamera}
             flashStep={flash}
             style={{ width: '100%', height: '100%' }}
-          />
+          >
+            {(split) => !split && (
+              <Button
+                size="small"
+                type="text"
+                icon={<UndoOutlined />}
+                style={{ position: 'absolute', right: 6, bottom: 6 }}
+                onClick={() => setCamera(camera0 || DEFAULT_CAMERA)}
+              >
+                ракурс
+              </Button>
+            )}
+          </StereoSectionView>
         )}
-        <Button
-          size="small"
-          type="text"
-          icon={<UndoOutlined />}
-          style={{ position: 'absolute', right: 6, bottom: 6 }}
-          onClick={() => setCamera(camera0 || DEFAULT_CAMERA)}
-        >
-          ракурс
-        </Button>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10 }}>
         <Button icon={<LeftOutlined />} disabled={step <= first} onClick={() => go(step - 1)} aria-label="Предыдущий шаг" />

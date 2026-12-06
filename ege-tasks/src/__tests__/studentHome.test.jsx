@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, cleanup } from '@testing-library/react';
+import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import dayjs from 'dayjs';
 import {
   lessonWindow, currentLesson, nextLesson, relDayLabel, untilLabel, attemptTitle,
@@ -13,6 +13,8 @@ const mockApi = vi.hoisted(() => ({
   getMyLessons: vi.fn(),
   getRecentStudentAttempts: vi.fn(),
   getMyStereoFeed: vi.fn(),
+  getMyDailyTestSummary: vi.fn(),
+  getLessonClassmates: vi.fn(),
 }));
 vi.mock('../shared/services/pocketbase', () => ({ api: mockApi, default: {} }));
 
@@ -189,6 +191,8 @@ describe('экран главной', () => {
     vi.setSystemTime(NOW.toDate());
     Object.values(mockApi).forEach((f) => f.mockReset());
     mockApi.getMyRemediationAttempts.mockResolvedValue([]);
+    mockApi.getMyDailyTestSummary.mockResolvedValue({ has_tests: false });
+    mockApi.getLessonClassmates.mockResolvedValue({ attendance_started: false, students: [] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -210,6 +214,49 @@ describe('экран главной', () => {
     );
     await act(async () => {});
   };
+
+  it('без назначенных домашних тестов не показывает кнопку', async () => {
+    mockApi.getMyLessons.mockResolvedValue(null);
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    await renderHome();
+    expect(screen.queryByRole('button', { name: /Домашние тесты/ })).not.toBeInTheDocument();
+  });
+
+  it('показывает отдельную кнопку на главной и открывает домашние тесты', async () => {
+    mockApi.getMyLessons.mockResolvedValue(null);
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    mockApi.getMyDailyTestSummary.mockResolvedValue({ has_tests: true });
+    const go = vi.fn();
+    await renderHome({ go });
+    fireEvent.click(screen.getByRole('button', { name: /Домашние тесты/ }));
+    expect(go).toHaveBeenCalledWith('daily-tests');
+    expect(screen.queryByText('Расписание, предстоящие тесты и история сдач')).not.toBeInTheDocument();
+  });
+
+  it('сбой проверки наличия тестов не создаёт пустую кнопку', async () => {
+    mockApi.getMyLessons.mockResolvedValue(null);
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    mockApi.getMyDailyTestSummary.mockRejectedValue(new Error('Нет связи'));
+    await renderHome();
+    expect(screen.queryByRole('button', { name: /Домашние тесты/ })).not.toBeInTheDocument();
+  });
+
+  it('показывает корону без загруженного фото и открывает настройки аватара', async () => {
+    mockApi.getMyLessons.mockResolvedValue(null);
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    await renderHome({ student: { id: 'st1', name: 'Иванов Пётр', avatar_badge: 'crown' } });
+
+    expect(screen.getByRole('img', { name: 'Корона' })).toHaveTextContent('👑');
+    fireEvent.click(screen.getByRole('button', { name: 'Профиль' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Мой аватар/ }));
+
+    expect(await screen.findByRole('dialog', { name: 'Мой аватар' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Загрузить фото/ })).toBeInTheDocument();
+  });
 
   it('приветствие, эфир, недорешённый тест, ДЗ, ближайший урок, результат', async () => {
     mockApi.getMyLessons.mockResolvedValue({
@@ -279,5 +326,25 @@ describe('экран главной', () => {
     mockApi.getMyStereoFeed.mockResolvedValue(null);
     await renderHome();
     expect(screen.getByText('Домашних заданий нет.')).toBeTruthy();
+  });
+
+  it('передаёт текущий урок во вкладку «Уроки», оставляя отдельную ссылку на звонок', async () => {
+    const current = lesson('current', '2026-10-07T11:45:00', {
+      title: 'Векторы', conference_url: 'https://example.org/room',
+    });
+    mockApi.getMyLessons.mockResolvedValue({
+      groups: [{ id: 'g1', name: '10 А' }],
+      lessons: [current],
+    });
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    const go = vi.fn();
+    await renderHome({ go });
+
+    expect(screen.getByRole('link', { name: /Подключиться/ })).toHaveAttribute('href', current.conference_url);
+    fireEvent.click(screen.getByRole('button', { name: /идёт урок.*Векторы/i }));
+    expect(go).toHaveBeenCalledWith('courses', current);
+    expect(screen.getByRole('button', { name: /Кто сегодня с нами/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(mockApi.getLessonClassmates).toHaveBeenCalledWith(current.id, { signal: expect.any(AbortSignal) });
   });
 });

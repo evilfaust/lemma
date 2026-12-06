@@ -16,7 +16,7 @@ import { planimSvgFromSpec } from '../utils/planim/dsl'
 import { planimSpecFromInline, PLANIM_INLINE_WIDTH } from '../utils/planim/inline'
 import { gridPaperSvgFromSpec } from '../utils/gridPaper'
 import { prepareMarkdownTables } from '../utils/markdownTables'
-import remarkTableModifiers from '../utils/remarkTableModifiers'
+import remarkTableModifiers, { rehypeTableTitles } from '../utils/remarkTableModifiers'
 import '../shared/components/markdownTables.css'  // стили классов md-table--*
 
 // Декодирование HTML-сущностей внутри <code> (rehype экранирует < & " > ).
@@ -434,6 +434,7 @@ export function useMarkdownProcessor(markdown, columns = 1) {
       .use(remarkMath)
       .use(remarkTableModifiers)
       .use(remarkRehype)
+      .use(rehypeTableTitles)
       .use(rehypeKatex)
       .use(rehypeStringify)
   }

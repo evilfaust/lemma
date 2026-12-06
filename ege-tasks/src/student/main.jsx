@@ -4,6 +4,7 @@ import { App as AntApp } from 'antd'
 import '../App.css'
 import StudentApp from '../StudentApp.jsx'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
+import AppLocaleProvider from '../shared/components/AppLocaleProvider.jsx'
 import { installGlobalErrorHandlers } from '../shared/reportError'
 // Ловит beforeinstallprompt Android — до React, иначе событие можно пропустить.
 import './pwa/install'
@@ -15,10 +16,12 @@ registerStudentServiceWorker()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <AntApp>
-      <ErrorBoundary source="student-root">
-        <StudentApp />
-      </ErrorBoundary>
-    </AntApp>
+    <AppLocaleProvider>
+      <AntApp>
+        <ErrorBoundary source="student-root">
+          <StudentApp />
+        </ErrorBoundary>
+      </AntApp>
+    </AppLocaleProvider>
   </React.StrictMode>,
 )

@@ -4,6 +4,7 @@ import { shuffleArray } from '../utils/shuffle';
 import { shuffleOptionsWithSeed, hashStringToSeed } from '../utils/distractorGenerator';
 import { isDrillTest, drillStudentTasks, answerModeOf } from '../utils/drillTest';
 import { sessionSettingsChanged } from '../utils/attemptRetake';
+import { orderedVariantTasks } from '../utils/workShowLink';
 
 import { deadlinePassed, intakeClosedReason } from '../utils/sessionDeadline';
 
@@ -195,7 +196,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
             const variantData = await api.getVariant(existingAttempt.variant);
             if (variantData) {
               setVariant(variantData);
-              await loadVariantTasks(variantData);
+              setTasks(orderedVariantTasks(variantData));
             }
           }
         }
@@ -208,26 +209,6 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
 
     init();
   }, [sessionId, deviceId, authStudentId, getIssueNumber, getAccessibleAttempts, remediationAttemptId]);
-
-  // Загрузка задач варианта в правильном порядке
-  const loadVariantTasks = async (variantData) => {
-    if (!variantData) return;
-    const expand = variantData.expand || {};
-    let taskList = expand.tasks || [];
-
-    // Если есть order, сортируем задачи по нему
-    if (variantData.order && Array.isArray(variantData.order)) {
-      const orderMap = {};
-      variantData.order.forEach((taskId, idx) => { orderMap[taskId] = idx; });
-      taskList = [...taskList].sort((a, b) => {
-        const idxA = orderMap[a.id] !== undefined ? orderMap[a.id] : 999;
-        const idxB = orderMap[b.id] !== undefined ? orderMap[b.id] : 999;
-        return idxA - idxB;
-      });
-    }
-
-    setTasks(taskList);
-  };
 
   // Начать новую попытку: назначить вариант и создать attempt.
   // forceNew=true — всегда создавать новую попытку (повторная попытка),
@@ -276,7 +257,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
           const existingVariant = await api.getVariant(resolvedAttempt.variant);
           if (existingVariant) {
             setVariant(existingVariant);
-            await loadVariantTasks(existingVariant);
+            setTasks(orderedVariantTasks(existingVariant));
           }
         }
         return resolvedAttempt;
@@ -356,7 +337,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
       const chosenVariant = allVariants.find(v => v.id === chosenVariantId);
 
       // Создать attempt
-      const taskList = chosenVariant.expand?.tasks || [];
+      const taskList = orderedVariantTasks(chosenVariant);
       const newAttempt = await api.createAttempt({
         session: sessionId,
         student_name: studentName,
@@ -373,7 +354,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
         issueNumber: getIssueNumber(newAttempt, [...existingAttempts, newAttempt]),
       });
       setVariant(chosenVariant);
-      await loadVariantTasks(chosenVariant);
+      setTasks(taskList);
 
       return newAttempt;
     } catch (err) {

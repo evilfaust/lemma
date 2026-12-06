@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons';
 import { api } from '../services/pocketbase';
 import StudentEditModal from './students/StudentEditModal';
+import StudentAvatar from './students/StudentAvatar';
 import { useAuth } from '../contexts/AuthContext';
 import { ATT_STATUSES } from './workspace/AttendanceRoster';
 import MathRenderer from './MathRenderer';
@@ -531,7 +532,10 @@ function StudentDetailPage({ studentId, onBack, onOpenWork, onOpenNote }) {
       <div className="sdp-header">
         <Button icon={<ArrowLeftOutlined />} onClick={onBack}>Назад</Button>
         <div className="sdp-student-info">
-          <Title level={3} className="sdp-student-name">{student.name || student.username}</Title>
+          <div className="sdp-student-heading">
+            <StudentAvatar student={student} size={48} preview />
+            <Title level={3} className="sdp-student-name">{student.name || student.username}</Title>
+          </div>
           <div className="sdp-student-meta">
             {student.external && <Tag color="orange">без аккаунта</Tag>}
             {student.student_class && <Tag color="geekblue">{student.student_class} класс</Tag>}

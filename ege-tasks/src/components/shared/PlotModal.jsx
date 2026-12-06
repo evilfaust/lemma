@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
-  Modal, Button, Space, Segmented, InputNumber, Input, Select, Switch, Empty, Tooltip, Alert,
+  Modal, Button, Space, Segmented, InputNumber, Input, Select, Switch, Checkbox, Empty, Tooltip, Alert,
 } from 'antd';
 import { PlusOutlined, DeleteOutlined, CopyOutlined } from '@ant-design/icons';
 import CoordPlotSVG from './CoordPlotSVG';
 import './PlotModal.css';
 import CurveCanvas from './CurveCanvas';
 import CurvePanel, { describeCurve } from './CurvePanel';
+import PlotVectorAnnotations from './PlotVectorAnnotations';
 import {
   plotToSpec, specToPlotState, compileExpr, PLOT_COLORS,
   DEFAULT_LABEL_AT, DEFAULT_LABEL_DIST, newCurveState, derivativePairSpecs,
@@ -69,7 +70,7 @@ const SIZE_OPTIONS = [
   { value: 360, label: 'L' },
 ];
 
-const DEFAULT_VIEW = { xrange: [-5, 5], yrange: [-5, 5], grid: 1, axisX: 'x', axisY: 'y', units: true, width: 280 };
+const DEFAULT_VIEW = { xrange: [-5, 5], yrange: [-5, 5], grid: 1, axisX: 'x', axisY: 'y', axes: true, units: true, width: 280 };
 const DEFAULT_CURVES = [{ expr: 'x^2-4', color: 'ink', from: '', to: '', dash: false }];
 const DEFAULT_VECTORS = [{ label: 'a', x1: 0, y1: 0, x2: 3, y2: 2, color: 'ink', side: 'left' }];
 const DEFAULT_SPLINES = [newCurveState('f', [
@@ -88,9 +89,13 @@ export function curveCanvasSize() {
   if (w > TWO_COLUMN_MIN_WIDTH) return { width: 720, maxHeight: 460 };
   return { width: Math.max(320, Math.min(600, w - 180)), maxHeight: Math.max(260, Math.round(h * 0.38)) };
 }
-// Части чертежа без своего UI (отрезки, засечки, чужие строки) — конструктор
-// их не показывает, но при правке переписывает как есть.
-const EMPTY_EXTRA = { segments: [], xticks: [], yticks: [], raw: [] };
+const EMPTY_EXTRA = { segments: [], angles: [], xticks: [], yticks: [], raw: [] };
+const PROJECTION_OPTIONS = [
+  { value: 'x1', label: 'X начала' },
+  { value: 'y1', label: 'Y начала' },
+  { value: 'x2', label: 'X конца' },
+  { value: 'y2', label: 'Y конца' },
+];
 
 const inlinePlot = (spec) => `\`plot: ${spec.replace(/\n/g, '; ')}\``;
 
@@ -156,7 +161,7 @@ function CurveRow({ curve, onChange, onRemove, onSplit }) {
   );
 }
 
-function VectorRow({ vec, onChange, onRemove }) {
+function VectorRow({ vec, showAxes, onChange, onRemove }) {
   const patch = (delta) => onChange({ ...vec, ...delta });
   const numProps = { size: 'small', step: 1, style: { width: 62 } };
   return (
@@ -165,11 +170,11 @@ function VectorRow({ vec, onChange, onRemove }) {
         <Input size="small" style={{ width: 74 }} maxLength={16} value={vec.label} onChange={(e) => patch({ label: e.target.value })} placeholder="a" />
         <Tooltip title="Жирная подпись"><Switch size="small" checkedChildren="Ж" unCheckedChildren="Ж" checked={!!vec.bold} onChange={(bold) => patch({ bold })} /></Tooltip>
         <span style={{ color: '#888' }}>из</span>
-        <InputNumber {...numProps} value={vec.x1} onChange={(v) => patch({ x1: v ?? 0 })} />
-        <InputNumber {...numProps} value={vec.y1} onChange={(v) => patch({ y1: v ?? 0 })} />
+        <InputNumber {...numProps} aria-label="X начала вектора" value={vec.x1} onChange={(v) => patch({ x1: v ?? 0 })} />
+        <InputNumber {...numProps} aria-label="Y начала вектора" value={vec.y1} onChange={(v) => patch({ y1: v ?? 0 })} />
         <span style={{ color: '#888' }}>в</span>
-        <InputNumber {...numProps} value={vec.x2} onChange={(v) => patch({ x2: v ?? 0 })} />
-        <InputNumber {...numProps} value={vec.y2} onChange={(v) => patch({ y2: v ?? 0 })} />
+        <InputNumber {...numProps} aria-label="X конца вектора" value={vec.x2} onChange={(v) => patch({ x2: v ?? 0 })} />
+        <InputNumber {...numProps} aria-label="Y конца вектора" value={vec.y2} onChange={(v) => patch({ y2: v ?? 0 })} />
         <Select size="small" style={{ width: 112 }} value={vec.color} onChange={(color) => patch({ color })} options={COLOR_OPTIONS} />
         <Tooltip title="С какой стороны от стрелки стоит подпись">
           <Segmented
@@ -179,6 +184,17 @@ function VectorRow({ vec, onChange, onRemove }) {
             options={[{ value: 'left', label: 'подпись слева' }, { value: 'right', label: 'справа' }]}
           />
         </Tooltip>
+        {showAxes && (
+          <Space wrap size={8}>
+            <span>Проекции на оси</span>
+            <Checkbox.Group
+              aria-label="Проекции на оси"
+              options={PROJECTION_OPTIONS}
+              value={vec.projections || []}
+              onChange={(projections) => patch({ projections })}
+            />
+          </Space>
+        )}
       </Space>
       <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={onRemove} />
     </Space>
@@ -335,13 +351,18 @@ export default function PlotModal({
       setPoints(st ? st.points : []);
       setLabels(st ? st.labels : []);
       setExtra(st ? {
-        segments: st.segments, xticks: st.xticks, yticks: st.yticks, raw: st.raw,
+        segments: st.segments, angles: st.angles, xticks: st.xticks, yticks: st.yticks, raw: st.raw,
       } : EMPTY_EXTRA);
       setMode(initialMode(st, kind));
     }
   }
 
   const patchView = (delta) => setView((v) => ({ ...v, ...delta }));
+  const changeGrid = (grid) => setView((previous) => ({
+    ...previous,
+    grid,
+    lastGridStep: grid > 0 ? grid : previous.grid || previous.lastGridStep,
+  }));
 
   // В правке сериализуется всё; при вставке — только то, что на вкладке.
   const plotState = useMemo(() => ({
@@ -476,19 +497,40 @@ export default function PlotModal({
           <InputNumber size="small" style={{ width: 70 }} value={view.yrange[1]} onChange={(v) => patchView({ yrange: [view.yrange[0], v ?? 5] })} />
         </Space>
         <Space wrap size={8}>
-          <span style={{ color: '#888' }}>Клетка</span>
-          <InputNumber size="small" min={0} step={0.5} style={{ width: 70 }} value={view.grid} onChange={(v) => patchView({ grid: v ?? 1 })} />
+          <Checkbox
+            checked={view.grid > 0}
+            onChange={(e) => changeGrid(e.target.checked ? view.lastGridStep ?? DEFAULT_VIEW.grid : 0)}
+          >
+            Сетка
+          </Checkbox>
+          <Tooltip title="Шаг сетки. 0 — без сетки">
+            <InputNumber aria-label="Шаг сетки" size="small" min={0} step={0.5} style={{ width: 70 }} value={view.grid} onChange={(v) => changeGrid(v ?? DEFAULT_VIEW.grid)} />
+          </Tooltip>
           <span style={{ color: '#888', marginLeft: 8 }}>Размер</span>
           <Segmented size="small" value={view.width} onChange={(w) => patchView({ width: w })} options={SIZE_OPTIONS} />
-          <span style={{ color: '#888', marginLeft: 8 }}>Оси</span>
-          <Input size="small" style={{ width: 48 }} maxLength={3} value={view.axisX} onChange={(e) => patchView({ axisX: e.target.value || 'x' })} />
-          <Input size="small" style={{ width: 48 }} maxLength={3} value={view.axisY} onChange={(e) => patchView({ axisY: e.target.value || 'y' })} />
-          <Tooltip title="Подписывать единичный отрезок «1» и начало координат O">
-            <Space size={4}>
-              <span style={{ color: '#888' }}>единицы</span>
-              <Switch size="small" checked={view.units !== false} onChange={(units) => patchView({ units })} />
-            </Space>
-          </Tooltip>
+          <Checkbox checked={view.axes !== false} onChange={(e) => patchView({ axes: e.target.checked })}>Оси</Checkbox>
+          <Input size="small" style={{ width: 48 }} maxLength={3} disabled={view.axes === false} value={view.axisX} onChange={(e) => patchView({ axisX: e.target.value || 'x' })} />
+          <Input size="small" style={{ width: 48 }} maxLength={3} disabled={view.axes === false} value={view.axisY} onChange={(e) => patchView({ axisY: e.target.value || 'y' })} />
+          <Space size={4}>
+            <span style={{ color: '#888' }}>Единицы «1»</span>
+            <Switch
+              aria-label="Единичные отметки"
+              size="small"
+              disabled={view.axes === false}
+              checked={view.units !== false}
+              onChange={(units) => patchView({ units, origin: view.origin ?? view.units })}
+            />
+          </Space>
+          <Space size={4}>
+            <span style={{ color: '#888' }}>Начало O</span>
+            <Switch
+              aria-label="Начало координат O"
+              size="small"
+              disabled={view.axes === false}
+              checked={view.origin ?? view.units}
+              onChange={(origin) => patchView({ origin })}
+            />
+          </Space>
         </Space>
 
         {mode === 'curve' && (
@@ -551,14 +593,20 @@ export default function PlotModal({
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Добавьте вектор" />
               ) : (
                 vectors.map((v, i) => (
-                  <VectorRow key={i} vec={v} onChange={(next) => upd(setVectors)(i, next)} onRemove={() => del(setVectors)(i)} />
+                  <VectorRow
+                    key={i}
+                    vec={v}
+                    showAxes={view.axes !== false}
+                    onChange={(next) => upd(setVectors)(i, next)}
+                    onRemove={() => del(setVectors)(i)}
+                  />
                 ))
               )}
             </div>
             <Space>
               <Button size="small" icon={<PlusOutlined />} onClick={addVector}>Вектор</Button>
-              <span style={{ color: '#bbb', fontSize: 12 }}>Подпись рисуется со стрелочкой сверху, как $\vec a$; можно с индексом — <code>F_1</code></span>
             </Space>
+            <PlotVectorAnnotations extra={extra} onChange={setExtra} colorOptions={COLOR_OPTIONS} />
           </>
         )}
 

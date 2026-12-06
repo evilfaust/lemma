@@ -77,6 +77,27 @@ describe('useStudentSession — раздача вариантов без чуж�
     expect(result.current.attempt.issueNumber).toBe(1);
     expect(mockApi.getAttemptsBySession).not.toHaveBeenCalled();
   });
+
+  it('на старте и при продолжении задачи идут по позициям варианта', async () => {
+    const orderedVariant = {
+      ...variant('v1', 1),
+      tasks: ['t1', 't2', 't3'],
+      order: [{ taskId: 't2', position: 2 }, { taskId: 't3', position: 0 }, { taskId: 't1', position: 1 }],
+      expand: { tasks: [{ id: 't1' }, { id: 't2' }, { id: 't3' }] },
+    };
+    mockApi.getVariantsByWork.mockResolvedValue([orderedVariant]);
+    mockApi.getSessionVariantLoad.mockResolvedValue([]);
+    const { result, unmount } = renderHook(() => useStudentSession('sess', 'dev-1', null));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { await result.current.startAttempt('Иванов'); });
+    expect(result.current.tasks.map(task => task.id)).toEqual(['t3', 't1', 't2']);
+
+    mockApi.getAttemptsByDevice.mockResolvedValue([result.current.attempt]);
+    mockApi.getVariant.mockResolvedValue(orderedVariant);
+    unmount();
+    const resumed = renderHook(() => useStudentSession('sess', 'dev-1', null));
+    await waitFor(() => expect(resumed.result.current.tasks.map(task => task.id)).toEqual(['t3', 't1', 't2']));
+  });
 });
 
 describe('pb.beforeSend — параметр device', () => {

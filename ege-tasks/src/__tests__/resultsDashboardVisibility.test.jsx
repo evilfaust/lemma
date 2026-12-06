@@ -14,6 +14,7 @@ const mockApi = vi.hoisted(() => ({
   getSessionsByIds: vi.fn(),
   setSessionsResultsHidden: vi.fn(),
   getAttemptAnswersForExport: vi.fn(),
+  getAnswersForHeatmap: vi.fn(),
 }));
 vi.mock('../services/pocketbase', () => ({ api: mockApi, default: {} }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
@@ -49,6 +50,28 @@ beforeEach(() => {
     { id: 'x1', attempt: 'a1', task: 't1', is_correct: true, answer_raw: '5' },
     { id: 'x2', attempt: 'a1', task: 't2', is_correct: true, answer_raw: '7' },
   ]);
+  mockApi.getAnswersForHeatmap.mockResolvedValue([
+    { id: 'x1', attempt: 'a1', task: 't1', is_correct: false, answer_raw: '17', expand: { task: { answer: '5' } } },
+  ]);
+});
+
+describe('TeacherResultsDashboard — тепловая карта', () => {
+  it('загружает только сданные попытки при открытии и показывает записанный ответ', async () => {
+    setup();
+    await screen.findByText('Белова Анна');
+    expect(mockApi.getAnswersForHeatmap).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Таблица тепловой карты' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Тепловая карта/ }));
+    const cell = await screen.findByRole('button', { name: /Белова Анна, Задание №1.*Верно 0 из 1/ });
+    expect(mockApi.getAnswersForHeatmap).toHaveBeenCalledWith(['a1']);
+    expect(screen.getByRole('columnheader', { name: '№2' })).toBeVisible();
+    fireEvent.click(cell);
+    expect(await screen.findByText('Ответ ученика')).toBeVisible();
+    expect(screen.getByText('17')).toBeVisible();
+    expect(screen.getByText('Верный ответ')).toBeVisible();
+    expect(screen.getByText('5')).toBeVisible();
+  });
 });
 
 afterEach(() => {

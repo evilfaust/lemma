@@ -3,7 +3,7 @@ import { Button, Tooltip } from 'antd';
 import {
   LeftOutlined, RightOutlined, UndoOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
-import StereoCanvas from './StereoCanvas';
+import StereoSectionView from './StereoSectionView';
 import { parseStereoBlock } from '../../utils/stereo/dsl';
 import { evaluateScene } from '../../utils/stereo/scene';
 import { describeOp } from '../../utils/stereo/commands';
@@ -66,7 +66,7 @@ export default function TheoryStereoBlock({ spec, steps: withSteps = true, start
   return (
     <div className="theory-stereo" style={{ maxWidth: size.width }}>
       <div className="theory-stereo-stage" style={{ height: size.height }}>
-        <StereoCanvas
+        <StereoSectionView
           model={model}
           camera={camera}
           onCameraChange={setCamera}
@@ -74,18 +74,21 @@ export default function TheoryStereoBlock({ spec, steps: withSteps = true, start
           wheelZoom="modifier"
           ariaLabel="Стереочертёж: крутите мышью или пальцем"
           style={{ minHeight: 0 }}
-        />
-        <div className="theory-stereo-tools">
-          <Tooltip title="Крупнее (Ctrl + колёсико)">
-            <Button size="small" type="text" icon={<ZoomInOutlined />} aria-label="Крупнее" onClick={() => zoom(ZOOM_STEP)} />
-          </Tooltip>
-          <Tooltip title="Мельче">
-            <Button size="small" type="text" icon={<ZoomOutOutlined />} aria-label="Мельче" onClick={() => zoom(1 / ZOOM_STEP)} />
-          </Tooltip>
-          <Tooltip title="Исходный вид">
-            <Button size="small" type="text" icon={<UndoOutlined />} aria-label="Исходный вид" onClick={() => setCamera(camera0)} />
-          </Tooltip>
-        </div>
+        >
+          {(split) => !split && (
+            <div className="theory-stereo-tools">
+              <Tooltip title="Крупнее (Ctrl + колёсико)">
+                <Button size="small" type="text" icon={<ZoomInOutlined />} aria-label="Крупнее" onClick={() => zoom(ZOOM_STEP)} />
+              </Tooltip>
+              <Tooltip title="Мельче">
+                <Button size="small" type="text" icon={<ZoomOutOutlined />} aria-label="Мельче" onClick={() => zoom(1 / ZOOM_STEP)} />
+              </Tooltip>
+              <Tooltip title="Исходный вид">
+                <Button size="small" type="text" icon={<UndoOutlined />} aria-label="Исходный вид" onClick={() => setCamera(camera0)} />
+              </Tooltip>
+            </div>
+          )}
+        </StereoSectionView>
       </div>
       {withSteps && total > 0 && (
         <div className="theory-stereo-steps">

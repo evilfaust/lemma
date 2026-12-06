@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Divider, Form, Input, Modal, Popconfirm, Segmented,
-  Select, Space, Spin, Tag, Tooltip, Typography,
+  Select, Space, Spin, Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import {
-  CopyOutlined, DeleteOutlined, KeyOutlined, SearchOutlined, UserOutlined,
+  CopyOutlined, DeleteOutlined, KeyOutlined, SearchOutlined, UploadOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -14,6 +14,8 @@ import {
 import { collectAcademicYears, currentAcademicYear } from '../../utils/academicYear';
 import { addressOf } from '../../utils/intensiveFeedback';
 import { isMachineLogin, suggestLogin } from '../../utils/studentLogins';
+import { isStudentImage, STUDENT_BADGES, STUDENT_IMAGE_HINT, STUDENT_IMAGE_TYPES } from '../../utils/studentAvatar';
+import StudentAvatar from './StudentAvatar';
 
 const { Text, Paragraph } = Typography;
 
@@ -21,6 +23,11 @@ const STATUS_OPTIONS = [
   { value: 'active', label: 'Учится' },
   { value: 'graduated', label: 'Выпустился' },
   { value: 'left', label: 'Выбыл' },
+];
+
+const BADGE_OPTIONS = [
+  { value: '', label: 'Без значка' },
+  ...Object.entries(STUDENT_BADGES).map(([value, { emoji, label }]) => ({ value, label: `${emoji} ${label}` })),
 ];
 
 // Единая карточка правки ученика: профиль, статус, доступ, принадлежность.
@@ -41,6 +48,8 @@ export default function StudentEditModal({ open, student, onClose, onSaved, onDe
   const [credentials, setCredentials] = useState(null); // { username, password } — показываем один раз
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [status, setStatus] = useState('active');
+  const [photoSelection, setPhotoSelection] = useState(undefined);
+  const [badgeSelection, setBadgeSelection] = useState(undefined);
   // Группы ученика сейчас (v3.9.386: их может быть несколько) — основная первой.
   const [groupState, setGroupState] = useState({ active: [], pointer: '' });
 
@@ -79,6 +88,8 @@ export default function StudentEditModal({ open, student, onClose, onSaved, onDe
     setCredentials(null);
     setTgOpen(false);
     setStatus(student.status || 'active');
+    setPhotoSelection(undefined);
+    setBadgeSelection(undefined);
     form.setFieldsValue({
       name: student.name || '',
       short_name: student.short_name || '',
@@ -108,6 +119,11 @@ export default function StudentEditModal({ open, student, onClose, onSaved, onDe
   );
 
   const canManage = canEdit && (isSuperAdmin || !student?.owner || student?.owner === teacher?.id);
+  const displayPhoto = photoSelection ?? student?.avatar;
+  const currentBadge = student?.avatar_badge_image ? 'image' : student?.avatar_badge || '';
+  const badgeChoice = badgeSelection ?? currentBadge;
+  const badgeFile = badgeChoice instanceof File ? badgeChoice : null;
+  const badgeValue = badgeFile ? 'image' : badgeChoice;
 
   const copy = useCallback((text) => {
     navigator.clipboard?.writeText(text)
@@ -130,6 +146,15 @@ export default function StudentEditModal({ open, student, onClose, onSaved, onDe
       grad_year: values.status === 'active' ? '' : (values.grad_year || ''),
     };
     const diff = profileDiff(student, next);
+    if (photoSelection !== undefined) {
+      next.avatar = photoSelection;
+      diff.push({ field: 'avatar', label: 'Фото профиля' });
+    }
+    if (badgeChoice !== currentBadge) {
+      next.avatar_badge = badgeValue === 'image' ? '' : badgeValue;
+      next.avatar_badge_image = badgeFile || '';
+      diff.push({ field: 'avatar_badge', label: 'Значок на аватаре' });
+    }
     const before = groupState.active;
     const groupsChanged = before.length !== wantedGroups.length
       || wantedGroups.some((id) => !before.includes(id))
@@ -233,7 +258,62 @@ export default function StudentEditModal({ open, student, onClose, onSaved, onDe
       {loading ? (
         <div style={{ textAlign: 'center', padding: 32 }}><Spin /></div>
       ) : (
-        <Form form={form} layout="vertical" disabled={!canManage}>
+        <Form form={form} layout="vertical" disabled={!canManage || saving}>
+          <Form.Item label="Фото профиля">
+            <Space size="middle" wrap>
+              <StudentAvatar
+                student={student}
+                size={52}
+                photo={displayPhoto}
+                badge={badgeValue === 'image' ? '' : badgeValue}
+                badgeImage={badgeValue === 'image' ? badgeFile || student.avatar_badge_image : ''}
+              />
+              <Upload
+                accept={STUDENT_IMAGE_TYPES}
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  if (isStudentImage(file)) setPhotoSelection(file);
+                  else message.error(STUDENT_IMAGE_HINT);
+                  return Upload.LIST_IGNORE;
+                }}
+              >
+                <Button icon={<UploadOutlined />} title={STUDENT_IMAGE_HINT}>
+                  {displayPhoto ? 'Заменить фото' : 'Загрузить фото'}
+                </Button>
+              </Upload>
+              {displayPhoto && (
+                <Button onClick={() => setPhotoSelection(student.avatar ? '' : undefined)}>
+                  {student.avatar ? 'Убрать фото' : 'Отменить выбор'}
+                </Button>
+              )}
+            </Space>
+          </Form.Item>
+
+          <Form.Item label="Значок на аватаре" htmlFor="student-avatar-badge">
+            <Space size="middle" wrap>
+              <Select
+                id="student-avatar-badge"
+                style={{ minWidth: 155 }}
+                value={badgeValue}
+                onChange={setBadgeSelection}
+                options={currentBadge === 'image' || badgeFile
+                  ? [...BADGE_OPTIONS, { value: 'image', label: 'Своя картинка' }]
+                  : BADGE_OPTIONS}
+              />
+              <Upload
+                accept={STUDENT_IMAGE_TYPES}
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  if (isStudentImage(file)) setBadgeSelection(file);
+                  else message.error(`Выберите изображение: ${STUDENT_IMAGE_HINT}`);
+                  return Upload.LIST_IGNORE;
+                }}
+              >
+                <Button icon={<UploadOutlined />} title={STUDENT_IMAGE_HINT}>Загрузить картинку</Button>
+              </Upload>
+            </Space>
+          </Form.Item>
+
           <Space size="middle" style={{ display: 'flex' }}>
             <Form.Item name="name" label="Имя" rules={[{ required: true, message: 'Введите имя' }]} style={{ flex: 1 }}>
               <Input placeholder="Фамилия Имя" maxLength={100} />

@@ -48,7 +48,7 @@ export function buildGroupBody(spec, built) {
   const edges = [];
   const faces = [];
   const curves = [];
-  const curveKeys = new Set();
+  const curvesByKey = new Map();
   const circles = {};
   const concealed = new Set();
   const vertexPart = {};
@@ -117,13 +117,17 @@ export function buildGroupBody(spec, built) {
     }
     for (const cv of body.curves || []) {
       // Совпавшая окружность (общее основание двух конусов, конуса и
-      // цилиндра) рисуется один раз — первой частью: две копии с разным
-      // началом штриха сливаются в сплошную линию.
+      // цилиндра) рисуется один раз — первой видимой частью. Сохраняем
+      // остальные варианты, чтобы скрытие первой части не убрало общий контур.
       const pts = cv.pts.map((p) => tr(p, d));
       const key = curveKey(pts);
-      if (curveKeys.has(key)) continue;
-      curveKeys.add(key);
-      curves.push({ ...cv, id: `${i}:${cv.id}`, pts, part: i, center: map[cv.center] || cv.center });
+      const curve = { ...cv, id: `${i}:${cv.id}`, pts, part: i, center: map[cv.center] || cv.center };
+      const first = curvesByKey.get(key);
+      if (first) (first.coincident ||= []).push(curve);
+      else {
+        curvesByKey.set(key, curve);
+        curves.push(curve);
+      }
     }
     for (const [k, c] of Object.entries(body.circles || {})) circles[map[k] || k] = { ...c, c: tr(c.c, d) };
     // Часть — для видимости: тело, сдвинутое на d
@@ -187,6 +191,7 @@ export function groupOccluder(group, { owner = -1, exclude = -1 } = {}) {
 /** Скрыта ли точка какой-нибудь частью группы. */
 export function isPointHiddenGroup(group, P, v, hiddenIn) {
   return group.parts.some((p, i) => i !== group.occExclude
+    && !group.hiddenBodies?.has(i)
     && (!p.frame || i === group.occOwner)
     && hiddenIn(p.body, P, v));
 }

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
 import { App } from 'antd';
 import PrintSheet from '../components/print-sheet/PrintSheet';
@@ -116,6 +118,39 @@ describe('PrintSheet печатает чертёж геометрии', () => {
     const img = page(container).querySelector('.ps-task-aside img');
     expect(img.getAttribute('src')).toBe(task.figureUrl);
     expect(page(container).querySelector('.ps-task-image')).toBeNull();
+  });
+
+  it('«Показывать» скрывает встроенный чертёж, учитывая его инлайновый display', () => {
+    const svg = GGB_SVG.replace('><line', `><!--stereo:${Buffer.from('куб 1', 'utf8').toString('base64')}--><line`);
+    const task = geometrySheetTask({ id: 'cube', statement_md: 'Найдите площадь.', drawing_view: 'svg', drawing_svg: svg }, urlOf);
+    const sheet = (showFigures) => (
+      <PrintSheet
+        variants={[{ number: 1, tasks: [task] }]}
+        options={{ showFigures, figurePlacement: 'left' }}
+        editing={{ onSetFigureSize: () => {}, onSetFigurePlacement: () => {} }}
+        showAnswersPage={false}
+      />
+    );
+    const { container, rerender } = render(sheet(true), { wrapper });
+    expect(page(container).querySelector('.ps-task-text--side-left .mr-figure svg')).toBeTruthy();
+
+    rerender(sheet(false));
+    expect(container.querySelector('.ps-root--nofig')).toBeTruthy();
+    expect(page(container).querySelector('.ps-task-aside')).toBeNull();
+    expect(page(container).querySelector('.ps-task-controls .ant-segmented')).toBeNull();
+    expect(page(container).textContent).toContain('Найдите площадь.');
+
+    // JSDOM не воспроизводит каскад браузера для inline display и !important.
+    const css = readFileSync(resolve(__dirname, '../components/print-sheet/printSheet.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    const figure = page(container).querySelector('.mr-figure');
+    expect(figure.style.display).toBe('block');
+    const hiddenRule = /([^{}]+)\{\s*display:\s*none\s*!important;\s*\}/g;
+    expect([...css.matchAll(hiddenRule)].some(([, selectors]) => figure.matches(selectors.trim()))).toBe(true);
+
+    rerender(sheet(true));
+    expect(container.querySelector('.ps-root--nofig')).toBeNull();
+    expect(page(container).querySelector('.ps-task-text--side-left .mr-figure svg')).toBeTruthy();
   });
 
   it('без обработчиков правки кнопок «Редактировать/Заменить» нет', () => {

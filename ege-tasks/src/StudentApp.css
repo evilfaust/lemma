@@ -716,11 +716,6 @@
   flex: 1;
   min-width: 0;
   line-height: 1.35;
-  /* длинное название — в две строки, дальше «…» */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
@@ -1495,14 +1490,6 @@
   border-radius: 6px;
 }
 
-.remediation-answer-history { margin-top: 10px; display: grid; gap: 8px; }
-.remediation-original { color: var(--student-text-secondary, #666); font-size: 0.9em; }
-.remediation-incorrect { color: #cf1322; font-weight: 600; }
-.student-app .error-task.remediation-fixed { border-color: #b7eb8f; border-left-color: #52c41a; }
-.student-theme-dark .error-task.remediation-fixed { border-color: #3f6629 !important; border-left-color: #73d13d !important; background: rgba(82, 196, 26, 0.06) !important; }
-.student-theme-dark .remediation-original { color: #bfbfbf; }
-.student-theme-dark .remediation-incorrect { color: #ff7875; }
-
 .student-app .wrong-badge {
   color: #ff4d4f;
   font-weight: 700;
@@ -1511,6 +1498,14 @@
   border-radius: 6px;
   text-decoration: line-through;
 }
+
+.remediation-answer-history { margin-top: 10px; display: grid; gap: 8px; }
+.remediation-original { color: var(--student-text-secondary, #666); font-size: 0.9em; }
+.remediation-incorrect { color: #cf1322; font-weight: 600; }
+.student-app .error-task.remediation-fixed { border-color: #b7eb8f; border-left-color: #52c41a; }
+.student-theme-dark .error-task.remediation-fixed { border-color: #3f6629 !important; border-left-color: #73d13d !important; background: rgba(82, 196, 26, 0.06) !important; }
+.student-theme-dark .remediation-original { color: #bfbfbf; }
+.student-theme-dark .remediation-incorrect { color: #ff7875; }
 
 /* Old result-score class for backward compat */
 .student-app .result-score { display: none; }
@@ -2535,9 +2530,7 @@
   font-size: 15px;
   font-weight: 600;
   color: #1a1a2e;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sp-history-meta {
@@ -2661,9 +2654,7 @@
   font-weight: 700 !important;
   color: #1a1a2e !important;
   margin: 0 0 2px !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sp-detail-meta {

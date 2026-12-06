@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Checkbox, DatePicker, Dropdown, Input, Modal, Segmented, Select, Space, Spin, Typography,
+  Alert, App, Button, Checkbox, DatePicker, Drawer, Dropdown, Input, Modal, Segmented, Select, Space, Spin, Typography,
 } from 'antd';
 import {
   CalendarOutlined, ClearOutlined, CopyOutlined, DeleteOutlined, DownOutlined, DownloadOutlined, EditOutlined,
   ExportOutlined, EyeInvisibleOutlined, EyeOutlined, FireOutlined, FormatPainterOutlined, MobileOutlined,
   MergeCellsOutlined, MoreOutlined, PlusOutlined, SettingOutlined, ShrinkOutlined, ArrowsAltOutlined, UnorderedListOutlined,
-  RobotOutlined, TrophyOutlined, AuditOutlined, FlagOutlined, CalculatorOutlined,
+  RobotOutlined, TrophyOutlined, AuditOutlined, FlagOutlined, CalculatorOutlined, FolderAddOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -22,9 +22,13 @@ import {
   ALL_YEARS, groupsOfYear, journalGroupYear, journalYears, pickGroupForYear,
   isExamBlock, blockKindLabel, retakeHistoryComment, rangePeriod, parsePeriodRange, monthRange,
   retakeTargets, ATTESTATION_CATEGORY, periodColumns, periodLabel, planAttestationFill,
-  suggestAttestationPeriod, suggestAttestationTitle,
+  suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
+  shortDay, journalColumnGroup,
 } from '../../../utils/classJournal';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
+import { collectDailyJournal } from '../../../utils/dailyTestJournal';
+import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
+import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 import { journalLessonSessionIds } from '../../../utils/journalLessonLinks';
 import { EmptyState } from '../ui';
 import JournalGrid from './JournalGrid';
@@ -36,9 +40,8 @@ import ExamModal from './ExamModal';
 import IntensiveFeedbackModal from './IntensiveFeedbackModal';
 import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
+import JournalTopicModal from './JournalTopicModal';
 import './journal.css';
-import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
-import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
 const today = () => dayjs().format('YYYY-MM-DD');
@@ -48,6 +51,7 @@ const { Text } = Typography;
 const LS_GROUP = 'journal.groupId';
 const LS_MODE = 'journal.mode';
 const LS_COLLAPSED = 'journal.collapsedBlocks';
+const LS_EXPANDED_TOPICS = 'journal.expandedTopics';
 const RANGE = 'range';
 
 // Готовые промежутки у выбора дат; «с 1 сентября» — начало учебного года.
@@ -80,7 +84,8 @@ async function runLimited(tasks, limit = 6) {
 }
 
 const sameOnline = (a, b) => (a.workId && a.workId === (b.work || b.workId))
-  || (a.sessionId && a.sessionId === (b.session || b.sessionId));
+  || (a.sessionId && a.sessionId === (b.session || b.sessionId))
+  || (a.dailyTestId && a.dailyTestId === (b.dailyTestId || (b.ref?.type === 'daily_test' && b.ref.id)));
 
 /**
  * Журнал класса (v3.9.236): ученики × колонки — ручные отметки за бумажные
@@ -104,7 +109,8 @@ export default function ClassJournal() {
     gwork: searchParams.get('gwork'),
   });
   const isMobile = useIsMobile();
-  const { teacher, isSuperAdmin, canEdit, canDelete, aiEnabled } = useAuth();
+  const { teacher, isSuperAdmin, canEdit, canDelete, aiEnabled, hasSection } = useAuth();
+  const canManageTopics = canEdit && hasSection('workspace');
   const currentYear = currentAcademicYear();
 
   const [groups, setGroups] = useState([]);
@@ -133,6 +139,12 @@ export default function ClassJournal() {
   const [blockSaving, setBlockSaving] = useState(false);
   // Зачёт / экзамен (v3.9.334): { block } — правка, { block: null, kind } — новый.
   const [examModal, setExamModal] = useState(null);
+  const [topicModal, setTopicModal] = useState(null);
+  const [topicSaving, setTopicSaving] = useState(false);
+  const [topicStudent, setTopicStudent] = useState(null);
+  const [expandedTopics, setExpandedTopics] = useState(() => {
+    try { return new Set(JSON.parse(readLS(LS_EXPANDED_TOPICS) || '[]')); } catch { return new Set(); }
+  });
   const [feedbackBlockId, setFeedbackBlockId] = useState(null);
   // Образцы стиля, сохранённые в этой сессии (запись учителя в контексте
   // авторизации обновится только при следующем входе).
@@ -209,7 +221,7 @@ export default function ClassJournal() {
       // Интенсивы — своя миграция (1786600000): без неё журнал работает, но
       // заводить интенсивы негде.
       let blocksMissing = false;
-      const [roster, stored, marks, lessons, blocks] = await Promise.all([
+      const [roster, stored, marks, lessons, blocks, daily] = await Promise.all([
         rosterPromise,
         api.getJournalColumns(gid).catch(soft404),
         api.getJournalMarks(gid).catch(soft404),
@@ -218,12 +230,20 @@ export default function ClassJournal() {
           if (e?.status === 404) { blocksMissing = true; return []; }
           throw e;
         }),
+        api.getDailyTestJournal ? api.getDailyTestJournal(gid).catch(e => {
+          if (e?.status === 404) return { tests: [], assignments: [], missing: true };
+          throw e;
+        }) : Promise.resolve({ tests: [], assignments: [] }),
       ]);
 
       // Выбывшие из класса с отметками в журнале остаются строкой «выбыл».
       const inRoster = new Set(roster.map((s) => s.id));
-      const formerIds = [...new Set(marks.map((m) => m.student))].filter((id) => !inRoster.has(id));
+      const formerIds = [...new Set([...marks.map((m) => m.student), ...daily.assignments.map(a => a.student)])].filter((id) => !inRoster.has(id));
       const former = formerIds.length ? await api.getJournalStudentsByIds(formerIds).catch(() => []) : [];
+      for (const id of formerIds) if (!former.some(s => s.id === id)) {
+        const assigned = daily.assignments.find(a => a.student === id);
+        if (assigned) former.push({ id, name: assigned.student_name, status: 'left' });
+      }
       const students = journalStudents(roster, former);
 
       let onlineFailed = false;
@@ -252,9 +272,10 @@ export default function ClassJournal() {
       materializing.current = new Map();
       setData({
         groupId: gid, group, students, columns: stored, marks, attempts, deadlines, lessons, sessions, attendance, missing,
-        blocks, blocksMissing: blocksMissing || missing,
+        blocks, blocksMissing: blocksMissing || missing, daily,
       });
       if (onlineFailed) message.warning('Онлайн-результаты не загрузились — показаны только ручные колонки');
+      if (daily.missing) message.warning('Серверный модуль журнала ЕДТ ещё не установлен');
     } catch (e) {
       if (seq === loadSeq.current) {
         console.error('journal load failed', e);
@@ -279,9 +300,10 @@ export default function ClassJournal() {
   }, [pending]);
 
   // ── Производные ───────────────────────────────────────────────────────────
-  const online = useMemo(() => collectOnline(data?.attempts || []), [data?.attempts]);
+  const online = useMemo(() => collectDailyJournal(collectOnline(data?.attempts || []), data?.daily), [data?.attempts, data?.daily]);
   const lessonsById = useMemo(() => new Map((data?.lessons || []).map((l) => [l.id, l])), [data?.lessons]);
   const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
+  const eventBlocks = useMemo(() => blocks.filter((block) => !isTopicBlock(block)), [blocks]);
   const blocksById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const allColumns = useMemo(
     () => mergeColumns(data?.columns || [], online.columns, {
@@ -312,21 +334,27 @@ export default function ClassJournal() {
     setPeriod((p) => (parsePeriodRange(p) ? p
       : monthRange(p) || rangePeriod(dayjs().startOf('month').format('YYYY-MM-DD'), dayjs().format('YYYY-MM-DD'))));
   }, []);
-  const columns = useMemo(
-    () => allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period) && dailyFilter.keep(c)
-      && !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))),
-    [allColumns, showHidden, period, collapsed, dailyFilter.keep],
+  const sourceColumns = useMemo(
+    () => sortJournalColumns(allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period) && dailyFilter.keep(c)
+      && !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))), blocksById),
+    [allColumns, showHidden, period, collapsed, blocksById, dailyFilter.keep],
   );
   const blockColumns = useMemo(() => allColumns.filter((c) => c.blockId), [allColumns]);
   const marksIndex = useMemo(() => indexMarks(data?.marks || []), [data?.marks]);
   const attendanceIndex = useMemo(() => indexAttendance(data?.attendance || []), [data?.attendance]);
-  const grid = useMemo(
-    () => buildGrid(data?.students || [], columns, marksIndex, online.cells, {
+  const sourceGrid = useMemo(
+    () => buildGrid(data?.students || [], sourceColumns, marksIndex, online.cells, {
       mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
     }),
-    [data?.students, columns, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns],
+    [data?.students, sourceColumns, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns],
+  );
+  const { columns, grid } = useMemo(
+    () => projectJournalTopics(sourceColumns, sourceGrid, blocksById, expandedTopics),
+    [sourceColumns, sourceGrid, blocksById, expandedTopics],
   );
   const group = data?.group || groups.find((g) => g.id === groupId) || null;
+  const topicStudentRow = topicStudent && sourceGrid.rows.find((row) => row.student.id === topicStudent.studentId);
+  const topicStudentBlock = topicStudent && blocksById.get(topicStudent.topicId);
 
   // Обратная связь по интенсиву: все его колонки (и свёрнутые работы тоже) и
   // строки по ним — из них собираются данные для черновика.
@@ -427,14 +455,16 @@ export default function ClassJournal() {
           group: gid,
           title: col.title,
           date: toStoredDate(col.day),
+          source: col.dailyTestId ? 'manual' : col.source,
+          ...(col.dailyTestId ? { ref: { type: 'daily_test', id: col.dailyTestId }, scale: 'percent' }
+            : col.workId ? { work: col.workId } : { session: col.sessionId }),
+          weight: 1,
           ...(['work', 'session'].includes(col.source) ? {
             lesson: col.lessonId || '', ref: { ...col.ref, journalLessonMode: col.lessonMode || 'auto' },
           } : {}),
-          source: col.source,
-          ...(col.workId ? { work: col.workId } : { session: col.sessionId }),
-          weight: 1,
         });
-        patchData(gid, (d) => ({ ...d, columns: [...d.columns, rec] }));
+        patchData(gid, (d) => d.columns.some((column) => column.id === rec.id)
+          ? d : { ...d, columns: [...d.columns, rec] });
         return rec.id;
       } catch (e) {
         // Уже закрепили (вторая вкладка, со-учитель) — берём существующую.
@@ -476,7 +506,7 @@ export default function ClassJournal() {
   const commitCell = useCallback((c, r, raw) => {
     const col = columns[c];
     const row = grid.rows[r];
-    if (!col || !row) return null;
+    if (!col || col.topicSummary || !row) return null;
     if (!canEdit) return 'Нет прав на правку журнала';
     const cell = row.cells[c];
     const parsed = parseCellInput(raw, col, { prev: cell.stored });
@@ -490,7 +520,7 @@ export default function ClassJournal() {
   }, [columns, grid, canEdit, writeCells]);
 
   const handlePaste = useCallback((r0, c0, text) => {
-    if (!canEdit) return;
+    if (!canEdit || columns[c0]?.topicSummary) return;
     const block = parseClipboard(text);
     const plan = planPaste(block, { row: r0, col: c0, rowCount: grid.rows.length, colCount: columns.length });
     const items = [];
@@ -499,6 +529,7 @@ export default function ClassJournal() {
     for (const { r, c, raw } of plan.cells) {
       const col = columns[c];
       const row = grid.rows[r];
+      if (col.topicSummary) continue;
       if (col.online) {
         if (raw) skippedOnline += 1;
         continue;
@@ -1066,8 +1097,84 @@ export default function ClassJournal() {
     [isSuperAdmin, teacher?.id, group?.owner],
   );
 
+  const topic = topicModal?.topicId ? blocksById.get(topicModal.topicId) : null;
+  const topicCandidates = useMemo(
+    () => allColumns.filter((column) => !column.blockId && !column.period && (
+      column.topicId ? column.topicId === topic?.id : canManage(column)
+    )),
+    [allColumns, canManage, topic?.id],
+  );
+
+  const toggleTopic = (id) => {
+    setExpandedTopics((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeLS(LS_EXPANDED_TOPICS, JSON.stringify([...next]));
+      return next;
+    });
+  };
+
+  const persistTopic = async (save) => {
+    const gid = data?.groupId;
+    if (!gid || topicSaving) return;
+    setTopicSaving(true);
+    try {
+      const { topic: saved, columns: updated } = await save(gid);
+      patchData(gid, (d) => {
+        const byId = new Map(d.columns.map((column) => [column.id, column]));
+        for (const column of updated) byId.set(column.id, column);
+        const remaining = d.blocks.filter((block) => block.id !== topic?.id);
+        return { ...d, columns: [...byId.values()], blocks: saved ? [...remaining, saved] : remaining };
+      });
+      if (!saved && expandedTopics.has(topic.id)) toggleTopic(topic.id);
+      setTopicModal(null);
+      message.success(saved ? 'Тема сохранена' : 'Колонки возвращены в журнал');
+    } catch (error) {
+      const explanation = error?.response?.message;
+      message.error(explanation || 'Не удалось сохранить изменения темы');
+      if (error?.status === 409) {
+        setTopicModal(null);
+        const fresh = await Promise.all([api.getJournalColumns(gid), api.getJournalBlocks(gid)]).catch(() => null);
+        if (fresh) patchData(gid, (d) => ({ ...d, columns: fresh[0], blocks: fresh[1] }));
+      }
+    } finally {
+      setTopicSaving(false);
+    }
+  };
+
+  const saveTopic = async (title, selected) => {
+    const members = await Promise.all(selected.map(async (column) => column.id ? { id: column.id } : column.dailyTestId ? { id: await ensureColumnId(column) } : {
+      session: online.columns.get(column.key)?.sessions.keys().next().value,
+      title: column.title,
+      date: toStoredDate(column.day),
+    }));
+    return persistTopic(async (gid) => {
+      const result = await api.saveJournalTopic(gid, topic, { title, members });
+      if (dataRef.current?.groupId === gid && !selected.some((column) => inPeriod(column, period))) setPeriod('all');
+      return result;
+    });
+  };
+
+  const dissolveTopic = () => {
+    modal.confirm({
+      title: `Расформировать тему «${topic.title}»?`,
+      content: 'Работы вернутся в журнал отдельными колонками со всеми результатами.',
+      okText: 'Расформировать',
+      cancelText: 'Отмена',
+      onOk: () => persistTopic((gid) => api.dissolveJournalTopic(gid, topic)),
+    });
+  };
+
   const blockMenuFor = useCallback((block) => {
     if (!block) return [];
+    if (isTopicBlock(block)) {
+      return [
+        ...(canManageTopics && !data?.missing && canManageBlock(block)
+          ? [{ key: 'topic-edit', icon: <SettingOutlined />, label: 'Состав темы…' }] : []),
+        { key: 'block-excel', icon: <DownloadOutlined />, label: 'Скачать тему в Excel' },
+      ];
+    }
     const exam = isExamBlock(block);
     const items = [];
     items.push({ key: 'block-excel', icon: <DownloadOutlined />, label: 'Скачать Excel (.xlsx)' });
@@ -1094,10 +1201,11 @@ export default function ClassJournal() {
       });
     }
     return items;
-  }, [canEdit, data?.missing, collapsed, canManageBlock]);
+  }, [canEdit, canManageTopics, data?.missing, collapsed, canManageBlock]);
 
   const onBlockMenu = (key, block) => {
     if (key === 'block-excel') exportExcel(block);
+    else if (key === 'topic-edit') setTopicModal({ topicId: block.id });
     else if (key === 'block-add') setColModal({ column: null, presetBlock: block });
     else if (key === 'block-collapse' || key === 'block-expand') toggleCollapsed(block.id);
     else if (key === 'block-edit') {
@@ -1235,6 +1343,7 @@ export default function ClassJournal() {
       case 'fill': setFill({ column: col, text: '', error: '' }); break;
       case 'open-work': navigate(`/app/works/${col.workId}/edit`); break;
       case 'open-test': openTest(col); break;
+      case 'open-daily-test': navigate(`/app/daily-tests${col.dailySeriesId ? `?series=${encodeURIComponent(col.dailySeriesId)}` : ''}`); break;
       case 'open-sheet': openSheet(col.ref); break;
       case 'open-geometry-work': navigate(`/app/geometry/works/${col.ref.id}`); break;
       case 'hide': setHidden(col, true); break;
@@ -1258,6 +1367,7 @@ export default function ClassJournal() {
     if (manage) items.push({ key: 'edit', icon: <SettingOutlined />, label: col.period ? 'Период и название' : 'Настроить колонку' });
     if (writable && !col.online) items.push({ key: 'fill', icon: <FormatPainterOutlined />, label: 'Заполнить пустые…' });
     if (col.workId) items.push({ key: 'open-work', icon: <ExportOutlined />, label: 'Открыть работу' });
+    else if (col.dailyTestId) items.push({ key: 'open-daily-test', icon: <ExportOutlined />, label: 'Открыть ЕДТ' });
     else if (col.sessionId) items.push({ key: 'open-test', icon: <ExportOutlined />, label: 'Открыть работу' });
     items.push(...dailyMenuItems(col, { manage, writable }));
     if (col.ref?.type === 'sheet') items.push({ key: 'open-sheet', icon: <ExportOutlined />, label: 'Открыть лист' });
@@ -1324,7 +1434,7 @@ export default function ClassJournal() {
       // Свёрнутый блок выгружается со всеми частями. Фильтр скрытых колонок
       // тот же, что на экране; выбранный период не обрезает отдельную работу.
       const cols = block
-        ? allColumns.filter((c) => c.blockId === block.id && (showHidden || !c.hidden))
+        ? allColumns.filter((c) => journalColumnGroup(c) === block.id && (showHidden || !c.hidden))
         : columns;
       const exportGrid = block ? buildGrid(data?.students || [], cols, marksIndex, online.cells, {
         mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
@@ -1333,7 +1443,7 @@ export default function ClassJournal() {
         import('../../../utils/journalExport'), import('../../../utils/xlsxWriter'),
       ]);
       const name = block
-        ? `${blockKindLabel(block)} ${block.title || ''} ${group?.name || ''} ${dayOf(block.date_from)}`
+        ? [blockKindLabel(block), block.title, group?.name, dayOf(block.date_from)].filter(Boolean).join(' ')
         : exportName();
       downloadXlsx(journalSheets(exportGrid, cols, { groupName: group?.name, block, blocks, mode }), name);
     } catch (e) {
@@ -1382,6 +1492,8 @@ export default function ClassJournal() {
     if (id) writeLS(LS_GROUP, id);
     setPeriod('all');
     setEntryKey(null);
+    setTopicModal(null);
+    setTopicStudent(null);
   };
   const changeYear = (y) => {
     setYear(y);
@@ -1469,6 +1581,13 @@ export default function ClassJournal() {
       )}
       <span className="cj-toolbar__spacer" />
       {pending > 0 && <span className="cj-saving">Сохраняю…</span>}
+      {canManageTopics && journalReady && !data.blocksMissing && allColumns.some(
+        (column) => !column.blockId && !column.topicId && !column.period && canManage(column),
+      ) && (
+        <Button icon={<FolderAddOutlined aria-hidden="true" />} onClick={() => setTopicModal({})}>
+          Объединить в тему…
+        </Button>
+      )}
       {journalReady && columns.length > 0 && (
         <Dropdown
           trigger={['click']}
@@ -1587,6 +1706,8 @@ export default function ClassJournal() {
           blocks={blocksById}
           blockMenuFor={blockMenuFor}
           onBlockMenu={onBlockMenu}
+          onTopicToggle={toggleTopic}
+          onOpenTopicStudent={(topicId, student) => setTopicStudent({ topicId, studentId: student.id })}
         />
         <div className="cj-legend">
           <span><EditOutlined /> ввод учителем</span>
@@ -1600,10 +1721,10 @@ export default function ClassJournal() {
           {attColumns.length > 0 && (
             <span><i className="cj-x-hint">≈4,36</i> в аттестации — средний за её период, оценку ставите вы</span>
           )}
-          {blocks.length > 0 && (
+          {eventBlocks.length > 0 && (
             <span>
-              <i className="cj-x-hint">≈4,2</i> — подсказка {blocks.some(isExamBlock)
-                ? (blocks.some((b) => !isExamBlock(b)) ? 'интенсива или зачёта' : 'итога по частям')
+              <i className="cj-x-hint">≈4,2</i> — подсказка {eventBlocks.some(isExamBlock)
+                ? (eventBlocks.some((b) => !isExamBlock(b)) ? 'интенсива или зачёта' : 'итога по частям')
                 : 'интенсива'}, оценку ставите вы
             </span>
           )}
@@ -1637,6 +1758,52 @@ export default function ClassJournal() {
       )}
       {body}
 
+      {topicModal && journalReady && (
+        <JournalTopicModal
+          topic={topic}
+          candidates={topicCandidates}
+          canDissolve={!!topic && canDelete}
+          saving={topicSaving}
+          onSave={saveTopic}
+          onCancel={() => setTopicModal(null)}
+          onDissolve={dissolveTopic}
+        />
+      )}
+      <Drawer
+        open={!!topicStudentRow && !!topicStudentBlock}
+        title={topicStudentBlock?.title}
+        width="min(440px, 100vw)"
+        onClose={() => setTopicStudent(null)}
+      >
+        {topicStudentRow && topicStudentBlock && (
+          <>
+            <Typography.Title level={5}>{topicStudentRow.student.name}</Typography.Title>
+            <ul className="cj-topic-details">
+              {sourceColumns.map((column, index) => {
+                if (column.topicId !== topicStudentBlock.id) return null;
+                const cell = topicStudentRow.cells[index];
+                return (
+                  <li key={column.key}>
+                    <span>
+                      {column.workId || column.sessionId || column.dailyTestId ? (
+                        <button
+                          type="button"
+                          className="cj-name__link"
+                          onClick={() => onMenu(column.dailyTestId ? 'open-daily-test' : column.workId ? 'open-work' : 'open-test', column)}
+                        >
+                          {column.title}
+                        </button>
+                      ) : column.title}
+                      {column.day && <small>{shortDay(column.day)}</small>}
+                    </span>
+                    <strong title={cell.tip || undefined}>{cell.text || '—'}</strong>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </Drawer>
       <JournalColumnModal
         open={!!colModal}
         column={colModal?.column || null}
@@ -1651,7 +1818,7 @@ export default function ClassJournal() {
         lessons={data?.lessons || []}
         presetLesson={colModal?.presetLesson || null}
         pickLesson={!!colModal?.pickLesson}
-        blocks={blocks}
+        blocks={eventBlocks}
         blocksEnabled={!data?.blocksMissing}
         presetBlock={colModal?.presetBlock || null}
         canDelete={canDelete && !!colModal?.column && canManage(colModal.column)}

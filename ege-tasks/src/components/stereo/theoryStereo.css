@@ -20,6 +20,10 @@
   border-radius: 0;
 }
 
+.theory-stereo-stage:has(.stereo-section-view__controls) {
+  min-height: 340px;
+}
+
 .theory-stereo-tools {
   position: absolute;
   right: 4px;

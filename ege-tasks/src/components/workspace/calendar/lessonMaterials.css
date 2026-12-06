@@ -70,12 +70,11 @@
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .lm-link {
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
@@ -83,6 +82,7 @@
   font: inherit;
   cursor: pointer;
   text-align: left;
+  white-space: normal;
 }
 .lm-link:hover { color: #1677ff; text-decoration: underline; }
 

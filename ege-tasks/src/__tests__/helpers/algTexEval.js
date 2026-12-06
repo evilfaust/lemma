@@ -1,7 +1,7 @@
 /**
  * Вычислитель LaTeX с буквами — для сторожа формул сокращённого умножения.
  *
- * Понимает то, чем говорят эти листы: числа с «{,}», \frac/\dfrac, \sqrt,
+ * Понимает то, чем говорят эти листы: числа с «{,}», \frac/\dfrac, \sqrt[n],
  * степени (x^2, x^{10}), буквы a–z, скобки (\left/\right), «\cdot» и «:»,
  * неявное умножение (2x\sqrt{x + 1}, 3(x + 1)). Значения букв — из `env`.
  * Независим от генератора: проверяется то, что НАПЕЧАТАНО.
@@ -72,9 +72,13 @@ export function evalAlg(src, env = {}) {
     if (s[i] === '{') return group();
     if (eat('\\dfrac') || eat('\\frac') || eat('\\tfrac')) { const a = group(); return a / group(); }
     if (eat('\\sqrt')) {
+      const degree = eat('[') ? expr() : null;
+      if (degree !== null) need(']');
+      const n = degree ?? 2;
       const v = group();
-      if (v < -1e-9) throw new Error(`корень из отрицательного: ${src}`);
-      return Math.sqrt(Math.max(0, v));
+      if (n % 2 === 0 && v < -1e-9) throw new Error(`корень из отрицательного: ${src}`);
+      if (n % 2 === 0) return Math.max(0, v) ** (1 / n);
+      return Math.sign(v) * Math.abs(v) ** (1 / n);
     }
     if (/[a-z]/.test(s[i] || '')) {
       const name = s[i];

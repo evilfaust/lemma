@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { App } from 'antd';
 import PrintSheet from '../components/print-sheet/PrintSheet';
@@ -168,6 +168,68 @@ describe('Лист задач — поле ответа и место для р�
     );
     expect(container.querySelectorAll('.ps-page').length).toBe(2);
     expect(container.querySelectorAll('.ps-page .ps-task').length).toBe(4);
+  });
+});
+
+describe('Подгонка рисунков в режиме N на лист', () => {
+  const nine = [{ number: 1, tasks: Array.from({ length: 9 }, (_, i) => ({
+    ...task(i + 1), has_image: true, kimImageSize: 'xl',
+    statement_md: `Задача ${i + 1}\n\n\`\`\`plot\nx -1 5\ny -1 5\nvec a 0 0 4 4\n\`\`\``,
+  })) }];
+  const props = {
+    variants: nine, headerMode: 'compact', layout: 'workbook',
+    showAnswersPage: false, margins: 'narrow',
+  };
+  const counts = (container) => [...container.querySelectorAll('.ps-page')]
+    .map(page => page.querySelectorAll('.ps-task').length);
+  const mockHeights = (textMm) => vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(function () {
+      const article = this.firstElementChild;
+      if (!article?.matches('.ps-task')) return 0;
+      const imageMm = parseFloat(article.style.getPropertyValue('--ps-fig-h'));
+      return (textMm + imageMm) * MM;
+    });
+
+  it('уменьшает личный XL и укладывает девять задач по пять и четыре, отключение возвращает выбранный размер', () => {
+    const heights = mockHeights(12);
+    try {
+      const { container, rerender } = render(
+        <PrintSheet {...props} options={{ solutionSpace: 'fit', tasksPerPage: 5, fitFigures: true }} />,
+        { wrapper }
+      );
+      expect(counts(container)).toEqual([5, 4]);
+      const figureHeight = parseFloat(container.querySelector('.ps-page .ps-task').style.getPropertyValue('--ps-fig-h'));
+      expect(figureHeight).toBeLessThan(85);
+      expect(container.querySelector('.ps-fit-warning')).toBeNull();
+      rerender(<PrintSheet {...props} options={{ solutionSpace: 'fit', tasksPerPage: 5, fitFigures: false }} />);
+      expect(counts(container).length).toBeGreaterThan(2);
+      expect(container.querySelector('.ps-page .ps-task').style.getPropertyValue('--ps-fig-h')).toBe('85mm');
+    } finally { heights.mockRestore(); }
+  });
+
+  it('сбрасывает уменьшение, когда выбрано меньше задач на лист', () => {
+    const heights = mockHeights(12);
+    try {
+      const { container, rerender } = render(
+        <PrintSheet {...props} options={{ solutionSpace: 'fit', tasksPerPage: 5, fitFigures: true }} />,
+        { wrapper }
+      );
+      rerender(<PrintSheet {...props} options={{ solutionSpace: 'fit', tasksPerPage: 1, fitFigures: true }} />);
+      expect(counts(container)).toEqual(Array(9).fill(1));
+      expect(container.querySelector('.ps-page .ps-task').style.getPropertyValue('--ps-fig-h')).toBe('85mm');
+    } finally { heights.mockRestore(); }
+  });
+
+  it('сообщает о слишком объёмном тексте и сохраняет все задачи', () => {
+    const heights = mockHeights(90);
+    try {
+      const { container } = render(
+        <PrintSheet {...props} options={{ solutionSpace: 'fit', tasksPerPage: 5, fitFigures: true }} />,
+        { wrapper }
+      );
+      expect(counts(container).reduce((sum, n) => sum + n, 0)).toBe(9);
+      expect(container.querySelector('.ps-fit-warning').textContent).toContain('недостаточно');
+    } finally { heights.mockRestore(); }
   });
 });
 

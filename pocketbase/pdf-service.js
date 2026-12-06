@@ -23,9 +23,9 @@ let findSimilar = null, vecHealth = null, getDuplicateClusters = null, findPairs
 let selectBySeed = null, selectDiverse = null, selectNovelty = null, scoreNovelty = null;
 let findSimilarGeometry = null, indexGeometryVectors = null, pruneGeometryVectors = null, findGeometryBankDuplicates = null;
 let searchGeometryByText = null, reindexGeometry = null, geoReindexStatus = null;
-let getIndexStats = null, findSimilarBatch = null;
+let getIndexStats = null, getTopicCoverage = null, getRepeatedErrors = null, getTopicAudit = null, findRelatedWorks = null, findSimilarBatch = null, searchTasksByText = null;
 try {
-  ({ findSimilar, vecHealth, getDuplicateClusters, findPairs, indexVectors, buildParallelVariants, buildRemediation, pruneVectors, setClusters, selectBySeed, selectDiverse, selectNovelty, scoreNovelty, findSimilarGeometry, indexGeometryVectors, pruneGeometryVectors, findGeometryBankDuplicates, searchGeometryByText, reindexGeometry, geoReindexStatus, getIndexStats, findSimilarBatch } = await import('./vec-search.js'));
+  ({ findSimilar, vecHealth, getDuplicateClusters, findPairs, indexVectors, buildParallelVariants, buildRemediation, pruneVectors, setClusters, selectBySeed, selectDiverse, selectNovelty, scoreNovelty, findSimilarGeometry, indexGeometryVectors, pruneGeometryVectors, findGeometryBankDuplicates, searchGeometryByText, reindexGeometry, geoReindexStatus, getIndexStats, getTopicCoverage, getRepeatedErrors, getTopicAudit, findRelatedWorks, findSimilarBatch, searchTasksByText } = await import('./vec-search.js'));
 } catch (e) {
   console.warn('[pdf-service] vec-search недоступен:', e.message);
 }
@@ -54,7 +54,7 @@ const REQUIRE_TEACHER_AI_AUTH = process.env.REQUIRE_TEACHER_AI_AUTH === '1';
 const PB_URL = process.env.PB_URL || 'http://127.0.0.1:8095';
 const aiAuthCache = new Map(); // token → { exp, value }
 
-async function checkTeacherAi(req) {
+async function checkTeacher(req) {
   const auth = req.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : auth;
   if (!token) return { ok: false, status: 401, error: 'Нужен вход учителя (токен не передан)' };
@@ -71,9 +71,7 @@ async function checkTeacherAi(req) {
       value = { ok: false, status: 401, error: 'Токен учителя не прошёл проверку' };
     } else {
       const data = await r.json();
-      value = data?.record?.ai_enabled === false
-        ? { ok: false, status: 403, error: 'ИИ-функции выключены для этого учителя (см. суперадмина)' }
-        : { ok: true };
+      value = { ok: true, aiEnabled: data?.record?.ai_enabled !== false };
     }
   } catch (e) {
     // PB недоступен — fail-open: не роняем фичу из-за сетевой ошибки проверки
@@ -83,6 +81,13 @@ async function checkTeacherAi(req) {
   aiAuthCache.set(token, { exp: now + 5 * 60 * 1000, value });
   if (aiAuthCache.size > 500) aiAuthCache.clear();
   return value;
+}
+
+async function checkTeacherAi(req) {
+  const teacher = await checkTeacher(req);
+  return teacher.aiEnabled === false
+    ? { ok: false, status: 403, error: 'ИИ-функции выключены для этого учителя (см. суперадмина)' }
+    : teacher;
 }
 
 async function aiGate(req, res, next) {
@@ -709,6 +714,92 @@ app.post('/geo/search', aiGate, async (req, res) => {
   }
 });
 
+const isRecordId = (id) => typeof id === 'string' && /^[a-zA-Z0-9]{15}$/.test(id);
+
+async function teacherVectorRoute(req, res, run) {
+  const teacher = await checkTeacher(req);
+  if (!teacher.ok) return res.status(teacher.status || 401).json({ error: teacher.error });
+  if (teacher.degraded) return res.status(503).json({ error: 'Не удалось проверить доступ учителя' });
+  try {
+    res.json(await run());
+  } catch (error) {
+    console.error(req.path, error.message);
+    res.status(500).json({ error: 'Не удалось выполнить анализ' });
+  }
+}
+
+app.post('/tasks/repeated-errors', (req, res) => {
+  if (!getRepeatedErrors) return res.status(503).json({ error: 'Анализ ошибок недоступен' });
+  const { cells, topic_id, min_wrong = 2 } = req.body || {};
+  if ((topic_id != null && !isRecordId(topic_id)) || ![2, 3, 5, 10].includes(min_wrong) || !Array.isArray(cells) || cells.length > 5000 || new Set(cells.map((cell) => cell?.task_id)).size !== cells.length
+    || cells.some((cell) => !isRecordId(cell?.task_id) || !Number.isSafeInteger(cell.total)
+      || !Number.isSafeInteger(cell.wrong) || cell.wrong < 0 || cell.wrong > cell.total
+      || !Array.isArray(cell.work_indexes) || cell.work_indexes.length > 20
+      || cell.work_indexes.some((i) => !Number.isInteger(i) || i < 0 || i >= 20)
+      || (!cell.wrong && cell.work_indexes.length))) {
+    return res.status(400).json({ error: 'Некорректные агрегаты по задачам' });
+  }
+  return teacherVectorRoute(req, res, () => getRepeatedErrors(cells, { topicId: topic_id, minWrong: min_wrong }));
+});
+
+app.post('/tasks/topic-audit', (req, res) => {
+  if (!getTopicAudit) return res.status(503).json({ error: 'Проверка разметки недоступна' });
+  const { topic_id, offset = 0, subtopic_id, kind = 'all' } = req.body || {};
+  if (!isRecordId(topic_id) || (subtopic_id != null && !isRecordId(subtopic_id)) || !['all', 'topic', 'subtopic'].includes(kind)
+    || !Number.isInteger(offset) || offset < 0 || offset > 100000) {
+    return res.status(400).json({ error: 'Некорректная тема или страница' });
+  }
+  return teacherVectorRoute(req, res, () => getTopicAudit(topic_id, offset, { subtopicId: subtopic_id, kind }));
+});
+
+app.post('/works/related', (req, res) => {
+  if (!findRelatedWorks) return res.status(503).json({ error: 'Поиск похожих работ недоступен' });
+  const { base, candidates } = req.body || {};
+  const validVariants = (variants) => Array.isArray(variants) && variants.length <= 100
+    && variants.every((variant) => Number.isInteger(variant?.number) && Array.isArray(variant.tasks)
+      && variant.tasks.length <= 250 && variant.tasks.every(isRecordId));
+  if (!validVariants(base) || !Array.isArray(candidates) || candidates.length > 250
+    || candidates.some((candidate) => !isRecordId(candidate?.id) || !validVariants(candidate.variants))) {
+    return res.status(400).json({ error: 'Некорректный состав работ' });
+  }
+  return teacherVectorRoute(req, res, () => findRelatedWorks(base, candidates));
+});
+
+app.post('/tasks/coverage', (req, res) => {
+  if (!getTopicCoverage) return res.status(503).json({ error: 'Карта покрытия недоступна' });
+  const { topic_id, assigned_task_ids } = req.body || {};
+  if (!isRecordId(topic_id) || !Array.isArray(assigned_task_ids) || assigned_task_ids.length > 100000
+    || !assigned_task_ids.every(isRecordId)) {
+    return res.status(400).json({ error: 'Проверьте тему и список задач' });
+  }
+  return teacherVectorRoute(req, res, () => getTopicCoverage(topic_id, assigned_task_ids));
+});
+
+app.post('/tasks/search', async (req, res) => {
+  if (!searchTasksByText) return res.status(503).json({ error: 'Поиск задач недоступен' });
+  const { query, topic_id, mode } = req.body || {};
+  const searchMode = ['condition', 'duplicates', 'method', 'import_novelty'].includes(mode) ? mode : 'condition';
+  const duplicates = searchMode === 'duplicates';
+  const novelty = searchMode === 'import_novelty';
+  if (typeof query !== 'string' || !query.trim() || query.length > 8000) {
+    return res.status(400).json({ error: 'Введите запрос длиной до 8000 символов' });
+  }
+  if ((duplicates || novelty || topic_id != null) && (typeof topic_id !== 'string' || !/^[a-zA-Z0-9]{15}$/.test(topic_id))) {
+    return res.status(400).json({ error: 'Некорректная тема' });
+  }
+  try {
+    const teacher = await checkTeacherAi(req);
+    if (!teacher.ok) return res.status(teacher.status || 401).json({ error: teacher.error });
+    if (teacher.degraded) return res.status(503).json({ error: 'Не удалось проверить доступ учителя' });
+    res.json(await searchTasksByText({
+      query: query.trim(), topicId: topic_id ?? null, limit: duplicates ? 3 : novelty ? 1 : 12, mode: searchMode,
+    }));
+  } catch (error) {
+    console.error('[tasks/search]', error.message);
+    res.status(500).json({ error: 'Не удалось выполнить поиск задач' });
+  }
+});
+
 /**
  * POST /geo/reindex — запустить серверную переиндексацию геометрии
  * (эмбеддинги через AI gateway, фоновая job). Защита X-Index-Token.
@@ -810,12 +901,12 @@ app.post('/index-vectors', (req, res) => {
  * POST /remediation — «работа над ошибками» (C4): похожие к проваленным.
  * body: { failed_task_ids: [...], per_task?, exclude_ids?, min_cos?, max_cos? }
  */
-app.post('/remediation', (req, res) => {
+app.post('/remediation', async (req, res) => {
   if (!buildRemediation) return res.status(503).json({ error: 'vec-search не инициализирован' });
   const { failed_task_ids, per_task, exclude_ids, min_cos, max_cos } = req.body || {};
   if (!Array.isArray(failed_task_ids) || failed_task_ids.length === 0) return res.status(400).json({ error: 'failed_task_ids обязателен' });
   try {
-    res.json(buildRemediation(failed_task_ids, {
+    res.json(await buildRemediation(failed_task_ids, {
       perTask: Math.min(Math.max(Number(per_task) || 2, 1), 5),
       excludeIds: Array.isArray(exclude_ids) ? exclude_ids : [],
       minCos: min_cos != null ? Number(min_cos) : 0.70,
@@ -865,20 +956,34 @@ app.get('/vec-stats', (req, res) => {
 
 /**
  * POST /parallel-variants — семейство параллельных вариантов «по образцу» (A4).
- * body: { task_ids: [...базовый набор], count?, min_cos?, max_cos?, exclude_task_ids?, reject_pairs?, structural? }
+ * body: { task_ids, count?, min_cos?, max_cos?, target_cos?, exclude_task_ids?,
+ *         reject_pairs?, structural?, strict_structure?, exclude_same_answer?,
+ *         mode?, locked_cells?, candidate_position? }
  */
 app.post('/parallel-variants', async (req, res) => {
   if (!buildParallelVariants) return res.status(503).json({ error: 'vec-search не инициализирован' });
-  const { task_ids, count, min_cos, max_cos, exclude_task_ids, reject_pairs, structural } = req.body || {};
+  const {
+    task_ids, count, min_cos, max_cos, target_cos, exclude_task_ids, reject_pairs, structural,
+    strict_structure, exclude_same_answer, mode, locked_cells, candidate_position,
+  } = req.body || {};
   if (!Array.isArray(task_ids) || task_ids.length === 0) return res.status(400).json({ error: 'task_ids обязателен' });
+  if (candidate_position != null && (!Number.isInteger(candidate_position) || candidate_position < 0 || candidate_position >= task_ids.length)) {
+    return res.status(400).json({ error: 'candidate_position вне образца' });
+  }
   try {
     res.json(await buildParallelVariants(task_ids, {
-      count: Math.min(Math.max(Number(count) || 2, 1), 5),
+      count: Math.min(Math.max(Math.trunc(Number(count)) || 2, 1), 5),
       minCos: min_cos != null ? Number(min_cos) : 0.85,
       maxCos: max_cos != null ? Number(max_cos) : 0.995,
       excludeIds: Array.isArray(exclude_task_ids) ? exclude_task_ids : [],
       rejectPairs: reject_pairs && typeof reject_pairs === 'object' ? reject_pairs : null,
       structural: structural !== false,
+      strictStructure: strict_structure === true,
+      excludeSameAnswer: exclude_same_answer === true,
+      targetCos: Number.isFinite(target_cos) ? target_cos : null,
+      mode: ['template', 'different'].includes(mode) ? mode : 'balanced',
+      lockedCells: Array.isArray(locked_cells) ? locked_cells : [],
+      candidatePosition: candidate_position ?? null,
     }));
   } catch (e) {
     console.error('[parallel-variants]', e.message);
@@ -934,12 +1039,12 @@ app.post('/diverse', (req, res) => {
  * POST /novelty — режим «анти-дубль» к ранее выданной работе (v3.9.41).
  * body: { topic_id, subtopic_id?, count?, avoid_task_ids:[...], max_cos? }
  */
-app.post('/novelty', (req, res) => {
+app.post('/novelty', async (req, res) => {
   if (!selectNovelty) return res.status(503).json({ error: 'vec-search не инициализирован' });
   const { topic_id, subtopic_id, count, avoid_task_ids, max_cos, allowed_task_ids } = req.body || {};
   if (!topic_id) return res.status(400).json({ error: 'topic_id обязателен' });
   try {
-    res.json(selectNovelty({
+    res.json(await selectNovelty({
       topicId: topic_id,
       subtopicId: subtopic_id || null,
       count: Math.min(Math.max(Number(count) || 20, 1), 200),

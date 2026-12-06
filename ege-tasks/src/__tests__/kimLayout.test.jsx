@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { useState } from 'react';
 import { render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -6,6 +7,7 @@ import KimTaskContent, {
   KimAnswer, kimFigureLayout, hasKimFigure, kimSizeIsNatural,
 } from '../components/worksheet/KimTaskContent';
 import VariantRenderer from '../components/worksheet/VariantRenderer';
+import { DEFAULT_KIM_COVER_TITLE, KimCoverTitleField } from '../components/worksheet/KimCoverTitle';
 import { splitAnswerTable } from '../utils/kimAnswerTable';
 import { parseTableDirective } from '../utils/remarkTableModifiers';
 
@@ -170,6 +172,11 @@ describe('VariantRenderer в режиме КИМ — переключатели'
 describe('CSS буклета', () => {
   const css = readFileSync(resolve(__dirname, '../components/EgeVariantGenerator.css'), 'utf8');
 
+  it('печатает варианты в потоке внутри одной области, сохраняя отдельную печать ответов', () => {
+    expect(css).toMatch(/body:not\(\.printing-kim-answers\) \.kim-print-root\s*\{[^}]*position:\s*absolute/);
+    expect(css).not.toMatch(/\.kim-booklet\s*\{[^}]*position:\s*(?:absolute|fixed)/);
+  });
+
   it('строка с чертежом выравнивается по середине, левый столбец соответствия — влево', () => {
     expect(css).toMatch(/tr:has\([^)]*\.numline[^)]*\)\s*>\s*td[^{]*\{\s*vertical-align:\s*middle/);
     expect(css).toMatch(/table\.md-table--plain td\s*\{\s*text-align:\s*left/);
@@ -207,6 +214,29 @@ describe('«Как в печати» — буклет на экране', async 
     expect(container.querySelector('.kim-booklet')).not.toBeNull();
     expect(container.querySelector('.kim-booklet--preview')).toBeNull();
     expect(container.querySelector('.kim-task-tools')).toBeNull();
+  });
+
+  it('поле заголовка сразу меняет титульные листы всех вариантов', () => {
+    const EditableCovers = () => {
+      const [title, setTitle] = useState(DEFAULT_KIM_COVER_TITLE);
+      const meta = { ...kimMeta, coverTitle: title };
+      return (
+        <>
+          <KimCoverTitleField value={title} onChange={setTitle} />
+          <KimProfileVariantPrint variant={variant} kimMeta={meta} preview />
+          <KimProfileVariantPrint variant={{ ...variant, number: 2 }} kimMeta={meta} />
+        </>
+      );
+    };
+    const { container, getByRole } = render(<EditableCovers />);
+    const input = getByRole('textbox', { name: 'Заголовок титульной страницы' });
+    expect(input).toHaveValue(DEFAULT_KIM_COVER_TITLE);
+
+    const titles = () => [...container.querySelectorAll('.kim-cover-title')].map((el) => el.textContent);
+    fireEvent.change(input, { target: { value: 'Контрольная работа по математике' } });
+    expect(titles()).toEqual(Array(2).fill('Контрольная работа по математике'));
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(titles()).toEqual(Array(2).fill(DEFAULT_KIM_COVER_TITLE));
   });
 
   it('preview: у каждой задачи панель, правка уходит с позицией задачи', () => {

@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Spin, App } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import WorkEditor from './WorkEditor';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
+import { getWorkClass, workClassFields } from '../utils/workClass';
 import { variantOrder, withOrderExtras } from '../utils/variantOrder';
+
+function compositionSnapshot(variants) {
+  return JSON.stringify(variants.map(variant => [variant.number, variantOrder(variant.tasks)]));
+}
 
 /**
  * Страница редактора работы: грузит работу по workId и рендерит WorkEditor
@@ -21,20 +26,18 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
   const [variants, setVariants] = useState([]);
   const [attemptCount, setAttemptCount] = useState(0);
   const [sessions, setSessions] = useState([]);
-  const [dirty, setDirty] = useState(false);
+  const [parametersDirty, setParametersDirty] = useState(false);
+  const [savedComposition, setSavedComposition] = useState('[]');
+  const composition = useMemo(() => compositionSnapshot(variants), [variants]);
+  const compositionDirty = composition !== savedComposition;
+  const dirty = parametersDirty || compositionDirty;
 
   // Без выбранной работы редактору нечего показывать — ведём в список.
   useEffect(() => {
     if (!initialWorkId) navigate('/app/works', { replace: true });
   }, [initialWorkId, navigate]);
 
-  // Правки вариантов из редактора помечают работу как «несохранённую».
-  const setVariantsDirty = useCallback((updater) => {
-    setVariants(updater);
-    setDirty(true);
-  }, []);
-
-  const markDirty = useCallback(() => setDirty(true), []);
+  const markParametersDirty = useCallback(() => setParametersDirty(true), []);
 
   // Защита от закрытия/перезагрузки вкладки с несохранёнными правками.
   useEffect(() => {
@@ -96,7 +99,8 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
       setVariants(normalizedVariants);
       setAttemptCount(attempts);
       setSessions(workSessions || []);
-      setDirty(false);
+      setSavedComposition(compositionSnapshot(normalizedVariants));
+      setParametersDirty(false);
     } catch (error) {
       console.error('Error loading work details:', error);
       message.error('Ошибка загрузки работы');
@@ -111,6 +115,8 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
     } else {
       setCurrentWork(null);
       setVariants([]);
+      setSavedComposition('[]');
+      setParametersDirty(false);
       setAttemptCount(0);
       setSessions([]);
     }
@@ -119,11 +125,41 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
   const handleSave = async (values) => {
     if (!currentWork) return;
     try {
-      await api.updateWork(currentWork.id, {
-        title: values.title,
-        topic: values.topic || null,
-        time_limit: values.timeLimit ? parseInt(values.timeLimit, 10) : null,
-      });
+      if (compositionDirty) {
+        // Пока редактор открыт, ученики могли начать первую попытку.
+        const latestAttemptCount = attemptCount || await api.getAttemptsCountByWork(currentWork.id);
+        if (latestAttemptCount > 0) {
+          setAttemptCount(latestAttemptCount);
+          message.warning('У работы есть попытки. Сохраните изменённый состав как новую работу.');
+          return;
+        }
+      }
+
+      const currentClass = workClassFields(getWorkClass(currentWork));
+      const nextClass = workClassFields(values.workClass);
+      const nextTimeLimit = values.timeLimit || null;
+      const nextTopic = values.topic || null;
+      const patch = {
+        ...(values.title !== (currentWork.title || 'Контрольная работа') ? { title: values.title } : {}),
+        ...(nextTopic !== (currentWork.topic || null) ? { topic: nextTopic } : {}),
+        ...(nextTimeLimit !== (currentWork.time_limit || null) ? { time_limit: nextTimeLimit } : {}),
+        ...(JSON.stringify(nextClass) !== JSON.stringify(currentClass) ? nextClass : {}),
+      };
+
+      if (Object.keys(patch).length) {
+        const updated = await api.updateWork(currentWork.id, patch);
+        setCurrentWork({
+          ...currentWork,
+          ...updated,
+          expand: { ...currentWork.expand, topic: nextTopic === currentWork.topic ? currentWork.expand?.topic : topics.find(topic => topic.id === nextTopic) },
+        });
+      }
+      setParametersDirty(false);
+
+      if (!compositionDirty) {
+        message.success('Параметры сохранены');
+        return;
+      }
 
       // Для записи нужны только id и номера — полный список с expand задач
       // (сотни килобайт) здесь ни к чему.
@@ -151,7 +187,7 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
       ]);
 
       message.success('Работа сохранена');
-      setDirty(false);
+      setSavedComposition(composition);
       await loadWorkDetails(currentWork.id);
     } catch (error) {
       console.error('Error saving work:', error);
@@ -164,8 +200,9 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
     try {
       const newWork = await api.createWork({
         title: values.title || currentWork.title || 'Контрольная работа',
-        topic: values.topic || currentWork.topic || null,
-        time_limit: values.timeLimit ? parseInt(values.timeLimit, 10) : currentWork.time_limit || null,
+        ...workClassFields(values.workClass),
+        topic: values.topic || null,
+        time_limit: values.timeLimit || null,
         archived: false,
       });
 
@@ -177,7 +214,8 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
       })));
 
       message.success('Работа сохранена как новая');
-      setDirty(false);
+      setParametersDirty(false);
+      setSavedComposition(composition);
       navigate(`/app/works/${newWork.id}/edit`);
     } catch (error) {
       console.error('Error saving work as new:', error);
@@ -203,14 +241,15 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
       <WorkEditor
         work={currentWork}
         variants={variants}
-        setVariants={setVariantsDirty}
+        setVariants={setVariants}
         onSave={handleSave}
         onSaveAsNew={handleSaveAsNew}
         hasAttempts={attemptCount > 0}
+        compositionDirty={compositionDirty}
         attemptCount={attemptCount}
         sessions={sessions}
         dirty={dirty}
-        onDirty={markDirty}
+        onDirty={markParametersDirty}
         topics={topics}
         tags={tags}
         subtopics={subtopics}

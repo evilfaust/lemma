@@ -8,7 +8,7 @@ import {
   QuestionOutlined, CodeOutlined,
 } from '@ant-design/icons';
 import { WorkspacePageHeader } from '../workspace/ui';
-import StereoCanvas from './StereoCanvas';
+import StereoSectionView from './StereoSectionView';
 import StereoLivePanel from './StereoLivePanel';
 import StereoTextModal from './StereoTextModal';
 import StereoHelpModal from './StereoHelpModal';
@@ -18,14 +18,14 @@ import useStereoLive from '../../hooks/useStereoLive';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
   evaluateScene, tryAppendOp, removeOpCascade,
-  parseCommand, describeOp, DEFAULT_CAMERA, DEFAULT_BODY, bodyTitle,
+  parseCommand, describeOp, DEFAULT_CAMERA, DEFAULT_BODY, BODY_KINDS, bodyTitle,
   TOOLS, toolHint, toolClick, finishPending,
   chooseHit, lineHitParam, snapPosition, pickPoint, pickLine, pickFace, pickPoly, pickCircle, pickCircleTarget, cameraFacing,
   renderStereo, stereoSvgString, isTeachingNotice,
   draggableOp, lineOfOp, dragPosition, setOpPosition, dragOpPatch, setOpFields,
   facePointAt, faceDragTarget, dragFacePosition, newOpId,
   POINT_COLORS, setPointColors, setLineColors, setSegmentColors, setPolyColors, applyColorCommand, renamePoint,
-  setPointsHidden, setLinesHidden, applyHideCommand,
+  setPointsHidden, setLinesHidden, setBodyHidden, applyHideCommand,
   opToCommand, editStepCommand, measureKey, measurePoints, lengthLabelText,
 } from '../../utils/stereo';
 import { takeStereoOpenRequest } from '../../utils/stereo/dsl';
@@ -174,6 +174,8 @@ export default function StereoEditor({
   const bodiesRef = useRef(null);
 
   const model = useMemo(() => evaluateScene(scene), [scene]);
+  const bodySpec = model.body.spec;
+  const bodyList = bodySpec.kind === 'group' ? bodySpec.parts : bodySpec.kind === 'space' ? [] : [bodySpec];
   // Новое тело — прежние измерения ни к чему
   const bodySig = JSON.stringify(scene.body);
   useEffect(() => { setMeasures([]); }, [bodySig]);
@@ -205,7 +207,7 @@ export default function StereoEditor({
   }, [scene, camera, currentDoc, savedSig, embedded]);
 
   const sceneSig = useMemo(() => JSON.stringify(scene), [scene]);
-  const dirty = currentDoc ? sceneSig !== savedSig : scene.ops.length > 0;
+  const dirty = currentDoc ? sceneSig !== savedSig : scene.ops.length > 0 || model.hiddenBodies.size > 0;
 
   // «Открыть в стереоредакторе» из карточки задачи: построение приходит через
   // sessionStorage. Несохранённый черновик молча не затираем — переспрос.
@@ -682,15 +684,7 @@ export default function StereoEditor({
           className="stereo-editor__stage"
           style={{ height: embedded ? 'clamp(380px, 62vh, 720px)' : 'clamp(420px, 72vh, 820px)' }}
         >
-          <div className="stereo-editor__hint">
-            <span className="stereo-editor__badge">
-              {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
-            </span>
-            {pending.length > 0 && (
-              <Button size="small" onClick={() => setPending([])}>Сбросить выбор (Esc)</Button>
-            )}
-          </div>
-          <StereoCanvas
+          <StereoSectionView
             model={shownModel}
             camera={camera}
             onCameraChange={setCamera}
@@ -709,21 +703,34 @@ export default function StereoEditor({
             cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : tool === 'rotate' ? 'grab' : 'crosshair'}
             getDragTarget={getDragTarget}
             onDrag={handleDrag}
-          />
-          <div className="stereo-editor__camera">
-            {CAMERA_PRESETS.map((p) => (
-              <Button key={p.key} size="small" onClick={() => setCamera(p.cam)}>{p.label}</Button>
-            ))}
-            <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
-              <Button
-                size="small"
-                type={tool === 'view' ? 'primary' : 'default'}
-                onClick={() => selectTool(tool === 'view' ? 'rotate' : 'view')}
-              >
-                ⊥ На плоскость
-              </Button>
-            </Tooltip>
-          </div>
+          >
+            {(split) => !split && (
+              <>
+                <div className="stereo-editor__hint">
+                  <span className="stereo-editor__badge">
+                    {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
+                  </span>
+                  {pending.length > 0 && (
+                    <Button size="small" onClick={() => setPending([])}>Сбросить выбор (Esc)</Button>
+                  )}
+                </div>
+                <div className="stereo-editor__camera">
+                  {CAMERA_PRESETS.map((p) => (
+                    <Button key={p.key} size="small" onClick={() => setCamera(p.cam)}>{p.label}</Button>
+                  ))}
+                  <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
+                    <Button
+                      size="small"
+                      type={tool === 'view' ? 'primary' : 'default'}
+                      onClick={() => selectTool(tool === 'view' ? 'rotate' : 'view')}
+                    >
+                      ⊥ На плоскость
+                    </Button>
+                  </Tooltip>
+                </div>
+              </>
+            )}
+          </StereoSectionView>
           {notice && (
             <div className="stereo-editor__notice">
               <Alert
@@ -739,6 +746,22 @@ export default function StereoEditor({
 
         <div className="stereo-editor__panel">
           {!embedded && <StereoLivePanel live={live} camera={camera} />}
+          {bodyList.length > 0 && (
+            <Space direction="vertical" size={4} role="group" aria-label="Тела на чертеже">
+              <strong>Тела на чертеже</strong>
+              <Space wrap size={[12, 4]}>
+                {bodyList.map((part, i) => (
+                  <Checkbox
+                    key={i}
+                    checked={!model.hiddenBodies.has(i)}
+                    onChange={(e) => setScene((sc) => setBodyHidden(sc, i, !e.target.checked))}
+                  >
+                    {i + 1}. {BODY_KINDS[part.kind].label}
+                  </Checkbox>
+                ))}
+              </Space>
+            </Space>
+          )}
           <div className="stereo-tools" role="toolbar" aria-label="Инструменты построения">
             {TOOLS.map((t) => (
               <button

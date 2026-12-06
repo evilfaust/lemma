@@ -10,7 +10,7 @@ describe('isPrivateAddress', () => {
     '::ffff:127.0.0.1', 'не-адрес',
   ])('%s — внутренний', (ip) => expect(isPrivateAddress(ip)).toBe(true));
 
-  it.each(['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '2a00:1450:4010::8a'])(
+  it.each(['8.8.8.8', '147.45.158.148', '172.15.0.1', '172.32.0.1', '2a00:1450:4010::8a'])(
     '%s — публичный', (ip) => expect(isPrivateAddress(ip)).toBe(false),
   );
 });

@@ -4,13 +4,11 @@
 
 import fs from 'node:fs';
 import { OLLAMA_URL, MODEL, F_TASKS, F_VECTORS } from './lib/config.mjs';
-import { cleanLatex } from './lib/cleanLatex.mjs';
+import { buildTaskEmbeddingText, cleanLatex } from '../pocketbase/task-embedding-text.mjs';
 
 // Текст для эмбеддинга одной задачи
 export function buildText(task) {
-  const topic = task.topic_title ? `Тема: ${task.topic_title}.` : '';
-  const body = cleanLatex(task.statement_md);
-  return `${topic}\n${body}`.trim();
+  return buildTaskEmbeddingText(task.statement_md, task.topic_title);
 }
 
 // Текст для эмбеддинга ГЕОМЕТРИЧЕСКОЙ задачи (geometry_tasks):

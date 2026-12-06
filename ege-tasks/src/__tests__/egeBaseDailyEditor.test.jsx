@@ -1,0 +1,50 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { App } from 'antd';
+const reference = vi.hoisted(() => ({ egeBaseTopics: [{ id: 'topic', exam_type: 'ege_base', ege_number: 1 }], topics: [], subtopics: [], tags: [], years: [], sources: [], tasksSnapshot: [] }));
+const api = vi.hoisted(() => ({ updateTask: vi.fn(), getTaskImageUrl: vi.fn(() => '/image.png'), createWork: vi.fn(), createEgeBaseWorkWithDrafts: vi.fn() }));
+vi.mock('../services/pocketbase', () => ({ api }));
+vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => reference }));
+vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => ({ canEdit: true }), useAuth: () => ({ canEdit: true }) }));
+vi.mock('../hooks/useTaskStats', () => ({ useTaskStats: () => ({ statsByTask: {}, prior: 0 }) }));
+vi.mock('../components/worksheet/EgeBaseStructureTable', () => ({ default: () => null }));
+vi.mock('../components/worksheet/VariantRenderer', () => ({ default: ({ variant, onEditTask }) => <div>{variant.tasks.map(task => <div key={task.id}><span>{task.statement_md}</span><button onClick={() => onEditTask(task)}>Исправить условие</button></div>)}</div> }));
+vi.mock('../components/TaskEditModal', () => ({ default: props => <div>{props.localOnly && <span>Локальное исправление</span>}<button onClick={() => props.onSave(props.task.id, { statement_md: 'Исправлено', answer: '7' })}>Применить исправление</button></div> }));
+vi.mock('../components/worksheet/ParallelVariantsModal', () => ({ default: props => props.open ? <button onClick={() => props.onApply([{ number: 1, tasks: props.baseTasks }, { number: 2, tasks: [{ id: 'parallel', topic: 'topic', statement_md: 'Похожий вариант', answer: '8' }] }])}>Применить похожий</button> : null }));
+vi.mock('../components/worksheet/AnswersPage', () => ({ default: () => null }));
+vi.mock('../components/worksheet/KimAnswersSheet', () => ({ default: () => null }));
+vi.mock('../components/TaskReplaceModal', () => ({ default: () => null }));
+vi.mock('../components/TaskSelectModal', () => ({ default: () => null }));
+vi.mock('../components/worksheet/SaveWorkModal', () => ({ default: () => null }));
+vi.mock('../components/worksheet/LoadWorkModal', () => ({ default: () => null }));
+vi.mock('../components/worksheet/EgeBaseTaskGeneratorModal', () => ({ default: () => null }));
+import EgeVariantGenerator from '../components/EgeVariantGenerator';
+
+beforeEach(() => { vi.clearAllMocks(); });
+describe('редактор базы внутри ЕДТ', () => {
+  const initial = [{ number: 1, tasks: [{ id: 'bank', topic: 'topic', statement_md: 'Первый вариант', answer: '1' }] }];
+  it('применяет полное исправление в черновик, сохраняя исходный банк и входной снимок', async () => {
+    const onSave = vi.fn();
+    render(<App><EgeVariantGenerator draftSession={{ title: 'Понедельник', variants: initial, onSave }} /></App>);
+    expect(screen.getByRole('spinbutton', { name: 'Количество вариантов' })).toHaveValue('1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Исправить условие' }));
+    expect(screen.getByText('Локальное исправление')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Применить исправление' }));
+    await screen.findByText('Исправлено');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить вариант в ЕДТ' }));
+    expect(onSave.mock.calls[0][0][0].tasks[0]).toMatchObject({ statement_md: 'Исправлено', answer: '7' });
+    expect(api.updateTask).not.toHaveBeenCalled(); expect(api.createEgeBaseWorkWithDrafts).not.toHaveBeenCalled();
+    expect(initial[0].tasks[0].statement_md).toBe('Первый вариант');
+    expect(screen.queryByRole('button', { name: 'Сохранить работу' })).not.toBeInTheDocument();
+  });
+  it('принимает похожие варианты обратно в тот же тест без создания других работ', async () => {
+    const onSave = vi.fn();
+    render(<App><EgeVariantGenerator draftSession={{ title: 'Среда', variants: initial, onSave }} /></App>);
+    fireEvent.click(await screen.findByRole('button', { name: /Параллельные варианты/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Применить похожий' }));
+    await screen.findByText('Похожий вариант');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить вариант в ЕДТ' }));
+    await waitFor(() => expect(onSave.mock.calls[0][0]).toHaveLength(2));
+    expect(api.createWork).not.toHaveBeenCalled();
+  });
+});

@@ -138,3 +138,10 @@ export function sceneOfRoom(room) {
   if (!s || typeof s !== 'object' || !s.body || !Array.isArray(s.ops)) return null;
   return s;
 }
+
+/** Данные пособия — начальные операции, отмеченные в порядке построения. */
+export function initialManualStep(scene) {
+  const ops = scene?.ops || [];
+  const first = ops.findIndex((op) => op?.given !== true);
+  return first < 0 ? ops.length : first;
+}

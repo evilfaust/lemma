@@ -11,6 +11,7 @@ const apiMock = vi.hoisted(() => ({
   getJournalMarks: vi.fn(),
   getJournalStudentsByIds: vi.fn(),
   getJournalAttempts: vi.fn(),
+  getDailyTestJournal: vi.fn(),
   getJournalWorkDeadlines: vi.fn(),
   saveJournalMark: vi.fn(),
   createJournalColumn: vi.fn(),
@@ -27,6 +28,7 @@ const apiMock = vi.hoisted(() => ({
   createJournalBlock: vi.fn(),
   updateJournalBlock: vi.fn(),
   deleteJournalBlock: vi.fn(),
+  saveJournalTopic: vi.fn(),
   generateIntensiveFeedback: vi.fn(),
   saveFeedbackExamples: vi.fn(),
   updateStudentProfile: vi.fn(),
@@ -41,7 +43,7 @@ vi.mock('../utils/xlsxWriter', async (importOriginal) => ({
   ...await importOriginal(), downloadXlsx: vi.fn(),
 }));
 vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ teacher: { id: 't1' }, isSuperAdmin: false, canEdit: true, canDelete: true }),
+  useAuth: () => ({ teacher: { id: 't1' }, isSuperAdmin: false, canEdit: true, canDelete: true, hasSection: () => true }),
 }));
 
 // eslint-disable-next-line import/first
@@ -176,6 +178,7 @@ beforeEach(() => {
     { id: 'a1', student: 's1', session: 'sess1', status: 'submitted', score: 8, total: 10, submitted_at: '2026-09-11 10:00:00.000Z', expand: { session } },
   ]);
   apiMock.getJournalWorkDeadlines.mockResolvedValue(new Map());
+  apiMock.getDailyTestJournal.mockResolvedValue({ tests: [], assignments: [] });
   apiMock.saveJournalMark.mockImplementation(async (entry) => ({ id: 'new', col: entry.colId, student: entry.studentId, value: entry.value, comment: entry.comment }));
   apiMock.createJournalColumn.mockImplementation(async (data) => ({ id: 'c9', owner: 't1', created: '9', ...data }));
   apiMock.getJournalLessons.mockResolvedValue([]);
@@ -196,6 +199,43 @@ function renderScreen(url = '/app/journal') {
 }
 
 describe('ClassJournal — экран на моках API', () => {
+  it('подключает персональные ЕДТ и закрепляет ручную правку без фиктивной выдачи', async () => {
+    apiMock.getJournalColumns.mockResolvedValue([]);
+    apiMock.getJournalAttempts.mockResolvedValue([]);
+    apiMock.getDailyTestJournal.mockResolvedValue({ tests: [
+      { id: 'daily1', series: 'series1', title: 'ЕДТ понедельника', state: 'published', opens_at: '2026-11-16T05:00:00Z', deadline: '2026-11-17T19:00:00Z' },
+      { id: 'daily2', series: 'series1', title: 'Предстоящий ЕДТ', state: 'published', opens_at: '2026-12-01T05:00:00Z', deadline: '2026-12-02T19:00:00Z' },
+    ], assignments: [
+      { test: 'daily1', student: 's1', state: 'submitted', grading_state: 'graded', score: 0, max_score: 21, submitted_at: '2026-11-17T18:00:00Z' },
+      { test: 'daily1', student: 's2', state: 'assigned', exempt: true, reason: 'Болезнь' },
+      { test: 'daily2', student: 's1', state: 'assigned' },
+    ] });
+    const { container } = renderScreen();
+    await screen.findByText('ЕДТ понедельника');
+    expect(apiMock.getDailyTestJournal).toHaveBeenCalledWith('g1');
+    const cell = container.querySelector('td[data-r="0"][data-c="0"]');
+    expect(cell.textContent).toBe('0%');
+    expect(container.querySelector('td[data-r="1"][data-c="0"]').textContent).toBe('—');
+    expect(container.querySelector('td[data-r="0"][data-c="1"]').textContent).toBe('');
+    fireEvent.mouseDown(cell);
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '8' });
+    const input = cell.querySelector('input');
+    fireEvent.change(input, { target: { value: '80' } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    await waitFor(() => expect(apiMock.saveJournalMark).toHaveBeenCalled());
+    expect(apiMock.createJournalColumn).toHaveBeenCalledWith(expect.objectContaining({ group: 'g1', source: 'manual', ref: { type: 'daily_test', id: 'daily1' } }));
+    expect(apiMock.createJournalColumn.mock.calls[0][0].session).toBeUndefined();
+    expect(apiMock.createJournalColumn.mock.calls[0][0].work).toBeUndefined();
+    expect(container.querySelector('td[data-r="0"][data-c="0"]').textContent).toBe('80%');
+    expect(screen.getAllByText('ЕДТ понедельника')).toHaveLength(1);
+  });
+
+  it('сбой чтения ЕДТ не превращает назначения в пустые клетки или долги', async () => {
+    apiMock.getDailyTestJournal.mockRejectedValue(new Error('Нет связи'));
+    const { container } = renderScreen();
+    await screen.findByText('Не удалось загрузить журнал');
+    expect(container.querySelector('td[data-r]')).toBeNull();
+  });
   it('ручная и онлайн-колонки в одной сетке; попытки берутся за учебный год класса', async () => {
     const { container } = renderScreen();
     await screen.findByText('Алексеева Мария');
@@ -645,6 +685,84 @@ describe('ClassJournal — интенсив', () => {
 });
 
 // ── Зачёт / экзамен (v3.9.334) ──────────────────────────────────────────────
+
+describe('ClassJournal — темы', () => {
+  it('собирает 12 уже написанных тестов, показывает детали ученика и сохраняет средние и долги', async () => {
+    const tests = Array.from({ length: 12 }, (_, index) => ({
+      id: `test-session-${index + 1}`,
+      student_title: `Четырёхугольники ${index + 1}`,
+      created: index < 6 ? '2026-09-19 09:00:00.000Z' : '2026-10-12 09:00:00.000Z',
+      deadline: index === 11 ? '2000-10-13 09:00:00.000Z' : '',
+    }));
+    const stored = {
+      id: 'stored-test', owner: 't1', group: 'g1', source: 'session',
+      session: tests[11].id, title: tests[11].student_title, date: tests[11].created, assigned: true,
+    };
+    apiMock.getJournalColumns.mockResolvedValue([
+      { id: 'c1', owner: 't1', group: 'g1', source: 'manual', scale: 'points', max_score: 20, title: 'Устный счёт', date: '2026-09-09' },
+      stored,
+    ]);
+    apiMock.getJournalAttempts.mockResolvedValue(tests.map((test, index) => ({
+      id: `a${index + 1}`, student: 's1', session: test.id, status: index < 8 ? 'submitted' : 'started',
+      score: index === 0 ? 7 : 8, total: 10, expand: { session: test },
+    })));
+    const topic = { id: 'topic1', owner: 't1', group: 'g1', title: 'Тренировка', kind: 'topic' };
+    apiMock.saveJournalTopic.mockResolvedValue({
+      topic,
+      columns: tests.map((test, index) => test.id === stored.session ? { ...stored, block: topic.id } : {
+        id: `col-test-${index + 1}`, group: 'g1', owner: 't1', source: 'session', session: test.id,
+        title: test.student_title, date: test.created, block: topic.id,
+      }),
+    });
+
+    const { container } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    const summaries = () => [...container.querySelectorAll('.cj-table tbody .cj-sum')].map((cell) => cell.textContent);
+    const totals = summaries();
+    expect(totals).toEqual(['4,1', '—', '—', '1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Объединить в тему…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Объединить работы в тему' });
+    fireEvent.change(within(dialog).getByLabelText('Название темы'), { target: { value: topic.title } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /поиск работ/i }), { target: { value: 'четырехугольники' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Выбрать все найденные' }));
+    expect(within(dialog).getByText('Выбрано: 12')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Устный счёт')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить тему' }));
+
+    const progress = await screen.findByRole('button', { name: /Алексеева Мария, Тренировка\. Сдано 8 из 12, средний результат 79%/ });
+    expect(progress).toHaveTextContent('8/12 · 79%');
+    expect(progress.closest('td')).toHaveClass('cj-t-blue');
+    const emptyProgress = screen.getByRole('button', { name: /Борисов Илья, Тренировка\. Сдано 0 из 12/ });
+    expect(emptyProgress).toHaveTextContent('0/12 · —');
+    expect(emptyProgress.closest('td').className).not.toMatch(/cj-t-/);
+    expect(apiMock.saveJournalTopic).toHaveBeenCalledWith('g1', null, {
+      title: topic.title,
+      members: expect.arrayContaining([{ id: stored.id }, {
+        session: tests[0].id, title: tests[0].student_title, date: '2026-09-19 12:00:00.000Z',
+      }]),
+    });
+    expect(apiMock.saveJournalTopic.mock.calls[0][2].members).toHaveLength(12);
+    expect(summaries()).toEqual(totals);
+    expect(container.querySelectorAll('tbody tr:first-child td[data-c]')).toHaveLength(2);
+
+    fireEvent.click(progress);
+    const detail = await screen.findByRole('dialog', { name: 'Тренировка' });
+    expect(within(detail).getAllByRole('listitem')).toHaveLength(12);
+    expect(within(detail).getAllByText('пишет')).toHaveLength(4);
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
+
+    const toggle = await screen.findByRole('button', { name: 'Развернуть тему «Тренировка», работ: 12' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelectorAll('tbody tr:first-child td[data-c]')).toHaveLength(13);
+    expect(summaries()).toEqual(totals);
+    expect(JSON.parse(localStorage.getItem('journal.expandedTopics'))).toEqual([topic.id]);
+    fireEvent.click(toggle);
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Период' }));
+    fireEvent.click(await screen.findByText('Октябрь'));
+    expect(await screen.findByRole('button', { name: /Алексеева Мария, Тренировка\. Сдано 2 из 6/ })).toHaveTextContent('2/6 · 80%');
+  });
+});
 
 describe('ClassJournal — зачёт', () => {
   const d9 = '2026-10-09 12:00:00.000Z';

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Button, Dropdown } from 'antd';
 import {
-  CheckCircleFilled, ClockCircleOutlined, DownloadOutlined, FileTextOutlined,
+  CameraOutlined, CheckCircleFilled, ClockCircleOutlined, DownloadOutlined, FileTextOutlined,
   LockOutlined, LogoutOutlined, MobileOutlined, MoonOutlined, PlayCircleOutlined, ReadOutlined, RightOutlined,
   SunOutlined, CalendarOutlined, VideoCameraOutlined, FundProjectionScreenOutlined,
 } from '@ant-design/icons';
@@ -19,6 +19,8 @@ import './studentHome.css';
 import StudentRemediationOffers from './StudentRemediationOffers';
 import { useRemediationOffers } from '../../hooks/useRemediationOffers';
 import StudentIntervalFeed from '../lab/interval/StudentIntervalFeed';
+import StudentAvatar from '../students/StudentAvatar';
+import LessonClassmates from './LessonClassmates';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
 
@@ -26,6 +28,7 @@ import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
 // Пока чанк едет, текст виден как есть.
 const MathRenderer = lazy(() => import('../MathRenderer'));
+const StudentAvatarModal = lazy(() => import('./StudentAvatarModal'));
 const StoryRewardCards = lazy(() => import('../stories/StoryRewardCards'));
 
 /**
@@ -132,13 +135,28 @@ function ResultRow({ r }) {
   );
 }
 
-export default function StudentHome({ student, isDark, onToggleTheme, onLogout, onChangePassword, go, hasSummer }) {
+export default function StudentHome({ student, isDark, onToggleTheme, onLogout, onChangePassword, onAvatarSaved, go, hasSummer }) {
   const [lessonsData, setLessonsData] = useState(undefined); // undefined — грузим, null — недоступно
   const [attempts, setAttempts] = useState(undefined);
   const [hasLabIntervals, setHasLabIntervals] = useState(false);
+  const [hasDailyTests, setHasDailyTests] = useState(false);
+  const [dailyUnread, setDailyUnread] = useState(0);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const [now, setNow] = useState(() => dayjs());
   const feed = useStereoFeed();
   const install = useInstallAction();
+
+  useEffect(() => {
+    let cancelled = false;
+    setHasDailyTests(false); setDailyUnread(0);
+    const refresh = () => api.getMyDailyTestSummary()
+      .then(result => { if (!cancelled) { setHasDailyTests(result.has_tests); setDailyUnread(result.unread || 0); } })
+      .catch(() => { /* При ошибке не показываем кнопку без подтверждённых назначений. */ });
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => { cancelled = true; clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [student.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,17 +208,19 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const hiddenTodos = todos.length - shownTodos.length;
   const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
   const nothing = !loading && !remediationOffers.loading && !hasRemediation && !hasNow && !groups.length && !results.length
-    && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabIntervals;
+    && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabIntervals && !hasDailyTests;
 
   const menu = {
     items: [
       { key: 'who', label: <span className="sh-menu-who">{student.name}<br /><small>{student.username}</small></span>, disabled: true },
       { type: 'divider' },
+      { key: 'avatar', icon: <CameraOutlined />, label: 'Мой аватар' },
       { key: 'password', icon: <LockOutlined />, label: 'Сменить пароль' },
       ...(install.platform ? [{ key: 'install', icon: <MobileOutlined />, label: 'Установить на телефон' }] : []),
       { key: 'logout', icon: <LogoutOutlined />, label: 'Выйти', danger: true },
     ],
     onClick: ({ key }) => {
+      if (key === 'avatar') setAvatarOpen(true);
       if (key === 'logout') onLogout();
       if (key === 'password') onChangePassword();
       if (key === 'install') install.start();
@@ -230,11 +250,21 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
           <StudentStoryLauncher studentId={student.id} />
           <Dropdown menu={menu} trigger={['click']} placement="bottomRight">
             <button type="button" className="sh-avatar" title="Профиль" aria-label="Профиль">
-              {(name || '?').trim().charAt(0).toUpperCase()}
+              <StudentAvatar student={student} size={36} />
             </button>
           </Dropdown>
         </div>
       </header>
+
+      {hasDailyTests && <Button className="sh-daily-button" size="large" onClick={() => go('daily-tests')}>
+        <CalendarOutlined aria-hidden /> Домашние тесты {dailyUnread > 0 && <span aria-label="Непрочитанные уведомления">· {dailyUnread}</span>} <RightOutlined aria-hidden />
+      </Button>}
+
+      {avatarOpen && (
+        <Suspense fallback={null}>
+          <StudentAvatarModal student={student} onClose={() => setAvatarOpen(false)} onSaved={onAvatarSaved} />
+        </Suspense>
+      )}
 
       <InstallAppCard />
       <Suspense fallback={null}><StoryRewardCards key={student.id} studentId={student.id} onOpenCollection={() => {
@@ -257,19 +287,25 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             <LiveRoomCards rooms={rooms} />
             {nowLesson && (
               <div className="sh-now-card sh-now-card--lesson">
-                <span className="sh-now-badge">идёт урок</span>
-                <div className="sh-now-main">
-                  <div className="sh-now-title">{nowLesson.title || 'Урок'}</div>
-                  <div className="sh-now-sub">
-                    {lessonTimeLabel(nowLesson)}
-                    {groupLabel(nowLesson.group) && <> · {groupLabel(nowLesson.group)}</>}
-                  </div>
+                <div className="sh-now-lesson-head">
+                  <button type="button" className="sh-now-lesson-link" onClick={() => go('courses', nowLesson)}>
+                    <span className="sh-now-badge">идёт урок</span>
+                    <span className="sh-now-main">
+                      <span className="sh-now-title">{nowLesson.title || 'Урок'}</span>
+                      <span className="sh-now-sub">
+                        {lessonTimeLabel(nowLesson)}
+                        {groupLabel(nowLesson.group) && <> · {groupLabel(nowLesson.group)}</>}
+                      </span>
+                    </span>
+                    <RightOutlined className="sh-now-go" aria-hidden="true" />
+                  </button>
+                  {nowLesson.conference_url && (
+                    <Button type="primary" icon={<VideoCameraOutlined />} href={nowLesson.conference_url} target="_blank" className="sh-btn">
+                      Подключиться
+                    </Button>
+                  )}
                 </div>
-                {nowLesson.conference_url && (
-                  <Button type="primary" icon={<VideoCameraOutlined />} href={nowLesson.conference_url} target="_blank" className="sh-btn">
-                    Подключиться
-                  </Button>
-                )}
+                <LessonClassmates lessonId={nowLesson.id} studentId={student.id} />
               </div>
             )}
             {unfinished.map((u) => (

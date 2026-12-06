@@ -197,7 +197,8 @@ const TestWorkGenerator = () => {
    */
   const handleSave = async (values) => {
     if (currentWork?.id) {
-      await handleUpdateWork(currentWork.id, values, variants);
+      const work = await handleUpdateWork(currentWork.id, values, variants);
+      setCurrentWork(work);
     } else {
       const work = await handleSaveWork(values, variants);
       if (work) {
@@ -559,6 +560,7 @@ const TestWorkGenerator = () => {
         onCancel={() => setSaveModalVisible(false)}
         onSave={handleSave}
         saving={saving}
+        currentWork={currentWork}
         variantsCount={variants.length}
         tasksCount={variants.reduce((sum, v) => sum + v.tasks.length, 0)}
         initialTitle={currentWork?.title || 'Контрольная работа'}

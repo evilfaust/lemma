@@ -18,6 +18,7 @@ const DEFAULT_OPTIONS = {
   solutionSpace: 'none',    // 'none' | 's' | 'm' | 'l' | 'xl' | 'fit'
   solutionFill: 'grid',
   tasksPerPage: 6,          // для solutionSpace='fit'
+  fitFigures: false,       // уменьшать рисунки ради заданного числа задач
   hideTaskPrefixes: false,
   showTaskCode: false,
   showAnswersInline: false,
@@ -70,15 +71,21 @@ function VariantPages({
   const measureKey = useMemo(() => [
     layout, headerMode, columns, margins, pageFormat,
     options.answerStyle, options.solutionSpace, options.solutionFill,
-    options.tasksPerPage, options.hideTaskPrefixes, options.showTaskCode,
+    options.tasksPerPage, options.fitFigures, options.hideTaskPrefixes, options.showTaskCode,
     options.showAnswersInline, options.fontScale, options.fontFamily, options.showFooter,
     options.italic, options.figureSize, options.showFigures, options.figurePlacement,
     meta.instruction, meta.notes, meta.notesTitle, meta.title, meta.subtitle,
     meta.eyebrow, meta.classLabel, meta.dateLabel, meta.duration,
     meta.showStudentFields, meta.showClassField,
     tail ? '1' : '0',
-    tasks.map(t => `${t.__key}|${t.statement_md || ''}|${t.answer || ''}|${t.has_image ? 1 : 0}|${t.figureUrl ? t.figureUrl.length : 0}|${t.kimImageSize || 'm'}|${t.figurePlacement || ''}|${t.solutionSpace ?? ''}`).join('§'),
+    tasks.map(t => `${t.__key}|${t.statement_md || ''}|${t.answer || ''}|${t.has_image ? 1 : 0}|${t.figureUrl ? t.figureUrl.length : 0}|${t.kimImageSize || 'm'}|${t.figurePlacement || ''}|${t.showFigure === false ? 0 : 1}|${t.solutionSpace ?? ''}`).join('§'),
   ].join('¦'), [tasks, layout, headerMode, options, meta, tail, columns, margins, pageFormat]);
+
+  // Смена оформления начинает подгонку с выбранного учителем размера.
+  // Шрифты и картинки при загрузке могут потребовать дополнительного уменьшения.
+  const [figureFit, setFigureFit] = useState({ key: '', scale: 1 });
+  const fitFigures = fitMode && options.fitFigures && options.showFigures !== false;
+  const figureScale = fitFigures && figureFit.key === measureKey ? figureFit.scale : 1;
 
   // Шрифты KaTeX догружаются асинхронно — после готовности меряем заново.
   useEffect(() => {
@@ -112,8 +119,23 @@ function VariantPages({
       const raw = paginateFixedCount(
         tasks, heights, options.tasksPerPage, firstCap, restCap, TASK_GAP_PX, tailPx
       );
+      const count = Math.max(1, Math.floor(options.tasksPerPage));
+      const fits = raw.every((p, i) => {
+        const used = p.items.reduce((sum, task) => {
+          const ownMm = solutionOf(task, 0);
+          return sum + (heights.get(task.__key) || 0) + (ownMm > 0 ? (ownMm + SOLUTION_GAP_MM) * MM : 0);
+        }, 0) + TASK_GAP_PX * (p.items.length - 1)
+          + (i === raw.length - 1 && tailPx ? tailPx + TASK_GAP_PX : 0);
+        return p.items.length === Math.min(count, tasks.length - i * count)
+          && used <= (i === 0 ? firstCap : restCap);
+      });
+      if (fitFigures && !fits && figureScale > 0.1) {
+        setFigureFit({ key: measureKey, scale: Math.max(0.1, Math.round(figureScale * 0.85 * 1000) / 1000) });
+        return;
+      }
       setPages(raw.map((p, i) => ({
         columns: [p.items], solutionMm: p.solutionMm, tail: !!tail && i === raw.length - 1,
+        fitOverflow: !fits,
       })));
       return;
     }
@@ -137,7 +159,7 @@ function VariantPages({
     setPages(tail
       ? attachTail(raw, tailPx, firstCap, restCap, withSolution, TASK_GAP_PX)
       : raw.map(p => ({ ...p, tail: false })));
-  }, [measureKey, tick]);
+  }, [measureKey, tick, figureScale]);
 
   // 🚨 Чертежи грузятся асинхронно. Пока <img> не загружен, его высота — 0
   // (kimImageImgStyle задаёт только max-height), и задача с чертежом меряется
@@ -189,6 +211,7 @@ function VariantPages({
       solutionMm={solutionOf(item, solutionMm)}
       sheetSolutionMm={solutionMm}
       contentWidthMm={colWidthMm}
+      figureScale={figureScale}
       editing={editing ? { ...editing, variantIndex } : null}
     />
   );
@@ -209,10 +232,17 @@ function VariantPages({
       <div className="ps-measure" aria-hidden="true">
         {items.map(it => (
           <div key={it.__key} ref={(el) => { taskRefs.current[it.__key] = el; }}>
-            <SheetTask task={it} number={it.__no} taskIndex={it.__no - 1} options={options} contentWidthMm={colWidthMm} />
+            <SheetTask task={it} number={it.__no} taskIndex={it.__no - 1} options={options} contentWidthMm={colWidthMm} figureScale={figureScale} />
           </div>
         ))}
       </div>
+
+      {fitFigures && list.some(page => page.fitOverflow) && (
+        <div className="ps-fit-warning no-print" role="status">
+          Уменьшения рисунков недостаточно для {options.tasksPerPage} задач на листе.
+          Уменьшите кегль, место для решения у отдельных задач или число задач на листе.
+        </div>
+      )}
 
       {list.map((page, i) => (
         <section

@@ -75,6 +75,14 @@ export const answersApi = {
     }
   },
 
+  async getAnswersForHeatmap(attemptIds, { byTopic = false } = {}) {
+    const fields = 'id,attempt,task,is_correct,answer_raw,created,updated,expand.task.code,expand.task.answer';
+    return getFullListByOr('attempt_answers', 'attempt', attemptIds, {
+      expand: byTopic ? 'task.topic' : 'task',
+      fields: byTopic ? `${fields},expand.task.topic,expand.task.expand.topic.title` : fields,
+    });
+  },
+
   // Детальная загрузка ответов с полными данными задачи (для анализа проблемных задач учителем)
   async getAttemptAnswersByAttemptsDetailed(attemptIds) {
     try {

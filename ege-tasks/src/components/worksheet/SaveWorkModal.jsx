@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { Modal, Form, Input, InputNumber, Button, Space, Alert } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
+import { getWorkClass } from '../../utils/workClass';
+import useWorkClassGroups from '../../hooks/useWorkClassGroups';
+import WorkClassField, { workClassRules } from './WorkClassField';
 
 /**
  * Модальное окно сохранения работы.
@@ -22,20 +25,27 @@ const SaveWorkModal = ({
   saving = false,
   variantsCount = 0,
   tasksCount = 0,
-  initialTitle = 'Контрольная работа',
-  initialTimeLimit = null,
-  isEdit = false,
+  currentWork = null,
+  defaultTitle = 'Контрольная работа',
+  initialTitle = currentWork?.title || defaultTitle,
+  initialTimeLimit = currentWork?.time_limit ?? null,
+  defaultClass,
+  isEdit = Boolean(currentWork?.id),
 }) => {
   const [form] = Form.useForm();
+  const groups = useWorkClassGroups(visible);
+
+  const workClass = getWorkClass(currentWork) ?? (currentWork?.exam_level ? undefined : defaultClass);
 
   useEffect(() => {
     if (visible) {
       form.setFieldsValue({
         title: initialTitle,
         timeLimit: initialTimeLimit,
+        workClass,
       });
     }
-  }, [visible, initialTitle, initialTimeLimit, form]);
+  }, [visible, initialTitle, initialTimeLimit, workClass, form]);
 
   return (
     <Modal
@@ -73,6 +83,10 @@ const SaveWorkModal = ({
           rules={[{ required: true, message: 'Введите название работы' }]}
         >
           <Input placeholder="Например: Контрольная - логарифмы и степени" />
+        </Form.Item>
+
+        <Form.Item name="workClass" label="Класс или группа" rules={workClassRules}>
+          <WorkClassField groups={groups} />
         </Form.Item>
 
         <Form.Item name="timeLimit" label="Время на выполнение (минут)">

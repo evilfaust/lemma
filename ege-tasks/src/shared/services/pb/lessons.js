@@ -1,9 +1,30 @@
 import { pb, _logAudit, andOwner, andMineOrCoTaught, currentTeacher } from './client.js';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { registerGroupColors } from '../../utils/groupColors';
+import { PB_BASE_URL } from '../pocketbaseUrl';
 
 // Учительское фло, фаза 4: API уроков (lessons) + источники событий календаря.
 export const lessonsApi = {
+  // Ученический ростер: сервер возвращает только имена, аватары и присутствие.
+  getLessonClassmates(lessonId, { signal } = {}) {
+    return pb.send(`/api/lessons/${encodeURIComponent(lessonId)}/classmates`, {
+      method: 'GET', requestKey: null, signal,
+    });
+  },
+
+  async getLessonClassmateImage(lessonId, studentId, field, filename, { signal, original = false } = {}) {
+    const path = [lessonId, 'classmates', studentId, field, filename].map(encodeURIComponent).join('/');
+    const response = await fetch(`${PB_BASE_URL}/api/lessons/${path}${original ? '?original=1' : ''}`, {
+      headers: { Authorization: `Bearer ${pb.authStore.token}` }, signal, cache: 'no-store',
+    });
+    if (!response.ok) {
+      const error = new Error('Аватарка сейчас недоступна');
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  },
+
   // ── Lessons (уроки) ────────────────────────────────────────────────────────
   // opts: { from?, to? (ISO), groupId? }
   // Отдаёт мои уроки + уроки классов, которые я веду вторым учителем, + уроки,

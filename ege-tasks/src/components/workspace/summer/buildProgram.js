@@ -34,7 +34,7 @@ async function buildTopicSession({ student, topicId, label, perTopic, gradeNum, 
     order: taskIds.map((id, i) => ({ taskId: id, position: i })),
   });
   const session = await api.createSession({
-    work: work.id, is_open: true, achievements_enabled: false, student_title: `${blockTitle} · ${label}`,
+    work: work.id, is_open: true, student_title: `${blockTitle} · ${label}`,
   });
   return { workId: work.id, sessionId: session.id, taskIds };
 }
@@ -113,7 +113,7 @@ async function nextOrder(programId) {
 // Добавить в неделю СУЩЕСТВУЮЩУЮ работу: своя адресная сессия + элемент программы.
 export async function addExistingWorkItem({ programId, week, work, blockType = 'custom' }) {
   const session = await api.createSession({
-    work: work.id, is_open: true, achievements_enabled: false, student_title: work.title || 'Работа',
+    work: work.id, is_open: true, student_title: work.title || 'Работа',
   });
   return api.createProgramItem({
     program: programId, order: await nextOrder(programId),
@@ -136,7 +136,7 @@ export async function generateWorkItem({ programId, week, student, gradeNum, fil
     order: taskIds.map((id, i) => ({ taskId: id, position: i })),
   });
   const session = await api.createSession({
-    work: work.id, is_open: true, achievements_enabled: false, student_title: title,
+    work: work.id, is_open: true, student_title: title,
   });
   return api.createProgramItem({
     program: programId, order: await nextOrder(programId),

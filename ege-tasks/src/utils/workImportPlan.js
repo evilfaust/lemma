@@ -95,7 +95,7 @@ export function applyDuplicates(rows = [], candidatesByTopic = new Map()) {
   };
 
   return rows.map((row) => {
-    if (row.mode === 'skip') return row;
+    if (row.mode === 'skip' || row.duplicate?.kind === 'semantic') return row;
     const duplicate = findDuplicate(row.task, get(row.topicId));
     if (!duplicate) return { ...row, duplicate: null, mode: row.mode === 'reuse' ? 'create' : row.mode, reuseTaskId: null };
     return { ...row, duplicate, mode: 'reuse', reuseTaskId: duplicate.id };

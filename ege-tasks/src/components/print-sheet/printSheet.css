@@ -341,6 +341,15 @@
 }
 
 /* ── Задача ───────────────────────────────────────────────────────────────── */
+.ps-fit-warning {
+  width: 210mm;
+  max-width: 100%;
+  padding: 10px 14px;
+  background: #fff7e6;
+  border: 1px solid #ffd591;
+  border-radius: 6px;
+}
+
 .ps-task {
   display: flex;
   gap: 3.5mm;              /* NUM_COL_MM = 6.5mm квадрат + 3.5mm зазор */
@@ -587,14 +596,21 @@
   padding-left: 5mm;
 }
 
-/* Лист без чертежей — только условия (черновик для устного разбора). */
+/* MathRenderer и компоненты чертежей задают display инлайном. */
 .ps-root--nofig .ps-task-aside,
 .ps-root--nofig .ps-task-image,
 .ps-root--nofig .ps-task-text .mr-figure,
 .ps-root--nofig .ps-task-text .numline,
 .ps-root--nofig .ps-task-text .coordplot,
 .ps-root--nofig .ps-task-text .stereo-figure,
-.ps-root--nofig .ps-task-text img { display: none; }
+.ps-root--nofig .ps-task-text img,
+.ps-task--nofig .ps-task-aside,
+.ps-task--nofig .ps-task-image,
+.ps-task--nofig .ps-task-text .mr-figure,
+.ps-task--nofig .ps-task-text .numline,
+.ps-task--nofig .ps-task-text .coordplot,
+.ps-task--nofig .ps-task-text .stereo-figure,
+.ps-task--nofig .ps-task-text img { display: none !important; }
 
 .ps-task-code {
   margin-top: 1.2mm;

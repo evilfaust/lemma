@@ -2,10 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dropdown } from 'antd';
 import {
   CalendarOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, EyeInvisibleOutlined, FlagOutlined, MobileOutlined,
+  MoreOutlined, RightOutlined,
 } from '@ant-design/icons';
 import {
   shortDay, headerSpans, formatAvg, formatNumber, GRADE_TONE, columnWeight, editText,
-  startsBlockSection, viewBadge, roleLabel, isExamBlock, PART_FORMAT_LABELS, periodLabel,
+  startsBlockSection, viewBadge, roleLabel, isExamBlock, PART_FORMAT_LABELS, periodLabel, isTopicBlock,
+  journalColumnGroup,
 } from '../../../utils/classJournal';
 import { groupHex } from '../ui';
 
@@ -24,6 +26,7 @@ import { groupHex } from '../ui';
 // Ширины продублированы в journal.css (scroll-padding, right у итогов).
 const NAME_W = 190;
 const COL_W = 84;
+const TOPIC_W = 153;
 const SUM_W = 56;
 
 function baseScaleLabel(col) {
@@ -70,7 +73,9 @@ function boundaryClass(columns, c) {
   const col = columns[c];
   const prev = columns[c - 1];
   if (startsBlockSection(columns, c)) return 'cj-sec';
-  if (prev && (col.blockId || prev.blockId) && col.blockId !== prev.blockId) return 'cj-edge';
+  const group = journalColumnGroup(col);
+  const previousGroup = journalColumnGroup(prev);
+  if (prev && group !== previousGroup) return 'cj-edge';
   return '';
 }
 
@@ -85,7 +90,7 @@ function cellClass(cell, selected, error, extra) {
 }
 
 const Row = memo(function Row({
-  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps,
+  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps, onOpenTopicStudent,
 }) {
   const { student, cells, summary } = row;
   const avgTone = summary.avg != null ? GRADE_TONE[Math.round(summary.avg)] : null;
@@ -108,7 +113,16 @@ const Row = memo(function Row({
             className={cellClass(cell, selC === c || editing, editing && edit.error, colClass[c])}
             title={editing ? edit.error || undefined : cell.tip || undefined}
           >
-            {editing ? (
+            {col.topicSummary ? (
+              <button
+                type="button"
+                className="cj-topic-progress"
+                aria-label={`${student.name}, ${col.title}. ${cell.tip}`}
+                onClick={() => onOpenTopicStudent?.(col.topicId, student)}
+              >
+                {cell.text}
+              </button>
+            ) : editing ? (
               <input
                 {...editorProps}
                 className={`cj-editor${edit.error ? ' is-err' : ''}`}
@@ -162,6 +176,8 @@ export default function JournalGrid({
   blocks = new Map(),
   blockMenuFor,
   onBlockMenu,
+  onTopicToggle,
+  onOpenTopicStudent,
 }) {
   const scrollRef = useRef(null);
   const [sel, setSel] = useState(null); // { r, c }
@@ -171,6 +187,7 @@ export default function JournalGrid({
 
   const nRows = rows.length;
   const nCols = columns.length;
+  const columnKeys = columns.map((col) => col.key).join('|');
 
   // Состояние правки дублируется в ref: blur редактора приходит синхронно
   // посреди нашего же focus() — по state он ещё «открыт», по ref уже нет.
@@ -179,11 +196,11 @@ export default function JournalGrid({
     setEdit(editRef.current);
   }, []);
 
-  // Сменился набор колонок/учеников (период, скрытые) — выбор мог уехать.
+  // При свёртке, смене периода и скрытии меняются позиции колонок.
   useEffect(() => {
-    setSel((s) => (s && (s.r >= nRows || s.c >= nCols) ? null : s));
+    setSel(null);
     setEditBoth(null);
-  }, [nRows, nCols, setEditBoth]);
+  }, [nRows, columnKeys, setEditBoth]);
 
   useEffect(() => {
     if (!sel) return;
@@ -209,7 +226,7 @@ export default function JournalGrid({
   };
 
   const startEdit = (r, c, text, replace) => {
-    if (!canEdit || !rows[r] || !columns[c]) return;
+    if (!canEdit || !rows[r] || !columns[c] || columns[c].topicSummary) return;
     setSel({ r, c });
     setStatus('');
     setEditBoth({ r, c, text, replace, error: '' });
@@ -318,12 +335,16 @@ export default function JournalGrid({
       case 'Enter':
       case 'F2':
         e.preventDefault();
+        if (columns[sel.c]?.topicSummary) {
+          if (key === 'Enter') onOpenTopicStudent?.(columns[sel.c].topicId, rows[sel.r].student);
+          return;
+        }
         startEdit(sel.r, sel.c, initialText(sel.r, sel.c), false);
         return;
       case 'Delete':
       case 'Backspace': {
         e.preventDefault();
-        if (!canEdit) return;
+        if (!canEdit || columns[sel.c]?.topicSummary) return;
         const err = onCommit(sel.c, sel.r, '');
         setStatus(err ? `${describe(sel.r, sel.c)}: ${err}` : '');
         return;
@@ -359,7 +380,7 @@ export default function JournalGrid({
   };
 
   const onPasteGrid = (e) => {
-    if (e.target !== e.currentTarget || editRef.current || !sel || !canEdit) return;
+    if (e.target !== e.currentTarget || editRef.current || !sel || !canEdit || columns[sel.c]?.topicSummary) return;
     const text = e.clipboardData?.getData('text/plain');
     if (text == null) return;
     e.preventDefault();
@@ -374,12 +395,17 @@ export default function JournalGrid({
   };
 
   const spans = useMemo(() => headerSpans(columns, blocks), [columns, blocks]);
+  const singleColumnTopics = useMemo(() => new Set(
+    spans.filter((span) => span.span === 1 && isTopicBlock(blocks.get(span.blockId))).map((span) => span.blockId),
+  ), [spans, blocks]);
+  const topicSummaries = new Map(columns.filter((col) => col.topicSummary).map((col) => [col.topicId, col]));
   const colClass = useMemo(() => columns.map((col, c) => [
     boundaryClass(columns, c),
     col.blockId ? 'cj-inblock' : '',
+    col.topicId ? 'cj-intopic' : '',
     col.role === 'total' || col.period ? 'cj-role-total' : '',
   ].filter(Boolean).join(' ')), [columns]);
-  const tableWidth = NAME_W + nCols * COL_W + 2 * SUM_W;
+  const tableWidth = NAME_W + nCols * COL_W + singleColumnTopics.size * (TOPIC_W - COL_W) + 2 * SUM_W;
 
   // Итоги класса — без выбывших (их строки видны, но класс уже не их).
   const classAvg = useMemo(() => {
@@ -392,7 +418,7 @@ export default function JournalGrid({
     <>
       <div
         ref={scrollRef}
-        className="cj-scroll"
+        className={columns.some((column) => column.topicId) ? 'cj-scroll cj-scroll--topics' : 'cj-scroll'}
         tabIndex={0}
         role="region"
         aria-label="Журнал класса. Стрелки — переход по клеткам, Enter — ввод, Ctrl+V — вставка из таблицы"
@@ -405,7 +431,7 @@ export default function JournalGrid({
         <table className="cj-table" lang="ru" style={{ width: tableWidth }}>
           <colgroup>
             <col style={{ width: NAME_W }} />
-            {columns.map((col) => <col key={col.key} style={{ width: COL_W }} />)}
+            {columns.map((col) => <col key={col.key} style={{ width: singleColumnTopics.has(col.topicId) ? TOPIC_W : COL_W }} />)}
             <col style={{ width: SUM_W }} />
             <col style={{ width: SUM_W }} />
           </colgroup>
@@ -416,6 +442,36 @@ export default function JournalGrid({
                 if (!s.blockId) return <th key={`${s.key}-${i}`} colSpan={s.span}>{s.label}</th>;
                 const block = blocks.get(s.blockId);
                 const items = blockMenuFor ? blockMenuFor(block) : [];
+                if (isTopicBlock(block)) {
+                  const summary = topicSummaries.get(block.id);
+                  return (
+                    <th key={s.key} rowSpan={summary ? 2 : undefined} colSpan={s.span} className="cj-topich cj-edge">
+                      <div className="cj-topich__actions">
+                        <button
+                          type="button"
+                          className="cj-topich__toggle"
+                          onClick={() => onTopicToggle?.(block.id)}
+                          aria-expanded={!summary}
+                          aria-label={`${summary ? 'Развернуть' : 'Свернуть'} тему «${s.label}», работ: ${summary?.topicSize ?? s.span}`}
+                          title={s.label}
+                        >
+                          {summary ? <RightOutlined aria-hidden="true" /> : <DownOutlined aria-hidden="true" />}
+                          <span>
+                            <span className="cj-topich__title">{s.label}</span>
+                            <span className="cj-topich__count">Работ: {summary?.topicSize ?? s.span}</span>
+                          </span>
+                        </button>
+                        {items.length > 0 && (
+                          <Dropdown trigger={['click']} menu={{ items, onClick: ({ key }) => onBlockMenu(key, block) }}>
+                            <button type="button" className="cj-topich__menu" aria-label={`Действия темы «${s.label}»`}>
+                              <MoreOutlined />
+                            </button>
+                          </Dropdown>
+                        )}
+                      </div>
+                    </th>
+                  );
+                }
                 const label = (
                   <button type="button" className="cj-blockh__btn" title={s.label}>
                     <span className="cj-blockh__label">{s.label}</span>
@@ -437,6 +493,7 @@ export default function JournalGrid({
             </tr>
             <tr className="cj-cols">
               {columns.map((col, c) => {
+                if (col.topicSummary) return null;
                 const items = menuFor(col);
                 const cat = col.category ? groupHex(col.category).base : 'transparent';
                 const w = columnWeight(col);
@@ -489,6 +546,7 @@ export default function JournalGrid({
                 selC={sel && sel.r === r ? sel.c : -1}
                 edit={edit && edit.r === r ? edit : null}
                 onOpenStudent={onOpenStudent}
+                onOpenTopicStudent={onOpenTopicStudent}
                 editorProps={editorProps}
               />
             ))}
@@ -497,6 +555,7 @@ export default function JournalGrid({
             <tr>
               <td className="cj-name">Средний по классу</td>
               {columns.map((col, c) => {
+                if (col.topicSummary) return <td key={col.key} className={colClass[c]} />;
                 const st = colStats[c];
                 const gap = st.total - st.filled;
                 return (

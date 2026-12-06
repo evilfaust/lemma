@@ -3,6 +3,7 @@ import { App, Alert, Button, Checkbox, Collapse, Empty, Modal, Popover, Progress
 import {
   MergeCellsOutlined, ReloadOutlined, UserOutlined, TeamOutlined, EditOutlined,
 } from '@ant-design/icons';
+import DailyMergeChoices from './students/DailyMergeChoices';
 import StudentEditModal from './students/StudentEditModal';
 import { BULK_ACTIONS, bulkSummary } from '../utils/studentModeration';
 import { api } from '../services/pocketbase';
@@ -78,6 +79,7 @@ const MERGE_ENTITY_LABELS = [
   ['teacher_todos', 'дел'],
   ['journal_marks', 'отметок в журнале'],
   ['group_memberships', 'членств в классах'],
+  ['daily_test_assignments', 'назначений домашних тестов'],
 ];
 
 const MERGE_PROFILE_LABELS = {
@@ -117,6 +119,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
   const [mergeKeepCreds, setMergeKeepCreds] = useState(true);
   const [mergePreview, setMergePreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [dailyChoices, setDailyChoices] = useState({});
 
 
   // Выпускники и выбывшие остаются в базе со всей историей, но в рабочем
@@ -178,7 +181,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
       return;
     }
     let cancelled = false;
-    setPreviewLoading(true);
+    setPreviewLoading(true); setMergePreview(null); setDailyChoices({});
     api.previewMergeStudents(mergeSource, mergeTarget, { keepCredentials: mergeKeepCreds })
       .then((data) => { if (!cancelled) setMergePreview(data); })
       .catch((err) => {
@@ -191,7 +194,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
   }, [mergeOpen, mergeSource, mergeTarget, mergeKeepCreds]);
 
   const handleMerge = useCallback(async () => {
-    if (!mergeSource || !mergeTarget || mergeSource === mergeTarget) return;
+    if (!mergeSource || !mergeTarget || mergeSource === mergeTarget || previewLoading || !mergePreview || mergePreview.error || mergePreview.dailyTestConflicts?.some(c => !dailyChoices[c.test])) return;
     const sourceStudent = students.find(s => s.id === mergeSource);
     const targetStudent = students.find(s => s.id === mergeTarget);
     const counts = mergePreview?.counts || {};
@@ -219,7 +222,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
       onOk: async () => {
         setMerging(true);
         try {
-          const result = await api.mergeStudents(mergeSource, mergeTarget, { keepCredentials: mergeKeepCreds });
+          const result = await api.mergeStudents(mergeSource, mergeTarget, { keepCredentials: mergeKeepCreds, dailyTestChoices: dailyChoices });
           const movedTotal = result.movedTotal ?? result.moved ?? 0;
           message.success(
             `Перенесено записей: ${movedTotal}. Аккаунт @${result.deletedUsername} удалён.` +
@@ -237,7 +240,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
         }
       },
     });
-  }, [mergeSource, mergeTarget, students, mergePreview, mergeKeepCreds, modal, message, loadData]);
+  }, [mergeSource, mergeTarget, students, mergePreview, mergeKeepCreds, dailyChoices, previewLoading, modal, message, loadData]);
 
   // Аккаунты с одинаковым именем — почти всегда ученик, который забыл пароль и
   // зарегистрировался заново. Основным предлагаем тот, где есть группа (он же
@@ -668,7 +671,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
         onOk={handleMerge}
         okText="Продолжить"
         cancelText="Отмена"
-        okButtonProps={{ disabled: !mergeSource || !mergeTarget || mergeSource === mergeTarget, loading: merging }}
+        okButtonProps={{ disabled: !mergeSource || !mergeTarget || mergeSource === mergeTarget || previewLoading || !mergePreview || !!mergePreview.error || mergePreview.dailyTestConflicts?.some(c => !dailyChoices[c.test]), loading: merging }}
         destroyOnHidden
       >
         <Alert
@@ -755,6 +758,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
           </div>
         </Checkbox>
 
+        <DailyMergeChoices conflicts={mergePreview?.dailyTestConflicts} choices={dailyChoices} onChange={setDailyChoices} />
         {mergeSource && mergeTarget && mergeSource !== mergeTarget && (() => {
           const src = students.find(s => s.id === mergeSource);
           const tgt = students.find(s => s.id === mergeTarget);

@@ -52,3 +52,8 @@ export function cleanLatex(input) {
 
   return s;
 }
+
+export function buildTaskEmbeddingText(statement, topicTitle = '') {
+  const topic = topicTitle ? `Тема: ${topicTitle}.` : '';
+  return `${topic}\n${cleanLatex(statement)}`.trim();
+}

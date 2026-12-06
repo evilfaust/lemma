@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../shared/services/pocketbase';
-import StereoCanvas from './StereoCanvas';
+import StereoSectionView from './StereoSectionView';
 import { evaluateScene } from '../../utils/stereo/scene';
 import { DEFAULT_CAMERA } from '../../utils/stereo/camera';
 import { describeOp } from '../../utils/stereo/commands';
@@ -36,6 +36,7 @@ export default function StudentStereoBoard({ code }) {
   const [pulse, setPulse] = useState(null);
   const [notice, setNotice] = useState(null);
   const [showHint, setShowHint] = useState(true);
+  const [viewReset, setViewReset] = useState(0);
 
   const prevRef = useRef(null);
   const cameraRef = useRef(camera);
@@ -92,9 +93,14 @@ export default function StudentStereoBoard({ code }) {
     const prev = prevRef.current;
     if (prev && rec.id === prev.id && rec.updated && prev.updated && rec.updated < prev.updated) return;
     if (!rec.live) { setPhase('ended'); return; }
-    const ch = roomChanges(prev && prev.id === rec.id ? prev : null, rec);
-    prevRef.current = rec;
-    setRoom(rec);
+    const prevRoom = prev?.id === rec.id ? prev : null;
+    const ch = roomChanges(prevRoom, rec);
+    // Опрос и поворот учителя могут привезти ту же сцену новым объектом.
+    // Сохраняем её ссылку, чтобы не сбрасывать ученический вид при опросе.
+    const next = prevRoom && JSON.stringify(prevRoom.scene) === JSON.stringify(rec.scene)
+      ? { ...rec, scene: prevRoom.scene } : rec;
+    prevRef.current = next;
+    setRoom(next);
     setPhase('live');
     if (ch.reset) setFlashStep(null);
     if (ch.flashStep != null) {
@@ -104,6 +110,7 @@ export default function StudentStereoBoard({ code }) {
     // Ракурс учителя — всем: и «Смотрите отсюда», и «Все смотрят сюда»
     // возвращают слежение даже тем, кто крутил сам.
     if (ch.camera) {
+      setViewReset((n) => n + 1);
       setFollow(true);
       setShowHint(false);
       if (ch.lead) chaseTo(ch.camera); else animateTo(ch.camera);
@@ -186,6 +193,7 @@ export default function StudentStereoBoard({ code }) {
   }, []);
 
   const backToTeacher = () => {
+    setViewReset((n) => n + 1);
     setFollow(true);
     animateTo(room?.camera ? { ...DEFAULT_CAMERA, ...room.camera } : DEFAULT_CAMERA);
   };
@@ -202,10 +210,13 @@ export default function StudentStereoBoard({ code }) {
 
       <main className="ssb__stage">
         {model ? (
-          <StereoCanvas
+          <StereoSectionView
             model={model}
             camera={camera}
             onCameraChange={lead ? undefined : onCameraChange}
+            allowSplit={!lead}
+            resetKey={viewReset}
+            onSplit={() => onCameraChange(camera)}
             cursor={lead ? 'default' : 'grab'}
             flashStep={flashStep}
             pulse={pulse}

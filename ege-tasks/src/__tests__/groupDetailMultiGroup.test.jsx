@@ -24,6 +24,8 @@ const api = {
   getTeachingGroup: vi.fn(),
   getStudentsByGroup: vi.fn(),
   getStudentsForGroupPicker: vi.fn(),
+  getStudentImageToken: vi.fn(),
+  getStudentImageUrl: vi.fn(),
   getMembershipsByYear: vi.fn(),
   getTeachingGroups: vi.fn(),
   addStudentToGroup: vi.fn(),
@@ -73,10 +75,45 @@ describe('GroupDetail — ученик в нескольких группах', 
     renderGroup('ege');
 
     expect(await screen.findByText('ещё: Параметр')).toBeInTheDocument();
+    expect(api.getStudentImageToken).not.toHaveBeenCalled();
     const row = screen.getByText('Гунько Иван').closest('.ws-roster__item');
     fireEvent.click(within(row).getByTitle('Отвязать'));
     await waitFor(() => expect(api.removeStudentFromGroup).toHaveBeenCalledWith('ivan', 'ege'));
     expect(api.setStudentGroup).not.toHaveBeenCalled();
+  });
+
+  it('показывает фото и значки в ростере с одним запросом токена на весь класс', async () => {
+    api.getTeachingGroup.mockResolvedValue({ id: 'ege', name: '11 ЕГЭ', year: '2026/2027' });
+    api.getStudentsByGroup.mockResolvedValue([
+      { ...ivan, avatar: 'photo.png', avatar_badge: 'crown' },
+      { ...petya, avatar_badge_image: 'badge.png' },
+    ]);
+    api.getStudentsForGroupPicker.mockResolvedValue([]);
+    api.getMembershipsByYear.mockResolvedValue([]);
+    api.getStudentImageToken.mockResolvedValueOnce('roster-token').mockResolvedValueOnce('preview-token');
+    api.getStudentImageUrl.mockImplementation((student, file, token) => `/files/${student.id}/${file}?token=${token}`);
+    renderGroup();
+
+    const photoRow = (await screen.findByText(ivan.name)).closest('.ws-roster__item');
+    const initialsRow = screen.getByText(petya.name).closest('.ws-roster__item');
+    await waitFor(() => {
+      expect(photoRow.querySelector('.student-avatar__photo img')).toHaveAttribute('src', '/files/ivan/photo.png?token=roster-token');
+      expect(within(initialsRow).getByRole('img', { name: 'Значок от учителя' }).querySelector('img'))
+        .toHaveAttribute('src', '/files/petya/badge.png?token=roster-token');
+    });
+    expect(within(photoRow).getByRole('img', { name: 'Корона' })).toBeInTheDocument();
+    expect(within(initialsRow).getByText('ПУ')).toBeInTheDocument();
+    expect(within(initialsRow).queryByRole('button', { name: /Открыть фото/ })).toBeNull();
+    expect(api.getStudentImageToken).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(photoRow).getByRole('button', { name: /Открыть фото/ }));
+    const dialog = await screen.findByRole('dialog', { name: ivan.name });
+    expect(await within(dialog).findByRole('img', { name: 'Фото ученика' }))
+      .toHaveAttribute('src', '/files/ivan/photo.png?token=preview-token');
+    expect(api.getStudentImageToken).toHaveBeenCalledTimes(2);
+    expect(api.getStudentImageUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ivan.id }), 'photo.png', 'preview-token',
+    );
   });
 
   it('добавить ученика другой группы: по умолчанию остаётся и там', async () => {

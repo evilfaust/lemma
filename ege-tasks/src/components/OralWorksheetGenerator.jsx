@@ -25,6 +25,7 @@ import {
 } from '../hooks';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import { filterTaskIds, hasNarrowingFilters } from '../utils/taskFilterIds';
+import { variantTaskIds } from '../utils/workShowLink';
 import { printPaged } from '../utils/printPage';
 import {
   applyLayout, cardsModeLabel, normalizeCardSettings, readCardSettings, writeCardSettings,
@@ -53,6 +54,10 @@ const TaskSheetGenerator = () => {
   const [similarity, setSimilarity] = useState(0.5);
   const [diverseMethod, setDiverseMethod] = useState('mmr');
   const [avoidWorkIds, setAvoidWorkIds] = useState([]);
+  const [avoidGroupId, setAvoidGroupId] = useState(null);
+  const [avoidDays, setAvoidDays] = useState(28);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyPending = useRef(false);
   const [noveltyMaxCos, setNoveltyMaxCos] = useState(0.85);
 
   // Output mode + appearance
@@ -230,16 +235,37 @@ const TaskSheetGenerator = () => {
       }
       let avoidTaskIds = [];
       if (selectionMethod === 'novelty') {
-        if (!avoidWorkIds.length) {
-          message.warning('Выберите работы, задачи которых не нужно повторять');
+        if (!avoidWorkIds.length && !avoidGroupId) {
+          message.warning('Выберите группу или работы для сравнения');
           return;
         }
-        // Учитель обычно избегает повторов не с одной работой, а со всем, что
-        // класс уже решал: берём состав всех выбранных работ одним запросом.
-        const variantsOfWorks = await api.getVariantsByWorks(avoidWorkIds, { fields: 'id,tasks' });
-        const idset = new Set();
-        variantsOfWorks.forEach(v => (v.tasks || []).forEach(id => idset.add(id)));
-        avoidTaskIds = [...idset];
+        if (historyPending.current) return;
+        historyPending.current = true;
+        setLoadingHistory(true);
+        try {
+          const workIds = new Set(avoidWorkIds);
+          if (avoidGroupId) {
+            const since = new Date(Date.now() - avoidDays * 86400000).toISOString().replace('T', ' ');
+            const sessions = await api.getGroupTestSessions([avoidGroupId], { since });
+            sessions.forEach((session) => { if (session.work) workIds.add(session.work); });
+          }
+          if (!workIds.size) {
+            message.info('За выбранный период у группы нет назначенных работ');
+            return;
+          }
+          const variants = await api.getVariantsByWorks([...workIds], { fields: 'id,tasks', strict: true });
+          avoidTaskIds = [...new Set(variants.flatMap(variantTaskIds))];
+          if (!avoidTaskIds.length) {
+            message.warning('В выбранных работах не нашлось задач для сравнения');
+            return;
+          }
+        } catch {
+          message.error('Не удалось загрузить работы для сравнения');
+          return;
+        } finally {
+          historyPending.current = false;
+          setLoadingHistory(false);
+        }
       }
       // Фильтры каталога должны действовать и в векторных режимах: считаем
       // белый список по снимку (без запроса) и отдаём его подбору.
@@ -321,7 +347,8 @@ const TaskSheetGenerator = () => {
   const handleSaveWork = async (values) => {
     const topic = form.getFieldValue('topic') || null;
     if (currentWork?.id) {
-      await worksheetActions.handleUpdateWork(currentWork.id, { ...values, topic }, variants);
+      const work = await worksheetActions.handleUpdateWork(currentWork.id, { ...values, topic }, variants);
+      setCurrentWork(work);
     } else {
       await worksheetActions.handleSaveWork({ ...values, topic }, variants);
     }
@@ -440,7 +467,7 @@ const TaskSheetGenerator = () => {
             topics={topics}
             subtopics={subtopics}
             form={form}
-            loading={loading}
+            loading={loading || loadingHistory}
             availableTasksCount={availableTasksCount}
             loadingTasksCount={loadingTasksCount}
             selectedExamType={selectedExamType}
@@ -459,6 +486,10 @@ const TaskSheetGenerator = () => {
                 setDiverseMethod={setDiverseMethod}
                 avoidWorkIds={avoidWorkIds}
                 setAvoidWorkIds={setAvoidWorkIds}
+                avoidGroupId={avoidGroupId}
+                setAvoidGroupId={setAvoidGroupId}
+                avoidDays={avoidDays}
+                setAvoidDays={setAvoidDays}
                 noveltyMaxCos={noveltyMaxCos}
                 setNoveltyMaxCos={setNoveltyMaxCos}
                 selectedTopic={selectedTopic}
@@ -628,6 +659,7 @@ const TaskSheetGenerator = () => {
         onCancel={() => setSaveModalVisible(false)}
         onSave={handleSaveWork}
         saving={worksheetActions.saving}
+        currentWork={currentWork}
         variantsCount={variants.length}
         tasksCount={variants.reduce((sum, v) => sum + v.tasks.length, 0)}
         initialTitle={currentWork?.title || 'Лист задач'}

@@ -10,10 +10,11 @@ function StudentBottomNav({ active, go, hasSummer }) {
     <button
       type="button"
       className={`student-bnav-item${active === k ? ' is-active' : ''}`}
+      style={{ minWidth: 0 }}
       onClick={() => go(k)}
     >
       {icon}
-      <span>{label}</span>
+      <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
     </button>
   );
   return (
@@ -69,6 +70,7 @@ import MarathonLiveBoard from './components/marathon/MarathonLiveBoard';
 import StudentHome from './components/student/StudentHome';
 import { summerSeason } from './utils/studentHome';
 import { roomCodeFromPath, manualIdFromPath } from './utils/stereo/room';
+import { CUBE_MANUAL_SET_TITLE, manualSetIdFromPath } from './utils/stereo/manualSetLink';
 import { workFromLocation } from './utils/geometryWorkLink';
 import { showFromLocation } from './utils/workShowLink';
 import { articleIdFromPath } from './utils/theoryLink';
@@ -84,9 +86,11 @@ const AchievementGallery = lazy(() => import('./components/student/AchievementGa
 const StudentProgressPage = lazy(() => import('./components/student/StudentProgressPage'));
 const StudentSummerProgram = lazy(() => import('./components/student/StudentSummerProgram'));
 const StudentCoursePortal = lazy(() => import('./components/student/StudentCoursePortal'));
+const StudentDailyTests = lazy(() => import('./components/student/StudentDailyTests'));
 // Эфир стереочертежа — отдельный чанк: у остальных учеников он не грузится.
 const StudentStereoBoard = lazy(() => import('./components/stereo/StudentStereoBoard'));
 const StudentStereoManual = lazy(() => import('./components/stereo/StudentStereoManual'));
+const StudentCubeManualSet = lazy(() => import('./components/stereo/StudentCubeManualSet'));
 const StudentGeometryWork = lazy(() => import('./components/geometry/student/StudentGeometryWork'));
 // Работа в режиме показа (только условия, без выдачи) — /r/<id>
 const StudentWorkShow = lazy(() => import('./components/student/StudentWorkShow'));
@@ -97,25 +101,37 @@ import 'katex/dist/katex.min.css';
 import './StudentApp.css';
 
 function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAuthSuccess, onLogout, hasSummer }) {
+  const [dailyReturn] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('v') === 'daily-tests' ? { assignment: params.get('assignment') || '' } : null;
+  });
   const [homeView, setHomeView] = useState(() => {
     const v = new URLSearchParams(window.location.search).get('v');
-    return ['program', 'progress', 'gallery', 'courses'].includes(v) ? v : null;
+    return ['program', 'progress', 'gallery', 'courses', 'daily-tests'].includes(v) ? v : null;
   });
 
   // «Подробнее» у результата в уроке (v3.9.358) открывает эту попытку в «Прогрессе».
   const [progressAttempt, setProgressAttempt] = useState(null);
+  const [lessonTarget, setLessonTarget] = useState(null);
+  const [solvingDaily, setSolvingDaily] = useState(false);
 
   // Минимальный псевдо-session для страниц прогресса/галереи
   const homeStudentSession = useMemo(() => ({ student, attempt: null, session: null }), [student]);
 
   const handleAuthSuccess = (s) => {
     onAuthSuccess(s);
-    setHomeView(null);
+    setHomeView(dailyReturn ? 'daily-tests' : null);
+    if (dailyReturn) window.history.replaceState(null, '', `/student/?v=daily-tests${dailyReturn.assignment ? `&assignment=${encodeURIComponent(dailyReturn.assignment)}` : ''}`);
   };
 
-  const go = (k) => {
+  const go = (k, lesson = null) => {
     if (k !== 'progress') setProgressAttempt(null);
+    setLessonTarget(lesson);
     setHomeView(k === 'home' ? null : k);
+    const url = new URL(window.location.href);
+    if (k === 'home') url.searchParams.delete('v'); else url.searchParams.set('v', k);
+    url.searchParams.delete('assignment');
+    window.history.replaceState(null, '', url.pathname + url.search);
     window.scrollTo(0, 0);
   };
   const navBar = <StudentBottomNav active={homeView || 'home'} go={go} hasSummer={hasSummer || homeView === 'program'} />;
@@ -166,10 +182,12 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
     courses: () => (
       <StudentCoursePortal
         student={student}
+        initialLesson={lessonTarget}
         onOpenAttempt={(id) => { setProgressAttempt(id); go('progress'); }}
       />
     ),
     program: () => <StudentSummerProgram student={student} />,
+    'daily-tests': () => <StudentDailyTests student={student} onSolvingChange={setSolvingDaily} />,
     progress: () => <StudentProgressPage studentSession={homeStudentSession} initialAttemptId={progressAttempt} />,
     gallery: () => <AchievementGallery studentSession={homeStudentSession} />,
   };
@@ -180,7 +198,7 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
         <Suspense fallback={<BootSpinner inline />}>
           {SECTIONS[homeView]()}
         </Suspense>
-        {navBar}
+        {!solvingDaily && navBar}
       </div>
     );
   }
@@ -204,6 +222,7 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
           onToggleTheme={onToggleTheme}
           onLogout={onLogout}
           onChangePassword={() => go('password')}
+          onAvatarSaved={onAuthSuccess}
           go={go}
           hasSummer={hasSummer}
         />
@@ -262,6 +281,7 @@ function StudentScreens() {
   const stereoCode = useMemo(() => roomCodeFromPath(window.location.pathname), []);
   // Пошаговое пособие: /s/{id} (или /student/s/{id})
   const manualId = useMemo(() => manualIdFromPath(window.location.pathname), []);
+  const manualSetId = useMemo(() => manualSetIdFromPath(window.location.pathname), []);
   // Работа по геометрии: /w/{id} (или /student/w/{id}), вариант — ?v=N
   const geoWork = useMemo(() => workFromLocation(window.location.pathname, window.location.search), []);
   // Работа в режиме показа: /r/{id} (или /student/r/{id}), вариант — ?v=N
@@ -291,10 +311,10 @@ function StudentScreens() {
   // Извлекаем sessionId из URL: /student/{sessionId}
   // marathon-live — специальный маршрут, не является sessionId
   const sessionId = useMemo(() => {
-    if (marathonLiveMatch || stereoCode || manualId || geoWork || shownWork || theoryArticleId || intervalLabId) return '';
+    if (marathonLiveMatch || stereoCode || manualId || manualSetId || geoWork || shownWork || theoryArticleId || intervalLabId) return '';
     const parts = window.location.pathname.split('/student/');
     return parts[1]?.split('/')[0] || '';
-  }, [marathonLiveMatch, stereoCode, manualId, geoWork, shownWork, theoryArticleId, intervalLabId]);
+  }, [marathonLiveMatch, stereoCode, manualId, manualSetId, geoWork, shownWork, theoryArticleId, intervalLabId]);
 
   // device_id: генерируем или берём из localStorage
   const [deviceId] = useState(() => {
@@ -457,6 +477,24 @@ function StudentScreens() {
     );
   }
 
+  if (manualSetId) {
+    if (student) {
+      return (
+        <Suspense fallback={<BootSpinner />}>
+          <StudentCubeManualSet key={`${student.id}:${manualSetId}`} id={manualSetId} />
+        </Suspense>
+      );
+    }
+    return (
+      <ConfigProvider theme={antdTheme}>
+        <div className={`student-app${isDark ? ' student-theme-dark' : ''}`}>
+          <div style={{ padding: 16 }}><a href="/student/">← Главная</a></div>
+          <StudentAuthPage sessionTitle={CUBE_MANUAL_SET_TITLE} onAuthSuccess={handleAuthSuccess} />
+        </div>
+      </ConfigProvider>
+    );
+  }
+
   if (!sessionId) {
     return (
       <ConfigProvider theme={antdTheme}>
@@ -479,6 +517,7 @@ function StudentScreens() {
     const map = {
       home: '/student/', courses: '/student/?v=courses', program: '/student/?v=program',
       progress: '/student/?v=progress', gallery: '/student/?v=gallery',
+      'daily-tests': '/student/?v=daily-tests',
     };
     window.location.href = map[k] || '/student/';
   };

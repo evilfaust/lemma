@@ -3,6 +3,7 @@ import {
   RightOutlined, CodeSandboxOutlined, BorderOuterOutlined, FileTextOutlined, ReadOutlined,
 } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
+import { CUBE_MANUAL_SET_TITLE, manualSetPath } from '../../utils/stereo/manualSetLink';
 
 const POLL_MS = 20000;
 const SHOW_SCENES = 4;
@@ -60,7 +61,7 @@ export function LiveRoomCards({ rooms }) {
 }
 
 export const hasTeacherMaterials = (feed) => !!feed
-  && (feed.scenes?.length > 0 || feed.works?.length > 0 || feed.shows?.length > 0);
+  && (feed.scenes?.length > 0 || feed.works?.length > 0 || feed.shows?.length > 0 || feed.manualSets?.length > 0);
 
 /** Задания, работы по геометрии и чертежи от учителя. */
 export function TeacherMaterials({ feed }) {
@@ -68,6 +69,7 @@ export function TeacherMaterials({ feed }) {
   if (!hasTeacherMaterials(feed)) return null;
   const works = feed.works || [];
   const shows = feed.shows || [];
+  const manualSets = feed.manualSets || [];
   const allScenes = feed.scenes || [];
   const scenes = showAll ? allScenes : allScenes.slice(0, SHOW_SCENES);
 
@@ -107,10 +109,19 @@ export function TeacherMaterials({ feed }) {
         </div>
       )}
 
-      {allScenes.length > 0 && (
+      {(allScenes.length > 0 || manualSets.length > 0) && (
         <div className="student-drawings">
           <div className="student-drawings__head">Чертежи от учителя</div>
           <ul className="student-drawings__list">
+            {manualSets.map(({ id }) => (
+              <li key={id}>
+                <a className="student-drawings__item" href={manualSetPath(id)}>
+                  <CodeSandboxOutlined aria-hidden="true" />
+                  <span className="student-drawings__title">{CUBE_MANUAL_SET_TITLE}</span>
+                  <RightOutlined className="student-drawings__arrow" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
             {scenes.map((s) => (
               <li key={s.id}>
                 <a className="student-drawings__item" href={`/student/s/${s.id}`}>

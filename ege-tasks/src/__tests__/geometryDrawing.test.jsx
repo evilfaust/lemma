@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { stereoDrawingSvg, parseStereoBlock } from '../utils/stereo';
+import { planimDrawingSvg, parsePlanimBlock } from '../utils/planim';
 
 const mockApi = vi.hoisted(() => ({
   getGeometryTopics: vi.fn(() => Promise.resolve([])),
@@ -47,6 +48,20 @@ describe('печать карточками: чертёж-текст', () => {
 });
 
 describe('вкладка «Чертёж»: наш редактор — основной путь', () => {
+  it('геометрическая задача открывает планиметрию с инструментами справа и свёрнутыми свойствами', async () => {
+    const scene = parsePlanimBlock('прямоугольник ABCD 7 4\nO = (2; 2)\nокружность O 2\nсектор окр(O) 0 90').scene;
+    mount({ id: 'p', code: 'GEO-100', drawing_view: 'svg', drawing_svg: planimDrawingSvg(scene) });
+    localStorage.removeItem('planim.inspectorOpen.v1');
+    openDrawingTab();
+    fireEvent.click(screen.getByText('Планиметрический чертёж ✎ — править'));
+    const dialog = await screen.findByRole('dialog');
+    const editor = dialog.querySelector('.planim-editor');
+    expect(editor.children[0].classList.contains('stereo-editor__stage')).toBe(true);
+    expect(editor.children[1].querySelector('.planim-toolbox')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Свойства, объекты и шаги' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(dialog).getByRole('button', { name: /Обновить чертёж задачи/ })).toBeTruthy();
+    expect(screen.queryByTestId('ggb')).toBeNull();
+  });
   it('новая задача: «Наш редактор», GeoGebra не грузится, пока её не выбрали', async () => {
     mount(null);
     openDrawingTab();

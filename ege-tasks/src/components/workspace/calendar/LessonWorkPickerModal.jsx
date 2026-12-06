@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Checkbox, Empty, Input, Modal, Select, Spin } from 'antd';
+import { Button, Checkbox, Empty, Input, Modal, Spin } from 'antd';
 import {
   ClockCircleOutlined, PushpinOutlined, FolderOutlined, FileTextOutlined,
-  ExperimentOutlined, AimOutlined, SunOutlined, SearchOutlined,
+  ExperimentOutlined, AimOutlined, SunOutlined, SearchOutlined, RightOutlined, DownOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import useIsMobile from '../../../hooks/useIsMobile';
 import {
-  pickerSections, filterPickerItems, sectionOfValue, NO_FOLDER,
+  pickerSections, filterPickerItems, sectionOfValue, folderPathOfSection, folderSection, NO_FOLDER,
 } from '../../../utils/lessonWorkPicker';
+import { workFolderLabel } from '../../../utils/workFolders';
 import './lessonWorkPicker.css';
 
 const SECTION_KEY = 'lessonPicker.section';
@@ -23,7 +24,7 @@ const saveSection = (s) => {
 const sectionIcon = (s) => {
   if (s.key === 'recent') return <ClockCircleOutlined />;
   if (s.key === 'pinned') return <PushpinOutlined />;
-  if (s.folder) return <FolderOutlined />;
+  if (s.path) return <FolderOutlined />;
   if (s.key === NO_FOLDER) return <FileTextOutlined />;
   if (s.key === 'tests') return <ExperimentOutlined />;
   if (s.key === 'geo') return <AimOutlined />;
@@ -49,13 +50,20 @@ export default function LessonWorkPickerModal({
   const [query, setQuery] = useState('');
   const [section, setSection] = useState('recent');
   const [onlyGrade, setOnlyGrade] = useState(true);
+  const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const [showSections, setShowSections] = useState(false);
   const searchRef = useRef(null);
+  const sectionsToggleRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setOnlyGrade(true);
-    setSection(sectionOfValue(items, value) || readSection());
+    const initialSection = sectionOfValue(items, value) || readSection();
+    const path = folderPathOfSection(initialSection);
+    setSection(initialSection);
+    setExpandedFolders(new Set(path.map((_, index) => folderSection(path.slice(0, index + 1)))));
+    setShowSections(false);
     // фокус — после анимации открытия
     const t = setTimeout(() => searchRef.current?.focus(), 80);
     return () => clearTimeout(t);
@@ -66,39 +74,29 @@ export default function LessonWorkPickerModal({
   const activeGrade = grade && onlyGrade ? String(grade) : '';
   const sections = useMemo(() => pickerSections(items, { grade: activeGrade }), [items, activeGrade]);
   // Раздел мог исчезнуть (сняли фильтр класса, пусто) — показываем недавние
-  const current = sections.some((s) => s.key === section) ? section : 'recent';
+  const activeSection = sections.find((s) => s.key === section) || sections[0];
+  const current = activeSection.key;
   const { items: list, hiddenByGrade } = useMemo(
     () => filterPickerItems(items, { section: current, query, grade: activeGrade }),
     [items, current, query, activeGrade],
   );
   const searching = !!query.trim();
 
-  const chooseSection = (s) => { setSection(s); saveSection(s); setQuery(''); };
+  const chooseSection = (s) => {
+    setSection(s.key);
+    saveSection(s.key);
+    setQuery('');
+    setShowSections(false);
+    sectionsToggleRef.current?.focus();
+    if (s.hasChildren) setExpandedFolders((prev) => new Set(prev).add(s.key));
+  };
+  const toggleFolder = (key) => setExpandedFolders((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const pick = (v) => { onPick(v); onClose(); };
-
-  const sectionList = isMobile ? (
-    <Select
-      className="lwp-section-select"
-      value={current}
-      onChange={chooseSection}
-      options={sections.map((s) => ({ value: s.key, label: `${s.label} · ${s.count}` }))}
-    />
-  ) : (
-    <nav className="lwp-sections" aria-label="Разделы">
-      {sections.map((s) => (
-        <button
-          key={s.key}
-          type="button"
-          className={`lwp-section${!searching && s.key === current ? ' is-active' : ''}`}
-          onClick={() => chooseSection(s.key)}
-        >
-          <span className="lwp-section-icon">{sectionIcon(s)}</span>
-          <span className="lwp-section-label">{s.label}</span>
-          <span className="lwp-section-count">{s.count}</span>
-        </button>
-      ))}
-    </nav>
-  );
 
   return (
     <Modal
@@ -129,7 +127,51 @@ export default function LessonWorkPickerModal({
       </div>
 
       <div className="lwp-body">
-        {sectionList}
+        <div className="lwp-sidebar">
+          {isMobile && (
+            <button ref={sectionsToggleRef} type="button" className="lwp-section lwp-sections-toggle" aria-expanded={showSections}
+              onClick={() => setShowSections((prev) => !prev)}>
+              <span className="lwp-section-icon">{sectionIcon(activeSection)}</span>
+              <span className="lwp-section-label">
+                {activeSection.path ? workFolderLabel(activeSection.path) : activeSection.label}
+              </span>
+              <span className="lwp-section-count">{activeSection.count}</span>
+              <DownOutlined aria-hidden />
+            </button>
+          )}
+          {(!isMobile || showSections) && (
+            <nav className="lwp-sections" aria-label="Разделы">
+              {sections.filter((s) => !s.ancestors || s.ancestors.every((key) => expandedFolders.has(key))).map((s) => {
+                const expanded = expandedFolders.has(s.key);
+                const selected = !searching && s.key === current;
+                const pathLabel = s.path && workFolderLabel(s.path);
+                return (
+                  <div key={s.key} className="lwp-section-row"
+                    style={s.path ? { '--folder-depth': s.ancestors.length } : undefined}>
+                    {s.hasChildren && (
+                      <button type="button" className="lwp-folder-toggle" aria-expanded={expanded}
+                        aria-label={`${expanded ? 'Свернуть' : 'Раскрыть'} папку «${pathLabel}»`}
+                        onClick={() => toggleFolder(s.key)}>
+                        {expanded ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`lwp-section${selected ? ' is-active' : ''}`}
+                      aria-current={selected ? 'true' : undefined}
+                      title={pathLabel}
+                      onClick={() => chooseSection(s)}
+                    >
+                      <span className="lwp-section-icon">{sectionIcon(s)}</span>
+                      <span className="lwp-section-label">{s.label}</span>
+                      <span className="lwp-section-count">{s.count}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </nav>
+          )}
+        </div>
         <div className="lwp-list" role="listbox" aria-label="Работы">
           {searching && (
             <div className="lwp-list-caption">Найдено: {list.length} — по всем разделам</div>
@@ -150,8 +192,8 @@ export default function LessonWorkPickerModal({
                 {it.date ? <span>{dayjs(it.date).format('DD.MM.YYYY')}</span> : null}
                 {KIND_LABEL[it.kind] && <span className="lwp-chip">{KIND_LABEL[it.kind]}</span>}
                 {it.pinned && <span className="lwp-chip"><PushpinOutlined /> закреплена</span>}
-                {it.folder && (searching || current !== `folder:${it.folder}`) && (
-                  <span className="lwp-chip"><FolderOutlined /> {it.folder}</span>
+                {it.folder && (searching || current !== folderSection(it.folder_path)) && (
+                  <span className="lwp-chip"><FolderOutlined /> {workFolderLabel(it.folder_path)}</span>
                 )}
                 {it.program && searching && <span className="lwp-chip">каникулы</span>}
                 {it.grade && !activeGrade && <span className="lwp-chip">{it.grade} кл</span>}

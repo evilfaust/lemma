@@ -14,6 +14,7 @@ import { prettyName } from './refs';
 import { altitudeOps, bisectorOps, circleCrossOps } from './commands';
 import { lineCircle, tangentPoints } from './geometry';
 import { dist, paramOnLine } from './vec2';
+import { moveConstrainedPoint } from './constraints';
 
 export const TOOLS = [
   { key: 'move', label: 'Двигать', glyph: '✥', hot: 'V', group: 'Точки' },
@@ -33,6 +34,9 @@ export const TOOLS = [
   { key: 'circum', label: 'Описанная', glyph: '⊚', hot: 'O', group: 'Окружности' },
   { key: 'incircle', label: 'Вписанная', glyph: '◎', hot: 'W', group: 'Окружности' },
   { key: 'tangent', label: 'Касательные', glyph: '⌒', hot: 'J', group: 'Окружности' },
+  { key: 'arc', label: 'Дуга', glyph: '⌒', hot: '1', group: 'Окружности' },
+  { key: 'sector', label: 'Сектор', glyph: '◔', hot: '2', group: 'Окружности' },
+  { key: 'circularSegment', label: 'Сегмент круга', glyph: '◓', hot: '3', group: 'Окружности' },
   { key: 'angle', label: 'Угол', glyph: '∠', hot: 'U', group: 'Пометки' },
   { key: 'tick', label: 'Равные', glyph: '≡', hot: 'E', group: 'Пометки' },
   { key: 'measure', label: 'Длина', glyph: '5', hot: 'D', group: 'Пометки' },
@@ -43,7 +47,7 @@ export const TOOLS = [
   // Все буквы заняты — у «Скрыть» цифра.
   { key: 'hide', label: 'Скрыть', glyph: '◌', hot: '0', group: 'Оформление' },
   { key: 'rename', label: 'Имя', glyph: 'Aa', hot: 'N', group: 'Оформление' },
-  { key: 'edit', label: 'Правка', glyph: '✎', hot: 'Z', group: 'Оформление' },
+  { key: 'edit', label: 'Свойства', glyph: '✎', hot: 'Z', group: 'Оформление' },
 ];
 
 export const TOOL_GROUPS = [...new Set(TOOLS.map((t) => t.group))];
@@ -92,6 +96,8 @@ export function toolHint(tool, pending = []) {
   const names = pending.filter((p) => p.kind === 'point').map((p) => prettyName(p.name));
   const has = pending.length > 0;
   switch (tool) {
+    case 'arc': case 'sector': case 'circularSegment':
+      return !pending.length ? 'Выберите окружность' : pending.length === 1 ? 'Укажите начало дуги на окружности' : 'Укажите конец дуги; направление можно изменить под инструментами';
     case 'point': return 'Клик по пустому месту — свободная точка; по линии или окружности — точка на ней; в перекрестье двух линий — их пересечение';
     case 'mid': return names.length ? `Середина ${names[0]}… — выберите вторую точку` : 'Кликните по отрезку — появится его середина (или выберите две точки)';
     case 'intersect': return has ? 'Выберите вторую линию или окружность' : 'Выберите две линии (или линию и окружность) — отметим их общие точки';
@@ -127,8 +133,8 @@ export function toolHint(tool, pending = []) {
     case 'dash': return 'Клик по отрезку или окружности — пунктир (повторный клик — снова сплошная)';
     case 'hide': return 'Клик по точке, куску линии, окружности, заливке или пометке — не видно на чертеже, построения на нём держатся. Shift — линия целиком. Скрытое бледное: повторный клик — показать';
     case 'rename': return 'Кликните по точке: имя, «скрыть точку». Или двойной клик по точке в любом инструменте';
-    case 'edit': return 'Клик по точке, линии, окружности, заливке или подписи — её шаг откроется в журнале командой: поправьте и Enter';
-    default: return 'Тяните точки, буквы и подписи; двойной клик по подписи — исправить; пустое место — сдвиг чертежа, колёсико — масштаб';
+    case 'edit': return 'Клик по объекту — параметры и оформление справа; в перекрестье выберите нужный объект из списка';
+    default: return 'Клик по объекту — свойства; тяните точки, буквы и подписи; пустое место — сдвиг, колёсико — масштаб';
   }
 }
 
@@ -142,6 +148,7 @@ export function acceptedKinds(tool, pending = []) {
   const hasC = pending.some((p) => p.kind === 'circle');
   const pointAndLine = () => (hasP ? ['line'] : hasL ? ['point'] : ['point', 'line']);
   switch (tool) {
+    case 'arc': case 'sector': case 'circularSegment': return ['circle'];
     case 'point': return ['line', 'circle', 'empty'];
     case 'mid': return pending.length ? ['point'] : ['point', 'line'];
     case 'intersect': return ['line', 'circle'];
@@ -193,6 +200,16 @@ function pieceOf(model, target) {
  *   спрашивает редактор
  */
 export function toolClick(tool, pending, hit, model, opts = {}) {
+  if (['arc', 'sector', 'circularSegment'].includes(tool)) {
+    if (!pending.length) return hit.circle ? { pending: [{ kind: 'circle', ...hit.circle }] } : { pending };
+    const C = model.circleOf(pending[0].ref);
+    const pos = (hit.point && model.points[hit.point]?.pos) || hit.raw || hit.pos;
+    if (!C || !pos || dist(pos, C.c) <= model.tol) return { pending };
+    const angle = snapAngle(Math.atan2(pos.y - C.c.y, pos.x - C.c.x) * 180 / Math.PI);
+    if (pending.length === 1) return { pending: [...pending, { kind: 'arcStart', angle }] };
+    return { pending: [], ops: [{ id: newOpId(), type: 'arc', circle: pending[0].ref, start: pending[1].angle, end: angle,
+      region: tool === 'sector' ? 'sector' : tool === 'circularSegment' ? 'segment' : 'arc', clockwise: !!opts.clockwise }] };
+  }
   if (tool === 'text') {
     const at = hit.raw || hit.pos;
     if (!at) return { pending: [] };
@@ -511,6 +528,11 @@ export function dragPosition(target, frame, x, y, opts = {}) {
 
 /** Сцена с новым положением точки (ratio уходит, если его нет в pos). */
 export function setOpPosition(scene, opId, pos) {
+  const point = scene.ops.find((o) => o.id === opId && o.type === 'point');
+  if (point) {
+    const constrained = moveConstrainedPoint(scene, point.name, pos);
+    if (constrained) return constrained;
+  }
   return {
     ...scene,
     ops: (scene.ops || []).map((o) => {

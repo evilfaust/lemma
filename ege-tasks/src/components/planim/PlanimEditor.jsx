@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Alert, App, Button, Checkbox, Input, Segmented, Space, Tooltip,
 } from 'antd';
 import {
   DeleteOutlined, DownloadOutlined, PlusOutlined, UndoOutlined, EditOutlined, LeftOutlined,
-  RightOutlined, PlayCircleOutlined, FileTextOutlined, QuestionOutlined, ExpandOutlined,
+  RightOutlined, PlayCircleOutlined, FileTextOutlined, QuestionOutlined, ExpandOutlined, RedoOutlined,
   BorderInnerOutlined, RadiusSettingOutlined, BookOutlined, CodeOutlined, EyeOutlined, EyeInvisibleOutlined,
 } from '@ant-design/icons';
 import { WorkspacePageHeader } from '../workspace/ui';
@@ -14,18 +14,23 @@ import PlanimHelpModal from './PlanimHelpModal';
 import PlanimPointModal from './PlanimPointModal';
 import PlanimFigureModal from './PlanimFigureModal';
 import PlanimMarkTextModal from './PlanimMarkTextModal';
+import PlanimProperties from './PlanimProperties';
+import PlanimTransformPanel from './PlanimTransformPanel';
+import PlanimPrintPreview from './PlanimPrintPreview';
 import StereoLibrary from '../stereo/StereoLibrary';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
   evaluateScene, tryAppendOps, removeOpCascade, applyAction,
   parseCommand, describeOp, opToCommand, editStepCommand, stepOfTarget, freeOrigin, figureOps, figureVertexCount, nextFreeNames,
   TOOLS, toolHint, toolClick, finishPending, chooseHit,
-  pickPoint, pickLines, pickCircle, pickPoly, pickLabel, pickMarkText, pickMark, gridStep, HIDEABLE_OPS,
+  pickPoint, pickLines, pickCircle, pickPoly, pickLabel, pickMarkText, pickMark, pickCurve, gridStep, HIDEABLE_OPS,
   setMarkTextPosition, setMarkText, markTextOf,
   draggableOp, dragTarget, dragPosition, setOpPosition, labelAngleAt, snapPosition, snapWorld,
-  setPointColors, setSegStyles, setOpStyle, setLabelAngle, setHidden, newOpId,
+  setPointColors, setSegStyles, setOpStyle, setLabelAngle, setHidden, newOpId, renamePoint, normalizePointName, segKey,
   POINT_COLORS, planimFrame, planimSvgString,
 } from '../../utils/planim';
+import { selectionAt, targetForStep, selectionTitle, updateObject, previewConstruction, snapCaption } from '../../utils/planim/workspace';
+import { transformSelection, selectionClosure } from '../../utils/planim/transform';
 import '../stereo/stereo.css';
 import './planim.css';
 
@@ -80,6 +85,7 @@ function buildHit(frame, x, y, { shift = false, alt = false } = {}) {
     pos: snapWorld(raw, alt ? 0 : gridStep(frame.scale) / 2),
     raw,
     shift,
+    free: alt,
   };
 }
 
@@ -97,6 +103,7 @@ export default function PlanimEditor({
   onApply, applyLabel = 'Вставить',
 } = {}) {
   const { modal } = App.useApp();
+  const panelId = useId();
   const draft = useMemo(() => {
     if (!embedded) return loadDraft();
     return initialScene ? { scene: withIds(initialScene) } : null;
@@ -106,10 +113,12 @@ export default function PlanimEditor({
   const [scene, setSceneRaw] = useState(() => draft?.scene || EMPTY);
   // Отмена — по истории сцен: откатывает и шаги, и перемещения точек.
   const historyRef = useRef([]);
+  const futureRef = useRef([]);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const pushHistory = useCallback((prev) => {
     historyRef.current = [...historyRef.current.slice(-99), prev];
+    futureRef.current = [];
   }, []);
   const setScene = useCallback((next) => {
     const prev = sceneRef.current;
@@ -123,6 +132,30 @@ export default function PlanimEditor({
   const [view, setView] = useState(null); // null — вписать (холст вернёт посчитанный вид)
   const [showGrid, setShowGrid] = useState(() => draft?.showGrid !== false);
   const [tool, setTool] = useState('move');
+  const [openToolGroups, setOpenToolGroups] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('planim.toolGroups.v1'));
+      return Array.isArray(saved) ? saved : [...new Set(TOOLS.map((t) => t.group))];
+    }
+    catch { return [...new Set(TOOLS.map((t) => t.group))]; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('planim.toolGroups.v1', JSON.stringify(openToolGroups)); } catch { /* приватный режим */ }
+  }, [openToolGroups]);
+  const [panelTab, setPanelTab] = useState('properties');
+  const [inspectorOpen, setInspectorOpen] = useState(() => {
+    try { return localStorage.getItem('planim.inspectorOpen.v1') === 'true'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('planim.inspectorOpen.v1', String(inspectorOpen)); } catch { /* приватный режим */ }
+  }, [inspectorOpen]);
+  const [selection, setSelection] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [transformOpen, setTransformOpen] = useState(false);
+  const [candidates, setCandidates] = useState([]);
+  const [candidateAdd, setCandidateAdd] = useState(false);
+  const [previewHit, setPreviewHit] = useState(null);
+  const [commandsOpen, setCommandsOpen] = useState(false);
   const [pending, setPending] = useState([]);
   const [hover, setHover] = useState(null);
   const [hoverMovable, setHoverMovable] = useState(false);
@@ -135,6 +168,7 @@ export default function PlanimEditor({
   const [helpOpen, setHelpOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [figureOpen, setFigureOpen] = useState(false);
+  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
   const [pointTarget, setPointTarget] = useState(null);
   // Подпись: { create: true, at } — новая надпись, { opId } — правка готовой
   const [markTarget, setMarkTarget] = useState(null);
@@ -208,16 +242,55 @@ export default function PlanimEditor({
   const undo = useCallback(() => {
     setPending([]);
     setEditCmd(null);
+    setPreviewHit(null);
+    setCandidates([]);
     const prev = historyRef.current.pop();
-    if (prev) { sceneRef.current = prev; setSceneRaw(prev); return; }
+    const current = sceneRef.current;
     // Черновик после перезагрузки истории не имеет — снимаем последний шаг.
-    setSceneRaw((s) => (s.ops.length ? { ...s, ops: s.ops.slice(0, -1) } : s));
+    const next = prev || (current.ops.length ? { ...current, ops: current.ops.slice(0, -1) } : current);
+    if (next === current) return;
+    futureRef.current.push(current);
+    sceneRef.current = next;
+    setSceneRaw(next);
+  }, []);
+
+  const redo = useCallback(() => {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    historyRef.current.push(sceneRef.current);
+    sceneRef.current = next;
+    setSceneRaw(next);
+    setPending([]);
+    setEditCmd(null);
+    setPreviewHit(null);
+    setCandidates([]);
+  }, []);
+
+  const chooseSelection = useCallback((target) => {
+    setSelection(target);
+    setSelectedIds(target ? [target.opId] : []);
+    setTransformOpen(false);
+    setCandidates([]);
+    setPanelTab('properties');
+  }, []);
+
+  const toggleSelection = useCallback((target) => {
+    setSelectedIds((ids) => ids.includes(target.opId) ? ids.filter((id) => id !== target.opId) : [...ids, target.opId]);
+    setSelection(target);
+    setTransformOpen(true);
+    setInspectorOpen(true);
   }, []);
 
   // --- перемещение точек и букв -------------------------------------------------
   const getDragTarget = useCallback((pt, frame) => {
     if (replay) return null;
     const name = pickPoint(frame, pt.x, pt.y);
+    if (tool === 'move' && selectedIds.length > 1) {
+      const targets = selectionAt(frame, model, pt.x, pt.y);
+      const closure = new Set(selectionClosure(sceneRef.current, selectedIds).map((op) => op.id));
+      const target = targets.find((t) => closure.has(t.opId));
+      if (target) return { kind: 'group', opIds: selectedIds, at: frame.toWorld(pt.x, pt.y) };
+    }
     if (name) {
       const op = draggableOp(sceneRef.current, name);
       return op ? dragTarget(model, op) : null;
@@ -233,24 +306,47 @@ export default function PlanimEditor({
     }
     if (tool !== 'move') return null;
     const label = pickLabel(frame, pt.x, pt.y);
-    return label ? { kind: 'label', name: label.name, label } : null;
-  }, [model, replay, tool]);
+    if (label) return { kind: 'label', name: label.name, label };
+    const targets = selectionAt(frame, model, pt.x, pt.y);
+    const target = targets.find((t) => selectedIds.includes(t.opId)) || targets[0];
+    return target ? { kind: 'group', opIds: selectedIds.includes(target.opId) ? selectedIds : [target.opId], at: frame.toWorld(pt.x, pt.y) } : null;
+  }, [model, replay, tool, selectedIds]);
 
   const droppedRef = useRef(false);
+  const dragBaseRef = useRef(null);
   const handleDrag = useCallback(({ phase, x, y, frame, target, altKey }) => {
     if (phase === 'start') {
+      dragBaseRef.current = sceneRef.current;
       pushHistory(sceneRef.current);
       setPending([]);
+      setPreviewHit(null);
+      setCandidates([]);
+      if (target.kind === 'group') {
+        setSelectedIds(target.opIds);
+        const first = evaluateScene(sceneRef.current).steps.find((s) => s.op.id === target.opIds[0]);
+        if (first) setSelection(targetForStep(first));
+        setTransformOpen(target.opIds.length > 1);
+        setPanelTab('properties');
+      }
+      if (target.opId) setSelection(target.kind === 'mark'
+        ? { kind: 'mark', id: target.opId, opId: target.opId }
+        : { kind: 'point', name: target.name, opId: target.opId });
       setDragging(target.name || '#mark'); // у подписи имени нет — курсор всё равно «тащу»
       return;
     }
     if (phase === 'end') {
       droppedRef.current = true;
       setDragging(null);
+      dragBaseRef.current = null;
       return;
     }
     let next;
-    if (target.kind === 'mark') {
+    if (target.kind === 'group') {
+      const pos = frame.toWorld(x, y);
+      const result = transformSelection(dragBaseRef.current, target.opIds, { dx: pos.x - target.at.x, dy: pos.y - target.at.y });
+      if (result.error) return;
+      next = result.scene;
+    } else if (target.kind === 'mark') {
       // Центр подписи — там, где его держит курсор (с поправкой на место захвата).
       next = setMarkTextPosition(sceneRef.current, target.opId, frame.toWorld(x - target.grab.dx, y - target.grab.dy));
     } else if (target.kind === 'label') {
@@ -275,8 +371,13 @@ export default function PlanimEditor({
 
   const selectTool = useCallback((key) => {
     setTool(key);
+    if (key === 'edit') setInspectorOpen(true);
+    const group = TOOLS.find((t) => t.key === key)?.group;
+    if (group) setOpenToolGroups((groups) => groups.includes(group) ? groups : [...groups, group]);
     setPending([]);
     setHover(null);
+    setPreviewHit(null);
+    setCandidates([]);
   }, []);
 
   // --- правка шага командой ---------------------------------------------------
@@ -288,6 +389,8 @@ export default function PlanimEditor({
     const text = idx >= 0 ? opToCommand(sc.ops[idx]) : '';
     if (!text) { showNotice('error', 'Этот шаг командой не выражается — его можно только удалить'); return; }
     setEditNote(null);
+    setPanelTab('steps');
+    setInspectorOpen(true);
     setPending([]);
     setEditCmd({ opId, text, error: '' });
     setFlashStep(idx);
@@ -319,12 +422,26 @@ export default function PlanimEditor({
   };
 
   // --- клики по чертежу -----------------------------------------------------
-  const handleClick = useCallback(({ x, y, frame, shiftKey, altKey }) => {
-    if (tool === 'move' || replay) return;
-    if (tool === 'text' || tool === 'edit') {
+  const handleClick = useCallback(({ x, y, frame, shiftKey, altKey, ctrlKey, metaKey }) => {
+    setPreviewHit(null);
+    if (replay) return;
+    if (tool === 'move' || tool === 'edit') {
+      const targets = selectionAt(frame, model, x, y);
+      if (targets.length > 1) { setCandidates(targets); setCandidateAdd(!!(shiftKey || ctrlKey || metaKey)); return; }
+      if (targets[0] && (shiftKey || ctrlKey || metaKey)) { toggleSelection(targets[0]); setPanelTab('properties'); }
+      else chooseSelection(targets[0] || null);
+      return;
+    }
+    const curve = pickCurve(frame, x, y);
+    if (curve && ['hide', 'color', 'dash'].includes(tool)) {
+      const op = sceneRef.current.ops.find((o) => o.id === curve.id);
+      const patch = tool === 'hide' ? { hidden: !op.hidden } : tool === 'dash' ? { dash: !op.dash } : { color: op.color === paintColor ? '' : paintColor };
+      setScene(setOpStyle(sceneRef.current, [op.id], patch));
+      return;
+    }
+    if (tool === 'text') {
       const mark = pickMarkText(frame, x, y);
-      if (mark && tool === 'text') { setMarkTarget({ opId: mark.opId }); return; }
-      if (mark) { startStepEdit(mark.opId); return; }
+      if (mark) { setMarkTarget({ opId: mark.opId }); return; }
     }
     // «Скрыть» по пометке (подпись, дуга угла, штрихи) — её шаг целиком.
     if (tool === 'hide' && !pickPoint(frame, x, y)) {
@@ -370,40 +487,63 @@ export default function PlanimEditor({
         setScene(setOpStyle(sc, [r.dash.circle], { dash: !sc.ops.find((o) => o.id === r.dash.circle)?.dash }));
       }
     }
-  }, [tool, pending, model, toolOpts, commit, showNotice, replay, paintColor, setScene, startStepEdit, toggleStepHidden]);
+  }, [tool, pending, model, toolOpts, commit, showNotice, replay, paintColor, setScene, startStepEdit, toggleStepHidden, chooseSelection, toggleSelection]);
 
-  const hoverKey = useRef('');
-  const handleHover = useCallback(({ x, y, frame }) => {
+  const handleHover = useCallback(({ x, y, frame, altKey }) => {
+    if (replay || dragging) return;
+    setPreviewHit(buildHit(frame, x, y, { alt: altKey }));
     const over = pickPoint(frame, x, y);
     setHoverMovable(!!(over && draggableOp(sceneRef.current, over))
       || (!over && !!pickMarkText(frame, x, y))
       || (tool === 'move' && !over && !!pickLabel(frame, x, y)));
-    if (tool === 'move') {
-      if (hoverKey.current) { hoverKey.current = ''; setHover(null); }
+    if (['hide', 'color', 'dash'].includes(tool)) {
+      const curve = pickCurve(frame, x, y);
+      if (curve) { setHover({ kind: 'curve', id: curve.id, opId: curve.id }); return; }
+    }
+    if (tool === 'move' || tool === 'edit') {
+      const target = selectionAt(frame, model, x, y)[0] || null;
+      setHover(target);
       return;
     }
-    const target = chooseHit(tool, pending, buildHit(frame, x, y));
-    const key = target && target.kind !== 'empty' ? `${target.kind}:${target.name || target.id}` : '';
-    if (key !== hoverKey.current) {
-      hoverKey.current = key;
-      setHover(key ? target : null);
+    const target = chooseHit(tool, pending, buildHit(frame, x, y, { alt: altKey }));
+    setHover(target?.kind !== 'empty' ? target : null);
+  }, [tool, pending, model, replay, dragging]);
+
+  const activeSelection = useMemo(() => {
+    const op = scene.ops.find((o) => o.id === selection?.opId);
+    if (!op) return null;
+    if (selection.kind === 'point') return { ...selection, name: op.name };
+    if (selection.kind === 'line') {
+      const line = model.lines.find((l) => l.id === selection.id);
+      return line ? { ...selection, ref: line.ref } : null;
     }
-  }, [tool, pending]);
+    return selection;
+  }, [selection, scene, model]);
+  const preview = useMemo(() => (
+    replay || dragging ? null : previewConstruction(scene, tool, pending, previewHit, toolOpts)
+  ), [scene, tool, pending, previewHit, toolOpts, replay, dragging]);
 
   const highlight = useMemo(() => {
     const points = new Set();
     const lines = new Set();
     const circles = new Set();
     const polys = new Set();
-    for (const p of [...pending, hover].filter(Boolean)) {
-      if (p.kind === 'point') points.add(p.name);
+    const curves = new Set();
+    const groupTargets = !replay ? model.steps.filter((s) => selectedIds.includes(s.op.id)).map(targetForStep) : [];
+    for (const p of [...pending, hover, ...groupTargets, ...(!replay && activeSelection ? [activeSelection] : [])].filter(Boolean)) {
+      if (p.kind === 'point') points.add(p.opId ? model.steps.find((s) => s.op.id === p.opId)?.op.name : p.name);
       if (p.kind === 'line') lines.add(p.id);
       if (p.kind === 'circle') circles.add(p.id);
       if (p.kind === 'poly') polys.add(p.id);
+      if (p.kind === 'curve') curves.add(p.id);
+      if (p.kind === 'polygon') for (const line of model.lines) {
+        if (model.steps[line.step]?.op.id === p.opId) lines.add(line.id);
+      }
     }
     if (dragging) points.add(dragging);
-    return { points, lines, circles, polys };
-  }, [pending, hover, dragging]);
+    const marks = new Set([hover, activeSelection, ...groupTargets].filter((t) => t?.kind === 'mark' && !replay).map((t) => t.opId));
+    return { points, lines, circles, polys, curves, marks };
+  }, [pending, hover, dragging, activeSelection, model, replay, selectedIds]);
 
   // --- пошаговый показ ----------------------------------------------------------
   const stepsTotal = scene.ops.length;
@@ -411,6 +551,9 @@ export default function PlanimEditor({
     const n = Math.max(0, Math.min(stepsTotal, k));
     setViewStep(n);
     setPending([]);
+    setPreviewHit(null);
+    setCandidates([]);
+    setPanelTab('steps');
     if (n > 0) setFlashStep(n - 1);
   }, [stepsTotal]);
   const exitReplay = useCallback(() => setViewStep(null), []);
@@ -437,7 +580,13 @@ export default function PlanimEditor({
       const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) {
         e.preventDefault();
-        undo();
+        if (replay) return;
+        if (e.shiftKey) redo(); else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) {
+        e.preventDefault();
+        if (!replay) redo();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
@@ -449,7 +598,8 @@ export default function PlanimEditor({
       if (e.key === 'Escape') {
         if (replay) exitReplay();
         else if (pending.length) setPending([]);
-        else selectTool('move');
+        else { chooseSelection(null); selectTool('move'); }
+        setPreviewHit(null);
         return;
       }
       if (e.key === '?') {
@@ -473,7 +623,7 @@ export default function PlanimEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tool, pending, undo, selectTool, commit, replay, exitReplay, goStep, viewStep]);
+  }, [tool, pending, undo, redo, selectTool, commit, replay, exitReplay, goStep, viewStep, chooseSelection]);
 
   // --- строка команд ----------------------------------------------------------
   const runCommand = () => {
@@ -591,8 +741,115 @@ export default function PlanimEditor({
   const patchOpts = (patch) => setToolOpts((o) => ({ ...o, ...patch }));
   const hasStyles = !!(scene.colors || scene.segStyles || scene.ops.some((o) => o.color));
 
+  const applyProperties = ({ patch, name, style }) => {
+    if (!activeSelection || replay) return { error: 'Сначала выберите объект' };
+    const current = sceneRef.current;
+    const op = current.ops.find((o) => o.id === activeSelection.opId);
+    const result = updateObject(current, op.id, patch);
+    if (result.error) return result;
+    let next = result.scene;
+    let pointName = op.name;
+    if (pointName) {
+      const renamed = renamePoint(next, pointName, normalizePointName(name));
+      if (renamed.error) return renamed;
+      next = renamed.scene;
+      pointName = normalizePointName(name);
+    }
+    if (activeSelection.kind === 'line' && Array.isArray(activeSelection.ref)) {
+      // У самостоятельного отрезка форма могла поменять его концы.
+      const ref = ['segment', 'line', 'ray'].includes(op.type) ? patch.ref || op.ref : activeSelection.ref;
+      next = setSegStyles(next, [segKey(...ref)], { color: style.color, dash: style.dash, hide: style.hidden });
+      if (!style.hidden && op.hidden && op.type !== 'polygon') next = setOpStyle(next, [op.id], { hidden: false });
+      setSelection({ ...activeSelection, ref });
+    } else if (pointName) {
+      next = setPointColors(next, [pointName], style.color);
+      next = setHidden(next, [pointName], style.hidden);
+      setSelection({ ...activeSelection, name: pointName });
+    } else {
+      next = setOpStyle(next, [op.id], style);
+    }
+    setScene(next);
+    setPending([]);
+    setPreviewHit(null);
+    return { scene: next };
+  };
+
+  const constructionFromSelection = (key, { vertex } = {}) => {
+    const op = scene.ops.find((o) => o.id === activeSelection?.opId);
+    if (!op || replay) return;
+    if (activeSelection.kind === 'polygon' && op.pts?.length === 3) {
+      const opposite = op.pts.filter((n) => n !== vertex);
+      const command = key === 'circum' ? `описанная ${op.pts.join('')}`
+        : key === 'incircle' ? `вписанная ${op.pts.join('')}`
+          : key === 'bisector' ? `биссектриса ${opposite[0]}${vertex}${opposite[1]}`
+            : `${key === 'altitude' ? 'высота' : 'медиана'} ${vertex} ${opposite.join('')}`;
+      const result = parseCommand(command, model);
+      if (result.error) { showNotice('error', result.error); return; }
+      commit(result.ops || [result.op]);
+      return;
+    }
+    let target = activeSelection;
+    if (target.kind === 'point') target = { kind: 'point', name: op.name };
+    if (target.kind === 'line') {
+      const line = model.lines.find((l) => l.id === target.id);
+      if (!line) return;
+      target = { ...target, pos: { x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2 } };
+    }
+    if (['mid', 'measure', 'tick'].includes(key)) {
+      if (key === 'measure' && Array.isArray(target.ref)) {
+        const existing = model.steps.find((s) => s.op.type === 'measure' && segKey(...s.op.ref) === segKey(...target.ref));
+        if (existing) { chooseSelection(targetForStep(existing)); return; }
+      }
+      const result = toolClick(key, [], { line: target }, model, toolOpts);
+      if (result.error) showNotice('error', result.error);
+      if (result.ops) commit(result.ops);
+      return;
+    }
+    selectTool(key);
+    setPending([target]);
+  };
+
+  const activeIds = selectedIds.filter((id) => scene.ops.some((o) => o.id === id));
+  const applyTransformation = (options) => {
+    const result = transformSelection(sceneRef.current, activeIds, options);
+    if (result.error) return result;
+    setScene(result.scene);
+    setPending([]);
+    setPreviewHit(null);
+    if (options.copy) {
+      setSelectedIds(result.ids);
+      const step = evaluateScene(result.scene).steps.find((s) => s.op.id === result.ids[result.ids.length - 1]);
+      if (step) setSelection(targetForStep(step));
+    }
+    return result;
+  };
+  const applyGroupStyle = (patch) => {
+    let next = sceneRef.current;
+    for (const id of activeIds) {
+      const op = next.ops.find((o) => o.id === id);
+      if (!op) continue;
+      if (op.name) {
+        if ('hidden' in patch) next = setHidden(next, [op.name], patch.hidden);
+        if ('color' in patch) next = setPointColors(next, [op.name], patch.color);
+      } else {
+        next = setOpStyle(next, [id], patch);
+        for (const line of model.lines.filter((l) => model.steps[l.step]?.op.id === id && Array.isArray(l.ref))) {
+          next = setSegStyles(next, [segKey(...line.ref)], { ...('dash' in patch ? { dash: patch.dash } : {}), ...('color' in patch ? { color: patch.color } : {}) });
+        }
+      }
+    }
+    setScene(next);
+  };
+  const deleteGroup = () => {
+    let next = sceneRef.current; let total = 0;
+    for (const id of activeIds) {
+      const result = removeOpCascade(next, id); next = result.scene; total += result.removed.length;
+    }
+    modal.confirm({ title: `Удалить шагов: ${total}?`, content: 'Выбранные объекты будут удалены вместе с зависимыми построениями. Действие можно отменить.', okText: 'Удалить', cancelText: 'Отмена', okButtonProps: { danger: true }, onOk: () => { setScene(next); chooseSelection(null); } });
+  };
+
   return (
-    <div className={embedded ? 'stereo-embedded' : undefined}>
+    <div className={embedded ? 'stereo-embedded planim-workspace' : 'planim-workspace'}>
       {embedded ? (
         <div className="stereo-embedded__bar">
           <Space wrap size={6}>
@@ -603,6 +860,7 @@ export default function PlanimEditor({
             <Tooltip title="Чертёж текстом — и обратно">
               <Button icon={<FileTextOutlined />} onClick={() => setTextOpen(true)}>Текст</Button>
             </Tooltip>
+            <Button onClick={() => setPrintPreviewOpen(true)} disabled={!scene.ops.length}>Вид на бумаге</Button>
           </Space>
           <Space wrap size={10}>
             <Checkbox checked={applyGrid} onChange={(e) => setApplyGrid(e.target.checked)}>
@@ -640,6 +898,7 @@ export default function PlanimEditor({
               <Tooltip title="Картинка для печати или для доски">
                 <Button icon={<DownloadOutlined />} onClick={downloadSvg}>SVG</Button>
               </Tooltip>
+              <Button onClick={() => setPrintPreviewOpen(true)} disabled={!scene.ops.length}>Вид на бумаге</Button>
             </Space>
           )}
         />
@@ -654,10 +913,21 @@ export default function PlanimEditor({
             <span className="stereo-editor__badge">
               {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
             </span>
+            {preview?.error && <span className="planim-preview-error" role="status">{preview.error}</span>}
+            {previewHit && !replay && ['point', 'segment', 'line', 'ray', 'circle', 'polygon'].includes(tool) && (
+              <span className="planim-snap-hint">{snapCaption(previewHit)}</span>
+            )}
             {pending.length > 0 && (
-              <Button size="small" onClick={() => setPending([])}>Сбросить выбор (Esc)</Button>
+              <Button size="small" onClick={() => { setPending([]); setPreviewHit(null); }}>Сбросить выбор (Esc)</Button>
             )}
           </div>
+          {candidates.length > 1 && (
+            <div className="planim-candidates" aria-label="Выбор объекта под курсором">
+              <strong>Какой объект выбрать?</strong>
+              {candidates.map((target) => <Button size="small" key={`${target.kind}:${target.id}`} onClick={() => { if (candidateAdd) { toggleSelection(target); setCandidates([]); setPanelTab('properties'); } else chooseSelection(target); }}>{selectionTitle(target, model)}</Button>)}
+              <Button type="text" size="small" onClick={() => setCandidates([])}>Закрыть</Button>
+            </div>
+          )}
           <PlanimCanvas
             model={shownModel}
             showHidden={!replay}
@@ -665,6 +935,8 @@ export default function PlanimEditor({
             onViewChange={setView}
             onClick={handleClick}
             onHover={handleHover}
+            onLeave={() => { setPreviewHit(null); setHover(null); setHoverMovable(false); }}
+            preview={preview?.model ? preview : null}
             onDoubleClick={({ x, y, frame }) => {
               // Двойной клик по точке — её свойства, по подписи — её текст;
               // по пустому месту — вписать.
@@ -674,6 +946,8 @@ export default function PlanimEditor({
               const mark = name ? null : pickMarkText(frame, x, y);
               if (name) { setPointTarget(name); return; }
               if (mark) { setMarkTarget({ opId: mark.opId }); return; }
+              const curve = pickCurve(frame, x, y);
+              if (curve) { startStepEdit(curve.id); return; }
               const hit = buildHit(frame, x, y);
               const target = chooseHit('edit', [], hit);
               const opId = target ? stepOfTarget(model, target) : null;
@@ -683,7 +957,7 @@ export default function PlanimEditor({
             highlight={highlight}
             flashStep={flashStep}
             showGrid={showGrid}
-            cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : tool === 'move' ? 'grab' : 'crosshair'}
+            cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : (tool === 'move' || tool === 'edit') && hover ? 'pointer' : tool === 'move' ? 'grab' : 'crosshair'}
             getDragTarget={getDragTarget}
             onDrag={handleDrag}
           />
@@ -716,23 +990,27 @@ export default function PlanimEditor({
           )}
         </div>
 
-        <div className="stereo-editor__panel">
-          <div className="planim-tools" role="toolbar" aria-label="Инструменты построения">
-            {TOOLS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className={`stereo-tool${tool === t.key ? ' is-active' : ''}`}
-                onClick={() => selectTool(t.key)}
-                title={`${t.label} (${t.hot}) — ${t.group.toLowerCase()}`}
-              >
-                <span className="stereo-tool__glyph">{t.glyph}</span>
-                <span>{t.label}</span>
-                <span className="stereo-tool__key">{t.hot}</span>
-              </button>
-            ))}
+        <aside className="planim-controls" aria-label="Инструменты и настройки чертежа">
+        <section className="planim-toolbox" aria-label="Панель построения">
+          <div className="planim-history">
+            <Tooltip title="Отменить (Ctrl+Z)"><Button icon={<UndoOutlined />} onClick={undo} disabled={replay || (!scene.ops.length && !historyRef.current.length)} aria-label="Отменить" /></Tooltip>
+            <Tooltip title="Повторить (Ctrl+Shift+Z / Ctrl+Y)"><Button icon={<RedoOutlined />} onClick={redo} disabled={replay || !futureRef.current.length} aria-label="Повторить" /></Tooltip>
           </div>
-
+          <button type="button" className={`stereo-tool planim-select${tool === 'move' ? ' is-active' : ''}`} aria-pressed={tool === 'move'} onClick={() => selectTool('move')}>
+            <span className="stereo-tool__glyph">↖</span><span>Выбор и перемещение</span><span className="stereo-tool__key">V</span>
+          </button>
+          {[...new Set(TOOLS.map((t) => t.group))].map((group) => (
+            <div className="planim-toolgroup" key={group}>
+              <button type="button" className="planim-toolgroup__title" aria-expanded={openToolGroups.includes(group)} onClick={() => setOpenToolGroups((groups) => groups.includes(group) ? groups.filter((g) => g !== group) : [...groups, group])}>{group}<span aria-hidden="true">{openToolGroups.includes(group) ? '−' : '+'}</span></button>
+              {openToolGroups.includes(group) && <div className="planim-tools" role="toolbar" aria-label={`Инструменты: ${group}`}>
+                {TOOLS.filter((t) => t.group === group && t.key !== 'move').map((t) => (
+                  <button key={t.key} type="button" className={`stereo-tool${tool === t.key ? ' is-active' : ''}`} aria-pressed={tool === t.key} onClick={() => selectTool(t.key)} title={`${t.label} (${t.hot})`} disabled={replay}>
+                    <span className="stereo-tool__glyph">{t.glyph}</span><span>{t.key === 'edit' ? 'Свойства' : t.label}</span><span className="stereo-tool__key">{t.hot}</span>
+                  </button>
+                ))}
+              </div>}
+            </div>
+          ))}
           {tool === 'angle' && (
             <div className="planim-toolopts">
               <span>Дуг:</span>
@@ -747,6 +1025,7 @@ export default function PlanimEditor({
               />
             </div>
           )}
+          {['arc', 'sector', 'circularSegment'].includes(tool) && <div className="planim-toolopts"><Checkbox checked={!!toolOpts.clockwise} onChange={(e) => patchOpts({ clockwise: e.target.checked })}>По часовой стрелке</Checkbox></div>}
           {tool === 'tick' && (
             <div className="planim-toolopts">
               <span>Штрихов:</span>
@@ -795,39 +1074,55 @@ export default function PlanimEditor({
             </div>
           )}
 
-          <div>
-            <Space.Compact style={{ width: '100%' }}>
-              <Input
-                ref={cmdRef}
-                value={cmd}
-                onChange={(e) => { setCmd(e.target.value); if (cmdError) setCmdError(''); }}
-                onPressEnter={runCommand}
-                placeholder="Команда: треугольник ABC 5 6 7 · H = высота B AC"
-                allowClear
-                status={cmdError ? 'error' : undefined}
-                aria-label="Строка команд"
-              />
-              <Tooltip title="Справка: инструменты, команды, клавиши (?)">
-                <Button icon={<QuestionOutlined />} onClick={() => setHelpOpen(true)} aria-label="Справка по командам" />
-              </Tooltip>
-            </Space.Compact>
-            {cmdError
-              ? <div className="stereo-cmd-error">{cmdError}</div>
-              : (
-                <div className="stereo-cmd-help">
-                  <code>M = медиана B AC</code> · <code>X = AC ∩ BD</code> · <code>O = описанная ABC</code> ·
-                  {' '}<code>угол ABC 30</code> · <code>равны AB BC</code> · <code>пунктир BH</code>
-                </div>
-              )}
+        </section>
+          <section className="planim-inspector" aria-label="Дополнительная панель чертежа">
+            <button type="button" className="planim-inspector__toggle" aria-expanded={inspectorOpen} aria-controls={panelId + '-inspector'} onClick={() => setInspectorOpen((v) => !v)}>
+              <span aria-hidden="true">{inspectorOpen ? '▾' : '▸'}</span>
+              <span>Свойства, объекты и шаги</span>
+            </button>
+            <div id={panelId + '-inspector'} hidden={!inspectorOpen}>
+        <div className="stereo-editor__panel planim-sidebar">
+          <div className="planim-panel-tabs" role="tablist" aria-label="Панель редактора">
+            {[['properties', 'Свойства'], ['objects', 'Объекты'], ['steps', 'Шаги']].map(([key, label]) => (
+              <button key={key} type="button" role="tab" id={`${panelId}-tab-${key}`} aria-selected={panelTab === key} aria-controls={`${panelId}-panel-${key}`} onClick={() => setPanelTab(key)}>{label}</button>
+            ))}
           </div>
-
+          <div id={panelId + "-panel-properties"} role="tabpanel" aria-labelledby={panelId + "-tab-properties"} hidden={panelTab !== 'properties'}>
+            {replay ? <div className="planim-property-empty">Завершите показ по шагам, чтобы изменить чертёж.</div> : transformOpen && activeIds.length ? (
+              <PlanimTransformPanel scene={scene} model={model} ids={activeIds} onApply={applyTransformation} onStyle={applyGroupStyle} onDelete={deleteGroup} onClose={() => chooseSelection(null)} />
+            ) : pointTarget || markTarget ? null : (
+              <PlanimProperties
+                key={activeSelection?.opId || 'empty'}
+                selection={activeSelection} scene={scene} model={model}
+                onApply={applyProperties} onAction={constructionFromSelection}
+                onDelete={() => activeSelection && deleteStep(activeSelection.opId)}
+                onCommand={() => activeSelection && startStepEdit(activeSelection.opId)}
+                onSelectFigure={() => chooseSelection({ kind: 'polygon', id: activeSelection.opId, opId: activeSelection.opId })}
+                onTransform={() => setTransformOpen(true)}
+                onDuplicate={() => { const result = applyTransformation({ copy: true, dx: 2, dy: 1 }); if (result.error) showNotice('error', result.error); else setTransformOpen(true); }}
+              />
+            )}
+          </div>
+          <div id={panelId + "-panel-objects"} role="tabpanel" aria-labelledby={panelId + "-tab-objects"} hidden={panelTab !== 'objects'}>
+            <div className="stereo-cmd-help">Выберите объект или отметьте несколько. На холсте — Shift+клик. Скрытые объекты также доступны.</div>
+            {activeIds.length > 0 && <Button size="small" onClick={() => { setTransformOpen(true); setPanelTab('properties'); }}>Изменить выбранное ({activeIds.length})</Button>}
+            <ul className="planim-object-list">
+              {panelTab === 'objects' && model.steps.map((step) => (
+                <li key={step.op.id}>
+                  <Checkbox aria-label={`Выбрать объект: ${describeOp(step.op)}`} checked={activeIds.includes(step.op.id)} disabled={replay} onChange={() => toggleSelection(targetForStep(step))} />
+                  <button type="button" className={activeSelection?.opId === step.op.id ? 'is-active' : ''} disabled={replay} onClick={() => chooseSelection(targetForStep(step))}>
+                    <span>{describeOp(step.op)}</span>{!step.ok && <span className="stereo-cmd-error">{step.error}</span>}
+                    {(step.op.hidden || scene.hidden?.includes(step.op.name)) && <span className="stereo-cmd-help">Скрыт</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div id={panelId + "-panel-steps"} role="tabpanel" aria-labelledby={panelId + "-tab-steps"} hidden={panelTab !== 'steps'}>
           <div>
             <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 6 }}>
               <strong>Шаги построения</strong>
               <Space size={4}>
-                <Tooltip title="Отменить (Ctrl+Z)">
-                  <Button size="small" icon={<UndoOutlined />} onClick={undo} disabled={!scene.ops.length && !historyRef.current.length} aria-label="Отменить" />
-                </Tooltip>
                 <Tooltip title="Очистить чертёж">
                   <Button size="small" icon={<DeleteOutlined />} onClick={clearAll} disabled={!scene.ops.length} aria-label="Очистить чертёж" />
                 </Tooltip>
@@ -958,7 +1253,37 @@ export default function PlanimEditor({
               </ol>
             )}
           </div>
+          </div>
+          <details className="planim-commands" open={commandsOpen} onToggle={(e) => setCommandsOpen(e.currentTarget.open)}>
+            <summary>Команды и справка</summary>
+            <Space.Compact style={{ width: '100%' }}>
+              <Input
+                ref={cmdRef}
+                value={cmd}
+                onChange={(e) => { setCmd(e.target.value); if (cmdError) setCmdError(''); }}
+                onPressEnter={runCommand}
+                placeholder="Команда: треугольник ABC 5 6 7 · H = высота B AC"
+                allowClear
+                status={cmdError ? 'error' : undefined}
+                aria-label="Строка команд"
+              />
+              <Tooltip title="Справка: инструменты, команды, клавиши (?)">
+                <Button icon={<QuestionOutlined />} onClick={() => setHelpOpen(true)} aria-label="Справка по командам" />
+              </Tooltip>
+            </Space.Compact>
+            {cmdError
+              ? <div className="stereo-cmd-error">{cmdError}</div>
+              : (
+                <div className="stereo-cmd-help">
+                  <code>M = медиана B AC</code> · <code>X = AC ∩ BD</code> · <code>O = описанная ABC</code> ·
+                  {' '}<code>угол ABC 30</code> · <code>равны AB BC</code> · <code>пунктир BH</code>
+                </div>
+              )}
+          </details>
         </div>
+            </div>
+          </section>
+        </aside>
       </div>
 
       <PlanimPointModal
@@ -992,6 +1317,7 @@ export default function PlanimEditor({
         canAdd={scene.ops.length > 0}
         onApply={applyFigure}
       />
+      <PlanimPrintPreview open={printPreviewOpen} onClose={() => setPrintPreviewOpen(false)} scene={scene} grid={applyGrid} initialColor={applyColor} />
       <StereoLibrary
         kind="planim"
         open={libOpen}
@@ -1015,6 +1341,8 @@ export default function PlanimEditor({
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         onInsert={(text) => {
+          setInspectorOpen(true);
+          setCommandsOpen(true);
           setCmd(text);
           setCmdError('');
           setTimeout(() => cmdRef.current?.focus(), 0);
