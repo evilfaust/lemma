@@ -20,6 +20,7 @@ import './dailyTests.css';
 const DailyTestVariantEditor = lazy(() => import('./DailyTestVariantEditor'));
 const DailyWeekBuilder = lazy(() => import('./DailyWeekBuilder'));
 const DailyWeekReview = lazy(() => import('./DailyWeekReview'));
+const DailySaveWorkModal = lazy(() => import('./DailySaveWorkModal'));
 
 const dayOf = value => dailyMoscow(value).format('YYYY-MM-DD');
 
@@ -47,6 +48,7 @@ export default function DailyTestsPage() {
   const [preview, setPreview] = useState(null), [previewLoading, setPreviewLoading] = useState(false);
   const [review, setReview] = useState(null), [reviewLoading, setReviewLoading] = useState(false);
   const [addTest, setAddTest] = useState(null);
+  const [saveWorkTest, setSaveWorkTest] = useState(null);
   const requestId = useRef(0);
   const series = data.series.find(item => item.id === selected);
   const students = data.students || [];
@@ -157,7 +159,7 @@ export default function DailyTestsPage() {
           </>} items={[
             { key: 'week', label: 'Неделя', children: <DailyScheduleTab series={series} tests={visibleTests} totalTests={data.tests.length} assignments={data.assignments}
               now={serverNow} canEdit={canEdit} busy={busy} selectedRows={selectedRows} onSelectRows={setSelectedRows} mutate={mutate}
-              onPreview={showPreview} onReview={setReviewIds} onEditor={openEditor} onDates={test => setSavedWeek({ editTest: test })} onAddParticipants={setAddTest} /> },
+              onPreview={showPreview} onReview={setReviewIds} onEditor={openEditor} onDates={test => setSavedWeek({ editTest: test })} onAddParticipants={setAddTest} onSaveWork={setSaveWorkTest} /> },
             { key: 'progress', label: <span>Выполнение{pending > 0 && <>{' '}<Tag color="purple" className="edt-tab-badge">на проверку: {pending}</Tag></>}</span>,
               children: <DailyProgressTab tests={visibleTests} allTests={data.tests} students={students} assignments={data.assignments} now={serverNow} onReview={showReview} /> },
             { key: 'analytics', label: 'Аналитика', children: <DailyAnalyticsTab seriesId={series.id} period={period} refreshKey={data.server_now}
@@ -178,6 +180,7 @@ export default function DailyTestsPage() {
     {reviewIds && <Suspense fallback={null}><DailyWeekReview key={reviewIds.join(',')} testIds={reviewIds} canEdit={canEdit}
       onOpenEditor={id => { setReviewIds(null); openEditor(id); }}
       onPublished={() => { setReviewIds(null); load(); }} onClose={() => { setReviewIds(null); load(); }} /></Suspense>}
+    {saveWorkTest && <Suspense fallback={null}><DailySaveWorkModal key={saveWorkTest.id} test={saveWorkTest} onClose={() => setSaveWorkTest(null)} /></Suspense>}
     {addTest && <DailyAddParticipantsModal key={addTest.id} test={addTest} students={students} assignments={data.assignments} busy={busy} mutate={mutate} onClose={() => setAddTest(null)} />}
     <DailyPreviewModal preview={preview} loading={previewLoading} canEdit={canEdit} editable={series?.exam_type === 'base'} busy={busy} onEdit={openEditor} onClose={() => setPreview(null)} />
     {review && <DailyAssignmentModal key={review.assignment?.id} review={review} loading={reviewLoading} now={serverNow} canEdit={canEdit} busy={busy}

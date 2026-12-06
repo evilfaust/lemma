@@ -244,6 +244,7 @@ function manage(app, auth, body, now = Date.now()) {
   teacher(auth, true);
   const action = body.action;
   if (['save_library', 'copy_library', 'update_library', 'series_library'].includes(action)) return require('./daily_test_library_lib.js').manage(app, auth, body, now);
+  if (action === 'work_preview' || action === 'save_work') return require('./daily_test_work_lib.js').manage(app, auth, body, now);
   if (action === 'series_remediation') return require('./daily_test_remediation_lib.js').setSeries(app, auth, body);
   if (action === 'series_tool_settings') return require('./daily_test_tools_lib.js').manage(app, auth, body);
   if (action === 'history_apply') return require('./daily_test_backfill_lib.js').apply(app, auth, body);

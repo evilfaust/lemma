@@ -38,6 +38,7 @@ import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
 import './journal.css';
 import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
+import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
 const today = () => dayjs().format('YYYY-MM-DD');
@@ -119,6 +120,7 @@ export default function ClassJournal() {
   const [showHidden, setShowHidden] = useState(false);
   const [pending, setPending] = useState(0);
   const [colModal, setColModal] = useState(null); // { column } — null-колонка = новая
+  const [dailyAction, setDailyAction] = useState(null); // ЕДТ: { key: daily-control | daily-credit, col }
   const [colSaving, setColSaving] = useState(false);
   const [workModal, setWorkModal] = useState(false);
   const [entryKey, setEntryKey] = useState(null);
@@ -676,6 +678,19 @@ export default function ClassJournal() {
     }
   };
 
+  // Контрольный домашний тест (этап 5 ЕДТ): закрепить колонку и записать ref.control, пороги, вес.
+  const saveDailyControl = async (col, patch) => {
+    const gid = data?.groupId;
+    try {
+      const id = await ensureColumnId(col);
+      replaceColumn(gid, await api.updateJournalColumn(id, patch));
+      message.success(patch.ref.control ? 'Тест отмечен контрольным' : 'Отметка «контрольный» снята');
+    } catch (e) {
+      message.error('Не удалось изменить колонку');
+      throw e;
+    }
+  };
+
   const setHidden = async (col, hidden) => {
     const gid = data?.groupId;
     try {
@@ -1227,6 +1242,7 @@ export default function ClassJournal() {
       case 'clear': clearColumn(col); break;
       case 'delete': confirmDelete(col); break;
       case 'retake-of': setRetakeKey(col.key); break;
+      case 'daily-control': case 'daily-credit': setDailyAction({ key, col }); break;
       default:
     }
   };
@@ -1243,6 +1259,7 @@ export default function ClassJournal() {
     if (writable && !col.online) items.push({ key: 'fill', icon: <FormatPainterOutlined />, label: 'Заполнить пустые…' });
     if (col.workId) items.push({ key: 'open-work', icon: <ExportOutlined />, label: 'Открыть работу' });
     else if (col.sessionId) items.push({ key: 'open-test', icon: <ExportOutlined />, label: 'Открыть работу' });
+    items.push(...dailyMenuItems(col, { manage, writable }));
     if (col.ref?.type === 'sheet') items.push({ key: 'open-sheet', icon: <ExportOutlined />, label: 'Открыть лист' });
     if (col.ref?.type === 'geometry_work') items.push({ key: 'open-geometry-work', icon: <ExportOutlined />, label: 'Открыть работу' });
     if (manage) {
@@ -1714,6 +1731,9 @@ export default function ClassJournal() {
         onSave={saveAttestation}
         onDelete={async () => { await deleteColumn(attModal.column); setAttModal(null); }}
       />
+      <JournalDailyActions action={dailyAction} onClose={() => setDailyAction(null)} onSaveControl={saveDailyControl}
+        onWrite={writeCells} columns={allColumns} students={data?.students || []} marksIndex={marksIndex}
+        onlineCells={online.cells} attendance={attendanceIndex} />
       <RetakeMergeModal
         key={retakeKey || 'none'}
         column={retakeColumn}

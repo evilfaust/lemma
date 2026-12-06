@@ -13,7 +13,7 @@ const originLabel = test => test.content_origin === 'editor' ? 'Редактор
  * и опубликованными тестами, пакетные публикация/проверка/удаление.
  */
 export default function DailyScheduleTab({ series, tests, totalTests, assignments, now, canEdit, busy, selectedRows, onSelectRows, mutate,
-  onPreview, onReview, onEditor, onDates, onAddParticipants }) {
+  onPreview, onReview, onEditor, onDates, onAddParticipants, onSaveWork }) {
   const visibleIds = new Set(tests.map(test => test.id));
   const selectedDrafts = selectedRows.filter(id => tests.some(test => test.id === id && test.state === 'draft' && test.variants_count !== 0));
   const selectedDeletable = selectedRows.filter(id => tests.some(test => test.id === id && test.can_delete));
@@ -39,11 +39,12 @@ export default function DailyScheduleTab({ series, tests, totalTests, assignment
           onConfirm={() => mutate('publish', { ids: [test.id] })}><Button size="small" disabled={busy || test.variants_count === 0}>Опубликовать</Button></Popconfirm>
       </>}
       {test.state === 'published' && <>
-        <Button size="small" disabled={busy} onClick={() => mutate('save_library', { id: test.id })}>{test.library_work ? 'Состав сохранён в мои работы' : 'В мои работы'}</Button>
+        <Button size="small" disabled={busy} onClick={() => mutate('save_library', { id: test.id })}>{test.library_work ? 'Состав в каталоге ЕДТ' : 'В каталог ЕДТ'}</Button>
         <Button size="small" disabled={busy} onClick={() => mutate('capture_assets', { id: test.id })}>Сохранить картинки</Button>
         <Button size="small" disabled={busy} onClick={() => mutate('intake', { id: test.id, closed: !test.intake_closed })}>{test.intake_closed ? 'Открыть приём' : 'Закрыть приём'}</Button>
         <Button size="small" disabled={busy} onClick={() => onAddParticipants(test)}>Добавить учеников</Button>
       </>}
+      {test.state !== 'cancelled' && test.variants_count > 0 && onSaveWork && <Button size="small" disabled={busy} onClick={() => onSaveWork(test)}>Сохранить как работу</Button>}
       {test.state !== 'cancelled' && <Popconfirm title="Отменить тест?" description="Назначения и результаты сохранятся, долг учитываться не будет."
         onConfirm={() => mutate('cancel', { id: test.id })}><Button size="small" danger disabled={busy}>Отменить</Button></Popconfirm>}
       {test.can_delete && <Popconfirm title="Удалить тест навсегда?" description={DELETE_DESCRIPTION}
