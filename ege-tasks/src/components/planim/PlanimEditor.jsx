@@ -1118,18 +1118,23 @@ export default function PlanimEditor({
 
         <div className="planim-main">
           <div className="planim-contextbar" aria-label="Подсказка и настройки инструмента">
+            {/* Высота строки постоянна: подсказка — первая строчка, состояние — вторая
+                (место зарезервировано), иначе холст под строкой прыгает при наведении. */}
             <div className="planim-contextbar__info">
-              <span className="planim-contextbar__hint" role="status">
-                {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
-              </span>
-              {preview?.error && <span className="planim-preview-error" role="status">{preview.error}</span>}
-              {previewHit && !replay && ['point', 'segment', 'line', 'ray', 'vector', 'circle', 'polygon'].includes(tool) && (
-                <span className="planim-snap-hint">{snapCaption(previewHit)}</span>
-              )}
-              {hoverInfo && <span className="planim-measure-hint" title="Настоящие размеры — видите только вы">{hoverInfo}</span>}
-              {pending.length > 0 && (
-                <Button size="small" onClick={() => { setPending([]); setPreviewHit(null); }}>Сбросить выбор (Esc)</Button>
-              )}
+              {(() => {
+                const text = replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint;
+                return <span className="planim-contextbar__hint" role="status" title={typeof text === 'string' ? text : undefined}>{text}</span>;
+              })()}
+              <div className="planim-contextbar__status">
+                {preview?.error && <span className="planim-preview-error" role="status" title={preview.error}>{preview.error}</span>}
+                {previewHit && !replay && ['point', 'segment', 'line', 'ray', 'vector', 'circle', 'polygon'].includes(tool) && (
+                  <span className="planim-snap-hint">{snapCaption(previewHit)}</span>
+                )}
+                {hoverInfo && <span className="planim-measure-hint" title={`${hoverInfo} — настоящие размеры, видите только вы`}>{hoverInfo}</span>}
+                {pending.length > 0 && (
+                  <Button size="small" className="planim-contextbar__reset" onClick={() => { setPending([]); setPreviewHit(null); }}>Сбросить выбор (Esc)</Button>
+                )}
+              </div>
             </div>
             {!replay && toolOptions}
             <div className="planim-contextbar__actions">

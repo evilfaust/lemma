@@ -119,18 +119,26 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  min-height: 40px;
+  flex-wrap: nowrap;
+  height: 58px;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 5px 8px;
   border: 1px solid var(--lemma-border, #e5e7eb);
   border-radius: 10px;
   background: var(--lemma-surface, #fff);
 }
-.planim-contextbar__info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 260px; min-width: 0; }
-.planim-contextbar__hint { font-size: 13px; color: var(--lemma-text, #1f2937); }
-.planim-contextbar__actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.planim-contextbar__info { display: flex; flex-direction: column; justify-content: center; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.planim-contextbar__hint,
+.planim-contextbar__status > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.planim-contextbar__hint { font-size: 13px; line-height: 18px; height: 18px; color: var(--lemma-text, #1f2937); }
+.planim-contextbar__status { display: flex; align-items: center; gap: 6px; height: 22px; min-width: 0; overflow: hidden; }
+.planim-contextbar__status > span { flex: 0 1 auto; line-height: 16px; padding-top: 3px; padding-bottom: 3px; }
+.planim-contextbar__status > .planim-contextbar__reset { flex: none; height: 22px; padding: 0 8px; font-size: 12px; }
+.planim-contextbar .planim-toolopts { flex: 0 1 auto; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.planim-contextbar__actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
 .planim-contextbar__sep { width: 1px; height: 18px; background: var(--lemma-border, #e5e7eb); margin: 0 4px; }
-.planim-contextbar .planim-toolopts { border: 0; padding: 0; background: transparent; }
+.planim-contextbar .planim-toolopts { border: 0; padding: 0; background: transparent; flex-wrap: nowrap; }
 .planim-stage { overflow: hidden; }
 .planim-measure-hint { background: #ecfdf5; color: #065f46; font-size: 12px; padding: 3px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .planim-cmdline { display: flex; flex-direction: column; gap: 4px; }

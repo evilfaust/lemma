@@ -548,6 +548,8 @@ describe('редактор', () => {
     const mid = frame.project({ x: 2, y: 0 });
     await act(async () => { fireEvent.pointerMove(svg, ev(mid.x, mid.y)); });
     expect(document.querySelector('.planim-measure-hint').textContent).toMatch(/AB = 4/);
+    // размеры — во второй строчке с зарезервированным местом: строка над холстом не меняет высоту
+    expect(document.querySelector('.planim-contextbar__status .planim-measure-hint')).toBeTruthy();
     // правый клик — меню действий; «Скрыть» прячет отрезок
     await act(async () => { fireEvent.contextMenu(svg, { clientX: mid.x, clientY: mid.y }); });
     const menu = screen.getByRole('menu', { name: 'Действия с объектом' });
@@ -580,5 +582,17 @@ describe('редактор', () => {
     fireEvent.change(props.getByLabelText('Деления через'), { target: { value: '2' } });
     fireEvent.click(props.getByRole('button', { name: 'Применить свойства' }));
     expect(screen.getByText('Координатные оси, деления через 2')).toBeTruthy();
+  });
+});
+
+describe('строка над холстом не прыгает', () => {
+  it('высота постоянна, текст в одну строку с многоточием', async () => {
+    const fs = await import('node:fs');
+    const css = fs.readFileSync('src/components/planim/planim.css', 'utf8');
+    const rule = (sel) => css.match(new RegExp(`${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    expect(rule('.planim-contextbar')).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule('.planim-contextbar')).toMatch(/\bheight:\s*\d+px/);
+    expect(rule('.planim-contextbar__status')).toMatch(/\bheight:\s*\d+px/);
+    expect(css).toMatch(/\.planim-contextbar__status > \*\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
   });
 });
