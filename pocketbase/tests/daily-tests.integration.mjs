@@ -198,12 +198,16 @@ routerAdd('POST', '/api/fixture/delete-mark', e => {
   lib.create(e.app, 'journal_marks', { col: b.col, student: 'p11111111111111', value: '5' });
   return e.json(200, {});
 }, $apis.requireAuth('teachers'));
+routerAdd('GET', '/api/fixture/task', e => {
+  const t = e.app.findRecordById('tasks', e.requestInfo().query.id);
+  return e.json(200, { id: t.id, statement_md: t.getString('statement_md'), answer: t.getString('answer'), source: t.getString('source') });
+}, $apis.requireAuth('teachers'));
 routerAdd('GET', '/api/fixture/saved-work', e => {
   const lib = require("${hooks}/daily_tests_lib.js"), id = e.requestInfo().query.id;
   const work = e.app.findRecordById('works', id);
   const variants = lib.rows(e.app, 'variants', 'work = {:w}', { w: id }, 'number').map(v => ({ number: v.getInt('number'), tasks: v.getStringSlice('tasks'), order: lib.json(v, 'order', []) }));
   const ids = [...new Set(variants.flatMap(v => v.tasks))];
-  const tasks = ids.map(t => e.app.findRecordById('tasks', t)).map(t => ({ id: t.id, topic: t.getString('topic'), source: t.getString('source'), statement_md: t.getString('statement_md') }));
+  const tasks = ids.map(t => e.app.findRecordById('tasks', t)).map(t => ({ id: t.id, topic: t.getString('topic'), source: t.getString('source'), statement_md: t.getString('statement_md'), answer: t.getString('answer'), image: t.getString('image'), has_image: t.getBool('has_image') }));
   return e.json(200, { title: work.getString('title'), folder: work.getString('folder'), exam_level: work.getString('exam_level'), owner: work.getString('owner'), import_meta: lib.json(work, 'import_meta', {}), variants, tasks });
 }, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/fixture/leave-group', e => {
@@ -552,6 +556,27 @@ try {
   assert.equal(edited.task.answer, '42');
   assert.equal(edited.content_revision, 4);
   await request(managePath, owner, { ...swap, number: 2, mode: 'edit', statement_md: '   ', answer: '1', expected_revision: 4 }, 400);
+  // «Исправить и в банке»: карточка банка исправлена, снимок взял её же (08.12.2026).
+  const third = weekPreviews[0].snapshot.variants[0].tasks[2];
+  const thirdBefore = await request('/api/fixture/task?id=' + third.source_task, owner);
+  await request(managePath, viewer, { ...swap, number: 3, mode: 'edit', statement_md: 'Чинит наблюдатель', answer: '1', fix_bank: true, expected_revision: 4 }, 403);
+  const fixed = await request(managePath, owner, { ...swap, number: 3, mode: 'edit', statement_md: 'Исправленная карточка банка', answer: '77', fix_bank: true, expected_revision: 4 });
+  assert.equal(fixed.task.source_task, third.source_task); assert.equal(fixed.task.bank_fixed, true); assert.equal(fixed.task.edited, true);
+  const thirdAfter = await request('/api/fixture/task?id=' + third.source_task, owner);
+  assert.equal(thirdAfter.statement_md, 'Исправленная карточка банка'); assert.equal(thirdAfter.answer, '77');
+  assert.notEqual(thirdBefore.statement_md, thirdAfter.statement_md);
+  const secondBank = await request('/api/fixture/task?id=' + weekPreviews[0].snapshot.variants[0].tasks[1].source_task, owner);
+  assert.notEqual(secondBank.statement_md, 'Исправленное условие', 'Правка без галочки банк не трогает');
+  // «Сохранить как работу»: правка только в тесте → новая карточка, исправленная в банке → сама карточка.
+  const weekWork = await request(managePath, owner, { action: 'work_preview', id: t0 });
+  assert.equal(weekWork.cards, 2); assert.equal(weekWork.edited, 1);
+  await request(managePath, owner, { action: 'save_work', id: t0, work_id: 'k55555555555555', title: 'Неделя', with_cards: true });
+  const weekSaved = await request('/api/fixture/saved-work?id=k55555555555555', owner);
+  const savedTasks = weekSaved.variants[0].tasks.map(id => weekSaved.tasks.find(task => task.id === id));
+  assert.equal(savedTasks[1].statement_md, 'Исправленное условие'); assert.equal(savedTasks[1].answer, '42');
+  assert.notEqual(savedTasks[1].id, secondBank.id); assert.match(savedTasks[1].source, /^Правка из ЕДТ/);
+  assert.equal(savedTasks[2].id, third.source_task, 'Исправленная в банке задача — та же карточка');
+  assert.equal(savedTasks[0].statement_md, 'Генерированная замена 555');
   const afterSwaps = (await request('/api/lemma/daily-tests/preview?test=' + t0, owner)).snapshot;
   assert.equal(afterSwaps.variants[0].tasks[1].statement_md, 'Исправленное условие');
   assert.equal(afterSwaps.variants[0].tasks[0].source_task, '');
@@ -567,7 +592,7 @@ try {
   await request(managePath, owner, { action: 'publish', ids: built.tests.map(test => test.id) });
   const publishedWeek = (await request('/api/lemma/daily-tests?series=' + extended.id, owner)).tests.filter(test => built.tests.some(item => item.id === test.id));
   assert(publishedWeek.length === 3 && publishedWeek.every(test => test.state === 'published'), 'Неделя публикуется одним пакетом');
-  await request(managePath, owner, { ...swap, number: 3, mode: 'another', expected_revision: 4 }, 400); // выданный тест не меняется
+  await request(managePath, owner, { ...swap, number: 3, mode: 'another', expected_revision: 5 }, 400); // выданный тест не меняется
   await request(managePath, owner, { action: 'delete', ids: built.tests.map(test => test.id), confirmed: true });
   // Реальный file storage, закрытый просмотр и ручные баллы по профилю 2027.
   await request('/api/fixture/image', owner, {});
@@ -682,6 +707,10 @@ try {
   const editedVariants = structuredClone(preview.snapshot.variants.slice(0, 1));
   editedVariants[0].tasks[0].statement_md = 'Исправленная формула $\\frac{1}{2}$';
   editedVariants[0].tasks[0].answer = '0,5';
+  // Правка задачи банка в редакторе ЕДТ (без исправления карточки) — с новой картинкой.
+  editedVariants[0].tasks[0].edited = true;
+  editedVariants[0].tasks[0].image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  editedVariants[0].tasks[0].show_image = true;
   const editorSave = { action: 'save_draft_content', id: emptyEditor.id, expected_revision: 0, variants: editedVariants };
   for (const token of [viewer, outsider, limited, alice]) await request(managePath, token, editorSave, 403);
   await request(managePath, null, editorSave, 401);

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Input, Modal, Popconfirm, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Checkbox, Input, Modal, Popconfirm, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
 import { EditOutlined, FileSearchOutlined, SwapOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
+import { useOptionalAuth } from '../../../contexts/AuthContext';
 import MathRenderer from '../../MathRenderer';
 import TaskSelectModal from '../../TaskSelectModal';
 import { dailyDate, dailyError } from '../../../utils/dailyTests';
@@ -21,7 +22,7 @@ function TaskRow({ task, fileToken, planned, canEdit, busy, onAnother, onBank, o
       <div className="dwr-task-meta">
         <span>Ответ: <strong>{task.answer || '—'}</strong></span>
         {task.generator && <Tag color="purple">генератор</Tag>}
-        {task.edited && <Tag color="gold">изменено</Tag>}
+        {task.edited && (task.bank_fixed ? <Tag color="green">исправлено в банке</Tag> : <Tag color="gold">изменено в тесте</Tag>)}
         {planned?.subtopics?.length > 0 && <Tag>подтемы: {planned.subtopics.length}</Tag>}
       </div>
     </div>
@@ -47,7 +48,9 @@ export default function DailyWeekReview({ testIds, canEdit, onOpenEditor, onPubl
   const [active, setActive] = useState(testIds[0]);
   const [busy, setBusy] = useState(null); // { id, number, mode } | 'publish'
   const [picker, setPicker] = useState(null); // { id, task }
-  const [edit, setEdit] = useState(null); // { id, number, statement_md, answer }
+  const [edit, setEdit] = useState(null); // { id, number, statement_md, answer, bank, fix_bank }
+  // Править карточку банка может редактор; правка задачи банка по умолчанию — исправление (08.12.2026).
+  const canFixBank = !!useOptionalAuth()?.canEdit;
 
   useEffect(() => {
     let cancelled = false;
@@ -122,19 +125,28 @@ export default function DailyWeekReview({ testIds, canEdit, onOpenEditor, onPubl
         {tasksOf(previews[id]).map(task => <TaskRow key={task.key} task={task} fileToken={fileToken} planned={plan[task.number]}
           canEdit={canEdit && test.state === 'draft'} busy={busy?.id === id && busy?.number === task.number ? busy.mode : busy ? 'other' : null}
           onAnother={() => another(id, task)} onBank={() => setPicker({ id, task })}
-          onEdit={() => setEdit({ id, number: task.number, statement_md: task.statement_md, answer: task.answer })} />)}
+          onEdit={() => setEdit({ id, number: task.number, statement_md: task.statement_md, answer: task.answer,
+            bank: !!task.source_task && canFixBank, fix_bank: !!task.source_task && canFixBank })} />)}
       </> };
     })} />}
     <TaskSelectModal visible={!!picker} onCancel={() => setPicker(null)}
       initialFilters={picker ? { exam_type: 'ege_base', topic: picker.task.topic } : null}
       excludeIds={picker ? tasksOf(previews[picker.id]).map(task => task.source_task).filter(Boolean) : []}
       onSelect={async chosen => { const target = picker; setPicker(null); await replace(target.id, target.task.number, 'task', { task_id: chosen.id }); }} />
-    <Modal open={!!edit} title={edit ? `Править задание №${edit.number}` : ''} okText="Сохранить в тесте" cancelText="Отмена" width={720}
+    <Modal open={!!edit} title={edit ? `Править задание №${edit.number}` : ''} okText={edit?.bank && edit?.fix_bank ? 'Исправить' : 'Сохранить в тесте'} cancelText="Отмена" width={720}
       confirmLoading={busy?.mode === 'edit'} onCancel={() => setEdit(null)}
       okButtonProps={{ disabled: !edit?.statement_md?.trim() || !edit?.answer?.trim() }}
-      onOk={async () => { if (await replace(edit.id, edit.number, 'edit', { statement_md: edit.statement_md, answer: edit.answer })) setEdit(null); }}>
+      onOk={async () => {
+        const extra = { statement_md: edit.statement_md, answer: edit.answer, ...(edit.bank && edit.fix_bank ? { fix_bank: true } : {}) };
+        if (await replace(edit.id, edit.number, 'edit', extra)) setEdit(null);
+      }}>
       {edit && <div className="dwr-edit">
-        <p className="dwb-hint">Изменение касается только этого теста — задача в банке не меняется.</p>
+        {edit.bank
+          ? <Checkbox checked={edit.fix_bank} onChange={e => setEdit(prev => ({ ...prev, fix_bank: e.target.checked }))}>
+            Исправить и в банке задач — правка дойдёт до всех работ с этой задачей
+          </Checkbox>
+          : <p className="dwb-hint">Изменение касается только этого теста — задача в банке не меняется.</p>}
+        {edit.bank && !edit.fix_bank && <p className="dwb-hint">Изменение останется только в этом тесте. При сохранении теста работой задание станет новой карточкой банка.</p>}
         <label>Условие<Input.TextArea aria-label="Условие задания" autoSize={{ minRows: 4, maxRows: 14 }} value={edit.statement_md}
           onChange={e => setEdit(prev => ({ ...prev, statement_md: e.target.value }))} /></label>
         <MathRenderer text={edit.statement_md} />

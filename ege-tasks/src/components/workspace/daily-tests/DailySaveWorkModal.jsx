@@ -4,12 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../../shared/services/pocketbase';
 import { dailyError } from '../../../utils/dailyTests';
 import {
-  DAILY_WORK_FOLDER, folderError, newWorkId, normalizeFolder, saveWorkSummary, workFolderOptions,
+  DAILY_WORK_FOLDER, cardsCheckboxLabel, folderError, newWorkId, normalizeFolder, saveWorkSummary, workFolderOptions,
 } from '../../../utils/dailySaveWork';
 
 /**
  * Домашний тест → настоящая работа в «Моих работах»: вариант и порядок задач
- * из снимка. Задачи генераторов становятся карточками банка только по галочке.
+ * из снимка. Задачи генераторов и правки, оставшиеся только в тесте,
+ * становятся карточками банка только по галочке.
  */
 export default function DailySaveWorkModal({ test, onClose }) {
   const { message } = App.useApp();
@@ -73,10 +74,12 @@ export default function DailySaveWorkModal({ test, onClose }) {
       </Form.Item>
       {preview.cards > 0 && <Form.Item>
         <Checkbox checked={withCards} onChange={event => setWithCards(event.target.checked)}>
-          Создать карточки банка для заданий генераторов ({preview.cards}) в их темах
+          {cardsCheckboxLabel(preview)}
         </Checkbox>
         <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
-          Задания генераторов в банк сами не попадают. Отметьте, если хотите сохранить работу целиком.
+          {preview.edited > 0
+            ? 'Изменённые задания исправлены только в тесте — исходная карточка банка осталась прежней. Новая карточка сохранит вашу правку.'
+            : 'Задания генераторов в банк сами не попадают.'} Отметьте, если хотите сохранить работу целиком.
         </Typography.Paragraph>
       </Form.Item>}
       <Alert type={onlyCards && !withCards ? 'warning' : 'info'} showIcon message={saveWorkSummary(preview, withCards)} />

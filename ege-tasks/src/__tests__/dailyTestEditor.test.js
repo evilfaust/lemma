@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyEditorPayload, dailyEditorVariants, dailyLocalTask } from '../utils/dailyTestEditor';
+import { dailyBankPatch, dailyEditorPayload, dailyEditorVariants, dailyLocalTask, dailyTaskFromBank } from '../utils/dailyTestEditor';
 
 describe('редактируемый снимок ЕДТ', () => {
   it('сохраняет источник, ведущие нули, разметку и снимки рисунков при открытии и сохранении', () => {
@@ -28,5 +28,26 @@ describe('редактируемый снимок ЕДТ', () => {
   it('сохраняет полную ссылку банковского файла при обычной замене задачи', () => {
     const variants = [{ number: 1, tasks: [{ id: 'replacement', image: 'file.png', has_image: true }] }];
     expect(dailyEditorPayload(variants, task => '/api/files/tasks/' + task.id + '/' + task.image)[0].tasks[0].image).toBe('/api/files/tasks/replacement/file.png');
+  });
+  it('правка задачи банка помечается в снимке и доживает до повторного открытия', async () => {
+    const snapshot = { variants: [{ number: 1, tasks: [{ key: '1', number: 1, source_task: 'bank', topic: 't', statement_md: 'Было', answer: '1', edited: true }] }] };
+    const variants = dailyEditorVariants(snapshot, 'tok');
+    expect(variants[0].tasks[0].daily_edited).toBe(true);
+    expect(dailyEditorPayload(variants)[0].tasks[0].edited).toBe(true);
+    const fresh = dailyEditorVariants({ variants: [{ number: 1, tasks: [{ ...snapshot.variants[0].tasks[0], edited: undefined }] }] }, 'tok');
+    expect(dailyEditorPayload(fresh)[0].tasks[0]).not.toHaveProperty('edited');
+    const local = await dailyLocalTask(fresh[0].tasks[0], { statement_md: 'Стало' });
+    expect(dailyEditorPayload([{ number: 1, tasks: [local] }])[0].tasks[0].edited).toBe(true);
+  });
+  it('исправление карточки банка: текст без токенов, картинка — только если её поменяли', () => {
+    const task = { statement_md: '![a](/api/files/c/r/x.png?token=tok)', answer: '1', solution_md: 'Р', image_url: '/api/files/tasks/bank/x.png?token=tok' };
+    expect(dailyBankPatch(task, { statement_md: '![a](/api/files/c/r/x.png?token=tok) новое', answer: '2', solution_md: 'Р', image_url: task.image_url }))
+      .toEqual({ statement_md: '![a](/api/files/c/r/x.png) новое', answer: '2', solution_md: 'Р' });
+    const file = new File(['img'], 'a.png', { type: 'image/png' });
+    expect(dailyBankPatch(task, { image: file })).toMatchObject({ image: file, image_url: '', has_image: true });
+    expect(dailyBankPatch(task, { image: null })).toMatchObject({ image: null, image_url: '', has_image: false });
+    expect(dailyBankPatch(task, { image_url: 'https://example.test/b.png' })).toMatchObject({ image_url: 'https://example.test/b.png', has_image: true });
+    const fixed = dailyTaskFromBank({ id: 'bank', daily_source_task: 'bank', statement_md: 'old' }, { statement_md: 'new', answer: '5', solution_md: '', has_image: true }, '/img.png');
+    expect(fixed).toMatchObject({ statement_md: 'new', answer: '5', image_url: '/img.png', has_image: true, daily_edited: true, daily_source_task: 'bank' });
   });
 });

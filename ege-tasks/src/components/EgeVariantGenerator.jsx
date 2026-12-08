@@ -2,7 +2,7 @@ import React, { useState, useRef, useMemo, useEffect, useLayoutEffect } from 're
 import {
   Card, Button, Space, Alert, Spin, Row, Col, Statistic,
   Collapse, Select, Tag, Tooltip, Typography, App, InputNumber, Switch,
-  DatePicker, Input,
+  DatePicker, Input, Checkbox,
 } from 'antd';
 import {
   ThunderboltOutlined,
@@ -48,7 +48,7 @@ import { buildEgeBaseVariants, newEgeBaseRecordId } from '../utils/buildEgeBaseV
 import { workClassFields } from '../utils/workClass';
 import EgeBaseTaskGeneratorModal from './worksheet/EgeBaseTaskGeneratorModal';
 import EgeBaseDraftEditor from './worksheet/EgeBaseDraftEditor';
-import { dailyLocalTask } from '../utils/dailyTestEditor';
+import { dailyBankPatch, dailyLocalTask, dailyTaskFromBank } from '../utils/dailyTestEditor';
 import EgeBaseReferencePages, { EGE_BASE_REFERENCE_PDF } from './worksheet/EgeBaseReferencePages';
 
 const { Text } = Typography;
@@ -360,9 +360,22 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
     else if (task.isDraft) setDraftToEdit(task);
     else taskEditing.handleEditTask(task);
   };
+  // Правка задачи банка в ЕДТ — по умолчанию исправление самой карточки (решение 08.12.2026).
+  const [fixBank, setFixBank] = useState(true);
+  const canFixBank = !!draftSession && canGenerate && !!taskEditing.taskToEdit?.daily_source_task;
   const saveLocalEdit = async (id, values) => {
     const task = taskEditing.taskToEdit;
-    const updated = await dailyLocalTask(task, values);
+    let updated;
+    if (canFixBank && fixBank) {
+      let record;
+      try { record = await api.updateTask(task.daily_source_task, dailyBankPatch(task, values)); }
+      catch (error) { message.error('Не удалось исправить карточку банка. Снимите галочку, чтобы сохранить правку только в тесте'); throw error; }
+      const imageUrl = record.image ? api.getTaskImageUrl({ ...record, image_url: '' }) : (record.image_url || '');
+      updated = dailyTaskFromBank(task, record, imageUrl);
+      message.success('Карточка банка исправлена');
+    } else {
+      updated = await dailyLocalTask(task, values);
+    }
     setVariants(prev => prev.map(v => ({ ...v, tasks: v.tasks.map(t => t.id === id ? updated : t) })));
     taskEditing.handleCancelEdit();
   };
@@ -1092,7 +1105,11 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
           visible={taskEditing.editModalVisible}
           onClose={taskEditing.handleCancelEdit}
           localOnly={!!draftSession}
-          editDescription={draftSession ? "Исправления применяются только к черновику домашнего теста. Исходная карточка банка сохраняется." : undefined}
+          editDescription={draftSession ? (canFixBank
+            ? <Checkbox checked={fixBank} onChange={event => setFixBank(event.target.checked)}>
+              Исправить и в банке задач — правка дойдёт до всех работ с этой задачей
+            </Checkbox>
+            : "Исправления применяются только к черновику домашнего теста. Исходная карточка банка сохраняется.") : undefined}
           onSave={draftSession ? saveLocalEdit : taskEditing.handleSaveEdit}
           onDelete={draftSession ? undefined : taskEditing.handleDeleteEdit}
           allTags={tags || []}

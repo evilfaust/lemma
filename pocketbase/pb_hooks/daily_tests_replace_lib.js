@@ -1,5 +1,6 @@
 // Быстрая замена одного задания в черновике ЕДТ (этап 2 «Собрать неделю»).
-// Меняется только снимок невыданного черновика; банк задач не трогается.
+// Меняется снимок невыданного черновика. Банк задач трогает только правка
+// с `fix_bank: true` (исправление карточки, только editor/superadmin).
 // Вызывается внутри manage-транзакции.
 const lib = require('./daily_tests_lib.js');
 const gen = require('./daily_tests_generation_lib.js');
@@ -74,7 +75,22 @@ function replaceTask(app, auth, body, now) {
   } else {
     const statement = text(body.statement_md, 100000, 'условие');
     const answer = slot.grading_mode === 'manual' && !String(body.answer || '').trim() ? '' : text(body.answer, 500, 'ответ');
-    next = { ...slot, statement_md: statement, answer, answer_kind: gen.answerKind(examType, slot.number, statement), edited: true };
+    if (body.fix_bank === true && slot.source_task) {
+      // Правка = исправление ошибки: чиним саму карточку банка (решение 08.12.2026),
+      // снимок берёт её же — «Сохранить как работу» получит исправленную карточку.
+      if (!['superadmin', 'editor'].includes(auth.getString('role'))) throw new ForbiddenError('Исправлять банк задач может только редактор');
+      const card = lib.record(app, 'tasks', slot.source_task);
+      if (card.getString('topic') !== slot.topic) throw new BadRequestError('Карточка банка относится к другому номеру');
+      card.set('statement_md', statement);
+      card.set('answer', answer);
+      app.save(card);
+      lib.audit(app, auth, card, (card.getString('code') || statement).slice(0, 200) + ' · исправлено из ЕДТ');
+      const { key, number, topic, response_type, grading_mode, max_score } = slot;
+      next = { ...gen.bankTask({ key, number, topic, response_type, grading_mode, max_score }, card, examType),
+        ...(slot.show_image === false ? { show_image: false } : {}), edited: true, bank_fixed: true };
+    } else {
+      next = { ...slot, statement_md: statement, answer, answer_kind: gen.answerKind(examType, slot.number, statement), edited: true };
+    }
   }
 
   const variants = snapshot.variants.map(item => item.number !== variantNumber ? item

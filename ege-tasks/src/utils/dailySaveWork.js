@@ -37,10 +37,19 @@ export function folderError(value) {
 /** Сколько заданий войдёт в работу при выбранном режиме карточек. */
 export function saveWorkSummary(preview, withCards) {
   if (!preview) return '';
-  const { tasks = 0, cards = 0, variants = 1 } = preview;
+  const { tasks = 0, cards = 0, edited = 0, variants = 1 } = preview;
   const per = variants > 1 ? ` · вариантов: ${variants}` : '';
   if (!cards) return `Все задания из банка задач${per}`;
+  const what = !edited ? 'задания генераторов' : edited === cards ? 'изменённые в тесте задания' : 'задания генераторов и изменённые в тесте';
   return withCards
     ? `Задания банка и ${cards} нов. карточ${cards === 1 ? 'ка' : 'ки'} банка${per}`
-    : `${tasks - cards} из ${tasks} заданий: задания генераторов не войдут${per}`;
+    : `${tasks - cards} из ${tasks} заданий: ${what} не войдут${per}`;
+}
+
+/** Подпись галочки карточек: генераторы и/или правки, оставшиеся только в тесте. */
+export function cardsCheckboxLabel(preview) {
+  const { cards = 0, edited = 0 } = preview || {};
+  const generated = cards - edited;
+  const parts = [generated > 0 && `заданий генераторов (${generated})`, edited > 0 && `изменённых в тесте заданий (${edited})`].filter(Boolean);
+  return `Создать карточки банка для ${parts.join(' и ')} в их темах`;
 }

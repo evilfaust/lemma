@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import {
-  DAILY_WORK_FOLDER, folderError, newWorkId, saveWorkSummary, workFolderOptions,
+  DAILY_WORK_FOLDER, cardsCheckboxLabel, folderError, newWorkId, saveWorkSummary, workFolderOptions,
 } from '../utils/dailySaveWork';
 import {
   controlDefaults, controlPatch, controlRef, creditTargets, dailyPercent, planDailyCredit, targetState, valueFromPercent,
@@ -36,6 +36,10 @@ describe('«Сохранить как работу»: правила окна', 
     expect(saveWorkSummary({ tasks: 21, cards: 0 }, false)).toBe('Все задания из банка задач');
     expect(saveWorkSummary({ tasks: 21, cards: 3 }, false)).toBe('18 из 21 заданий: задания генераторов не войдут');
     expect(saveWorkSummary({ tasks: 21, cards: 1, variants: 2 }, true)).toBe('Задания банка и 1 нов. карточка банка · вариантов: 2');
+    expect(saveWorkSummary({ tasks: 21, cards: 1, edited: 1 }, false)).toBe('20 из 21 заданий: изменённые в тесте задания не войдут');
+    expect(saveWorkSummary({ tasks: 21, cards: 3, edited: 1 }, false)).toBe('18 из 21 заданий: задания генераторов и изменённые в тесте не войдут');
+    expect(cardsCheckboxLabel({ cards: 3, edited: 1 })).toBe('Создать карточки банка для заданий генераторов (2) и изменённых в тесте заданий (1) в их темах');
+    expect(cardsCheckboxLabel({ cards: 2, edited: 0 })).toBe('Создать карточки банка для заданий генераторов (2) в их темах');
   });
 });
 

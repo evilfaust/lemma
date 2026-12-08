@@ -11,6 +11,8 @@ const reference = vi.hoisted(() => {
   ] };
 });
 vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => reference }));
+const auth = vi.hoisted(() => ({ value: null }));
+vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => auth.value }));
 const generators = vi.hoisted(() => ({
   generatorsForTopic: vi.fn(topic => Number(topic.ege_number) === 7 ? [{ id: 'gen7', label: 'Прогрессии' }] : []),
   generateEgeBaseTask: vi.fn(),
@@ -37,7 +39,7 @@ const pick = async (label, option) => {
   });
   fireEvent.click(within(dropdown).getByText(option, { selector: '.ant-select-item-option-content' }));
 };
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); auth.value = null; });
 
 describe('DailyWeekBuilder', () => {
   it('план с подтемами и генератором: задачи генератора по одной на тест, сервер получает план', async () => {
@@ -159,7 +161,32 @@ describe('DailyWeekReview', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Сохранить в тесте/ }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenLastCalledWith('replace_task', { id: 'd1', number: 7, mode: 'edit', expected_revision: 3,
       statement_md: 'Исправленное условие', answer: '12' }));
-    expect(await screen.findByText('изменено')).toBeInTheDocument();
+    expect(await screen.findByText('изменено в тесте')).toBeInTheDocument();
+  });
+
+  it('редактор банка: «Править» по умолчанию исправляет и карточку банка, галочку можно снять', async () => {
+    auth.value = { canEdit: true };
+    api.manageDailyTests.mockImplementation(async (action, body) => ({ test: preview(body.id).test, content_revision: 3,
+      task: task(body.number, { statement_md: body.statement_md, answer: body.answer, edited: true, bank_fixed: !!body.fix_bank }) }));
+    mount();
+    await screen.findByText('Условие 1');
+    const rows = () => [...document.querySelectorAll('.ant-tabs-tabpane-active .dwr-task')];
+    fireEvent.click(within(rows()[1]).getByRole('button', { name: /Править/ }));
+    let dialog = (await screen.findByText('Править задание №7')).closest('.ant-modal');
+    const box = within(dialog).getByRole('checkbox', { name: /Исправить и в банке задач/ });
+    expect(box).toBeChecked();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Ответ задания' }), { target: { value: '13' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Исправить/ }));
+    await waitFor(() => expect(api.manageDailyTests).toHaveBeenLastCalledWith('replace_task', expect.objectContaining({ number: 7, mode: 'edit', answer: '13', fix_bank: true })));
+    expect(await screen.findByText('исправлено в банке')).toBeInTheDocument();
+
+    fireEvent.click(within(rows()[0]).getByRole('button', { name: /Править/ }));
+    dialog = (await screen.findByText('Править задание №1')).closest('.ant-modal');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Исправить и в банке задач/ }));
+    expect(within(dialog).getByText(/станет новой карточкой банка/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Сохранить в тесте/ }));
+    await waitFor(() => expect(api.manageDailyTests).toHaveBeenLastCalledWith('replace_task', expect.objectContaining({ number: 1, mode: 'edit' })));
+    expect(api.manageDailyTests.mock.calls.at(-1)[1]).not.toHaveProperty('fix_bank');
   });
 
   it('публикует всю неделю одним пакетом черновиков', async () => {

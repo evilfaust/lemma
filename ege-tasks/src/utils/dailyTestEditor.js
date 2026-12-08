@@ -7,6 +7,7 @@ export function dailyEditorVariants(snapshot, token) {
     statement_md: dailyMediaMarkdown(task.statement_md, token),
     solution_md: dailyMediaMarkdown(task.solution_md || '', token),
     image: '', image_url: dailyFileUrl(task.image || '', token), has_image: task.show_image,
+    ...(task.edited ? { daily_edited: true } : {}),
   })) }));
 }
 
@@ -22,7 +23,7 @@ export async function dailyLocalTask(task, patch) {
     ...(imageUrl || patch.image === null ? { has_image: !!imageUrl } : {}), daily_edited: true };
 }
 
-function withoutToken(text) {
+export function withoutToken(text) {
   return String(text || '').replace(/([?&])token=[^\s)&#]+&?/g, '$1').replace(/\?(?=[)\s]|$)/g, '').replace(/&(?=[)\s]|$)/g, '');
 }
 
@@ -32,5 +33,33 @@ export function dailyEditorPayload(variants, getImageUrl = () => '') {
     subtopics: Array.isArray(task.subtopic) ? task.subtopic : [], statement_md: withoutToken(task.statement_md),
     answer: String(task.answer ?? ''), solution_md: withoutToken(task.solution_md), criteria_md: withoutToken(task.criteria_md),
     image: withoutToken(task.image_url || (task.image ? getImageUrl(task) : '')), show_image: !!task.has_image,
+    // Правка задачи банка: «Сохранить как работу» сверит её с карточкой.
+    ...(task.daily_edited ? { edited: true } : {}),
   })) }));
+}
+
+/**
+ * Исправление карточки банка правкой из редактора ЕДТ (решение 08.12.2026):
+ * только поля, которые учитель мог изменить, без токенов файлов снимка.
+ * Картинка уходит, только если её заменили или убрали.
+ */
+export function dailyBankPatch(task, values) {
+  const patch = {
+    statement_md: withoutToken(values.statement_md ?? task.statement_md),
+    answer: String(values.answer ?? task.answer ?? ''),
+    solution_md: withoutToken(values.solution_md ?? task.solution_md),
+  };
+  if (values.image instanceof Blob) Object.assign(patch, { image: values.image, image_url: '', has_image: true });
+  else if (values.image === null) Object.assign(patch, { image: null, image_url: '', has_image: false });
+  else if (values.image_url !== undefined && withoutToken(values.image_url) !== withoutToken(task.image_url) && !/^data:/i.test(values.image_url || '')) {
+    Object.assign(patch, { image_url: withoutToken(values.image_url), has_image: !!values.image_url });
+  }
+  return patch;
+}
+
+/** Задание снимка после исправления карточки: содержимое — как у банка. */
+export function dailyTaskFromBank(task, record, imageUrl) {
+  return { ...task, statement_md: record.statement_md ?? task.statement_md, answer: record.answer ?? task.answer,
+    solution_md: record.solution_md ?? task.solution_md, image: '', image_url: imageUrl,
+    has_image: !!record.has_image, daily_edited: true, daily_bank_fixed: true };
 }
