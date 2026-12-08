@@ -26,7 +26,7 @@ export const OP_TYPES = [
   'point', 'pointOnLine', 'pointOnCircle', 'intersect', 'lineCircle', 'circleCircle',
   'foot', 'center', 'tangent',
   'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text', 'vector', 'axes',
 ];
 
 /**
@@ -36,7 +36,7 @@ export const OP_TYPES = [
  */
 export const HIDEABLE_OPS = new Set([
   'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text', 'vector', 'axes',
 ]);
 
 let idSeq = 0;
@@ -103,6 +103,7 @@ export function evaluateScene(scene, opts = {}) {
   const ticks = [];
   const measures = [];
   const texts = [];
+  const axes = []; // координатные оси — не больше одних (шаг «оси»)
   const steps = [];
   const centers = {}; // ключ окружности → имя её центра (шаг «центр»)
 
@@ -229,7 +230,7 @@ export function evaluateScene(scene, opts = {}) {
     const mark = {
       lines: lines.length, circles: circles.length, curves: curves.length, polys: polys.length,
       angles: angles.length, ticks: ticks.length, measures: measures.length, texts: texts.length,
-      order: pointOrder.length,
+      axes: axes.length, order: pointOrder.length,
     };
     try {
       switch (op.type) {
@@ -313,6 +314,19 @@ export function evaluateScene(scene, opts = {}) {
             fail(`Точка ${P(op.from)} лежит на окружности: касательная в ней — перпендикуляр к радиусу`);
           }
           addPoint(op.name, r.points[op.k ? 1 : 0], stepIdx, created);
+          break;
+        }
+        case 'vector': {
+          needPair(op.ref, 'Вектор задаётся двумя точками: начало и конец — «вектор AB»');
+          pushLine(opId, 'vector', op.ref, lineOf(op.ref), stepIdx, created);
+          break;
+        }
+        case 'axes': {
+          if (axes.length) fail('Оси уже есть на чертеже');
+          const stepVal = op.step == null || op.step === '' ? 0 : Number(op.step);
+          if (!Number.isFinite(stepVal) || stepVal < 0) fail('Шаг делений осей — положительное число: «оси 1»');
+          axes.push({ id: opId, unit: stepVal, numbers: op.numbers !== false, step: stepIdx });
+          created.marks.push(opId);
           break;
         }
         case 'segment':
@@ -436,7 +450,7 @@ export function evaluateScene(scene, opts = {}) {
       if (op.hidden && HIDEABLE_OPS.has(op.type)) {
         const made = [
           [lines, mark.lines], [circles, mark.circles], [curves, mark.curves], [polys, mark.polys], [angles, mark.angles],
-          [ticks, mark.ticks], [measures, mark.measures], [texts, mark.texts],
+          [ticks, mark.ticks], [measures, mark.measures], [texts, mark.texts], [axes, mark.axes],
         ];
         for (const [arr, from] of made) for (let i = from; i < arr.length; i++) arr[i].hidden = true;
       }
@@ -453,6 +467,7 @@ export function evaluateScene(scene, opts = {}) {
       ticks.length = mark.ticks;
       measures.length = mark.measures;
       texts.length = mark.texts;
+      axes.length = mark.axes;
       for (const n of pointOrder.splice(mark.order)) delete points[n];
       Object.assign(created, { points: [], lines: [], circles: [], polys: [], marks: [], note: null });
     }
@@ -570,6 +585,17 @@ export function evaluateScene(scene, opts = {}) {
 
   for (const curve of curves) if (!curve.hidden) for (const p of curvePoints(curve)) grow(bbox, p.x, p.y);
 
+  // Координатные оси: через начало координат, чуть дальше всего нарисованного.
+  for (const ax of axes) {
+    const b = Number.isFinite(bbox.x0) ? { ...bbox } : { x0: -3, y0: -3, x1: 3, y1: 3 };
+    const m = Math.max(0.8, 0.12 * Math.max(b.x1 - b.x0, b.y1 - b.y0, 2));
+    ax.x0 = Math.min(b.x0, 0) - m;
+    ax.x1 = Math.max(b.x1, 0) + m;
+    ax.y0 = Math.min(b.y0, 0) - m;
+    ax.y1 = Math.max(b.y1, 0) + m;
+    if (!ax.hidden) { grow(bbox, ax.x0, ax.y0); grow(bbox, ax.x1, ax.y1); }
+  }
+
   let cx = 0;
   let cy = 0;
   for (const n of real) { cx += points[n].pos.x; cy += points[n].pos.y; }
@@ -580,7 +606,7 @@ export function evaluateScene(scene, opts = {}) {
   };
 
   return {
-    points, pointOrder, lines, circles, curves, polys, angles, ticks, measures, texts, steps,
+    points, pointOrder, lines, circles, curves, polys, angles, ticks, measures, texts, axes, steps,
     size, tol, center, bbox: Number.isFinite(bbox.x0) ? bbox : null,
     lineOf: safe(lineOf), circleOf: safe(circleOf),
   };
@@ -611,7 +637,7 @@ export function opPointNames(op) {
     case 'foot': return [op.from, ...refNames(op.ref)];
     case 'center': return refNames(op.circle);
     case 'tangent': return [op.from, ...refNames(op.circle)];
-    case 'segment': case 'line': case 'ray': case 'measure': return refNames(op.ref);
+    case 'segment': case 'line': case 'ray': case 'measure': case 'vector': return refNames(op.ref);
     case 'parallel': case 'perp': return [op.through, ...refNames(op.ref)];
     case 'bisector': case 'polygon': case 'fill': case 'angle': return [...(op.pts || [])];
     case 'circle': case 'arc': return refNames(op.circle);

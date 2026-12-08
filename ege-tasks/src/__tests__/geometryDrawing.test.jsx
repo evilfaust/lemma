@@ -48,17 +48,15 @@ describe('печать карточками: чертёж-текст', () => {
 });
 
 describe('вкладка «Чертёж»: наш редактор — основной путь', () => {
-  it('геометрическая задача открывает планиметрию с инструментами справа и свёрнутыми свойствами', async () => {
+  it('геометрическая задача открывает планиметрию: инструменты слева, свойства справа', async () => {
     const scene = parsePlanimBlock('прямоугольник ABCD 7 4\nO = (2; 2)\nокружность O 2\nсектор окр(O) 0 90').scene;
     mount({ id: 'p', code: 'GEO-100', drawing_view: 'svg', drawing_svg: planimDrawingSvg(scene) });
-    localStorage.removeItem('planim.inspectorOpen.v1');
     openDrawingTab();
     fireEvent.click(screen.getByText('Планиметрический чертёж ✎ — править'));
     const dialog = await screen.findByRole('dialog');
     const editor = dialog.querySelector('.planim-editor');
-    expect(editor.children[0].classList.contains('stereo-editor__stage')).toBe(true);
-    expect(editor.children[1].querySelector('.planim-toolbox')).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Свойства, объекты и шаги' }).getAttribute('aria-expanded')).toBe('false');
+    expect([...editor.children].map((el) => el.className)).toEqual(['planim-rail', 'planim-main', 'planim-panel']);
+    expect(within(dialog).getByRole('complementary', { name: 'Свойства, объекты и шаги' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: /Обновить чертёж задачи/ })).toBeTruthy();
     expect(screen.queryByTestId('ggb')).toBeNull();
   });

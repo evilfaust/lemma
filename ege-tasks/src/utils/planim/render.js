@@ -33,7 +33,17 @@ export const MARK_FONT = "KaTeX_Main, 'Times New Roman', Times, serif";
 /** Буква точки — 17 единиц кадра (её высоту на бумаге задаёт масштаб кадра). */
 export const LABEL_SIZE = 17;
 
-const WIDTH = { side: 1.8, segment: 1.7, line: 1.4, ray: 1.4, ext: 1.0, circle: 1.6 };
+const WIDTH = { side: 1.8, segment: 1.7, vector: 1.7, line: 1.4, ray: 1.4, ext: 1.0, circle: 1.6, axis: 1.1 };
+
+/** Наконечник стрелки в точке tip, направленный по (dx, dy) — экранные пиксели. */
+function arrowHead(tip, dx, dy, size = 10) {
+  const L = Math.hypot(dx, dy) || 1;
+  const ux = dx / L; const uy = dy / L;
+  const w = size * 0.38;
+  const bx = tip.x - ux * size; const by = tip.y - uy * size;
+  return [tip, { x: bx - uy * w, y: by + ux * w }, { x: bx + uy * w, y: by - ux * w }];
+}
+const ptsAttr = (pts) => pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
 const PAINTED = 1.35;
 export const DASH = '6 4';
 
@@ -235,6 +245,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
   // Линии: каждая режется на куски по стилю отрезков.
   const strokes = [];
   const hitLines = [];
+  const arrows = [];
   for (const o of model.lines) {
     if (!keep(o.hidden)) continue;
     const base = WIDTH[o.kind] || 1.5;
@@ -254,6 +265,14 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     }
     const a = P(o.a);
     const b = P(o.b);
+    if (o.kind === 'vector') {
+      const last = strokes[strokes.length - 1];
+      const head = arrowHead(b, b.x - a.x, b.y - a.y, Math.min(11, Math.max(5, dist(a, b) * 0.45)));
+      arrows.push({
+        id: `${o.id}:arrow`, objId: o.id, step: o.step, ghost: !!o.hidden || !!last?.ghost,
+        pts: head, points: ptsAttr(head), color: last?.objId === o.id ? last.color : PLANIM_COLORS.ink,
+      });
+    }
     hitLines.push({ id: o.id, kind: o.kind, ref: o.ref, x1: a.x, y1: a.y, x2: b.x, y2: b.y, a: o.a, b: o.b, p: o.p, u: o.u });
   }
 
@@ -447,6 +466,58 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     pushText(t.id, s.x, s.y + 5, t.text, t.step, t.id, !!t.hidden);
   }
 
+  // Координатные оси: стрелки, буквы x, y, O и деления с числами.
+  const axisTexts = [];
+  for (const ax of model.axes || []) {
+    if (!keep(ax.hidden)) continue;
+    const ghost = !!ax.hidden;
+    const X0 = P({ x: ax.x0, y: 0 }); const X1 = P({ x: ax.x1, y: 0 });
+    const Y0 = P({ x: 0, y: ax.y0 }); const Y1 = P({ x: 0, y: ax.y1 });
+    for (const [a, b, k] of [[X0, X1, 'x'], [Y0, Y1, 'y']]) {
+      strokes.unshift({
+        id: `${ax.id}:${k}`, objId: ax.id, kind: 'axis', x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+        color: PLANIM_COLORS.ink, width: WIDTH.axis, dash: false, painted: false, step: ax.step, ghost,
+      });
+      if (!ghost) obstacles.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      const head = arrowHead(b, b.x - a.x, b.y - a.y, 9);
+      arrows.unshift({ id: `${ax.id}:${k}:arrow`, objId: ax.id, step: ax.step, ghost, pts: head, points: ptsAttr(head), color: PLANIM_COLORS.ink });
+    }
+    const O = P({ x: 0, y: 0 });
+    axisTexts.push([`${ax.id}:lx`, X1.x - 4, X1.y + 20, 'x']);
+    axisTexts.push([`${ax.id}:ly`, Y1.x - 14, Y1.y + 9, 'y']);
+    axisTexts.push([`${ax.id}:lo`, O.x - 10, O.y + 19, 'O']);
+    const unit = ax.unit;
+    if (unit > 0 && unit * scale >= 6) {
+      const fmtN = (v) => String(Math.round(v * 1000) / 1000).replace('.', ',').replace('-', '−');
+      const every = Math.max(1, Math.ceil(22 / (unit * scale))); // числа не наезжают друг на друга
+      const ticksOn = (from, to, horizontal) => {
+        let i = Math.ceil(from / unit - 1e-9);
+        let n = 0;
+        for (; i * unit <= to + 1e-9 && n < 200; i++, n++) {
+          if (i === 0) continue;
+          const v = i * unit;
+          const s = P(horizontal ? { x: v, y: 0 } : { x: 0, y: v });
+          tickMarks.push(horizontal
+            ? { id: `${ax.id}:tx${i}`, opId: ax.id, step: ax.step, ghost, x1: s.x, y1: s.y - 3.5, x2: s.x, y2: s.y + 3.5 }
+            : { id: `${ax.id}:ty${i}`, opId: ax.id, step: ax.step, ghost, x1: s.x - 3.5, y1: s.y, x2: s.x + 3.5, y2: s.y });
+          if (ax.numbers && i % every === 0) {
+            axisTexts.push(horizontal
+              ? [`${ax.id}:nx${i}`, s.x, s.y + 18, fmtN(v), 12]
+              : [`${ax.id}:ny${i}`, s.x - 6 - 3.3 * fmtN(v).length, s.y + 5, fmtN(v), 12]);
+          }
+        }
+      };
+      // Последнее деление не залезает под стрелку.
+      const back = 12 / scale;
+      ticksOn(ax.x0, ax.x1 - back, true);
+      ticksOn(ax.y0, ax.y1 - back, false);
+    }
+    for (const [id, x, y, t, size] of axisTexts.splice(0)) {
+      pushText(id, x, y, t, ax.step, ax.id, ghost, size || markSize);
+      texts[texts.length - 1].fixed = true; // подписи осей не таскаются и не правятся
+    }
+  }
+
   // Точки и их буквы.
   const dots = [];
   for (const name of model.pointOrder) {
@@ -477,7 +548,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
 
   return {
     width, height, scale, view, project: P, toWorld,
-    polys, strokes, circles, curves, arcs, tickMarks, texts, dots, labels, grid,
+    polys, strokes, circles, curves, arcs, arrows, tickMarks, texts, dots, labels, grid,
     hits: { lines: hitLines, circles, points: dots.filter((d) => keep(d.ghost)), polys },
   };
 }
@@ -552,6 +623,7 @@ export function pickPoly(frame, x, y) {
 export function pickMarkText(frame, x, y) {
   for (let i = frame.texts.length - 1; i >= 0; i--) {
     const t = frame.texts[i];
+    if (t.fixed) continue;
     if (Math.abs(x - t.x) <= t.w / 2 + 3 && Math.abs(y - (t.y - 5)) <= t.h / 2 + 2) return t;
   }
   return null;
@@ -617,6 +689,7 @@ export function contentBox(frame, pad = 8) {
   const shown = (arr) => arr.filter((o) => !o.ghost);
   for (const s of shown(frame.strokes)) { add(s.x1, s.y1); add(s.x2, s.y2); }
   for (const s of shown(frame.tickMarks)) { add(s.x1, s.y1); add(s.x2, s.y2); }
+  for (const a of shown(frame.arrows || [])) for (const p of a.pts) add(p.x, p.y);
   for (const c of shown(frame.circles)) { add(c.cx - c.r, c.cy - c.r); add(c.cx + c.r, c.cy + c.r); }
   for (const c of shown(frame.curves || [])) for (const p of c.pts) add(p.x, p.y);
   for (const a of shown(frame.arcs)) { add(a.box.x0, a.box.y0); add(a.box.x1, a.box.y1); }
@@ -707,6 +780,10 @@ export function planimSvgString(frame, opts = {}) {
   for (const s of frame.strokes) {
     if (s.ghost) continue;
     parts.push(`<line x1="${s.x1.toFixed(2)}" y1="${s.y1.toFixed(2)}" x2="${s.x2.toFixed(2)}" y2="${s.y2.toFixed(2)}" stroke="${esc(ink(s.color))}" stroke-width="${s.width.toFixed(2)}" stroke-linecap="round"${dashAttr(s.dash)}/>`);
+  }
+  for (const a of frame.arrows || []) {
+    if (a.ghost) continue;
+    parts.push(`<polygon points="${a.points}" fill="${esc(ink(a.color))}" stroke="${esc(ink(a.color))}" stroke-width="0.6" stroke-linejoin="round"/>`);
   }
   for (const a of frame.arcs) {
     if (a.ghost) continue;

@@ -29,6 +29,84 @@ export function selectionTitle(target, model) {
   return describeOp(step.op);
 }
 
+const num = (v) => {
+  const r = Math.round(v * 100) / 100;
+  return (Object.is(r, -0) ? 0 : r).toString().replace('.', ',').replace('-', '−');
+};
+const lengthOf = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+function angleAt(A, V, B) {
+  const a = Math.atan2(A.y - V.y, A.x - V.x);
+  const b = Math.atan2(B.y - V.y, B.x - V.x);
+  let d = Math.abs(a - b) * 180 / Math.PI;
+  if (d > 180) d = 360 - d;
+  return d;
+}
+
+/**
+ * Настоящие размеры объекта — только учителю (в свойствах и при наведении):
+ * на чертёж и в текст блока не попадают. Строки вида «AB = 5», «∠B = 60°».
+ */
+export function measureInfo(model, target) {
+  if (!target || !model) return [];
+  const P = prettyName;
+  const pos = (n) => model.points[n]?.pos;
+  const step = model.steps.find((s) => s.op.id === target.opId);
+  const op = step?.op;
+  if (target.kind === 'point') {
+    const p = pos(target.name || op?.name);
+    return p ? [`${P(target.name || op.name)}(${num(p.x)}; ${num(p.y)})`] : [];
+  }
+  if (target.kind === 'line' && Array.isArray(target.ref)) {
+    const [a, b] = target.ref.map(pos);
+    if (!a || !b) return [];
+    const name = target.ref.map(P).join('');
+    const out = [`${name} = ${num(lengthOf(a, b))}`];
+    if (op?.type === 'vector') out.push(`координаты {${num(b.x - a.x)}; ${num(b.y - a.y)}}`);
+    else if (Math.abs(b.x - a.x) > 1e-9) out.push(`наклон ${num(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI)}°`);
+    return out;
+  }
+  if (target.kind === 'circle') {
+    const c = model.circles.find((x) => x.id === target.id);
+    if (!c) return [];
+    return [`r = ${num(c.r)}`, `d = ${num(2 * c.r)}`, `C = ${num(2 * Math.PI * c.r)}`, `S = ${num(Math.PI * c.r * c.r)}`];
+  }
+  if (target.kind === 'curve') {
+    const c = model.curves.find((x) => x.id === target.id);
+    if (!c) return [];
+    const deg = Math.abs(c.sweep);
+    const out = [`дуга ${num(deg)}°`, `длина дуги ${num(Math.PI * c.r * deg / 180)}`];
+    if (c.region === 'sector') out.push(`S сектора = ${num(Math.PI * c.r * c.r * deg / 360)}`);
+    if (c.region === 'segment') out.push(`S сегмента = ${num(c.r * c.r / 2 * (deg * Math.PI / 180 - Math.sin(deg * Math.PI / 180)))}`);
+    return out;
+  }
+  if ((target.kind === 'polygon' || target.kind === 'poly') && Array.isArray(op?.pts)) {
+    const pts = op.pts.map(pos);
+    if (pts.some((p) => !p)) return [];
+    const n = pts.length;
+    const sides = op.pts.map((name, i) => `${P(name)}${P(op.pts[(i + 1) % n])} = ${num(lengthOf(pts[i], pts[(i + 1) % n]))}`);
+    const angles = op.pts.map((name, i) => `∠${P(name)} = ${num(angleAt(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]))}°`);
+    let area = 0; let per = 0;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i]; const q = pts[(i + 1) % n];
+      area += p.x * q.y - q.x * p.y;
+      per += lengthOf(p, q);
+    }
+    return [...sides, ...angles, `P = ${num(per)}`, `S = ${num(Math.abs(area) / 2)}`];
+  }
+  if (op?.type === 'angle') {
+    const an = model.angles.find((x) => x.id === op.id);
+    return an ? [`∠${op.pts.map(P).join('')} = ${num(an.deg)}°`] : [];
+  }
+  if (op?.type === 'measure' || op?.type === 'tick') {
+    const segs = op.type === 'measure' ? [op.ref] : op.segs || [];
+    return segs.map((ref) => {
+      const [a, b] = ref.map(pos);
+      return a && b ? `${ref.map(P).join('')} = ${num(lengthOf(a, b))}` : '';
+    }).filter(Boolean);
+  }
+  return [];
+}
+
 export function snapCaption(hit) {
   if (!hit) return '';
   if (hit.point) return `Точка ${prettyName(hit.point)}`;
@@ -118,7 +196,7 @@ export function updateObject(scene, opId, patch) {
 }
 
 const PREVIEW_TOOLS = new Set([
-  'point', 'mid', 'intersect', 'segment', 'line', 'ray', 'polygon', 'parallel', 'perp',
+  'point', 'mid', 'intersect', 'segment', 'line', 'ray', 'vector', 'axes', 'polygon', 'parallel', 'perp',
   'altitude', 'median', 'bisector', 'circle', 'circum', 'incircle', 'tangent', 'angle', 'tick', 'measure', 'fill', 'arc', 'sector', 'circularSegment',
 ]);
 

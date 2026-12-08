@@ -24,6 +24,7 @@ export const TOOLS = [
   { key: 'segment', label: 'Отрезок', glyph: '—', hot: 'S', group: 'Линии' },
   { key: 'line', label: 'Прямая', glyph: '↔', hot: 'L', group: 'Линии' },
   { key: 'ray', label: 'Луч', glyph: '→', hot: 'R', group: 'Линии' },
+  { key: 'vector', label: 'Вектор', glyph: '↗', hot: '4', group: 'Линии' },
   { key: 'polygon', label: 'Многоугольник', glyph: '△', hot: 'G', group: 'Линии' },
   { key: 'parallel', label: 'Параллельная', glyph: '∥', hot: 'A', group: 'Построения' },
   { key: 'perp', label: 'Перпендикуляр', glyph: '⊥', hot: 'T', group: 'Построения' },
@@ -34,20 +35,19 @@ export const TOOLS = [
   { key: 'circum', label: 'Описанная', glyph: '⊚', hot: 'O', group: 'Окружности' },
   { key: 'incircle', label: 'Вписанная', glyph: '◎', hot: 'W', group: 'Окружности' },
   { key: 'tangent', label: 'Касательные', glyph: '⌒', hot: 'J', group: 'Окружности' },
-  { key: 'arc', label: 'Дуга', glyph: '⌒', hot: '1', group: 'Окружности' },
+  { key: 'arc', label: 'Дуга', glyph: '◠', hot: '1', group: 'Окружности' },
   { key: 'sector', label: 'Сектор', glyph: '◔', hot: '2', group: 'Окружности' },
   { key: 'circularSegment', label: 'Сегмент круга', glyph: '◓', hot: '3', group: 'Окружности' },
   { key: 'angle', label: 'Угол', glyph: '∠', hot: 'U', group: 'Пометки' },
   { key: 'tick', label: 'Равные', glyph: '≡', hot: 'E', group: 'Пометки' },
   { key: 'measure', label: 'Длина', glyph: '5', hot: 'D', group: 'Пометки' },
   { key: 'text', label: 'Надпись', glyph: 'Т', hot: 'Y', group: 'Пометки' },
+  { key: 'axes', label: 'Оси', glyph: '⊹', hot: '5', group: 'Пометки' },
   { key: 'fill', label: 'Закрасить', glyph: '◆', hot: 'F', group: 'Оформление' },
   { key: 'color', label: 'Цвет', glyph: '◉', hot: 'K', group: 'Оформление' },
   { key: 'dash', label: 'Пунктир', glyph: '┄', hot: 'X', group: 'Оформление' },
   // Все буквы заняты — у «Скрыть» цифра.
   { key: 'hide', label: 'Скрыть', glyph: '◌', hot: '0', group: 'Оформление' },
-  { key: 'rename', label: 'Имя', glyph: 'Aa', hot: 'N', group: 'Оформление' },
-  { key: 'edit', label: 'Свойства', glyph: '✎', hot: 'Z', group: 'Оформление' },
 ];
 
 export const TOOL_GROUPS = [...new Set(TOOLS.map((t) => t.group))];
@@ -103,8 +103,10 @@ export function toolHint(tool, pending = []) {
     case 'intersect': return has ? 'Выберите вторую линию или окружность' : 'Выберите две линии (или линию и окружность) — отметим их общие точки';
     case 'segment':
     case 'line':
+    case 'vector':
     case 'ray': {
-      const what = tool === 'line' ? 'Прямая' : tool === 'ray' ? 'Луч' : 'Отрезок';
+      const what = tool === 'line' ? 'Прямая' : tool === 'ray' ? 'Луч' : tool === 'vector' ? 'Вектор' : 'Отрезок';
+      if (tool === 'vector') return names.length ? `Вектор ${names[0]}… — конец вектора` : 'Вектор: начало, затем конец (клик по пустому месту ставит новую точку)';
       return names.length ? `${what} ${names[0]}… — вторая точка` : `${what}: две точки (клик по пустому месту ставит новую)`;
     }
     case 'polygon':
@@ -124,6 +126,7 @@ export function toolHint(tool, pending = []) {
     case 'angle': return names.length ? `Угол ${names.join('')}… — ещё ${3 - names.length}` : 'Пометка угла: три точки, вершина — вторая (число дуг и подпись — под инструментами)';
     case 'tick': return names.length ? `Отрезок ${names[0]}… — вторая точка` : 'Штрихи равных отрезков: кликайте по отрезкам (число штрихов — под инструментами)';
     case 'measure': return names.length ? `Отрезок ${names[0]}… — вторая точка` : 'Подпись отрезка: клик по отрезку (текст — под инструментами; пусто — его длина)';
+    case 'axes': return 'Клик по листу — координатные оси через начало координат (деления и числа — в свойствах)';
     case 'text': return 'Клик по чертежу — надпись в этом месте (6, 60°, x, α, a ∥ b); клик по подписи — исправить её. Подписи тянутся мышью';
     case 'fill':
       return names.length >= 3
@@ -139,7 +142,7 @@ export function toolHint(tool, pending = []) {
 }
 
 /** Инструменты, которые сами ставят точку там, куда кликнули. */
-const POINT_MAKERS = new Set(['segment', 'line', 'ray', 'polygon', 'circle']);
+const POINT_MAKERS = new Set(['segment', 'line', 'ray', 'vector', 'polygon', 'circle']);
 
 /** Какие попадания инструмент принимает сейчас (для подсветки под курсором). */
 export function acceptedKinds(tool, pending = []) {
@@ -152,8 +155,9 @@ export function acceptedKinds(tool, pending = []) {
     case 'point': return ['line', 'circle', 'empty'];
     case 'mid': return pending.length ? ['point'] : ['point', 'line'];
     case 'intersect': return ['line', 'circle'];
-    case 'segment': case 'line': case 'ray': case 'polygon': case 'circle':
+    case 'segment': case 'line': case 'ray': case 'vector': case 'polygon': case 'circle':
       return ['point', 'line', 'circle', 'empty'];
+    case 'axes': return ['point', 'line', 'circle', 'poly', 'empty'];
     case 'parallel': case 'perp': case 'altitude': case 'median': return pointAndLine();
     case 'bisector': case 'circum': case 'incircle': case 'angle': case 'fill': return ['point'];
     case 'tangent': return hasP ? ['circle'] : hasC ? ['point'] : ['point', 'circle'];
@@ -299,6 +303,7 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
     }
     case 'segment':
     case 'line':
+    case 'vector':
     case 'ray': {
       const pt = asPoint(target);
       if (!pointNames.length) return { pending: [{ kind: 'point', name: pt.name }], ops: pt.ops };
@@ -448,6 +453,9 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
     }
     case 'rename':
       return { pending: [], rename: { name: target.name } };
+    case 'axes':
+      if (model.axes?.length) return { pending: [], error: 'Оси уже есть: деления и числа меняются в их свойствах' };
+      return { pending: [], ops: [{ id: newOpId(), type: 'axes', step: 1 }] };
     case 'edit': {
       // Не операция журнала: редактор открывает правку шага, построившего объект.
       const opId = stepOfTarget(model, target);

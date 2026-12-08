@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import PlanimEditor from '../components/planim/PlanimEditor';
 import {
@@ -171,7 +171,8 @@ describe('подписи пометок: редактор', () => {
     expect(Number(moved.getAttribute('data-y')) - 5).toBeCloseTo(to.y, 0);
 
     await act(async () => { fireEvent.doubleClick(svg, { clientX: to.x, clientY: to.y }); });
-    const input = await screen.findByLabelText('Текст подписи');
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByLabelText('Текст подписи');
     expect(input.value).toBe('2');
     expect(screen.getByText('Место по умолчанию')).toBeTruthy();
     fireEvent.change(input, { target: { value: '2 см' } });

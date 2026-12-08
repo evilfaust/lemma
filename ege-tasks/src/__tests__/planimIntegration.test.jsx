@@ -46,9 +46,9 @@ describe('планиметрия в задачах и ученическом п�
     fireEvent.click(screen.getByRole('button', { name: /Планиметрия/ }));
     const modal = await screen.findByRole('dialog');
     const editor = modal.querySelector('.planim-editor');
-    expect(editor.children[0].classList.contains('stereo-editor__stage')).toBe(true);
-    expect(editor.children[1].querySelector('.planim-toolbox')).toBeTruthy();
-    expect(within(modal).getByRole('button', { name: 'Свойства, объекты и шаги' }).getAttribute('aria-expanded')).toBe('false');
+    expect([...editor.children].map((el) => el.className)).toEqual(['planim-rail', 'planim-main', 'planim-panel']);
+    expect(editor.querySelector('.planim-main .stereo-editor__stage')).toBeTruthy();
+    expect(within(modal).getByRole('complementary', { name: 'Свойства, объекты и шаги' })).toBeTruthy();
     expect(editor.querySelectorAll('.planim-canvas path[d*="A"]').length).toBeGreaterThanOrEqual(2);
     await act(async () => { fireEvent.click(within(modal).getByRole('button', { name: 'Обновить чертёж', exact: true })); });
     const saved = screen.getByTestId('saved-statement').textContent;

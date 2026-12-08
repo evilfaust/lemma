@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import PlanimEditor from '../components/planim/PlanimEditor';
 import MathRenderer from '../shared/components/MathRenderer';
@@ -103,14 +103,10 @@ describe('редактор', () => {
   beforeEach(() => localStorage.clear());
 
   const mount = (props) => render(<AntApp><PlanimEditor {...props} /></AntApp>);
-  const openInspector = () => {
-    const button = screen.getByRole('button', { name: 'Свойства, объекты и шаги' });
-    if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
-  };
+  // Панель свойств и шагов теперь видна всегда; вкладка выбирается явно.
+  const openTab = (name) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
+  const openInspector = () => {};
   const runCmd = async (text) => {
-    openInspector();
-    const details = document.querySelector('.planim-commands');
-    if (!details.open) fireEvent.click(within(details).getByText('Команды и справка'));
     const input = screen.getByLabelText('Строка команд');
     fireEvent.change(input, { target: { value: text } });
     // antd держит «замок» Enter до отпускания клавиши — отпускаем, как настоящая клавиатура.
@@ -243,7 +239,7 @@ describe('редактор', () => {
     expect(screen.getByText('Точка B (4; 0)')).toBeTruthy();
   });
 
-  it('двойной клик по точке: имя и «скрыть»', async () => {
+  it('двойной клик по точке: свойства справа, курсор в имени', async () => {
     const scene = { ops: [{ id: 'a', type: 'point', name: 'A', x: 0, y: 0 }, { id: 'b', type: 'point', name: 'B', x: 4, y: 0 }, { id: 's', type: 'segment', ref: ['A', 'B'] }] };
     localStorage.setItem('planim.editor.v1', JSON.stringify({ scene }));
     mount();
@@ -252,8 +248,10 @@ describe('редактор', () => {
     const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
     const a = frame.project({ x: 0, y: 0 });
     await act(async () => { fireEvent.doubleClick(svg, { clientX: a.x, clientY: a.y }); });
-    fireEvent.change(screen.getByLabelText('Имя точки'), { target: { value: 'к' } });
-    await act(async () => { fireEvent.click(screen.getByText('Готово')); });
+    const name = screen.getByLabelText('Имя точки');
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    fireEvent.change(name, { target: { value: 'к' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Применить свойства' })); });
     expect(screen.getByText('Отрезок KB')).toBeTruthy();
   });
 
@@ -424,23 +422,25 @@ describe('редактор', () => {
     expect(onApply.mock.lastCall[0].ops.some((o) => o.type === 'foot')).toBe(true);
   });
 
-  it('группы инструментов раскрываются независимо, сохраняются и не закрываются горячей клавишей', () => {
+  it('полоса инструментов: группа показывает состав, помнит выбор и не мешает горячим клавишам', () => {
     const first = mount();
     const group = (name) => screen.getByRole('button', { name, exact: true });
-    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
-    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(group('Линии'));
-    expect(group('Линии').getAttribute('aria-expanded')).toBe('false');
-    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(group('Точки')); fireEvent.click(group('Точки'));
-    expect(group('Линии').getAttribute('aria-expanded')).toBe('false');
+    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
+    const flyout = screen.getByRole('toolbar', { name: 'Инструменты: Линии' });
+    expect(within(flyout).getByText('Вектор')).toBeTruthy();
+    fireEvent.click(within(flyout).getByText('Луч'));
+    expect(screen.queryByRole('toolbar', { name: 'Инструменты: Линии' })).toBeNull();
+    expect(group('Линии').getAttribute('title')).toMatch(/Луч/);
+    expect(screen.getByText(/^Луч: две точки/)).toBeTruthy();
     fireEvent.keyDown(window, { code: 'KeyS' });
-    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
-    expect(group('Точки').getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(group('Оформление'));
+    expect(group('Линии').getAttribute('title')).toMatch(/Отрезок/);
+    fireEvent.click(group('Окружности'));
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+    expect(screen.queryByRole('toolbar', { name: 'Инструменты: Окружности' })).toBeNull();
     first.unmount(); mount();
-    expect(group('Оформление').getAttribute('aria-expanded')).toBe('false');
-    expect(group('Линии').getAttribute('aria-expanded')).toBe('true');
+    // после перезагрузки группа предлагает последний выбранный инструмент
+    expect(group('Линии').getAttribute('title')).toMatch(/Отрезок/);
   });
 
   it('сектор строится тремя кликами, показывается до последнего клика и меняется через свойства', async () => {
@@ -528,29 +528,57 @@ describe('редактор', () => {
     expect(onApply.mock.lastCall[0]).toEqual(scene);
   });
 
-  it.each([false, true])('инструменты справа, свойства под ними свёрнуты; embedded=%s', async (embedded) => {
+  it.each([false, true])('инструменты слева, свойства и шаги справа всегда видны; embedded=%s', async (embedded) => {
     const scene = parsePlanimBlock('A = (0; 0)\nB = (4; 0)\nAB').scene;
     localStorage.setItem('planim.editor.v1', JSON.stringify({ scene }));
-    const first = mount({ embedded, initialScene: scene });
+    mount({ embedded, initialScene: scene });
     const root = document.querySelector('.planim-editor');
-    expect(root.children[0].classList.contains('stereo-editor__stage')).toBe(true);
-    expect(root.children[1].classList.contains('planim-controls')).toBe(true);
-    const controls = root.children[1];
-    expect(controls.children[0].classList.contains('planim-toolbox')).toBe(true);
-    expect(controls.children[1].classList.contains('planim-inspector')).toBe(true);
-    const toggle = screen.getByRole('button', { name: 'Свойства, объекты и шаги' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect([...root.children].map((el) => el.className)).toEqual(['planim-rail', 'planim-main', 'planim-panel']);
+    expect(root.querySelector('.planim-main .planim-cmdline input[aria-label="Строка команд"]')).toBeTruthy();
     const model = evaluateScene(scene);
     const frame = renderPlanim(model, fitView(model, { width: W, height: H }, { padding: 56 }), { width: W, height: H });
+    const svg = document.querySelector('.planim-canvas svg');
     const a = frame.project({ x: 0, y: 0 });
-    await click(document.querySelector('.planim-canvas svg'), a.x, a.y);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('region', { name: 'Свойства объекта' })).toBeNull();
-    fireEvent.keyDown(window, { code: 'KeyZ' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await click(svg, a.x, a.y);
+    // один клик — свойства сразу на экране, с настоящими размерами
+    expect(screen.getByRole('region', { name: 'Свойства объекта' })).toBeTruthy();
     expect(screen.getByLabelText('Координата X').value).toBe('0');
-    fireEvent.click(toggle);
-    first.unmount(); mount({ embedded, initialScene: scene });
-    expect(screen.getByRole('button', { name: 'Свойства, объекты и шаги' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(screen.getByLabelText('Размеры объекта')).getByText('A(0; 0)')).toBeTruthy();
+    // наведение на отрезок — его длина над холстом
+    const mid = frame.project({ x: 2, y: 0 });
+    await act(async () => { fireEvent.pointerMove(svg, ev(mid.x, mid.y)); });
+    expect(document.querySelector('.planim-measure-hint').textContent).toMatch(/AB = 4/);
+    // правый клик — меню действий; «Скрыть» прячет отрезок
+    await act(async () => { fireEvent.contextMenu(svg, { clientX: mid.x, clientY: mid.y }); });
+    const menu = screen.getByRole('menu', { name: 'Действия с объектом' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Скрыть' }));
+    await act(async () => { fireEvent.pointerLeave(svg); });
+    expect(svg.querySelector('[opacity="0.3"]')).toBeTruthy();
+    // выбрать отрезок и удалить клавишей Delete
+    await click(svg, mid.x, mid.y);
+    await act(async () => { fireEvent.keyDown(window, { key: 'Delete', code: 'Delete' }); });
+    expect(screen.queryByText('Отрезок AB')).toBeNull();
+    expect(screen.getAllByText(/^Точка [AB] /)).toHaveLength(2);
+  });
+
+  it('вектор и оси: команды, инструменты, свойства осей', async () => {
+    mount();
+    await runCmd('A = (1; 1)');
+    await runCmd('B = (3; 2)');
+    await runCmd('вектор AB');
+    expect(screen.getByText('Вектор AB')).toBeTruthy();
+    const svg = document.querySelector('.planim-canvas svg');
+    expect(svg.querySelectorAll('polygon').length).toBeGreaterThanOrEqual(1); // наконечник
+    await act(async () => { fireEvent.keyDown(window, { key: '5', code: 'Digit5' }); });
+    await click(svg, 50, 50);
+    expect(screen.getByText('Координатные оси, деления через 1')).toBeTruthy();
+    await click(svg, 60, 60);
+    expect(screen.getByText(/Оси уже есть/)).toBeTruthy();
+    openTab('Объекты');
+    fireEvent.click(within(document.querySelector('.planim-object-list')).getByRole('button', { name: 'Координатные оси, деления через 1' }));
+    const props = within(screen.getByRole('region', { name: 'Свойства объекта' }));
+    fireEvent.change(props.getByLabelText('Деления через'), { target: { value: '2' } });
+    fireEvent.click(props.getByRole('button', { name: 'Применить свойства' }));
+    expect(screen.getByText('Координатные оси, деления через 2')).toBeTruthy();
   });
 });

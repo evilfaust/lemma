@@ -26,6 +26,7 @@ const GHOST = 0.3;
  * @param getDragTarget — (pt, frame) → цель или null
  * @param onDrag    — ({ phase: 'start'|'move'|'end', x, y, frame, target, altKey })
  * @param showHidden — скрытое видно бледным (редактор); пособие ученика — false
+ * @param onContextMenu — правый клик: ({ x, y, clientX, clientY, frame })
  */
 export default function PlanimCanvas({
   model,
@@ -36,6 +37,7 @@ export default function PlanimCanvas({
   onHover,
   onLeave,
   onDoubleClick,
+  onContextMenu,
   getDragTarget,
   onDrag,
   highlight = null,
@@ -201,7 +203,7 @@ export default function PlanimCanvas({
 
   // --- отрисовка ----------------------------------------------------------------
   const isFlash = (step) => flashStep != null && step === flashStep;
-  const hlLine = (s) => highlight?.lines?.has(s.objId);
+  const hlLine = (s) => highlight?.lines?.has(s.objId) || (s.kind === 'axis' && highlight?.marks?.has(s.objId));
 
   return (
     <div ref={wrapRef} className={`stereo-canvas planim-canvas ${className}`} style={style}>
@@ -218,6 +220,11 @@ export default function PlanimCanvas({
         onPointerUp={handleUp}
         onPointerCancel={handleUp}
         onPointerLeave={onLeave}
+        onContextMenu={onContextMenu && ((e) => {
+          if (!frameRef.current) return;
+          e.preventDefault();
+          onContextMenu({ ...local(e), clientX: e.clientX, clientY: e.clientY, frame: frameRef.current });
+        })}
         onDoubleClick={onDoubleClick && ((e) => {
           if (frameRef.current) onDoubleClick({ ...local(e), frame: frameRef.current });
         })}
@@ -278,6 +285,16 @@ export default function PlanimCanvas({
                 />
               );
             })}
+            {(frame.arrows || []).map((a) => (
+              <polygon
+                key={a.id}
+                points={a.points}
+                fill={highlight?.lines?.has(a.objId) || highlight?.marks?.has(a.objId) ? PLANIM_COLORS.active : a.color}
+                stroke="none"
+                opacity={a.ghost ? GHOST : 1}
+                className={isFlash(a.step) ? 'stereo-flash-fill' : undefined}
+              />
+            ))}
             {frame.arcs.map((a) => (
               <path
                 key={a.id}
@@ -357,6 +374,7 @@ function PlanimPreview({ frame, fromStep }) {
       {fresh(frame.curves || []).map((c) => <path key={c.id} d={c.d} fill={c.fill ? PLANIM_COLORS.active : 'none'} fillOpacity="0.2" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
       {fresh(frame.polys).map((p) => <polygon key={p.id} points={p.points} fill={PLANIM_COLORS.active} fillOpacity="0.15" />)}
       {fresh(frame.circles).map((c) => <circle key={c.id} cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
+      {fresh(frame.arrows || []).map((a) => <polygon key={a.id} points={a.points} fill={PLANIM_COLORS.active} />)}
       {fresh(frame.strokes).map((s) => <line key={s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
       {fresh(frame.arcs).map((a) => a.right
         ? <polyline key={a.id} points={a.pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.5" />

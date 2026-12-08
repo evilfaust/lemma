@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Input, InputNumber, Select, Space } from 'antd';
 import { POINT_COLORS, prettyName, segKey, lineRefPretty, FIGURE_KINDS } from '../../utils/planim';
 import { constrainedFigure } from '../../utils/planim/constraints';
@@ -7,7 +7,11 @@ function Field({ label, children }) {
   return <label className="planim-property"><span>{label}</span>{children}</label>;
 }
 
-export default function PlanimProperties({ selection, scene, model, onApply, onAction, onDelete, onCommand, onSelectFigure, onTransform, onDuplicate }) {
+export default function PlanimProperties({
+  selection, scene, model, measures = [], focusName = 0,
+  onApply, onAction, onDelete, onCommand, onSelectFigure, onTransform, onDuplicate, onResetLabel,
+}) {
+  const nameRef = useRef(null);
   const op = scene.ops.find((o) => o.id === selection?.opId);
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState('');
@@ -29,12 +33,18 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
     setError('');
     setVertex(op.pts?.[0] || null);
   }, [signature, selection?.id, selection?.opId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Двойной клик по точке: курсор сразу в поле имени.
+  useEffect(() => {
+    if (!focusName) return undefined;
+    const t = setTimeout(() => { nameRef.current?.focus?.(); nameRef.current?.select?.(); }, 0);
+    return () => clearTimeout(t);
+  }, [focusName, draft != null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!op || !draft) return (
     <div className="planim-property-empty">
       <strong>Выберите объект на чертеже</strong>
       <p>Его параметры, оформление и подходящие построения появятся здесь.</p>
-      <p>Вкладка «Объекты» поможет выбрать скрытый объект или целую фигуру.</p>
+      <p>Вкладка «Объекты» поможет выбрать скрытый объект или целую фигуру. Правый клик по объекту — быстрые действия, Delete — удалить выбранное.</p>
     </div>
   );
 
@@ -58,12 +68,12 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
       }))}
     </div>
   );
-  const textField = (key, label) => (
+  const textField = (key, label, ref) => (
     <Field label={label}>
-      <Input aria-label={label} value={draft[key] || ''} onChange={(e) => patch({ [key]: e.target.value })} />
+      <Input ref={ref} aria-label={label} value={draft[key] || ''} onChange={(e) => patch({ [key]: e.target.value })} />
     </Field>
   );
-  const geometry = selection.kind !== 'line' || ['segment', 'line', 'ray'].includes(op.type);
+  const geometry = selection.kind !== 'line' || ['segment', 'line', 'ray', 'vector'].includes(op.type);
   const submit = () => {
     const values = {};
     const numericKeys = op.type === 'point' || op.type === 'text' ? ['x', 'y']
@@ -100,6 +110,12 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
     if (op.figure && selection.kind === 'polygon') values.figure = draft.figure;
     if (op.name) values.labelHidden = !!draft.labelHidden;
     if (op.type === 'tick') values.n = draft.n || 1;
+    if (op.type === 'axes') {
+      const step = draft.step == null || draft.step === '' ? 0 : Number(draft.step);
+      if (!Number.isFinite(step) || step < 0) { setError('Шаг делений — число не меньше нуля'); return; }
+      values.step = step || undefined;
+      values.numbers = draft.numbers === false ? false : undefined;
+    }
     if (op.type === 'text' || op.type === 'measure') {
       if (!draft.text?.trim()) { setError('Введите текст подписи'); return; }
       values.text = draft.text.trim();
@@ -114,11 +130,11 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
   return (
     <section className="planim-properties" aria-label="Свойства объекта">
       <strong>{side ? `Свойства отрезка ${lineRefPretty(side)}` : op.name ? `Точка ${prettyName(op.name)}` : ({
-        circle: 'Свойства окружности', angle: 'Свойства угла', measure: 'Подпись отрезка',
+        circle: 'Свойства окружности', angle: 'Свойства угла', measure: 'Подпись отрезка', axes: 'Координатные оси', vector: 'Вектор',
         text: 'Надпись', tick: 'Отметки равенства', polygon: 'Свойства фигуры', fill: 'Заливка', arc: 'Дуга и область круга',
       }[op.type] || 'Свойства построения')}</strong>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        {op.name && textField('name', 'Имя точки')}
+        {op.name && textField('name', 'Имя точки', nameRef)}
         {(op.type === 'point' || op.type === 'text') && <div className="planim-property-row">{number('x', 'Координата X')}{number('y', 'Координата Y')}</div>}
         {op.name && constrainedFigure(scene, op.name) && <div className="stereo-cmd-help">Вершина связанной фигуры: при перемещении сохраняется её тип. Размеры можно изменить, выбрав всю фигуру.</div>}
         {op.figure && selection.kind === 'polygon' && <div className="planim-property-section">
@@ -141,6 +157,12 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
         )}
         {op.type === 'pointOnCircle' && number('angle', 'Положение на окружности, °', { step: 15 })}
         {geometry && ['segment', 'line', 'ray', 'foot', 'parallel', 'perp', 'measure'].includes(op.type) && pairFields('ref')}
+        {geometry && op.type === 'vector' && pairFields('ref', ['Начало', 'Конец'])}
+        {op.type === 'axes' && <>
+          {number('step', 'Деления через', { min: 0, step: 1 })}
+          <Checkbox checked={draft.numbers !== false} disabled={!(draft.step > 0)} onChange={(e) => patch({ numbers: e.target.checked })}>Числа у делений</Checkbox>
+          <div className="stereo-cmd-help">0 — оси без делений: только стрелки и буквы x, y, O. Оси проходят через начало координат и растут вместе с чертежом.</div>
+        </>}
         {geometry && op.from && pointSelect('Из точки', draft.from, (from) => patch({ from }))}
         {geometry && op.through && pointSelect('Через точку', draft.through, (through) => patch({ through }))}
         {['angle', 'bisector'].includes(op.type) && pairFields('pts', ['Сторона угла: точка', 'Вершина угла', 'Вторая сторона: точка'])}
@@ -172,6 +194,15 @@ export default function PlanimProperties({ selection, scene, model, onApply, onA
         {error && <div className="stereo-cmd-error" role="alert">{error}</div>}
         <Button type="primary" htmlType="submit" block>Применить свойства</Button>
       </form>
+      {op.name && scene.labelAngles?.[op.name] != null && onResetLabel && (
+        <Button size="small" onClick={() => onResetLabel(op.name)}>Вернуть букве место по умолчанию</Button>
+      )}
+      {measures.length > 0 && (
+        <div className="planim-property-section planim-measures" aria-label="Размеры объекта">
+          <strong>Размеры <span className="planim-measures__note">видите только вы</span></strong>
+          <ul>{measures.map((m) => <li key={m}>{m}</li>)}</ul>
+        </div>
+      )}
       {(op.name || side || triangle || op.type === 'circle') && (
         <div className="planim-property-section">
           <strong>Построить</strong>

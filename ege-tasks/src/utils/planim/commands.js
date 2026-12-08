@@ -43,7 +43,7 @@ const LATIN_WORDS = new Set([
   'seg', 'segment', 'line', 'ray', 'par', 'perp', 'circle', 'polygon', 'fill', 'rename',
   'undo', 'on', 'in', 'mid', 'midpoint', 'foot', 'altitude', 'median', 'bisector', 't', 'x',
   'color', 'red', 'blue', 'green', 'orange', 'violet', 'purple', 'black', 'dash', 'solid',
-  'hide', 'show', 'tick', 'auto', 'circumcircle', 'incircle',
+  'hide', 'show', 'tick', 'auto', 'circumcircle', 'incircle', 'vector', 'vec', 'axes',
 ]);
 
 const NAME = "[A-Z][0-9]*'{0,3}";
@@ -436,6 +436,21 @@ export function parseCommand(text, model) {
     }
 
     // --- линии ------------------------------------------------------------------
+    m = /^(?:вектор|vector|vec)\s+(\S+)$/i.exec(src);
+    if (m) return { op: { id: newOpId(), type: 'vector', ref: pair(m[1], 'Вектор — начало и конец: «вектор AB»') } };
+
+    m = new RegExp(`^(?:оси|координатные\\s+оси|axes)(?:\\s+(${NUM}))?(\\s+без\\s+чисел)?$`, 'i').exec(src);
+    if (m) {
+      const op = { id: newOpId(), type: 'axes' };
+      if (m[1]) {
+        const step = toNum(m[1]);
+        if (!(step > 0)) throw new Error('Шаг делений — положительное число: «оси 1»');
+        op.step = step;
+      }
+      if (m[2]) op.numbers = false;
+      return { op };
+    }
+
     m = /^(?:отрезок|seg(?:ment)?)\s+(\S+)$/i.exec(src);
     if (m) return { op: { id: newOpId(), type: 'segment', ref: pair(m[1], 'Отрезок задаётся двумя точками: «отрезок MN»') } };
 
@@ -684,6 +699,8 @@ export function describeOp(op) {
     case 'center': return `${P(op.name)} — центр: ${circleRefPretty(op.circle)}`;
     case 'tangent': return `${P(op.name)} — точка касания из ${P(op.from)}`;
     case 'segment': return `Отрезок ${names(op.ref)}`;
+    case 'vector': return `Вектор ${names(op.ref)}`;
+    case 'axes': return `Координатные оси${op.step ? `, деления через ${fmt(op.step)}${op.numbers === false ? ' без чисел' : ''}` : ''}`;
     case 'line': return `Прямая ${names(op.ref)}`;
     case 'ray': return `Луч ${names(op.ref)}`;
     case 'parallel': return `Прямая через ${P(op.through)} ∥ ${lineRefPretty(op.ref)}`;
@@ -727,6 +744,8 @@ export function opToCommand(op) {
     case 'center': return C(op.circle) ? `${op.name} = центр ${C(op.circle)}` : '';
     case 'tangent': return C(op.circle) ? `${op.name} = касание ${op.from} ${C(op.circle)} ${op.k ? 2 : 1}` : '';
     case 'segment': return `отрезок ${n(op.ref)}`;
+    case 'vector': return `вектор ${n(op.ref)}`;
+    case 'axes': return `оси${op.step ? ` ${fmt(op.step)}${op.numbers === false ? ' без чисел' : ''}` : ''}`;
     case 'line': return `прямая ${n(op.ref)}`;
     case 'ray': return `луч ${n(op.ref)}`;
     case 'parallel': return L(op.ref) ? `прямая ${op.through} || ${L(op.ref)}` : '';
