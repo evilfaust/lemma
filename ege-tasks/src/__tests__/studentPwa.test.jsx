@@ -340,9 +340,14 @@ describe.skipIf(!fs.existsSync(DEPLOY))('деплой: порядок залив
   });
 
   it('старые чанки не стираются сразу; PWA-файлы заливаются', () => {
-    const assets = rsyncs.find((b) => b.includes('"$DIST/assets/"'));
+    // сама команда заливки assets (блок по rsync захватывает и цикл ниже — там --delete законен)
+    const assets = script.split('\n').find((l) => l.startsWith('rsync ') && l.includes('"$DIST/assets/"'));
+    expect(assets).toBeTruthy();
     expect(assets).not.toContain('--delete');
     expect(script).toMatch(/assets -type f -mtime \+\d+ -delete/);
-    for (const f of ['manifest.json', 'sw.js', 'pwa/']) expect(script).toContain(`"$DIST/${f}"`);
+    for (const f of ['manifest.json', 'sw.js']) expect(script).toContain(`"$DIST/${f}"`);
+    // pwa/ — отдельной командой или в цикле папок «for d in … pwa»
+    const pwaLoop = /for d in [^;\n]*\bpwa\b[^\n]*\n\s*rsync [^\n]*"\$DIST\/\$d\/"/.test(script);
+    expect(script.includes('"$DIST/pwa/"') || pwaLoop).toBe(true);
   });
 });
