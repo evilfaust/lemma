@@ -65,3 +65,6 @@
 .stories-participant-override>div:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
 .stories-participant-override small { display:block; }
 .stories-participant-override .ant-select { min-width:120px; }
+
+.stories-review-related { margin:16px 0; padding:12px; border:1px solid var(--stories-border); border-radius:12px; }
+.stories-fix-answer p { margin:0 0 8px; }

@@ -22,6 +22,7 @@ await copyFile(new URL('../pb_migrations/1795900000_story_presentation_controls.
 await copyFile(new URL('../pb_migrations/1796100000_story_review_receipts.js', import.meta.url), join(migrations, '1796100000_story_review_receipts.js'));
 for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
+routerAdd('POST','/test/enroll',e=>{const b=e.requestInfo().body;const r=new Record(e.app.findCollectionByNameOrId('students'));r.load({id:b.id,name:b.name,status:'active',teaching_group:b.group});r.set('email',b.id+'@example.com');r.setPassword('Stories-Synthetic-2026');e.app.save(r);return e.json(200,{id:r.id});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/expire-receipts',e=>{const expired=new Date(Date.now()-86400000).toISOString();for(const [name,field] of [['story_artifact_unlocks','seen_at'],['story_awards','notice_seen_at']]){for(const row of e.app.findRecordsByFilter(name,field+' != \"\"')){row.set(field,expired);e.app.save(row);}}return e.json(200,{expired});},$apis.requireAuth('teachers'));`);
 await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
@@ -406,6 +407,40 @@ try {
  await req(root+'/settings',t,'POST',{...disabledAccess,revision:disabledAccess.revision+1});
  await req('/api/collections/story_participant_controls/records',s,'GET',undefined,403);
  await req('/test/student/student00000003',t,'DELETE',undefined,400);
+ // Пакет 2: удаление, копия, новые ученики, исправление эталона, уточнение без траты попытки.
+ const fresh = async id => (await req(root + '/manage', t)).stories.find(x => x.id === id);
+ const blank = await req(root + '/story', t, 'POST', draftForm({ title: 'Удалю' }));
+ await manage('delete', blank, other, 404);
+ assert.equal((await manage('delete', blank)).deleted, true);
+ assert(!(await req(root + '/manage', t)).stories.some(x => x.id === blank.id), 'Draft deleted');
+ await manage('delete', await fresh(story.id), t, 400);
+ const copy = await manage('duplicate', await fresh(story.id));
+ assert.equal(copy.state, 'draft'); assert.notEqual(copy.id, story.id); assert.equal(copy.recipients_count, 0);
+ assert.equal(copy.expected_answer, '6,25'); assert.equal(copy.scoring_mode, 'cumulative'); assert(copy.media, 'Media copied');
+ await req(`${root}/file/${copy.id}/media/${copy.media}`, t);
+ const live = await manage('publish', copy);
+ assert.equal((await fresh(live.id)).new_recipients, 0);
+ await manage('add_recipients', live, t, 400);
+ await req('/test/enroll', t, 'POST', { id: 'student00000005', name: 'Новенький Петя', group: 'group0000000001' });
+ const newcomer = await login('students', 'student00000005');
+ assert.equal((await req(root + '/my', newcomer)).items.some(x => x.id === live.id), false, 'Newcomer not added automatically');
+ assert.equal((await fresh(live.id)).new_recipients, 1);
+ await manage('add_recipients', live, other, 404);
+ const widened = await manage('add_recipients', await fresh(live.id));
+ assert.equal(widened.recipients_count, live.recipients_count + 1);
+ assert((await req(root + '/my', newcomer)).items.some(x => x.id === live.id), 'Newcomer sees the story after adding');
+ const typo = await req(root + '/submit', newcomer, 'POST', answer(live, 0, '6.5')); assert.equal(typo.status, 'incorrect');
+ await req(root + '/manage', t, 'POST', { action: 'fix_answer', id: live.id, revision: widened.revision, expected_answer: '' }, 400);
+ const fixed = await req(root + '/manage', t, 'POST', { action: 'fix_answer', id: live.id, revision: widened.revision, expected_answer: '6,5' });
+ assert.equal(fixed.rechecked, 1); assert.equal(fixed.expected_answer, '6,5');
+ const recheckedReply = (await req(root + '/replies', newcomer)).items.find(r => r.id === typo.id);
+ assert.equal(recheckedReply.status, 'correct', 'Automatic answer rechecked');
+ assert.equal((await req(root + '/my', newcomer)).items.find(x => x.id === live.id).earned_points, 10, 'Recheck grants points');
+ await req(root + '/manage', t, 'POST', { action: 'fix_answer', id: expiring.id, revision: (await fresh(expiring.id)).revision, expected_answer: '1' }, 400);
+ const proofReply = await req(root + '/submit', newcomer, 'POST', solution(live));
+ await req(root + '/review', t, 'POST', { id: proofReply.id, revision: proofReply.revision, status: 'clarify', feedback: 'Подпиши ответ' });
+ const clarifiedAgain = await req(root + '/submit', newcomer, 'POST', solution(live, proofReply.revision + 1));
+ assert.equal(clarifiedAgain.attempts, 1, 'Answering a clarification is not a new attempt');
  console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }

@@ -104,21 +104,34 @@ function submissionView(row, isTeacher = false) {
   const view = { id: row.id, story: row.getString('story'), kind: row.getString('kind'), answer: row.getString('answer'), comment: row.getString('comment'),
     photos: row.getStringSlice('photos'), status: row.getString('status'), feedback: row.getString('feedback'), revision: row.getInt('revision'),
     attempts: row.getInt('attempts'), submitted_at: row.getString('submitted_at'), reviewed_at: row.getString('reviewed_at') };
-  if (isTeacher) Object.assign(view, { student: row.getString('student'), student_name: row.getString('student_name') });
+  if (isTeacher) Object.assign(view, { student: row.getString('student'), student_name: row.getString('student_name'), reviewed_by_teacher: Boolean(row.getString('reviewer')) });
   return view;
 }
 function awardView(row) { return { id: row.id, story: row.getString('story'), story_title: row.getString('story_title'), key: row.getString('key'),
   note: row.getString('note'), special: row.getBool('special'), points: row.getInt('points'), awarded_at: row.getString('awarded_at') }; }
 function teacherData(app, auth, storyId, allGroups = false) {
   teacher(auth);
-  const groups = visibleGroups(app, auth, allGroups).map(g => ({ id: g.id, name: g.getString('name'), year: g.getString('year'), count: roster(app, g).length, own: ownGroup(auth, g) }));
+  const rosters = new Map(), rosterOf = group => { if (!rosters.has(group.id)) rosters.set(group.id, roster(app, group)); return rosters.get(group.id); };
+  const groups = visibleGroups(app, auth, allGroups).map(g => ({ id: g.id, name: g.getString('name'), year: g.getString('year'), count: rosterOf(g).length, own: ownGroup(auth, g) }));
   if (storyId) owned(app, auth, storyId);
-  const artifacts = require(`${__hooks}/story_artifacts_lib.js`);
+  const artifacts = require(`${__hooks}/story_artifacts_lib.js`), config = settings(app, auth.id);
+  // Ученики, пришедшие в группы после публикации: учитель добавляет их кнопкой.
+  const newcomers = story => {
+    if (story.getString('state') !== 'published' || Date.parse(story.getString('expires_at')) <= Date.now() || !config?.getBool('enabled')) return 0;
+    const current = new Set(json(story, 'recipients', [])), fresh = new Set();
+    for (const id of story.getStringSlice('groups')) {
+      if (!config.getStringSlice('groups').includes(id)) continue;
+      let group; try { group = record(app, 'teaching_groups', id); } catch { continue; }
+      if (!canGroup(auth, group)) continue;
+      for (const s of rosterOf(group)) if (!current.has(s)) fresh.add(s);
+    }
+    return fresh.size;
+  };
   return { settings: settingsView(settings(app, auth.id)), groups,
     participants: require(`${__hooks}/story_participants_lib.js`).teacherParticipants(app, auth),
     artifacts: artifacts.catalog(app, auth.id).map(artifacts.view),
     artifact_unlocks: rows(app, 'story_artifact_unlocks', 'owner = {:o} && revoked = false', { o: auth.id }, '-awarded_at').map(a => ({ id: a.id, key: a.getString('artifact_key'), student_name: record(app, 'students', a.getString('student')).getString('name'), threshold: a.getInt('threshold'), awarded_at: a.getString('awarded_at') })),
-    stories: rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => storyView(s, true)),
+    stories: rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => ({ ...storyView(s, true), new_recipients: newcomers(s) })),
     submissions: rows(app, 'story_submissions', storyId ? 'story = {:s} && story.owner = {:o}' : 'story.owner = {:o}', { s: storyId || '', o: auth.id }, '-submitted_at').map(s => submissionView(s, true)),
     awards: rows(app, 'story_awards', 'story.owner = {:o} && revoked = false && special = false', { o: auth.id }).map(a => ({ ...awardView(a), student: a.getString('student'), student_name: a.getString('student_name') })) };
 }
@@ -185,9 +198,72 @@ function saveStory(e) {
   });
   return result;
 }
+function duplicateStory(app, auth, row) {
+  const copy = new Record(app.findCollectionByNameOrId('stories'));
+  const groups = row.getStringSlice('groups').filter(id => { try { groupAccess(app, auth, id); return true; } catch { return false; } });
+  const answerPoints = row.getString('scoring_mode') === 'cumulative' ? row.getInt('answer_points') : 10;
+  const solutionPoints = row.getString('scoring_mode') === 'cumulative' ? row.getInt('solution_points') : 20;
+  // Копия — всегда черновик по текущим правилам: срок сутки, баллы накопительные.
+  copy.load({ owner: auth.id, title: (row.getString('title') + ' · копия').slice(0, 200), caption: row.getString('caption'), state: 'draft', groups,
+    media_kind: row.getString('media_kind'), sound_enabled: row.getBool('sound_enabled'), duration: row.getInt('duration'),
+    expires_at: new Date(Date.now() + 86400000).toISOString(), answer_enabled: row.getBool('answer_enabled'), solution_enabled: row.getBool('solution_enabled'),
+    expected_answer: row.getString('expected_answer'), reward_key: 'spark', award_mode: 'either', points: answerPoints + solutionPoints,
+    scoring_mode: 'cumulative', answer_points: answerPoints, solution_points: solutionPoints, revision: 1 });
+  const layout = json(row, 'media_layout', null); if (layout) copy.set('media_layout', layout);
+  const fs = app.newFilesystem();
+  try {
+    for (const field of ['media', 'poster']) {
+      const name = row.getString(field);
+      if (name) copy.set(field, fs.getReuploadableFile(row.baseFilesPath() + '/' + name, false));
+    }
+    app.save(copy);
+  } finally { fs.close(); }
+  audit(app, auth, copy, 'Копия сторис: ' + copy.getString('title'), 'create');
+  return storyView(copy, true);
+}
+// Исправить эталон опубликованной сторис и заново проверить автоматические
+// ответы. Ответы, которые проверял учитель, не трогаем.
+function recheckAnswers(app, auth, story) {
+  let changed = 0;
+  for (const s of rows(app, 'story_submissions', 'story = {:s} && kind = "answer" && reviewer = ""', { s: story.id })) {
+    const status = normalizeAnswer(s.getString('answer')) === normalizeAnswer(story.getString('expected_answer')) ? 'correct' : 'incorrect';
+    if (status === s.getString('status')) continue;
+    s.load({ status, revision: s.getInt('revision') + 1 }); app.save(s); changed++;
+    let student; try { student = record(app, 'students', s.getString('student')); } catch { continue; }
+    syncAward(app, story, student, auth.id);
+  }
+  return changed;
+}
 function manage(app, auth, body) {
   const row = owned(app, auth, body.id); revision(row, body.revision);
-  if (body.action === 'publish') {
+  if (body.action === 'duplicate') return duplicateStory(app, auth, row);
+  if (body.action === 'delete') {
+    // Удалить можно черновик или сторис без единой отправки: баллы и история не теряются.
+    const used = ['story_submissions', 'story_awards'].some(c => rows(app, c, 'story = {:s}', { s: row.id }).length);
+    if (used) throw new BadRequestError('На эту сторис уже отвечали. Её можно только завершить — ответы и баллы сохранятся.');
+    audit(app, auth, row, 'Удалена сторис: ' + row.getString('title'), 'delete');
+    app.delete(row); return { id: row.id, deleted: true };
+  }
+  let rechecked = 0;
+  if (body.action === 'add_recipients') {
+    if (row.getString('state') !== 'published' || Date.parse(row.getString('expires_at')) <= Date.now()) throw new BadRequestError('Добавить учеников можно только в открытую сторис');
+    const config = settings(app, auth.id);
+    if (!config?.getBool('enabled')) throw new BadRequestError('Сначала включите показ во вкладке «Доступ»');
+    const current = json(row, 'recipients', []), known = new Set(current), added = [];
+    for (const id of row.getStringSlice('groups')) {
+      if (!config.getStringSlice('groups').includes(id)) continue;
+      for (const s of roster(app, groupAccess(app, auth, id))) if (!known.has(s)) { known.add(s); added.push(s); }
+    }
+    if (!added.length) throw new BadRequestError('Новых учеников в группах этой сторис нет');
+    if (known.size > 5000) throw new BadRequestError('Нужны получатели: от 1 до 5000 учеников');
+    row.set('recipients', [...current, ...added]);
+    audit(app, auth, row, 'Сторис: добавлено учеников ' + added.length);
+  } else if (body.action === 'fix_answer') {
+    if (row.getString('state') === 'draft') throw new BadRequestError('В черновике ответ меняется в редакторе');
+    if (!row.getString('expected_answer')) throw new BadRequestError('Ответы этой сторис проверяет учитель — эталона нет');
+    row.set('expected_answer', text(body.expected_answer, 100, true));
+    audit(app, auth, row, 'Сторис: исправлен верный ответ');
+  } else if (body.action === 'publish') {
     if (row.getString('state') !== 'draft' || Date.parse(row.getString('expires_at')) <= Date.now()) throw new BadRequestError('Проверьте состояние и срок сторис');
     const config = settings(app, auth.id), selected = row.getStringSlice('groups');
     if (!config?.getBool('enabled') || !selected.length || selected.some(id => !config.getStringSlice('groups').includes(id))) throw new BadRequestError('Сначала разрешите выбранные группы во вкладке «Доступ»');
@@ -198,7 +274,10 @@ function manage(app, auth, body) {
     if (row.getString('state') !== 'published') throw new BadRequestError('Эта сторис не опубликована');
     row.set('state', 'closed');
   } else throw new BadRequestError('Неизвестное действие');
-  row.set('revision', row.getInt('revision') + 1); app.save(row); audit(app, auth, row, 'Сторис: ' + body.action); return storyView(row, true);
+  row.set('revision', row.getInt('revision') + 1); app.save(row);
+  if (['publish', 'close'].includes(body.action)) audit(app, auth, row, 'Сторис: ' + body.action);
+  if (body.action === 'fix_answer') rechecked = recheckAnswers(app, auth, row);
+  return { ...storyView(row, true), ...(body.action === 'fix_answer' ? { rechecked } : {}) };
 }
 function myData(app, auth) {
   student(auth);
@@ -243,7 +322,9 @@ function submit(e) {
     if (row?.getString('status') === 'correct') throw new BadRequestError('Верный результат уже принят');
     const attempts = row?.getInt('attempts') || 0;
     const automatic = kind === 'answer' && Boolean(story.getString('expected_answer'));
-    if (attempts >= (automatic ? 2 : 5)) throw new BadRequestError('Попытки закончились');
+    // Ответ на просьбу учителя уточнить — не новая попытка.
+    const clarifying = row?.getString('status') === 'clarify';
+    if (!clarifying && attempts >= (automatic ? 2 : 5)) throw new BadRequestError('Попытки закончились');
     if (kind === 'solution' && (photos.length < 1 || photos.length > 3)) throw new BadRequestError('Приложите от 1 до 3 фотографий, до 8 МБ каждая');
     if (kind === 'answer' && photos.length) throw new BadRequestError('Для ответа не нужны фотографии');
     const answerValue = typeof body.answer === 'number' && Number.isFinite(body.answer) ? String(body.answer) : (body.answer ?? '');
@@ -252,7 +333,7 @@ function submit(e) {
     if (!row) row = new Record(app.findCollectionByNameOrId('story_submissions'));
     const commentValue = typeof body.comment === 'number' && Number.isFinite(body.comment) ? String(body.comment) : (body.comment ?? '');
     row.load({ story: story.id, student: e.auth.id, student_name: e.auth.getString('name'), kind, answer, comment: text(commentValue, 2000),
-      status, feedback: '', reviewer: '', review_seen_at: '', reviewed_at: automatic ? new Date().toISOString() : '', submitted_at: new Date().toISOString(), attempts: attempts + 1, revision: Number(body.revision) + 1 });
+      status, feedback: '', reviewer: '', review_seen_at: '', reviewed_at: automatic ? new Date().toISOString() : '', submitted_at: new Date().toISOString(), attempts: attempts + (clarifying ? 0 : 1), revision: Number(body.revision) + 1 });
     if (kind === 'solution') row.set('photos', photos);
     app.save(row); const score = syncAward(app, story, e.auth); result = { ...submissionView(row), ...score };
   });

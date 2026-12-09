@@ -11,7 +11,7 @@ function SavedMedia({ story, layout }) {
   if (!url) return <Spin />;
   return story.media_kind === 'video' ? <video style={storyMediaStyle(layout)} src={url} controls playsInline muted /> : <img style={storyMediaStyle(layout)} src={url} alt="Предпросмотр сторис" />;
 }
-export default function StoryEditor({ initial, groups, settings, onClose, onSaved }) {
+export default function StoryEditor({ initial, groups, settings, replies = 0, onClose, onSaved }) {
   const { modal } = App.useApp();
   const [saved, setSaved] = useState(initial || null);
   const [values, setValues] = useState(() => ({ media_layout: initial?.media_layout || { fit: 'cover', scale: 1, x: 50, y: 50 }, title: initial?.title || '', caption: initial?.caption || '', groups: initial?.groups || [],
@@ -63,6 +63,7 @@ export default function StoryEditor({ initial, groups, settings, onClose, onSave
       <Form.Item label="Фото или видео" extra="JPG, PNG, WebP, MP4 или WebM · до 20 МБ · видео до 60 секунд">
         <input type="file" aria-label="Фото или видео сторис" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" disabled={busy || preparing} onChange={e => { if (e.target.files[0]) selectFile(e.target.files[0]); e.target.value = ''; }} />
         {preparing && <Spin size="small" />} {prepared && <span>{prepared.file.name}</span>}
+        {published && prepared && <Alert type="warning" showIcon style={{ marginTop: 8 }} message="Задание поменяется у всех получателей" description={replies ? `На эту сторис уже ответили: ${replies}. Их ответы и баллы останутся прежними, но относятся к старому медиа.` : 'Ответов пока нет, но сторис уже видна ученикам.'} />}
       </Form.Item>
       <Form.Item label="Размер медиа" extra="Заполнение обрезает края. Для текста и чертежей можно показать изображение целиком.">
         <Segmented aria-label="Режим размера медиа" value={values.media_layout.fit} options={[{ value: 'cover', label: 'Заполнить экран' }, { value: 'contain', label: 'Целиком' }]} onChange={fit => set('media_layout', { ...values.media_layout, fit })} />

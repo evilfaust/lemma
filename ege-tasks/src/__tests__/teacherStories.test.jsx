@@ -69,3 +69,42 @@ describe('пилот сторис учителя', () => {
   });
 
 });
+
+describe('пакет 2: управление сторис и проверка потоком', () => {
+  const story = extra => ({ id: 's1', title: 'Задача дня', state: 'published', groups: [], expires_at: '2099-01-01T00:00:00Z', expected_answer: '6', revision: 3, ...extra });
+  it('предлагает копию, удаление без ответов и новых учеников', async () => {
+    api.getStoryManagement.mockResolvedValue({ ...fixture(), stories: [story({ new_recipients: 2 })] });
+    render(<App><StoriesPage /></App>);
+    await screen.findByText('Задача дня');
+    expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Удалить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Исправить ответ' })).toBeInTheDocument();
+    api.manageStory.mockResolvedValue({ recipients_count: 26 });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить новых учеников · 2' }));
+    await waitFor(() => expect(api.manageStory).toHaveBeenCalledWith('add_recipients', expect.objectContaining({ id: 's1' })));
+  });
+  it('не предлагает удалить сторис, на которую ответили', async () => {
+    api.getStoryManagement.mockResolvedValue({ ...fixture(), stories: [story()], submissions: [{ id: 'r1', story: 's1', student: 'st', student_name: 'Аня', kind: 'answer', status: 'correct', photos: [] }] });
+    render(<App><StoriesPage /></App>);
+    await screen.findByText('Задача дня');
+    expect(screen.queryByRole('button', { name: 'Удалить' })).not.toBeInTheDocument();
+  });
+  it('копия открывается в редакторе', async () => {
+    api.getStoryManagement.mockResolvedValue({ ...fixture(), stories: [story()] });
+    api.manageStory.mockResolvedValue(story({ id: 'copy', title: 'Задача дня · копия', state: 'draft', revision: 1 }));
+    render(<App><StoriesPage /></App>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Копировать' }));
+    await waitFor(() => expect(api.manageStory).toHaveBeenCalledWith('duplicate', expect.objectContaining({ id: 's1' })));
+    expect(await screen.findByDisplayValue('Задача дня · копия')).toBeInTheDocument();
+  });
+  it('окно проверки показывает эталон, вторую отправку и шаблоны', () => {
+    render(<App><StoryReview submission={{ id: 'a', status: 'pending', kind: 'solution', photos: [], student_name: 'Аня', attempts: 2 }} story={{ title: 'Задача', expected_answer: '6' }} groups="11 А"
+      related={[{ id: 'b', kind: 'answer', status: 'incorrect', answer: '7', photos: [] }]} pendingLeft={3} onClose={vi.fn()} onSaved={vi.fn()} /></App>);
+    expect(screen.getByText(/11 А · попытка 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Короткий ответ этого ученика/)).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByText(/осталось 3/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Покажи ход решения.' }));
+    expect(screen.getByDisplayValue('Покажи ход решения.')).toBeInTheDocument();
+  });
+});

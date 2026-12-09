@@ -21,7 +21,7 @@ export const storiesApi = {
     if (media) body.append('media', media); if (poster) body.append('poster', poster);
     return pb.send(`${root}/story`, { method: 'POST', body });
   },
-  manageStory(action, story) { return pb.send(`${root}/manage`, { method: 'POST', body: { action, id: story.id, revision: story.revision } }); },
+  manageStory(action, story, extra = {}) { return pb.send(`${root}/manage`, { method: 'POST', body: { ...extra, action, id: story.id, revision: story.revision } }); },
   getStoryRanking() { return pb.send(`${root}/ranking`, { method: 'GET', cache: 'no-store' }); },
   saveStoryParticipant(data) { return pb.send(`${root}/participant`, { method: 'POST', body: data }); },
   getMyStories() { return pb.send(`${root}/my`, { method: 'GET', cache: 'no-store' }); },
