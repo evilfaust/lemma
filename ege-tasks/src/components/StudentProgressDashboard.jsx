@@ -80,6 +80,10 @@ const MERGE_ENTITY_LABELS = [
   ['journal_marks', 'отметок в журнале'],
   ['group_memberships', 'членств в классах'],
   ['daily_test_assignments', 'назначений домашних тестов'],
+  ['story_submissions', 'ответов на сторис'],
+  ['story_awards', 'начислений за сторис'],
+  ['story_artifact_unlocks', 'артефактов сторис'],
+  ['story_views', 'просмотров сторис'],
 ];
 
 const MERGE_PROFILE_LABELS = {

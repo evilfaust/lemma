@@ -132,6 +132,9 @@ routerAdd("POST", "/api/students/merge", (c) => {
       counts[rel.collection] = countRelated($app, rel.collection, rel.field, fromStudentId);
     }
 
+    // История сторис (ответы, баллы, артефакты, просмотры) — отдельным модулем.
+    Object.assign(counts, require(`${__hooks}/story_merge_lib.js`).count($app, fromStudentId));
+
     const profilePlan = [];
     for (const field of PROFILE_FIELDS) {
       if (!toStudent.getString(field) && fromStudent.getString(field)) {
@@ -240,13 +243,17 @@ routerAdd("POST", "/api/students/merge", (c) => {
           .execute();
       }
 
+      const storyMerge = require(`${__hooks}/story_merge_lib.js`).merge(txApp, fromStudentId, toStudentId);
+      for (const key in storyMerge.moved) moved[key] = storyMerge.moved[key];
+      for (const key in storyMerge.dropped) dropped[key] = storyMerge.dropped[key];
+
       try { txApp.findCollectionByNameOrId('daily_test_reads'); require(`${__hooks}/daily_tests_merge_lib.js`).moveSelections(txApp, fromStudentId, toStudentId); }
       catch (err) { if (!String(err).includes('no rows') && !String(err).includes('Missing')) throw err; }
       txApp.delete(fromStudent);
     });
 
     let movedTotal = 0;
-    for (const key in moved) movedTotal += moved[key];
+    for (const key in moved) if (key !== 'stories.recipients') movedTotal += moved[key];
 
     logAudit(
       $app, teacherId, teacherName, fromStudentId,

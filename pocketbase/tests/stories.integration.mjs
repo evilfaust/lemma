@@ -21,7 +21,7 @@ await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app =
 await copyFile(new URL('../pb_migrations/1795900000_story_presentation_controls.js', import.meta.url), join(migrations, '1795900000_story_presentation_controls.js'));
 await copyFile(new URL('../pb_migrations/1796100000_story_review_receipts.js', import.meta.url), join(migrations, '1796100000_story_review_receipts.js'));
 await copyFile(new URL('../pb_migrations/1796200000_story_views.js', import.meta.url), join(migrations, '1796200000_story_views.js'));
-for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
+for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js', 'story_merge_lib.js', 'merge_students.pb.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/enroll',e=>{const b=e.requestInfo().body;const r=new Record(e.app.findCollectionByNameOrId('students'));r.load({id:b.id,name:b.name,status:'active',teaching_group:b.group});r.set('email',b.id+'@example.com');r.setPassword('Stories-Synthetic-2026');e.app.save(r);return e.json(200,{id:r.id});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/expire-receipts',e=>{const expired=new Date(Date.now()-86400000).toISOString();for(const [name,field] of [['story_artifact_unlocks','seen_at'],['story_awards','notice_seen_at']]){for(const row of e.app.findRecordsByFilter(name,field+' != \"\"')){row.set(field,expired);e.app.save(row);}}return e.json(200,{expired});},$apis.requireAuth('teachers'));`);
@@ -467,6 +467,26 @@ try {
  await req(`${root}/stream/${story.id}/media/${story.media}?token=${await fileToken(newcomer)}`, '', 'GET', undefined, 404);
  await req(`${root}/stream/${live.id}/expected_answer/x?token=${await fileToken(t)}`, '', 'GET', undefined, 404);
  await manage('delete', blank, t, 404);
+ // Пакет 4: слияние учеников переносит историю сторис.
+ await req('/test/enroll', t, 'POST', { id: 'student00000006', name: 'Дубль Пети', group: 'group0000000001' });
+ const twin = await login('students', 'student00000006');
+ await manage('add_recipients', await fresh(live.id));
+ await req(root + '/view', twin, 'POST', { id: live.id });
+ const twinProof = await req(root + '/submit', twin, 'POST', solution(live));
+ await req(root + '/review', t, 'POST', { id: twinProof.id, revision: twinProof.revision, status: 'correct' });
+ const preview = await req('/api/students/merge', admin, 'POST', { fromStudentId: 'student00000006', toStudentId: 'student00000005', dryRun: true });
+ assert.equal(preview.counts.story_submissions, 1); assert.equal(preview.counts.story_views, 1); assert.equal(preview.counts.story_awards, 1);
+ const merged = await req('/api/students/merge', admin, 'POST', { fromStudentId: 'student00000006', toStudentId: 'student00000005' });
+ assert.equal(merged.droppedByCollection.story_submissions, 1, 'Weaker clarify solution dropped');
+ assert.equal(merged.droppedByCollection.story_views, 1);
+ const after = (await req(root + '/replies', newcomer)).items.filter(r => r.story === live.id);
+ assert.equal(after.length, 2); assert.equal(after.find(r => r.kind === 'solution').status, 'correct');
+ assert.equal((await req(root + '/my', newcomer)).items.find(x => x.id === live.id).earned_points, 30, 'Award recomputed from merged history');
+ const crowdAfter = await req(root + '/audience/' + live.id, t);
+ assert(!crowdAfter.items.some(i => i.id === 'student00000006'));
+ assert.equal(crowdAfter.items.filter(i => i.id === 'student00000005').length, 1);
+ assert.equal(crowdAfter.viewed, 1);
+ assert.equal((await req(root + '/manage', t)).awards.filter(a => a.story === live.id && a.student === 'student00000005').length, 1);
  console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }

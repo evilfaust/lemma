@@ -289,10 +289,17 @@ function myData(app, auth) {
   // PB хранит дату с пробелом: ISO с T исключал ещё открытые сторис текущего дня.
   const stories = memberships.length ? rows(app, 'stories', 'state = "published" && expires_at > {:now}', { now: new Date().toISOString().replace('T', ' ') }, '-published_at')
     .filter(row => allowed(app, auth, row, true, Date.now(), memberships)) : [];
+  // Всё по ученику — тремя запросами на весь список, а не по три на каждую сторис:
+  // список опрашивается каждые 15–60 секунд у каждого ученика класса.
   const seen = new Set(rows(app, 'story_views', 'student = {:u}', { u: auth.id }).map(v => v.getString('story')));
-  return { items: stories.map(row => ({ ...storyView(row), viewed: seen.has(row.id), teacher_name: record(app, 'teachers', row.getString('owner')).getString('name') || 'Твой учитель',
-    earned_points: rows(app, 'story_awards', 'story = {:s} && student = {:u} && special = false && revoked = false', { s: row.id, u: auth.id }).reduce((sum, a) => sum + a.getInt('points'), 0),
-    submissions: rows(app, 'story_submissions', 'story = {:s} && student = {:u}', { s: row.id, u: auth.id }).map(s => submissionView(s)) })), server_time: new Date().toISOString() };
+  const points = new Map(), sent = new Map(), teachers = new Map();
+  if (stories.length) {
+    for (const a of rows(app, 'story_awards', 'student = {:u} && special = false && revoked = false', { u: auth.id })) points.set(a.getString('story'), (points.get(a.getString('story')) || 0) + a.getInt('points'));
+    for (const sub of rows(app, 'story_submissions', 'student = {:u}', { u: auth.id })) { const list = sent.get(sub.getString('story')) || []; list.push(submissionView(sub)); sent.set(sub.getString('story'), list); }
+  }
+  const teacherName = id => { if (!teachers.has(id)) { let name = ''; try { name = record(app, 'teachers', id).getString('name'); } catch {} teachers.set(id, name || 'Твой учитель'); } return teachers.get(id); };
+  return { items: stories.map(row => ({ ...storyView(row), viewed: seen.has(row.id), teacher_name: teacherName(row.getString('owner')),
+    earned_points: points.get(row.id) || 0, submissions: sent.get(row.id) || [] })), server_time: new Date().toISOString() };
 }
 function normalizeAnswer(value) { return String(value).trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.').replace(/[−–]/g, '-'); }
 function syncAward(app, story, authStudent, teacherId = '') {
@@ -477,5 +484,5 @@ function serveFile(e, submissionFile = false) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, myReplies, seenReplies, board, serveFile, streamFile, recordView, audience, normalizeAnswer,
+module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, myReplies, seenReplies, board, serveFile, streamFile, recordView, audience, syncAward, normalizeAnswer,
   rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup, ownGroup, visibleGroups, roster };
