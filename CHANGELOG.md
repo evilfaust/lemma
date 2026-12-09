@@ -29,6 +29,8 @@
 - Проверки: 234 HTTP-проверки на синтетической БД
   (`pocketbase/tests/stories.integration.mjs`), `storyReplies.test.jsx`,
   обновлены `teacherStories` и `storyRewardNotifications`.
+- Опубликовано 10.12.2026: после бэкапа `backup_2026-12-10_00-54-33` —
+  миграция и хуки на VPS, оба фронтенда `3.9.545-20261209215958`.
 
 ## [3.9.544] — 2026-12-09
 
