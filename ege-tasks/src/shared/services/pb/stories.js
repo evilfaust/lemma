@@ -11,7 +11,10 @@ async function blob(path, { signal } = {}) {
   return response.blob();
 }
 export const storiesApi = {
-  getStoryManagement(story = '') { return pb.send(`${root}/manage`, { method: 'GET', query: story ? { story } : {}, cache: 'no-store' }); },
+  getStoryManagement(story = '', { allGroups = false } = {}) {
+    const query = { ...(story ? { story } : {}), ...(allGroups ? { all_groups: '1' } : {}) };
+    return pb.send(`${root}/manage`, { method: 'GET', query, cache: 'no-store' });
+  },
   saveStorySettings(data) { return pb.send(`${root}/settings`, { method: 'POST', body: data }); },
   saveStory(data, media, poster) {
     const body = new FormData(); body.append('metadata', JSON.stringify(data));
@@ -40,6 +43,8 @@ export const storiesApi = {
   },
   getMyStoryAwards() { return pb.send(`${root}/awards`, { method: 'GET', cache: 'no-store' }); },
   seeStoryAwards(unlock_ids = [], notice_ids = []) { return pb.send(`${root}/awards/seen`, { method: 'POST', body: { unlock_ids, notice_ids } }); },
+  getMyStoryReplies() { return pb.send(`${root}/replies`, { method: 'GET', cache: 'no-store' }); },
+  seeStoryReplies(ids = []) { return pb.send(`${root}/replies/seen`, { method: 'POST', body: { ids } }); },
   getStoryBoard(id, season = '') { return pb.send(`${root}/board/${encodeURIComponent(id)}`, { method: 'GET', query: season ? { season } : {}, cache: 'no-store' }); },
   getStoryMedia(story, field = 'media', options) {
     if (!['media', 'poster'].includes(field) || !story[field]) return Promise.reject(new Error('Медиафайл отсутствует'));

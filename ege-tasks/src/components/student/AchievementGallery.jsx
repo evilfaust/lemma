@@ -8,6 +8,7 @@ import AchievementBadge from './AchievementBadge';
 import './achievementGallery.css';
 const StoryRanking = lazy(() => import('../stories/StoryRanking'));
 const StoryAwardCollection = lazy(() => import('../stories/StoryAwardCollection'));
+const StoryRepliesPage = lazy(() => import('../stories/StoryRepliesPage'));
 
 /**
  * Галерея всех достижений студента
@@ -16,7 +17,13 @@ const AchievementGallery = ({ studentSession }) => {
   const { attempt } = studentSession;
   const { token } = theme.useToken();
   const [ranking, setRanking] = useState(false);
-  const rankingOpener = useRef(null);
+  const rankingOpener = useRef(null), repliesOpener = useRef(null);
+  // «Все мои ответы» с главной открывает историю сразу (флаг на одну навигацию).
+  const [replies, setReplies] = useState(() => {
+    const key = `lemma-story-replies-jump:${api.getAuthStudent()?.id}`;
+    if (!sessionStorage.getItem(key)) return false;
+    sessionStorage.removeItem(key); return true;
+  });
   const artifactSection = useRef(null);
   const [artifactsAvailable, setArtifactsAvailable] = useState(false);
   const scrollToArtifacts = () => {
@@ -135,6 +142,8 @@ const AchievementGallery = ({ studentSession }) => {
     '--ag-legendary-text': token.colorWarningText,
   };
 
+  if (replies) return <div className="achievement-gallery" style={palette}><Suspense fallback={<Spin />}><StoryRepliesPage studentId={api.getAuthStudent()?.id} onBack={() => { setReplies(false); requestAnimationFrame(() => repliesOpener.current?.focus()); }} /></Suspense></div>;
+
   if (loading) {
     return <div className="ag-loading" role="status" aria-label="Загружаем достижения"><Spin size="large" /></div>;
   }
@@ -148,7 +157,7 @@ const AchievementGallery = ({ studentSession }) => {
         <nav className="ag-story-links" aria-label="Сторис и награды"><button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
           aria-label="Артефакты" aria-describedby={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>
           <span>Артефакты</span><small id={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>{artifactsAvailable ? 'К коллекции ↓' : 'Пока недоступны'}</small>
-        </button><button type="button" ref={rankingOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setRanking(true)} aria-label="Рейтинг участников"><span>Рейтинг</span><small>{artifactsAvailable ? 'Баллы и артефакты →' : 'Пока недоступен'}</small></button></nav>
+        </button><button type="button" ref={rankingOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setRanking(true)} aria-label="Рейтинг участников"><span>Рейтинг</span><small>{artifactsAvailable ? 'Баллы и артефакты →' : 'Пока недоступен'}</small></button><button type="button" ref={repliesOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setReplies(true)} aria-label="Мои ответы на сторис"><span>Мои ответы</span><small>{artifactsAvailable ? 'Проверка учителя →' : 'Нет доступа'}</small></button></nav>
       </header>
 
       <section className="ag-summary" aria-label="Прогресс коллекции">

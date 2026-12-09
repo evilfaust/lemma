@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 routerAdd('GET', '/api/lemma/stories/manage', e => {
   e.response.header().set('Cache-Control', 'private, no-store');
-  return e.json(200, require(`${__hooks}/stories_lib.js`).teacherData(e.app, e.auth, e.request.url.query().get('story')));
+  return e.json(200, require(`${__hooks}/stories_lib.js`).teacherData(e.app, e.auth, e.request.url.query().get('story'), e.request.url.query().get('all_groups') === '1'));
 }, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/lemma/stories/settings', e => {
   let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).saveSettings(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
@@ -25,6 +25,13 @@ routerAdd('GET', '/api/lemma/stories/awards', e => {
 routerAdd('POST', '/api/lemma/stories/awards/seen', e => {
   e.response.header().set('Cache-Control', 'private, no-store');
   let result; e.app.runInTransaction(app => { result = require(`${__hooks}/story_artifacts_lib.js`).seen(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
+}, $apis.requireAuth('students'));
+routerAdd('GET', '/api/lemma/stories/replies', e => {
+  e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).myReplies(e.app, e.auth));
+}, $apis.requireAuth('students'));
+routerAdd('POST', '/api/lemma/stories/replies/seen', e => {
+  e.response.header().set('Cache-Control', 'private, no-store');
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).seenReplies(app, e.auth, e.requestInfo().body); }); return e.json(200, result);
 }, $apis.requireAuth('students'));
 routerAdd('GET', '/api/lemma/stories/board/{id}', e => {
   e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).board(e.app, e.auth, e.request.pathValue('id'), e.request.url.query().get('season')));

@@ -12,7 +12,7 @@ vi.mock('../shared/services/pocketbase', () => ({ api }));
 vi.mock('../services/pocketbase', () => ({ api }));
 const now = Date.parse('2026-11-25T10:00:00Z');
 const artifact = { id:'seed',key:'dawn_seed',builtin_key:'dawn_seed',title:'Семя рассвета',description:'Внутри спит открытие',threshold:30,active:true,unlocked:true,unlock_id:'unlock',seen_at:'' };
-const collection = () => ({ owner:'teacher',teacher_name:'Мария',points:30,artifacts:[artifact,{...artifact,key:'next',title:'Перо озарения',threshold:60,unlocked:false,unlock_id:''}],notices:[{id:'notice',story_title:'Найди x',points:20,seen_at:''}] });
+const collection = () => ({ owner:'teacher',teacher_name:'Мария',points:30,artifacts:[artifact,{...artifact,key:'next',title:'Перо озарения',threshold:60,unlocked:false,unlock_id:''}],notices:[{id:'notice',kind:'solution',story_title:'Найди x',points:20,seen_at:''}] });
 const response = collections => ({ collections,server_time:new Date(now).toISOString() });
 const received = () => ({ ...collection(),artifacts:collection().artifacts.map(a=>({...a,seen_at:new Date(now).toISOString()})),notices:collection().notices.map(n=>({...n,seen_at:new Date(now).toISOString()})) });
 beforeEach(() => {
@@ -53,7 +53,7 @@ describe('вручение наград сторис',()=>{
     expect(api.seeStoryAwards).not.toHaveBeenCalled();
   });
   it('показывает начисление без нового артефакта и объединяет проверки одного учителя',async()=>{
-    api.getMyStoryAwards.mockResolvedValue(response([{...collection(),artifacts:[],notices:[{id:'a',points:20,story_title:'Первая'},{id:'b',points:30,story_title:'Вторая'}]}]));
+    api.getMyStoryAwards.mockResolvedValue(response([{...collection(),artifacts:[],notices:[{id:'a',kind:'solution',points:20,story_title:'Первая'},{id:'b',kind:'solution',points:30,story_title:'Вторая'}]}]));
     render(<StoryRewardCards studentId="student" />);
     expect(await screen.findByText('Решение принято')).toBeInTheDocument();
     expect(screen.getByText('Мария · +50 баллов')).toBeInTheDocument();

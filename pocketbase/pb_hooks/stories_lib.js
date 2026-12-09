@@ -29,6 +29,15 @@ function canGroup(auth, group) {
   return !group.getBool('archived') && !group.getBool('completed') && (auth.getString('role') === 'superadmin'
     || group.getString('owner') === auth.id || group.getStringSlice('co_teachers').includes(auth.id));
 }
+// Свои группы: владелец или со-ведущий. Superadmin может работать и с чужими,
+// но в списках по умолчанию видит только свои и уже настроенные для сторис.
+function ownGroup(auth, group) { return group.getString('owner') === auth.id || group.getStringSlice('co_teachers').includes(auth.id); }
+function visibleGroups(app, auth, all = false) {
+  const configured = new Set(settings(app, auth.id)?.getStringSlice('groups') || []);
+  for (const story of rows(app, 'stories', 'owner = {:o}', { o: auth.id })) for (const id of story.getStringSlice('groups')) configured.add(id);
+  const superadmin = auth.getString('role') === 'superadmin';
+  return rows(app, 'teaching_groups').filter(g => canGroup(auth, g) && (ownGroup(auth, g) || (superadmin && (all || configured.has(g.id)))));
+}
 function groupAccess(app, auth, id) {
   const group = record(app, 'teaching_groups', id);
   if (!canGroup(auth, group)) throw new ForbiddenError('Нет доступа к группе');
@@ -100,9 +109,9 @@ function submissionView(row, isTeacher = false) {
 }
 function awardView(row) { return { id: row.id, story: row.getString('story'), story_title: row.getString('story_title'), key: row.getString('key'),
   note: row.getString('note'), special: row.getBool('special'), points: row.getInt('points'), awarded_at: row.getString('awarded_at') }; }
-function teacherData(app, auth, storyId) {
+function teacherData(app, auth, storyId, allGroups = false) {
   teacher(auth);
-  const groups = rows(app, 'teaching_groups').filter(g => canGroup(auth, g)).map(g => ({ id: g.id, name: g.getString('name'), year: g.getString('year'), count: roster(app, g).length }));
+  const groups = visibleGroups(app, auth, allGroups).map(g => ({ id: g.id, name: g.getString('name'), year: g.getString('year'), count: roster(app, g).length, own: ownGroup(auth, g) }));
   if (storyId) owned(app, auth, storyId);
   const artifacts = require(`${__hooks}/story_artifacts_lib.js`);
   return { settings: settingsView(settings(app, auth.id)), groups,
@@ -243,7 +252,7 @@ function submit(e) {
     if (!row) row = new Record(app.findCollectionByNameOrId('story_submissions'));
     const commentValue = typeof body.comment === 'number' && Number.isFinite(body.comment) ? String(body.comment) : (body.comment ?? '');
     row.load({ story: story.id, student: e.auth.id, student_name: e.auth.getString('name'), kind, answer, comment: text(commentValue, 2000),
-      status, feedback: '', reviewer: '', reviewed_at: automatic ? new Date().toISOString() : '', submitted_at: new Date().toISOString(), attempts: attempts + 1, revision: Number(body.revision) + 1 });
+      status, feedback: '', reviewer: '', review_seen_at: '', reviewed_at: automatic ? new Date().toISOString() : '', submitted_at: new Date().toISOString(), attempts: attempts + 1, revision: Number(body.revision) + 1 });
     if (kind === 'solution') row.set('photos', photos);
     app.save(row); const score = syncAward(app, story, e.auth); result = { ...submissionView(row), ...score };
   });
@@ -254,9 +263,58 @@ function review(app, auth, body) {
   const row = record(app, 'story_submissions', body.id), story = owned(app, auth, row.getString('story'));
   revision(row, body.revision);
   if (!['correct', 'incorrect', 'clarify'].includes(body.status)) throw new BadRequestError('Укажите результат проверки');
-  row.load({ status: body.status, feedback: text(body.feedback || '', 1000), reviewer: auth.id, reviewed_at: new Date().toISOString(), revision: row.getInt('revision') + 1 });
+  row.load({ status: body.status, feedback: text(body.feedback || '', 1000), reviewer: auth.id, reviewed_at: new Date().toISOString(), review_seen_at: '', revision: row.getInt('revision') + 1 });
   app.save(row); const score = syncAward(app, story, record(app, 'students', row.getString('student')), auth.id);
   audit(app, auth, row, 'Проверка сторис: ' + body.status); return { ...submissionView(row, true), ...score };
+}
+// История собственных ответов ученика — и по завершённым сторис: статус и
+// комментарий учителя. Эталон, фото и условие сюда не входят. Видна, пока
+// у учителя открыт доступ группе ученика, как и коллекция артефактов.
+function replyAttention(row) {
+  return Boolean(row.getString('reviewer')) && (['incorrect', 'clarify'].includes(row.getString('status')) || Boolean(row.getString('feedback')));
+}
+function myReplies(app, auth) {
+  student(auth);
+  const artifacts = require(`${__hooks}/story_artifacts_lib.js`), memberships = memberGroups(app, auth), now = Date.now();
+  const stories = new Map(), teachers = new Map(), items = [];
+  for (const row of app.findRecordsByFilter('story_submissions', 'student = {:u}', '-submitted_at', 200, 0, { u: auth.id })) {
+    const storyId = row.getString('story');
+    if (!stories.has(storyId)) {
+      let story = null;
+      try { story = app.findRecordById('stories', storyId); } catch { /* Удалённая сторис в истории не показывается. */ }
+      stories.set(storyId, story && { row: story, open: allowed(app, auth, story, true, now, memberships) });
+    }
+    const entry = stories.get(storyId); if (!entry) continue;
+    const owner = entry.row.getString('owner');
+    if (!teachers.has(owner)) {
+      let name = null;
+      if (artifacts.collectionAccess(app, auth, owner, memberships)) { try { name = record(app, 'teachers', owner).getString('name') || 'Твой учитель'; } catch { name = null; } }
+      teachers.set(owner, name);
+    }
+    if (teachers.get(owner) === null) continue;
+    const kind = row.getString('kind');
+    items.push({ id: row.id, story: storyId, story_title: entry.row.getString('title'), teacher_name: teachers.get(owner), kind,
+      answer: row.getString('answer'), photos_count: row.getStringSlice('photos').length, status: row.getString('status'), feedback: row.getString('feedback'),
+      attempts: row.getInt('attempts'), attempt_limit: kind === 'answer' && entry.row.getString('expected_answer') ? 2 : 5,
+      submitted_at: row.getString('submitted_at'), reviewed_at: row.getString('reviewed_at'), teacher_reviewed: Boolean(row.getString('reviewer')),
+      attention: replyAttention(row), seen_at: row.getString('review_seen_at'), open: entry.open });
+  }
+  return { items, server_time: new Date().toISOString() };
+}
+function seenReplies(app, auth, body) {
+  student(auth);
+  const ids = body.ids ?? [];
+  if (!Array.isArray(ids) || ids.length > 200 || ids.some(id => typeof id !== 'string' || !/^[a-z0-9]{15}$/.test(id))) throw new BadRequestError('Некорректный список ответов');
+  const artifacts = require(`${__hooks}/story_artifacts_lib.js`), memberships = memberGroups(app, auth), now = new Date().toISOString();
+  for (const id of new Set(ids)) {
+    const row = record(app, 'story_submissions', id);
+    if (row.getString('student') !== auth.id || !row.getString('reviewer')) throw new NotFoundError();
+    const story = record(app, 'stories', row.getString('story'));
+    if (!artifacts.collectionAccess(app, auth, story.getString('owner'), memberships)) throw new NotFoundError();
+    // Ревизию не меняем: отметка просмотра не мешает учителю, открывшему проверку.
+    if (!row.getString('review_seen_at')) { row.set('review_seen_at', now); app.save(row); }
+  }
+  return myReplies(app, auth);
 }
 function myAwards(app, auth) { student(auth); return { items: [], collections: require(`${__hooks}/story_artifacts_lib.js`).collections(app, auth), server_time: new Date().toISOString() }; }
 function board(app, auth, id, month) {
@@ -303,5 +361,5 @@ function serveFile(e, submissionFile = false) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, board, serveFile, normalizeAnswer,
-  rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup, roster };
+module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, myReplies, seenReplies, board, serveFile, normalizeAnswer,
+  rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup, ownGroup, visibleGroups, roster };

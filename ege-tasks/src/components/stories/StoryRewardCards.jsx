@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, theme } from 'antd';
 import { GiftOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import useStoryAwards from '../../hooks/useStoryAwards';
-import { artifactProgress, recentStoryRewards } from '../../utils/storyArtifacts';
+import { artifactProgress, noticeHeading, noticeLine, recentStoryRewards } from '../../utils/storyArtifacts';
 import { storyError } from '../../utils/stories';
 import ArtifactImage from './ArtifactImage';
 
@@ -23,7 +23,7 @@ export default function StoryRewardCards({ studentId, onOpenCollection }) {
     '--artifact-ink': token.colorText, '--artifact-muted': token.colorTextSecondary, '--artifact-soft': token.colorPrimaryBg, '--artifact-accent': token.colorPrimary }}>
     {cards.map(card => <section key={card.collection.owner} className="story-reward-card" aria-label="Награды за сторис">
       <div className="story-reward-icon">{card.artifacts[0] ? <ArtifactImage artifact={card.artifacts[0]} decorative /> : <CheckCircleOutlined aria-hidden="true" />}</div>
-      <div className="story-reward-copy"><h2>{card.unseen ? (card.artifacts.length ? (card.artifacts.length === 1 ? 'Тебя ждёт новый артефакт' : 'Тебя ждут новые артефакты') : 'Решение принято') : 'Твои награды за сторис'}</h2>
+      <div className="story-reward-copy"><h2>{card.unseen ? (card.artifacts.length ? (card.artifacts.length === 1 ? 'Тебя ждёт новый артефакт' : 'Тебя ждут новые артефакты') : noticeHeading(card.notices)) : 'Твои награды за сторис'}</h2>
         <p>{card.collection.teacher_name}{card.points > 0 ? ` · +${card.points} баллов` : ''}{card.artifacts.length ? ` · Артефактов: ${card.artifacts.length}` : ''}</p>
         <p>{card.unseen ? 'Посмотри результат и свой прогресс.' : 'Награда в коллекции. Эта карточка останется на сутки после просмотра.'}</p>
         <Button onClick={() => open(card)} icon={<GiftOutlined aria-hidden="true" />}>{card.unseen ? 'Посмотреть награду' : 'Посмотреть ещё раз'}</Button>
@@ -34,7 +34,7 @@ export default function StoryRewardCards({ studentId, onOpenCollection }) {
       {current && <div className="story-reward-detail">
         {error && <Alert type="warning" message="Не удалось сохранить просмотр" description={error} action={<Button onClick={() => open(current)}>Повторить</Button>} />}
         <p>{current.collection.teacher_name} · Всего {current.collection.points} баллов</p>
-        {current.notices.map(notice => <p key={notice.id}>Решение в сторис «{notice.story_title}» принято · +{notice.points} баллов</p>)}
+        {current.notices.map(notice => <p key={notice.id}>{noticeLine(notice)}</p>)}
         {current.artifacts.map(artifact => <div className="artifact-detail story-reward-reveal" key={artifact.key}>
           <ArtifactImage artifact={artifact} /><h2>{artifact.title}</h2><p>{artifact.description}</p>
           <p>Артефакт открыт на {artifact.earned_threshold ?? artifact.threshold} баллах.</p>

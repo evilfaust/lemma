@@ -5,6 +5,7 @@ import { api } from '../../../shared/services/pocketbase';
 import { EmptyState, SectionCard, WorkspacePageHeader } from '../ui';
 import { STORY_STATUS, storyDate, storyError, storyIsOpen } from '../../../utils/stories';
 import { StoryImage } from '../../stories/StoryAssets';
+import { useAuth } from '../../../contexts/AuthContext';
 import './stories.css';
 
 const StoryEditor = lazy(() => import('./StoryEditor'));
@@ -19,12 +20,15 @@ export default function StoriesPage() {
   const [data, setData] = useState(initialData), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [tab, setTab] = useState('stories'), [editor, setEditor] = useState(null), [review, setReview] = useState(null), [previewGroup, setPreviewGroup] = useState('');
   const [storyFilter, setStoryFilter] = useState(''), [pendingOnly, setPendingOnly] = useState(true);
+  // Superadmin по умолчанию видит только свои и уже настроенные группы;
+  // группы коллег — по явному переключателю во вкладке «Доступ».
+  const { isSuperAdmin } = useAuth(), [allGroups, setAllGroups] = useState(false);
   const load = useCallback(async () => {
     setLoading(true); setError('');
-    try { setData(await api.getStoryManagement()); }
+    try { setData(await api.getStoryManagement('', { allGroups })); }
     catch (e) { setError(storyError(e)); throw e; }
     finally { setLoading(false); }
-  }, []);
+  }, [allGroups]);
   useEffect(() => { load().catch(() => {}); }, [load]);
   async function settingChange(next) {
     if (busy) return;
@@ -72,7 +76,8 @@ export default function StoriesPage() {
       { key: 'participants', label: 'Участники и рейтинг', children: <Suspense fallback={<Spin />}><StoryParticipants participants={data.participants} artifacts={data.artifacts} onSaved={load} /></Suspense> },
       { key: 'awards', label: 'Награды', children: <><Suspense fallback={<Spin />}><ArtifactManager artifacts={data.artifacts} unlocks={data.artifact_unlocks} onSaved={load} /></Suspense><SectionCard title="Начисленные баллы"><Table rowKey="id" dataSource={data.awards.filter(award => !award.special)} scroll={{ x: 550 }} locale={{ emptyText: 'Начислений пока нет' }} columns={[{ title: 'Ученик', dataIndex: 'student_name' }, { title: 'Начисление', render: (_, row) => 'Баллы за сторис' }, { title: 'Сторис', dataIndex: 'story_title' }, { title: 'Баллы', dataIndex: 'points' }, { title: 'Пояснение', dataIndex: 'note' }]} /></SectionCard></> },
       { key: 'access', label: 'Доступ', children: <div className="stories-access-grid"><SectionCard title="Доступ учеников"><div className="stories-access-master"><div><h3>Показывать сторис ученикам</h3><p>Только в разрешённых ниже группах</p></div><Switch aria-label="Показывать сторис ученикам" checked={data.settings.enabled} disabled={busy || loading} onChange={enabled => settingChange({ enabled })} /></div>
-        {data.groups.length ? data.groups.map(group => <div key={group.id} className="stories-access-group"><div><h3>{group.name}</h3><p>{group.year ? group.year + ' · ' : ''}{group.count} уч.</p></div><Switch aria-label={`Доступ: ${group.name}`} checked={data.settings.groups.includes(group.id)} disabled={busy || loading} onChange={checked => toggleGroup(group.id, checked)} /></div>) : <EmptyState title="Нет доступных групп" description="Добавьте тестовую группу в разделе «Классы и группы»." />}
+        {isSuperAdmin && <div className="stories-access-group"><div><h3>Группы коллег</h3><p>Показать все группы школы. Без переключателя — только ваши и уже включённые.</p></div><Switch aria-label="Показать группы коллег" checked={allGroups} disabled={loading} onChange={setAllGroups} /></div>}
+        {data.groups.length ? data.groups.map(group => <div key={group.id} className="stories-access-group"><div><h3>{group.name}</h3><p>{group.year ? group.year + ' · ' : ''}{group.count} уч.{group.own === false ? ' · группа коллеги' : ''}</p></div><Switch aria-label={`Доступ: ${group.name}`} checked={data.settings.groups.includes(group.id)} disabled={busy || loading} onChange={checked => toggleGroup(group.id, checked)} /></div>) : <EmptyState title="Нет доступных групп" description="Добавьте тестовую группу в разделе «Классы и группы»." />}
         <p className="stories-access-note">Новые группы, включая группы следующего учебного года, автоматически не включаются. Ответы и полученные награды сохраняются при отключении.</p>
       </SectionCard><SectionCard title="Проверить видимость"><Select aria-label="Группа для предпросмотра" value={previewGroup || undefined} placeholder="Выберите группу" onChange={setPreviewGroup} options={data.groups.map(g => ({ value: g.id, label: g.name }))} style={{ width: '100%' }} /><div className="stories-home-preview"><div className="stories-home-preview-head"><b>lemma</b>{showRing && <span className="stories-demo-ring"><StoryImage record={previewStory} field={previewStory.poster ? 'poster' : 'media'} alt="Доступная сторис" /></span>}</div><h3>Привет, ученик</h3><p>{!previewGroup ? 'Выберите группу для проверки.' : !data.settings.enabled || !data.settings.groups.includes(previewGroup) ? 'Сторис выключены для этой группы.' : !previewStory ? 'Доступ разрешён. Активных сторис этой группе пока нет.' : 'Участники публикации увидят кружок сторис справа вверху.'}</p></div><p className="stories-muted">Состав фиксируется в момент публикации. Ранее не назначенный ученик не получает доступ автоматически.</p></SectionCard></div> },
     ]} />

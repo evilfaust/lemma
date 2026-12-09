@@ -19,6 +19,7 @@ await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app =
  const a=new Record(app.findCollectionByNameOrId('story_awards')); a.load({story:s.id,student:'student00000002',student_name:'Чужой ученик',key:'orbit',points:40,awarded_at:new Date().toISOString()}); app.save(a);
 });`);
 await copyFile(new URL('../pb_migrations/1795900000_story_presentation_controls.js', import.meta.url), join(migrations, '1795900000_story_presentation_controls.js'));
+await copyFile(new URL('../pb_migrations/1796100000_story_review_receipts.js', import.meta.url), join(migrations, '1796100000_story_review_receipts.js'));
 for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/expire-receipts',e=>{const expired=new Date(Date.now()-86400000).toISOString();for(const [name,field] of [['story_artifact_unlocks','seen_at'],['story_awards','notice_seen_at']]){for(const row of e.app.findRecordsByFilter(name,field+' != \"\"')){row.set(field,expired);e.app.save(row);}}return e.json(200,{expired});},$apis.requireAuth('teachers'));`);
@@ -30,7 +31,7 @@ migrate(app => {
  const col = (name,fields,type='base') => app.save(new Collection({name,fields,type}));
  const seed = (name,id,data,auth=false) => {const r=new Record(app.findCollectionByNameOrId(name));r.load({...data,id});if(auth){r.set('email',id+'@example.com');r.setPassword('Stories-Synthetic-2026');}app.save(r);};
  col('teachers',[text('name'),text('role'),{name:'allowed_sections',type:'json'}],'auth');
- for(const [id,role,sections] of [['teacher00000001','editor',['workspace']],['teacher00000002','editor',['workspace']],['teacher00000003','viewer',['workspace']],['teacher00000004','editor',['tasks']]])seed('teachers',id,{role,name:id,allowed_sections:sections},true);
+ for(const [id,role,sections] of [['teacher00000001','editor',['workspace']],['teacher00000002','editor',['workspace']],['teacher00000003','viewer',['workspace']],['teacher00000004','editor',['tasks']],['teacher00000005','superadmin',[]]])seed('teachers',id,{role,name:id,allowed_sections:sections},true);
  col('teaching_groups',[text('name'),text('kind'),text('year'),text('prev_group'),bool('archived'),bool('completed'),rel('owner','teachers'),rel('co_teachers','teachers',10)]);
  seed('teaching_groups','group0000000001',{name:'Пилот',owner:'teacher00000001'});
  seed('teaching_groups','group0000000002',{name:'Не включён',owner:'teacher00000001'});
@@ -86,6 +87,14 @@ try {
  const legacyCollection = (await req(root + '/awards', outsider)).collections[0];
  assert.equal(legacyCollection.points, 40); assert.equal(legacyCollection.artifacts.filter(a => a.unlocked).length, 1, 'Migration opens artifacts using unchanged historical points');
  assert.equal(initial.groups.find(g => g.id === 'group0000000001').count, 2);
+ // Superadmin: по умолчанию только свои и уже настроенные группы, чужие — по явному запросу.
+ const admin = await login('teachers', 'teacher00000005');
+ const adminData = await req(root + '/manage', admin);
+ assert.equal(adminData.groups.length, 0, 'Superadmin list holds no colleague groups by default');
+ assert.equal(adminData.participants.length, 0, 'Superadmin participants hold no colleague students');
+ assert((await req(root + '/manage?all_groups=1', admin)).groups.some(g => g.id === 'group0000000003' && g.own === false), 'All groups on explicit request');
+ await req(root + '/settings', admin, 'POST', { enabled: false, groups: ['group0000000003'], revision: 0 });
+ assert.deepEqual((await req(root + '/manage', admin)).groups.map(g => g.id), ['group0000000003'], 'Configured colleague group stays visible');
  assert.equal((await req(root + '/my', s)).items.length, 0);
  const forgedImage = new FormData(); forgedImage.append('metadata', JSON.stringify(metadata()));
  forgedImage.append('media', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/png' }), 'fake.png');
@@ -143,6 +152,7 @@ try {
  await req(root + '/submit', extraMember, 'POST', solution(story), 404);
  assert.equal((await ledger()).length, 1, 'Disabling must preserve points');
  assert.deepEqual((await req(root + '/awards', s)).collections, [], 'Disabling hides the complete collection even with history');
+ assert.deepEqual((await req(root + '/replies', s)).items, [], 'Disabling hides reply history too');
  await req('/test/student/student00000001', t, 'DELETE', undefined, 400);
  assert.equal((await req(root + '/manage', t)).submissions.length, 3, 'Disabling must preserve submissions');
  await req(root + '/review', t, 'POST', { id: submitted.id, revision: reviewed.revision, status: 'incorrect' });
@@ -158,6 +168,29 @@ try {
  await req(`${root}/file/${expiring.id}/media/${expiring.media}`, s, 'GET', undefined, 404);
  await req(root + '/review', t, 'POST', { id: lateReview.id, revision: lateReview.revision, status: 'correct' });
  assert((await ledger()).some(a => a.story === expiring.id), 'Review after expiry');
+ // История ответов: и по завершённой сторис, без эталона; отметка просмотра проверки.
+ await req(root + '/replies', t, 'GET', undefined, 403); await req(root + '/replies', '', 'GET', undefined, 401);
+ const history = (await req(root + '/replies', s)).items;
+ const late = history.find(r => r.id === lateReview.id);
+ assert.equal(late.status, 'correct'); assert.equal(late.open, false, 'Expired story stays in history'); assert.equal(late.story_title, expiring.title);
+ for (const field of ['expected_answer', 'photos', 'student', 'student_name', 'reviewer']) assert.equal(field in late, false, 'Reply leaked ' + field);
+ assert.equal((await req(root + '/awards', s)).collections[0].notices.find(n => n.story === expiring.id).kind, 'solution', 'Notice names an accepted solution');
+ const rejected = history.find(r => r.id === submitted.id);
+ assert.equal(rejected.status, 'incorrect'); assert.equal(rejected.attention, true); assert.equal(rejected.seen_at, '');
+ assert.equal(history.find(r => r.id === correct.id).attention, true, 'Teacher overruling an auto answer is a notice');
+ const peerReply = (await req(root + '/replies', extraMember)).items.find(r => r.id === peer.id);
+ assert.equal(peerReply.attention, false, 'Automatic check makes no card'); assert.equal(peerReply.teacher_reviewed, false);
+ await req(root + '/replies/seen', outsider, 'POST', { ids: [submitted.id] }, 404);
+ await req(root + '/replies/seen', extraMember, 'POST', { ids: [peer.id] }, 404);
+ await req(root + '/replies/seen', s, 'POST', { ids: ['bad'] }, 400);
+ const revisionBefore = (await req(root + '/manage', t)).submissions.find(x => x.id === submitted.id).revision;
+ const stamp = (await req(root + '/replies/seen', s, 'POST', { ids: [submitted.id] })).items.find(r => r.id === submitted.id).seen_at;
+ assert(stamp, 'Seen stamp stored');
+ assert.equal((await req(root + '/replies/seen', s, 'POST', { ids: [submitted.id] })).items.find(r => r.id === submitted.id).seen_at, stamp, 'Repeat view keeps the first stamp');
+ assert.equal((await req(root + '/manage', t)).submissions.find(x => x.id === submitted.id).revision, revisionBefore, 'Seen does not change revision');
+ await req(root + '/review', t, 'POST', { id: submitted.id, revision: revisionBefore, status: 'clarify', feedback: 'Покажи второй шаг' });
+ const clarified = (await req(root + '/replies', s)).items.find(r => r.id === submitted.id);
+ assert.equal(clarified.seen_at, '', 'New review is a new notice'); assert.equal(clarified.feedback, 'Покажи второй шаг');
  const originalClosed = await manage('close', story);
  await req(media, s, 'GET', undefined, 404);
  assert.equal((await req(root + '/my', s)).items.length, 0);

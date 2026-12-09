@@ -10,6 +10,20 @@ export function recentStoryRewards(collections, now = Date.now()) {
   }).filter(card => card.artifacts.length || card.notices.length);
 }
 
+// Подпись начисления: учитель принял решение или вручную засчитал короткий
+// ответ. Старый сервер kind не присылает — тогда нейтральная формулировка.
+export function noticeHeading(notices = []) {
+  const kinds = new Set(notices.map(n => n.kind || ''));
+  if (kinds.size === 1 && kinds.has('solution')) return 'Решение принято';
+  if (kinds.size === 1 && kinds.has('answer')) return 'Ответ засчитан';
+  return 'Баллы начислены';
+}
+export function noticeLine(notice) {
+  const what = notice.kind === 'solution' ? 'Решение в сторис «' + notice.story_title + '» принято'
+    : notice.kind === 'answer' ? 'Ответ в сторис «' + notice.story_title + '» засчитан' : 'Сторис «' + notice.story_title + '»';
+  return `${what} · +${notice.points} баллов`;
+}
+
 // Индексы в двух равномерных атласах. Названия, легенды и пороги приходят с сервера.
 export const ARTIFACT_ART = {
   dawn_seed: ['first', 0], impossible_compass: ['first', 1], infinity_knot: ['first', 2],

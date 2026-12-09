@@ -30,6 +30,7 @@ import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
 const MathRenderer = lazy(() => import('../MathRenderer'));
 const StudentAvatarModal = lazy(() => import('./StudentAvatarModal'));
 const StoryRewardCards = lazy(() => import('../stories/StoryRewardCards'));
+const StoryReplyCards = lazy(() => import('../stories/StoryReplyCards'));
 
 /**
  * Главная вошедшего ученика (v3.9.316) — лента «что делать», блоки по
@@ -269,6 +270,9 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
       <InstallAppCard />
       <Suspense fallback={null}><StoryRewardCards key={student.id} studentId={student.id} onOpenCollection={() => {
         sessionStorage.setItem(`lemma-artifacts-jump:${student.id}`, '1'); go('gallery');
+      }} /></Suspense>
+      <Suspense fallback={null}><StoryReplyCards key={student.id} studentId={student.id} onOpenHistory={() => {
+        sessionStorage.setItem(`lemma-story-replies-jump:${student.id}`, '1'); go('gallery');
       }} /></Suspense>
       <StudentIntervalFeed key={student.id} studentId={student.id} onPresence={setHasLabIntervals} />
 

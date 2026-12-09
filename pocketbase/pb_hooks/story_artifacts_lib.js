@@ -62,7 +62,9 @@ function collections(app, student) {
       unlock_id: unlocks.get(a.getString('key'))?.id || '', seen_at: unlocks.get(a.getString('key'))?.getString('seen_at') || '' }));
     const notices = rows(app, 'story_awards', 'story.owner = {:o} && student = {:s} && revoked = false && notice_points > 0', { o: owner, s: student.id })
       .filter(a => !a.getString('notice_seen_at') || Date.parse(a.getString('notice_seen_at')) + 86400000 > Date.now())
-      .map(a => ({ id: a.id, story: a.getString('story'), story_title: a.getString('story_title'), points: a.getInt('notice_points'), seen_at: a.getString('notice_seen_at') }));
+      .map(a => ({ id: a.id, story: a.getString('story'), story_title: a.getString('story_title'), points: a.getInt('notice_points'), seen_at: a.getString('notice_seen_at'),
+        // Что принял учитель: решение или (вручную) короткий ответ — для подписи у ученика.
+        kind: rows(app, 'story_submissions', 'story = {:s} && student = {:u} && kind = "solution" && status = "correct"', { s: a.getString('story'), u: student.id }).length ? 'solution' : 'answer' }));
     return { owner, teacher_name: teacher.getString('name') || 'Твой учитель', points, artifacts, notices };
   });
 }

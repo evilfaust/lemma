@@ -4,11 +4,31 @@ import { App } from 'antd';
 
 const api = vi.hoisted(() => ({ getStoryManagement: vi.fn(), saveStorySettings: vi.fn(), getStoryMedia: vi.fn(), manageStory: vi.fn(), reviewStorySubmission: vi.fn() }));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
+const auth = vi.hoisted(() => ({ isSuperAdmin: false }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 import StoryReview from '../components/workspace/stories/StoryReview';
 import StoriesPage from '../components/workspace/stories/StoriesPage';
 const fixture = () => ({ settings: { enabled: false, groups: [], revision: 0 }, groups: [{ id: 'group1', name: 'Пилот', count: 2 }, { id: 'group2', name: '11 А', count: 24 }], stories: [], submissions: [], awards: [] });
-beforeEach(() => { Object.values(api).forEach(fn => fn.mockReset()); api.getStoryManagement.mockResolvedValue(fixture()); api.saveStorySettings.mockImplementation(async values => ({ ...values, revision: values.revision + 1 })); });
+beforeEach(() => { auth.isSuperAdmin = false; Object.values(api).forEach(fn => fn.mockReset()); api.getStoryManagement.mockResolvedValue(fixture()); api.saveStorySettings.mockImplementation(async values => ({ ...values, revision: values.revision + 1 })); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+describe('группы коллег у superadmin', () => {
+  it('обычному учителю переключатель не показывается', async () => {
+    render(<App><StoriesPage /></App>);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Доступ' }));
+    await screen.findByRole('switch', { name: 'Доступ: Пилот' });
+    expect(screen.queryByRole('switch', { name: 'Показать группы коллег' })).not.toBeInTheDocument();
+    expect(api.getStoryManagement).toHaveBeenCalledWith('', { allGroups: false });
+  });
+  it('superadmin запрашивает чужие группы только по переключателю и видит пометку', async () => {
+    auth.isSuperAdmin = true;
+    api.getStoryManagement.mockImplementation(async (_, { allGroups }) => ({ ...fixture(), groups: allGroups ? [...fixture().groups, { id: 'g3', name: '9 Б', count: 20, own: false }] : fixture().groups }));
+    render(<App><StoriesPage /></App>);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Доступ' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Показать группы коллег' }));
+    await waitFor(() => expect(api.getStoryManagement).toHaveBeenLastCalledWith('', { allGroups: true }));
+    expect(await screen.findByText(/группа коллеги/)).toBeInTheDocument();
+  });
+});
 describe('пилот сторис учителя', () => {
   it('показывает выключенный доступ и не включает группы при открытии страницы', async () => {
     render(<App><StoriesPage /></App>);

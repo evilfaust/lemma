@@ -2,9 +2,11 @@ function core() { return require(`${__hooks}/stories_lib.js`); }
 function artifacts() { return require(`${__hooks}/story_artifacts_lib.js`); }
 function control(app, owner, student) { return core().rows(app, 'story_participant_controls', 'owner = {:o} && student = {:s}', { o: owner, s: student })[0] || null; }
 function adjustment(app, owner, student) { return control(app, owner, student)?.getInt('adjustment') || 0; }
+// publicGroups — рейтинг для ученика (только эти группы, без истории);
+// без него — учительский список: свои и настроенные для сторис группы + история.
 function participants(app, auth, publicGroups) {
-  const { rows, canGroup, roster, record, json } = core(), owner = auth.id;
-  const groups = rows(app, 'teaching_groups').filter(g => canGroup(auth, g) && (!publicGroups || publicGroups.includes(g.id)));
+  const { rows, canGroup, roster, record, json, visibleGroups } = core(), owner = auth.id;
+  const groups = publicGroups ? rows(app, 'teaching_groups').filter(g => canGroup(auth, g) && publicGroups.includes(g.id)) : visibleGroups(app, auth);
   const people = new Map();
   const add = id => {
     if (!people.has(id)) { const s = record(app, 'students', id); people.set(id, { id, name: s.getString('name'), groups: [], automatic_points: 0, adjustment: 0, points: 0, revision: 0, note: '', artifact_overrides: {}, artifacts: [] }); }

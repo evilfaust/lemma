@@ -50,3 +50,11 @@
 @media(max-height:500px) { .ssv-footer { max-height:55%; padding-top:24px; }.ssv-caption { margin-bottom:4px; }.ssv-caption p { max-height:40px; font-size:15px; }.ssv-answer-actions button { min-height:44px; }.ssv-header { padding-top:max(6px,env(safe-area-inset-top)); } }
 .student-story-viewer button:active { background-color:#ffffff30; }
 @media(prefers-reduced-motion:reduce) { .student-story-viewer * { animation:none!important; transition:none!important; } }
+
+/* Статус своих отправок прямо в сторис: «Решение: Нужно уточнение» + комментарий учителя. */
+.ssv-my-status { list-style:none; margin:0 0 10px; padding:0; display:grid; gap:4px; font-size:13px; text-shadow:0 1px 5px #000; }
+.ssv-my-status li { overflow-wrap:anywhere; }
+.ssv-my-status span { display:block; max-height:54px; overflow:auto; color:#f1f4f2; white-space:pre-wrap; }
+.ssv-my-status--correct b { color:#95de64; }
+.ssv-my-status--incorrect b { color:#ff9c8f; }
+.ssv-my-status--clarify b { color:#ffd666; }

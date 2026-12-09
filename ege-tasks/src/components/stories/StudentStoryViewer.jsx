@@ -4,6 +4,7 @@ import { CameraOutlined, CloseOutlined, LeftOutlined, MessageOutlined, PauseOutl
 import { api } from '../../shared/services/pocketbase';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 import { STORY_STATUS, storyMediaStyle, storyCanResubmit, storyError, storyIsOpen, storyRemaining, validateStoryPhotos } from '../../utils/stories';
+import { storySubmissionSummary } from '../../utils/storyReplies';
 import { useStoryAsset } from './StoryAssets';
 import './studentStories.css';
 
@@ -13,7 +14,7 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
   const [composer, setComposer] = useState(''), [answer, setAnswer] = useState(''), [comment, setComment] = useState(''), [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [local, setLocal] = useState({});
   const [clock, setClock] = useState(Date.now());
-  const root = useRef(null), video = useRef(null), input = useRef(null), opener = useRef(document.activeElement), elapsed = useRef(0), controls = useRef({});
+  const root = useRef(null), video = useRef(null), input = useRef(null), opener = useRef(document.activeElement), controls = useRef({});
   const composerReturn = useRef('');
   const index = stories.findIndex(s => s.id === id), story = stories[index];
   const closed = !story || !storyIsOpen(story, clock + offset);
@@ -53,23 +54,20 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
     return () => { document.body.style.overflow = bodyOverflow; if (app) app.inert = previousInert; document.removeEventListener('keydown', keydown); opener.current?.focus?.(); };
   }, []);
   useEffect(() => {
-    elapsed.current = 0; setProgress(0); setLoaded(false); setBroken(false); setPaused(Boolean(reducedMotion)); setMuted(true); setComposer('');
+    setProgress(0); setLoaded(false); setBroken(false); setPaused(Boolean(reducedMotion)); setMuted(true); setComposer('');
   }, [id]);
   useEffect(() => {
     if (composer) { composerReturn.current = composer; (input.current || root.current?.querySelector('[data-story-composer] button'))?.focus(); }
     else if (composerReturn.current) { root.current?.querySelector(`[data-story-compose="${composerReturn.current}"]`)?.focus(); composerReturn.current = ''; }
   }, [composer]);
+  // В каждой сторис — задание, поэтому сами они не перелистываются: фото
+  // остаётся на экране, пока ученик не перейдёт дальше, видео замирает в конце.
   useEffect(() => {
     if (!story) { onClose(); return undefined; }
-    const interval = setInterval(() => {
-      setClock(Date.now());
-      if (!paused && !composer && loaded && !document.hidden && story.media_kind !== 'video') {
-        elapsed.current += 100; setProgress(Math.min(100, elapsed.current / 300));
-        if (elapsed.current >= 30000) { elapsed.current = 0; controls.current.navigate(1); }
-      }
-    }, 100);
+    const interval = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(interval);
-  }, [story?.id, paused, composer, loaded]);
+  }, [story?.id]);
+  useEffect(() => { if (loaded && story?.media_kind !== 'video') setProgress(100); }, [loaded, story?.id]);
   useEffect(() => {
     if (!video.current) return;
     if (paused || composer || closed) video.current.pause();
@@ -100,19 +98,20 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
   return createPortal(<div ref={root} className="student-story-viewer" role="dialog" aria-modal="true" aria-label="Сторис учителя">
     <header className="ssv-header" aria-hidden={Boolean(composer)}><div className="ssv-segments" aria-label={`История ${index + 1} из ${stories.length}`}>{stories.map((s, i) => <span key={s.id}><span style={{ width: `${i < index ? 100 : i === index ? progress : 0}%` }} /></span>)}</div>
       <div className="ssv-author"><span className="ssv-avatar">{story.teacher_name?.[0] || 'У'}</span><div><b>{story.teacher_name || 'Твой учитель'}</b><small>{remaining}</small></div>
-        <button type="button" disabled={Boolean(composer)} onClick={() => setPaused(v => !v)} aria-label={paused ? 'Продолжить сторис' : 'Пауза'}>{paused ? <PlayCircleOutlined aria-hidden="true" /> : <PauseOutlined aria-hidden="true" />}</button>
+        {story.media_kind === 'video' && <button type="button" disabled={Boolean(composer)} onClick={() => setPaused(v => !v)} aria-label={paused ? 'Продолжить сторис' : 'Пауза'}>{paused ? <PlayCircleOutlined aria-hidden="true" /> : <PauseOutlined aria-hidden="true" />}</button>}
         <button type="button" data-story-close onClick={close} aria-label="Закрыть сторис" disabled={busy}><CloseOutlined aria-hidden="true" /></button>
       </div>
     </header>
     <>
       <div className="ssv-media" aria-hidden={Boolean(composer)}>
-        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={() => setLoaded(true)} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => navigate(1)} onError={() => { setBroken(true); setPaused(true); }} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
+        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={() => setLoaded(true)} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => setPaused(true)} onError={() => { setBroken(true); setPaused(true); }} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
         {(!loaded || asset.error || broken) && <span className="ssv-loading" role="status">{asset.error || (broken ? 'Не удалось показать медиафайл' : 'Загружаем сторис…')}</span>}
         {!composer && <><button type="button" className="ssv-prev" disabled={index === 0} onClick={() => navigate(-1)} aria-label="Предыдущая сторис"><LeftOutlined aria-hidden="true" /></button><button type="button" className="ssv-next" onClick={() => navigate(1)} aria-label="Следующая сторис"><RightOutlined aria-hidden="true" /></button></>}
       </div>
       <footer className="ssv-footer" aria-hidden={Boolean(composer)}><div className="ssv-caption"><p>{story.caption}</p><span className="ssv-reward">{story.scoring_mode === 'cumulative'
         ? <>{story.answer_enabled ? `Ответ: ${story.answer_points}` : ''}{story.answer_enabled && story.solution_enabled ? ' · ' : ''}{story.solution_enabled ? `Решение: ${story.answer_points + story.solution_points}` : ''} баллов{story.earned_points ? ` · Получено ${story.earned_points}` : ''}</>
         : <>{story.points} баллов{story.award_mode === 'solution' ? ' за принятое решение' : ' за верный ответ или решение'}</>}</span></div>
+      {storySubmissionSummary(story, local).length > 0 && <ul className="ssv-my-status" aria-label="Мои отправки">{storySubmissionSummary(story, local).map(item => <li key={item.kind} className={`ssv-my-status--${item.status}`}><b>{item.text}</b>{item.feedback && <span>Учитель: {item.feedback}</span>}</li>)}</ul>}
       <div className="ssv-extra-actions">{story.media_kind === 'video' && story.sound_enabled && <button type="button" aria-label={muted ? 'Включить звук' : 'Выключить звук'} aria-pressed={!muted} onClick={() => setMuted(v => !v)}><SoundOutlined aria-hidden="true" /> {muted ? 'Без звука' : 'Со звуком'}</button>}</div>
         {closed ? <p role="status">Приём ответов завершён</p> : <div className="ssv-answer-actions">{story.answer_enabled && <button type="button" data-story-compose="answer" onClick={() => openComposer('answer')}><MessageOutlined aria-hidden="true" /> Отправить ответ</button>}{story.solution_enabled && <button type="button" data-story-compose="solution" onClick={() => openComposer('solution')}><CameraOutlined aria-hidden="true" /> Отправить решение</button>}</div>}
       </footer>
