@@ -12,6 +12,25 @@ export function storyRemaining(story, now = Date.now()) {
   return `Осталось ${Math.ceil(ms / 3600000)} ч`;
 }
 export function storyError(error) { return error?.response?.message || error?.message || 'Не удалось выполнить действие'; }
+// Фото решения с телефона весит 4–12 МБ: уменьшаем до 2000 px по длинной
+// стороне (JPEG 0,85) — текст читается, загрузка в классе по мобильной сети быстрее.
+export async function compressStoryPhoto(file, { maxSide = 2000, quality = 0.85 } = {}) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file?.type)) return file;
+  let bitmap;
+  try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { return file; }
+  try {
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    const context = canvas.getContext('2d'); if (!context) return file;
+    context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+  } finally { bitmap.close?.(); }
+}
 export function validateStoryPhotos(files) {
   if (!files.length || files.length > 3) return 'Выберите от 1 до 3 фотографий';
   if (files.some(f => !['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 8 * 1024 * 1024)) return 'Фотографии — JPG, PNG или WebP, до 8 МБ каждая';

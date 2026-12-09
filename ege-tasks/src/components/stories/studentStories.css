@@ -2,6 +2,7 @@
 .student-stories-thumb { display:grid; place-items:center; box-sizing:border-box; width:42px; height:42px; overflow:hidden; border-radius:50%; background:var(--sh-card,#fff); border:3px solid var(--sh-card,#fff); color:var(--sh-accent,#4361ee); font-size:9px; }
 .student-stories-thumb img { width:100%; height:100%; object-fit:cover; }
 .student-stories-count { position:absolute; right:-3px; bottom:-3px; min-width:18px; height:18px; display:grid; place-items:center; padding:0 3px; color:#fff; background:#267646; border:2px solid var(--sh-card,#fff); border-radius:12px; font-size:10px; }
+.student-stories-ring--seen { background:var(--sh-border,#c9d2cc); }
 .student-stories-ring:focus-visible { outline:3px solid #8194ff; outline-offset:3px; }
 .student-story-viewer { position:fixed; inset:0; z-index:1800; width:100%; height:100dvh; background:#111513; color:#fff; font:15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; isolation:isolate; }
 .student-story-viewer * { box-sizing:border-box; }

@@ -37,6 +37,11 @@ routerAdd('GET', '/api/lemma/stories/board/{id}', e => {
   e.response.header().set('Cache-Control', 'private, no-store'); return e.json(200, require(`${__hooks}/stories_lib.js`).board(e.app, e.auth, e.request.pathValue('id'), e.request.url.query().get('season')));
 }, $apis.requireAuth('students'));
 routerAdd('GET', '/api/lemma/stories/file/{id}/{field}/{filename}', e => require(`${__hooks}/stories_lib.js`).serveFile(e), $apis.requireAuth('teachers', 'students'));
+routerAdd('GET', '/api/lemma/stories/stream/{id}/{field}/{filename}', e => require(`${__hooks}/stories_lib.js`).streamFile(e));
+routerAdd('POST', '/api/lemma/stories/view', e => {
+  let result; e.app.runInTransaction(app => { result = require(`${__hooks}/stories_lib.js`).recordView(app, e.auth, e.requestInfo().body.id); }); return e.json(200, result);
+}, $apis.requireAuth('students'));
+routerAdd('GET', '/api/lemma/stories/audience/{id}', e => e.json(200, require(`${__hooks}/stories_lib.js`).audience(e.app, e.auth, e.request.pathValue('id'))), $apis.requireAuth('teachers'));
 routerAdd('GET', '/api/lemma/stories/solution/{id}/{filename}', e => require(`${__hooks}/stories_lib.js`).serveFile(e, true), $apis.requireAuth('teachers', 'students'));
 
 // Пока пилот не имеет отдельного сценария слияния истории, не допускаем

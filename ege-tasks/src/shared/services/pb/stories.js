@@ -25,6 +25,14 @@ export const storiesApi = {
   getStoryRanking() { return pb.send(`${root}/ranking`, { method: 'GET', cache: 'no-store' }); },
   saveStoryParticipant(data) { return pb.send(`${root}/participant`, { method: 'POST', body: data }); },
   getMyStories() { return pb.send(`${root}/my`, { method: 'GET', cache: 'no-store' }); },
+  recordStoryView(id) { return pb.send(`${root}/view`, { method: 'POST', body: { id } }); },
+  getStoryAudience(id) { return pb.send(`${root}/audience/${encodeURIComponent(id)}`, { method: 'GET', cache: 'no-store' }); },
+  // Видео идёт потоком (Range) по короткому файловому токену: тег <video> не шлёт Authorization.
+  async getStoryStreamUrl(story, field = 'media') {
+    if (!['media', 'poster'].includes(field) || !story?.[field]) throw new Error('Медиафайл отсутствует');
+    const token = await pb.files.getToken();
+    return `${PB_BASE_URL}${root}/stream/${encodeURIComponent(story.id)}/${field}/${encodeURIComponent(story[field])}?token=${encodeURIComponent(token)}`;
+  },
   submitStory({ story, kind, answer = '', comment = '', photos = [], revision = 0 }) {
     const body = new FormData();
     for (const [key, value] of Object.entries({ story, kind, answer, comment, revision })) body.append(key, String(value));

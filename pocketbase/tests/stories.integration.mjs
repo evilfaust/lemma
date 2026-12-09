@@ -20,6 +20,7 @@ await writeFile(join(migrations, '1791750000_legacy_history.js'), `migrate(app =
 });`);
 await copyFile(new URL('../pb_migrations/1795900000_story_presentation_controls.js', import.meta.url), join(migrations, '1795900000_story_presentation_controls.js'));
 await copyFile(new URL('../pb_migrations/1796100000_story_review_receipts.js', import.meta.url), join(migrations, '1796100000_story_review_receipts.js'));
+await copyFile(new URL('../pb_migrations/1796200000_story_views.js', import.meta.url), join(migrations, '1796200000_story_views.js'));
 for (const name of ['stories.pb.js', 'stories_lib.js', 'story_artifacts_lib.js', 'story_participants_lib.js']) await copyFile(new URL('../pb_hooks/' + name, import.meta.url), join(hooks, name));
 await writeFile(join(hooks, 'fixture.pb.js'), `routerAdd('DELETE','/test/student/{id}',e=>{let deleted=false;e.app.runInTransaction(app=>{app.delete(app.findRecordById('students',e.request.pathValue('id')));deleted=true;});return e.json(200,{deleted});},$apis.requireAuth('teachers'));
 routerAdd('POST','/test/enroll',e=>{const b=e.requestInfo().body;const r=new Record(e.app.findCollectionByNameOrId('students'));r.load({id:b.id,name:b.name,status:'active',teaching_group:b.group});r.set('email',b.id+'@example.com');r.setPassword('Stories-Synthetic-2026');e.app.save(r);return e.json(200,{id:r.id});},$apis.requireAuth('teachers'));
@@ -441,6 +442,31 @@ try {
  await req(root + '/review', t, 'POST', { id: proofReply.id, revision: proofReply.revision, status: 'clarify', feedback: 'Подпиши ответ' });
  const clarifiedAgain = await req(root + '/submit', newcomer, 'POST', solution(live, proofReply.revision + 1));
  assert.equal(clarifiedAgain.attempts, 1, 'Answering a clarification is not a new attempt');
+ // Пакет 3: просмотры и потоковая выдача медиа по файловому токену.
+ assert.equal((await req(root + '/my', newcomer)).items.find(x => x.id === live.id).viewed, false);
+ await req(root + '/view', newcomer, 'POST', { id: live.id });
+ await req(root + '/view', newcomer, 'POST', { id: live.id });
+ await req(root + '/view', t, 'POST', { id: live.id }, 403);
+ await req(root + '/view', newcomer, 'POST', { id: story.id }, 404);
+ assert.equal((await req(root + '/my', newcomer)).items.find(x => x.id === live.id).viewed, true);
+ assert.equal((await fresh(live.id)).views_count, 1);
+ const crowd = await req(root + '/audience/' + live.id, t);
+ assert.equal(crowd.viewed, 1); assert.equal(crowd.recipients, (await fresh(live.id)).recipients_count);
+ assert.equal(crowd.items.find(i => i.id === 'student00000005').replied, true);
+ assert(crowd.items.find(i => i.id === 'student00000005').viewed_at);
+ assert(!crowd.items[0].viewed_at || crowd.items.every(i => i.viewed_at), 'Not viewed first');
+ await req(root + '/audience/' + live.id, other, 'GET', undefined, 404);
+ await req(root + '/audience/' + live.id, newcomer, 'GET', undefined, 403);
+ const fileToken = async token => (await req('/api/files/token', token, 'POST')).token;
+ const streamPath = `${root}/stream/${live.id}/media/${live.media}`;
+ await req(streamPath, '', 'GET', undefined, 401);
+ await req(streamPath + '?token=' + newcomer, '', 'GET', undefined, 401);
+ const ranged = await fetch(base + streamPath + '?token=' + await fileToken(newcomer), { headers: { Range: 'bytes=0-9' } });
+ assert.equal(ranged.status, 206); assert.equal((await ranged.arrayBuffer()).byteLength, 10); checks++;
+ assert.equal((await fetch(base + streamPath + '?token=' + await fileToken(t))).status, 200); checks++;
+ await req(`${root}/stream/${story.id}/media/${story.media}?token=${await fileToken(newcomer)}`, '', 'GET', undefined, 404);
+ await req(`${root}/stream/${live.id}/expected_answer/x?token=${await fileToken(t)}`, '', 'GET', undefined, 404);
+ await manage('delete', blank, t, 404);
  console.log('Artifacts: seeded 15, historical scores, 10+20, solution alone, idempotence, corrections, personal editor, private uploads and archival passed.');
  console.log(`Stories: ${checks} HTTP checks passed; default-off, ownership, files, roster, deadlines, revisions, awards, ranking.`);
 } catch (error) { console.error(logs.slice(-6000)); throw error; }

@@ -30,11 +30,13 @@ export default function StudentStoryLauncher({ studentId }) {
   const items = data.items.filter(story => storyIsOpen(story, Date.now() + data.offset));
   useEffect(() => { if (!items.length) setOpen(false); }, [items.length]);
   if (!items.length) return null;
-  const first = items[0];
+  // Непросмотренные — первыми: с них открывается просмотр, их число на значке.
+  const fresh = items.filter(story => !story.viewed), first = fresh[0] || items[0];
+  const label = fresh.length ? `Сторис учителя: ${items.length}` : `Сторис учителя: ${items.length}, все просмотрены`;
   return <>
-    <button type="button" className="student-stories-ring" aria-label={`Сторис учителя: ${items.length}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-      <span className="student-stories-thumb"><StoryImage record={first} field={first.poster ? 'poster' : 'media'} alt="Превью сторис" /></span><span className="student-stories-count">{items.length}</span>
+    <button type="button" className={`student-stories-ring${fresh.length ? '' : ' student-stories-ring--seen'}`} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <span className="student-stories-thumb"><StoryImage record={first} field={first.poster ? 'poster' : 'media'} alt="Превью сторис" /></span>{fresh.length > 0 && <span className="student-stories-count">{fresh.length}</span>}
     </button>
-    {open && <Suspense fallback={<span role="status">Открываем сторис…</span>}><StudentStoryViewer stories={items} studentId={studentId} offset={data.offset} onClose={() => setOpen(false)} onRefresh={refresh} /></Suspense>}
+    {open && <Suspense fallback={<span role="status">Открываем сторис…</span>}><StudentStoryViewer stories={items} studentId={studentId} offset={data.offset} startId={first.id} onClose={() => { setOpen(false); refresh().catch(() => {}); }} onRefresh={refresh} /></Suspense>}
   </>;
 }

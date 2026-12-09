@@ -131,7 +131,11 @@ function teacherData(app, auth, storyId, allGroups = false) {
     participants: require(`${__hooks}/story_participants_lib.js`).teacherParticipants(app, auth),
     artifacts: artifacts.catalog(app, auth.id).map(artifacts.view),
     artifact_unlocks: rows(app, 'story_artifact_unlocks', 'owner = {:o} && revoked = false', { o: auth.id }, '-awarded_at').map(a => ({ id: a.id, key: a.getString('artifact_key'), student_name: record(app, 'students', a.getString('student')).getString('name'), threshold: a.getInt('threshold'), awarded_at: a.getString('awarded_at') })),
-    stories: rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => ({ ...storyView(s, true), new_recipients: newcomers(s) })),
+    stories: (() => {
+      const views = new Map();
+      for (const v of rows(app, 'story_views', 'story.owner = {:o}', { o: auth.id })) views.set(v.getString('story'), (views.get(v.getString('story')) || 0) + 1);
+      return rows(app, 'stories', 'owner = {:o}', { o: auth.id }, '-created').map(s => ({ ...storyView(s, true), new_recipients: newcomers(s), views_count: views.get(s.id) || 0 }));
+    })(),
     submissions: rows(app, 'story_submissions', storyId ? 'story = {:s} && story.owner = {:o}' : 'story.owner = {:o}', { s: storyId || '', o: auth.id }, '-submitted_at').map(s => submissionView(s, true)),
     awards: rows(app, 'story_awards', 'story.owner = {:o} && revoked = false && special = false', { o: auth.id }).map(a => ({ ...awardView(a), student: a.getString('student'), student_name: a.getString('student_name') })) };
 }
@@ -285,7 +289,8 @@ function myData(app, auth) {
   // PB хранит дату с пробелом: ISO с T исключал ещё открытые сторис текущего дня.
   const stories = memberships.length ? rows(app, 'stories', 'state = "published" && expires_at > {:now}', { now: new Date().toISOString().replace('T', ' ') }, '-published_at')
     .filter(row => allowed(app, auth, row, true, Date.now(), memberships)) : [];
-  return { items: stories.map(row => ({ ...storyView(row), teacher_name: record(app, 'teachers', row.getString('owner')).getString('name') || 'Твой учитель',
+  const seen = new Set(rows(app, 'story_views', 'student = {:u}', { u: auth.id }).map(v => v.getString('story')));
+  return { items: stories.map(row => ({ ...storyView(row), viewed: seen.has(row.id), teacher_name: record(app, 'teachers', row.getString('owner')).getString('name') || 'Твой учитель',
     earned_points: rows(app, 'story_awards', 'story = {:s} && student = {:u} && special = false && revoked = false', { s: row.id, u: auth.id }).reduce((sum, a) => sum + a.getInt('points'), 0),
     submissions: rows(app, 'story_submissions', 'story = {:s} && student = {:u}', { s: row.id, u: auth.id }).map(s => submissionView(s)) })), server_time: new Date().toISOString() };
 }
@@ -422,6 +427,36 @@ function board(app, auth, id, month) {
   items.forEach((item, i) => { if (!i || item.points !== items[i - 1].points) rank = i + 1; item.rank = rank; });
   return { season, items };
 }
+// Ученик открыл сторис. Первый просмотр запоминается, последний — не чаще раза в 10 минут.
+function recordView(app, auth, id) {
+  const story = studentStory(app, auth, id), now = new Date();
+  const row = rows(app, 'story_views', 'story = {:s} && student = {:u}', { s: story.id, u: auth.id })[0];
+  if (!row) { create(app, 'story_views', { story: story.id, student: auth.id, first_seen: now.toISOString(), last_seen: now.toISOString() }); return { viewed: true, first: true }; }
+  if (now - Date.parse(row.getString('last_seen').replace(' ', 'T')) > 600000) { row.set('last_seen', now.toISOString()); app.save(row); }
+  return { viewed: true, first: false };
+}
+// Кому адресована сторис: открыл ли, ответил ли. Только учителю-владельцу.
+function audience(app, auth, id) {
+  const story = owned(app, auth, id), recipients = json(story, 'recipients', []);
+  const views = new Map(rows(app, 'story_views', 'story = {:s}', { s: story.id }).map(v => [v.getString('student'), v.getString('first_seen')]));
+  const replied = new Set(rows(app, 'story_submissions', 'story = {:s}', { s: story.id }).map(s => s.getString('student')));
+  const items = recipients.map(sid => {
+    let name = 'Ученик удалён'; try { name = app.findRecordById('students', sid).getString('name') || 'Без имени'; } catch {}
+    return { id: sid, name, viewed_at: views.get(sid) || '', replied: replied.has(sid) };
+  }).sort((a, b) => Number(Boolean(a.viewed_at)) - Number(Boolean(b.viewed_at)) || a.name.localeCompare(b.name, 'ru'));
+  return { id: story.id, recipients: items.length, viewed: items.filter(i => i.viewed_at).length, replied: items.filter(i => i.replied).length, items };
+}
+// Видео с поддержкой Range: тег <video> не умеет заголовок Authorization,
+// поэтому доступ — по короткому файловому токену PocketBase в адресе.
+function streamFile(e) {
+  const token = e.requestInfo().query.token || '';
+  let auth = null; try { auth = token ? e.app.findAuthRecordByToken(token, 'file') : null; } catch { auth = null; }
+  if (!auth) throw new UnauthorizedError('Ссылка устарела');
+  const name = auth.collection().name;
+  if (name !== 'teachers' && name !== 'students') throw new UnauthorizedError();
+  e.auth = auth;
+  return serveFile(e);
+}
 function serveFile(e, submissionFile = false) {
   let row, field;
   if (submissionFile) {
@@ -442,5 +477,5 @@ function serveFile(e, submissionFile = false) {
     return fs.serve(e.response, e.request, key, filename);
   } finally { fs.close(); }
 }
-module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, myReplies, seenReplies, board, serveFile, normalizeAnswer,
+module.exports = { teacherData, saveSettings, saveStory, manage, myData, submit, review, myAwards, myReplies, seenReplies, board, serveFile, streamFile, recordView, audience, normalizeAnswer,
   rows, record, json, create, teacher, student, audit, text, revision, uploaded, allowed, memberGroups, settings, canGroup, ownGroup, visibleGroups, roster };

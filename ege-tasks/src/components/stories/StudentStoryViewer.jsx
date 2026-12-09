@@ -3,22 +3,23 @@ import { createPortal } from 'react-dom';
 import { CameraOutlined, CloseOutlined, LeftOutlined, MessageOutlined, PauseOutlined, PlayCircleOutlined, RightOutlined, SoundOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
-import { STORY_STATUS, storyMediaStyle, storyCanResubmit, storyError, storyIsOpen, storyRemaining, validateStoryPhotos } from '../../utils/stories';
+import { STORY_STATUS, storyMediaStyle, storyCanResubmit, storyError, storyIsOpen, storyRemaining, validateStoryPhotos, compressStoryPhoto } from '../../utils/stories';
 import { storySubmissionSummary } from '../../utils/storyReplies';
 import { useStoryAsset } from './StoryAssets';
 import './studentStories.css';
 
-export default function StudentStoryViewer({ stories, studentId, offset = 0, onClose, onRefresh }) {
-  const [id, setId] = useState(stories[0]?.id), [paused, setPaused] = useState(false), [muted, setMuted] = useState(true);
+export default function StudentStoryViewer({ stories, studentId, offset = 0, startId = '', onClose, onRefresh }) {
+  const [id, setId] = useState(stories.some(s => s.id === startId) ? startId : stories[0]?.id), [paused, setPaused] = useState(false), [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0), [loaded, setLoaded] = useState(false), [broken, setBroken] = useState(false);
   const [composer, setComposer] = useState(''), [answer, setAnswer] = useState(''), [comment, setComment] = useState(''), [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [local, setLocal] = useState({});
   const [clock, setClock] = useState(Date.now());
   const root = useRef(null), video = useRef(null), input = useRef(null), opener = useRef(document.activeElement), controls = useRef({});
-  const composerReturn = useRef('');
+  const composerReturn = useRef(''), viewed = useRef(new Set()), streamRetry = useRef(0), resumeAt = useRef(0);
+  const [streamRefresh, setStreamRefresh] = useState(0);
   const index = stories.findIndex(s => s.id === id), story = stories[index];
   const closed = !story || !storyIsOpen(story, clock + offset);
-  const asset = useStoryAsset(closed ? null : story);
+  const asset = useStoryAsset(closed ? null : story, 'media', '', streamRefresh);
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const currentSubmission = story && (local[`${story.id}-${composer}`] || story.submissions?.find(s => s.kind === composer));
   useBlockAppReload(Boolean(composer) || busy);
@@ -55,7 +56,23 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
   }, []);
   useEffect(() => {
     setProgress(0); setLoaded(false); setBroken(false); setPaused(Boolean(reducedMotion)); setMuted(true); setComposer('');
+    streamRetry.current = 0; resumeAt.current = 0;
   }, [id]);
+  // Учителю видно, кто открыл сторис. Отметка — один раз за показ.
+  useEffect(() => {
+    if (!story || closed || story.viewed || viewed.current.has(story.id) || typeof api.recordStoryView !== 'function') return;
+    viewed.current.add(story.id);
+    api.recordStoryView(story.id).catch(() => viewed.current.delete(story.id));
+  }, [story?.id, closed]);
+  // Ссылка на видео живёт несколько минут: при сбое берём новую и продолжаем с того же места.
+  function videoFailed(e) {
+    if (streamRetry.current < 1) { streamRetry.current += 1; resumeAt.current = e.currentTarget.currentTime || 0; setStreamRefresh(n => n + 1); return; }
+    setBroken(true); setPaused(true);
+  }
+  function videoLoaded(e) {
+    if (resumeAt.current) { e.currentTarget.currentTime = resumeAt.current; resumeAt.current = 0; }
+    setLoaded(true);
+  }
   useEffect(() => {
     if (composer) { composerReturn.current = composer; (input.current || root.current?.querySelector('[data-story-composer] button'))?.focus(); }
     else if (composerReturn.current) { root.current?.querySelector(`[data-story-compose="${composerReturn.current}"]`)?.focus(); composerReturn.current = ''; }
@@ -76,10 +93,14 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
   useEffect(() => { if (closed) { setPaused(true); setComposer(''); } }, [closed]);
   async function submit(e) {
     e.preventDefault(); if (busy || closed) return;
-    if (composer === 'solution') { const problem = validateStoryPhotos(photos); if (problem) { setError(problem); return; } }
     setBusy(true); setError('');
     try {
-      const result = await api.submitStory({ story: story.id, kind: composer, answer, comment, photos, revision: currentSubmission?.revision || 0 });
+      let ready = photos;
+      if (composer === 'solution') {
+        ready = await Promise.all(photos.map(photo => compressStoryPhoto(photo)));
+        const problem = validateStoryPhotos(ready); if (problem) { setError(problem); return; }
+      }
+      const result = await api.submitStory({ story: story.id, kind: composer, answer, comment, photos: ready, revision: currentSubmission?.revision || 0 });
       setLocal(previous => ({ ...previous, [`${story.id}-${composer}`]: result }));
       setNotice(result.status === 'correct' ? (story.scoring_mode === 'cumulative'
         ? `Верно! +${Math.max(0, result.points_delta || 0)} баллов.${result.unlocked_artifacts?.length ? ` Получен артефакт: ${result.unlocked_artifacts.map(a => a.title).join(', ')}.` : story.solution_enabled && composer === 'answer' ? ` За принятое решение — ещё ${story.solution_points} баллов.` : ''}`
@@ -104,7 +125,7 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, onC
     </header>
     <>
       <div className="ssv-media" aria-hidden={Boolean(composer)}>
-        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={() => setLoaded(true)} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => setPaused(true)} onError={() => { setBroken(true); setPaused(true); }} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
+        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={videoLoaded} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => setPaused(true)} onError={videoFailed} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
         {(!loaded || asset.error || broken) && <span className="ssv-loading" role="status">{asset.error || (broken ? 'Не удалось показать медиафайл' : 'Загружаем сторис…')}</span>}
         {!composer && <><button type="button" className="ssv-prev" disabled={index === 0} onClick={() => navigate(-1)} aria-label="Предыдущая сторис"><LeftOutlined aria-hidden="true" /></button><button type="button" className="ssv-next" onClick={() => navigate(1)} aria-label="Следующая сторис"><RightOutlined aria-hidden="true" /></button></>}
       </div>

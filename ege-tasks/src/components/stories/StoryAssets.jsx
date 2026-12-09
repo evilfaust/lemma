@@ -9,6 +9,12 @@ export function useStoryAsset(record, field = 'media', filename = '', refresh = 
     if (!record?.id || (!filename && !record[field])) return undefined;
     const controller = new AbortController(); let url = '', active = true;
     setState({ key, url: '', error: '' });
+    if (field === 'media' && !filename && record.media_kind === 'video' && typeof api.getStoryStreamUrl === 'function') {
+      // Видео не скачиваем целиком: браузер сам дозапрашивает куски по ссылке.
+      api.getStoryStreamUrl(record, field).then(stream => { if (active) setState({ key, url: stream, error: '' }); })
+        .catch(error => { if (active) setState({ key, url: '', error: error.message || 'Файл недоступен' }); });
+      return () => { active = false; };
+    }
     const request = field === 'photos' ? api.getStorySolution(record, filename, { signal: controller.signal }) : api.getStoryMedia(record, field, { signal: controller.signal });
     request.then(blob => {
       if (!active) return;
