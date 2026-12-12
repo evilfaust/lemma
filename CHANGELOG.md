@@ -33,6 +33,8 @@
   `vacationTodayCard.test.jsx` (2), +4 в `vacationProgram.test.js`, +1 в
   `studentHome.test.jsx`, +1 экранный в `classJournalGrid.test.jsx`; полный
   прогон 5872 теста и сборка.
+- Опубликовано 12.12.2026: оба фронтенда `3.9.551-20261212083449`
+  (коммит `0b60b910`), сервер не менялся.
 
 ## [3.9.550] — 2026-12-12
 
