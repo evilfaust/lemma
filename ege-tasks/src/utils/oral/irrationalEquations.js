@@ -205,5 +205,5 @@ export const IRRATIONAL_GROUPS = [
 ];
 
 export const IRRATIONAL_EXAM = {
-  squareConstant: ['Б17', 'П7'],
+  squareConstant: ['Б17', 'П6'],
 };

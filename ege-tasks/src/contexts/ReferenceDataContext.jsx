@@ -91,7 +91,7 @@ export function ReferenceDataProvider({ children }) {
   }, [topics]);
 
   // Темы ЕГЭ профильного уровня (часть 1 → часть 2, по ege_number).
-  // archived — темы, снятые с боевой нумерации (задания, убранные из КИМ-2027):
+  // archived — темы, снятые с боевой нумерации (задания, убранные из КИМа):
   // задачи в них живы и доступны в каталоге, но вариант ЕГЭ из них не собирается.
   const egeProfileTopics = useMemo(() => {
     return topics

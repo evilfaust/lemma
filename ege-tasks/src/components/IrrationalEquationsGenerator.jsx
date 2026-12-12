@@ -26,7 +26,7 @@ export default function IrrationalEquationsGenerator() {
       maxQuestions={30}
       extraSettings={() => (
         <div style={{ fontSize: 12 }}>
-          <div>По демоверсиям ЕГЭ-2027: Б17 — база, №17. П7 — профиль, №7.</div>
+          <div>Б17 — база, №17. П6 — профиль, №6.</div>
           <Link to="/app/theory/articles/hn3k7u9ks24qwb3" target="_blank" rel="noopener">
             Теория и примеры решений ↗
           </Link>

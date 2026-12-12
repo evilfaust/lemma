@@ -6,7 +6,7 @@ const STATS = [
   { value: 48000, suffix: '+', label: 'задач в банке, из них 18 000 по геометрии', color: 'cyan' },
   { value: 45, suffix: '+', label: 'генераторов и тренажёров', color: 'purple' },
   { value: 106, suffix: '', label: 'достижений для учеников', color: 'pink' },
-  { value: 3, suffix: '', label: 'экзамена: ОГЭ, база и профиль-2027', color: 'orange' },
+  { value: 3, suffix: '', label: 'экзамена: ОГЭ, база и профиль', color: 'orange' },
 ]
 
 function animateCount(start, end, duration, callback) {

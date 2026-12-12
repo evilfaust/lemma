@@ -1,5 +1,5 @@
 /**
- * Логарифмы для устного счёта: ЕГЭ профиль №8 и база №16.
+ * Логарифмы для устного счёта: ЕГЭ профиль №7 и база №16.
  *
  * Почти все задания держатся на одной идее: основание и аргумент — степени
  * одного числа t (`b = t^β`, `N = t^ν`), тогда `log_b N = ν/β`. Записать
@@ -651,13 +651,13 @@ export const LOG_LABELS = {
   logParam:           'log_a(a^m b^n), если log_a b = k',
 };
 
-const BP = ['Б16', 'П8'];
+const BP = ['Б16', 'П7'];
 export const LOG_EXAM = {
   basicLog: BP, logReciprocal: BP, logOfRoot: BP,
   basicIdentity: BP, complexIdentity: BP, logOfSameBasePower: BP,
   logSum: BP, logDiff: BP, lgSumDiff: BP,
   changeBase: BP, nestedLog: BP, logRatio: BP, logProduct: BP,
-  logParam: ['П8'],
+  logParam: ['П7'],
 };
 
 export const LOG_GROUPS = [

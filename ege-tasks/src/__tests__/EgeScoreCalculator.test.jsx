@@ -23,11 +23,11 @@ describe('EgeScoreCalculator', () => {
     expect(primaryLabels.length).toBeGreaterThan(0);
   });
 
-  it('содержит 20 номеров заданий (структура КИМ-2027)', () => {
+  it('содержит 19 номеров заданий (проект КИМ-2027 не принят)', () => {
     const { container } = renderCalc();
     // Через клик-обработчик: каждый tile с onClick — по числу заданий
     const clickable = container.querySelectorAll('[style*="cursor: pointer"]');
-    expect(clickable.length).toBeGreaterThanOrEqual(20);
+    expect(clickable.length).toBeGreaterThanOrEqual(19);
   });
 
   it('показывает заголовки "Часть 1" и "Часть 2"', () => {
@@ -61,10 +61,16 @@ describe('EgeScoreCalculator', () => {
   it('у заданий с max>1 видна цифра >1 после нескольких кликов', () => {
     const { container } = renderCalc();
     const tiles = container.querySelectorAll('div[style*="width: 52px"]');
-    // Задание 14 (индекс 13) — первое в части 2, max=2: балл отображается цифрой
-    const task14 = tiles[13];
-    fireEvent.click(task14); // → 1
-    fireEvent.click(task14); // → 2
-    expect(task14.textContent).toContain('2');
+    // Задание 13 (индекс 12) — первое в части 2, max=2: балл отображается цифрой
+    const task13 = tiles[12];
+    fireEvent.click(task13); // → 1
+    fireEvent.click(task13); // → 2
+    expect(task13.textContent).toContain('2');
+  });
+
+  it('максимум — 32 первичных балла, часть 1 — №1–12', () => {
+    renderCalc();
+    expect(screen.getAllByText(/32 первичных/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/\/ 12$/).length).toBeGreaterThan(0);
   });
 });

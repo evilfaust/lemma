@@ -1,5 +1,5 @@
 /**
- * Простейшие показательные и логарифмические уравнения: ЕГЭ профиль №7 и
+ * Простейшие показательные и логарифмические уравнения: ЕГЭ профиль №6 и
  * база №17.
  *
  * Уравнение строится от корня: выбирается x, затем показатель/аргумент
@@ -263,7 +263,7 @@ function logRhsSum(level) {
   return ans(`\\log_{${a}} x = \\log_{${a}} ${b} - \\log_{${a}} ${c} + 1`, rat(b * a, c), 3);
 }
 
-// 14. log_a(px + q) = log_a(rx + s) — профиль №7
+// 14. log_a(px + q) = log_a(rx + s) — профиль №6
 function logEqualArgs(level) {
   const a = rand([2, 3, 5, 7, 11, 13]);
   if (level === 1) {
@@ -320,10 +320,10 @@ export const LOGEXP_LABELS = {
   logEqualArgs:  'logₐ(px + q) = logₐ(rx + s)',
 };
 
-const PB = ['П7', 'Б17'];
+const PB = ['П6', 'Б17'];
 export const LOGEXP_EXAM = {
   basicExp: PB, shiftedExp: PB, negCoeffExp: PB, productExp: PB,
-  simpleLog: PB, logAsBase: ['П7'], logLinear: PB, logSumConst: PB,
+  simpleLog: PB, logAsBase: ['П6'], logLinear: PB, logSumConst: PB,
   logDiffConst: PB, constPlusLog: PB, logFraction: PB, logRhsSum: PB, logEqualArgs: PB,
 };
 

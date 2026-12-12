@@ -4,7 +4,7 @@ import { CheckOutlined } from '@ant-design/icons';
 
 const { Title, Text } = Typography;
 
-// Структура заданий профильного ЕГЭ по математике (КИМ-2027: 20 заданий, 33 балла)
+// Структура заданий профильного ЕГЭ по математике (19 заданий, 32 балла)
 const TASKS = [
   { num: 1,  max: 1, part: 1 },
   { num: 2,  max: 1, part: 1 },
@@ -18,24 +18,22 @@ const TASKS = [
   { num: 10, max: 1, part: 1 },
   { num: 11, max: 1, part: 1 },
   { num: 12, max: 1, part: 1 },
-  { num: 13, max: 1, part: 1 },
-  { num: 14, max: 2, part: 2 },
-  { num: 15, max: 3, part: 2 },
+  { num: 13, max: 2, part: 2 },
+  { num: 14, max: 3, part: 2 },
+  { num: 15, max: 2, part: 2 },
   { num: 16, max: 2, part: 2 },
-  { num: 17, max: 2, part: 2 },
-  { num: 18, max: 3, part: 2 },
+  { num: 17, max: 3, part: 2 },
+  { num: 18, max: 4, part: 2 },
   { num: 19, max: 4, part: 2 },
-  { num: 20, max: 4, part: 2 },
 ];
 
-const PART1_COUNT = TASKS.filter(t => t.part === 1).length;                        // 13
-const MAX_PART1 = TASKS.filter(t => t.part === 1).reduce((s, t) => s + t.max, 0);  // 13
+const PART1_COUNT = TASKS.filter(t => t.part === 1).length;                        // 12
+const MAX_PART1 = TASKS.filter(t => t.part === 1).reduce((s, t) => s + t.max, 0);  // 12
 const MAX_PART2 = TASKS.filter(t => t.part === 2).reduce((s, t) => s + t.max, 0);  // 20
-const MAX_PRIMARY = MAX_PART1 + MAX_PART2;                                        // 33
+const MAX_PRIMARY = MAX_PART1 + MAX_PART2;                                        // 32
 
-// Шкала перевода первичных → тестовые баллы. Для 2027 ФИПИ шкалу ещё не
-// публиковал — пока ориентируемся на действующую (работа 2026 года, 32 балла),
-// поэтому перевод у верхней границы приблизительный.
+// Шкала перевода первичных → тестовые баллы (действующая, 32 первичных балла).
+// Шкалу 2027 года ФИПИ ещё не публиковал.
 const SCALE = [
   0,  // 0
   6,  // 1
@@ -374,9 +372,9 @@ export default function EgeScoreCalculator() {
       </div>
 
       <div style={{ color: '#bbb', fontSize: 11 }}>
-        Профильная математика ЕГЭ 2027 (проект КИМ) · ФИПИ / Рособрнадзор ·
+        Профильная математика ЕГЭ · ФИПИ / Рособрнадзор ·
         максимум {MAX_PRIMARY} первичных балла · минимальный балл для аттестата: 27 тестовых (5 первичных) ·
-        шкала перевода — прошлогодняя, для 2027 ещё не опубликована
+        шкала перевода — действующая, для 2027 ещё не опубликована
       </div>
     </div>
   );

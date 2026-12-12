@@ -1,5 +1,5 @@
 /**
- * Степени и корни для устного счёта: ОГЭ №8, ЕГЭ база №16, профиль №8.
+ * Степени и корни для устного счёта: ОГЭ №8, ЕГЭ база №16, профиль №7.
  *
  * Каждый тип строит задание от ответа: сначала выбираются «хорошие» числа
  * (точные степени, разложение на простые), потом из них собирается запись.
@@ -504,7 +504,7 @@ function rootSquareFrac(level) {
   });
 }
 
-// 19. √(a² − b²) — разность квадратов под корнем (профиль №8)
+// 19. √(a² − b²) — разность квадратов под корнем (профиль №7)
 function sqrtDiffSquares(level) {
   return withOriginals(level, ORIG.sqrtDiffSquares, (lv) => {
     // a − b = s, a + b = t, s·t — полный квадрат
@@ -727,25 +727,25 @@ export const POW_LABELS = {
 
 export const POW_EXAM = {
   simpleSqrt: ['О8'],
-  productOfRoots: ['О8', 'Б16', 'П8'],
-  rootQuotient: ['О8', 'Б16', 'П8'],
+  productOfRoots: ['О8', 'Б16', 'П7'],
+  rootQuotient: ['О8', 'Б16', 'П7'],
   rootOfProduct: ['О8'],
-  rootSquareFrac: ['О8', 'Б16', 'П8'],
-  sqrtDiffSquares: ['П8'],
+  rootSquareFrac: ['О8', 'Б16', 'П7'],
+  sqrtDiffSquares: ['П7'],
   rootOfFraction: ['Б16'],
-  fractionalPower: ['Б16', 'П8'],
-  fractionPower: ['П8'],
+  fractionalPower: ['Б16', 'П7'],
+  fractionPower: ['П7'],
   negPower: ['О8', 'Б16'],
-  sameBaseProduct: ['Б16', 'П8'],
-  sameBaseQuotient: ['Б16', 'П8'],
-  powerOfPower: ['П8'],
-  irrationalExp: ['Б16', 'П8'],
-  powerMixedBases: ['О8', 'Б16', 'П8'],
-  decimalExponent: ['Б16', 'П8'],
+  sameBaseProduct: ['Б16', 'П7'],
+  sameBaseQuotient: ['Б16', 'П7'],
+  powerOfPower: ['П7'],
+  irrationalExp: ['Б16', 'П7'],
+  powerMixedBases: ['О8', 'Б16', 'П7'],
+  decimalExponent: ['Б16', 'П7'],
   sciNotation: ['Б16'],
-  powerAtValue: ['О8', 'П8'],
-  rootOfPower: ['П8'],
-  nthRoot: ['П8'],
+  powerAtValue: ['О8', 'П7'],
+  rootOfPower: ['П7'],
+  nthRoot: ['П7'],
 };
 
 export const POW_GROUPS = [

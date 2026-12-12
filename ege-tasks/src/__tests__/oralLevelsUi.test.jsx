@@ -24,11 +24,11 @@ const checkboxOf = (label) => {
 
 describe('страницы разделов устного счёта', () => {
   const PAGES = [
-    ['логарифмы', OralLogarithmsGenerator, 'П8'],
+    ['логарифмы', OralLogarithmsGenerator, 'П7'],
     ['степени и корни', OralPowersRootsGenerator, 'О8'],
     ['десятичные', OralEgeBaseGenerator, 'Б14'],
     ['дроби', OralFractionsGenerator, 'О6'],
-    ['уравнения', LogExpEquationsGenerator, 'П7'],
+    ['уравнения', LogExpEquationsGenerator, 'П6'],
   ];
 
   for (const [name, Page, tag] of PAGES) {
