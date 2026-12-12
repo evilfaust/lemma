@@ -2,6 +2,16 @@
 
 ## Интеграция с Гермесом — 2026-12-12
 
+- Домашние тесты (ЕДТ) для Гермеса: `GET /api/lemma/hermes-training/homework`
+  (`hermes_homework_lib.js`), только чтение. Режимы: `series` — действующие
+  серии; `status` — последние открытые тесты, статусы учеников, долги со
+  ссылками на назначения; `analytics` и `coverage` — те же расчёты, что у
+  учителя (`daily_tests_lib.analyticsData`, `daily_tests_extended_lib.coverage`),
+  с подписями тем. Права — функции учительского интерфейса от имени владельца.
+  Проверка: `tests/hermes-homework.integration.mjs` на миграциях ЕДТ.
+  В production 12.12.2026 после бэкапа `backup_2026-12-12_13-31-36`
+  (прежний `hermes_journal.pb.js` — `hooks-backup/20261212-133304`).
+
 - Разбор ответов по теме журнала: `GET /api/lemma/hermes-training/answers`
   (`hermes_answers_lib.js`). Процент верных по номерам и задачам, частые
   неверные ответы с учениками, пропуски, сводка по подтемам и ответы одного
