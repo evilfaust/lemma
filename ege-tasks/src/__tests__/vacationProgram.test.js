@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseDate, programEnd, programVisible, pickCurrentProgram, defaultVacationRange,
-  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS,
+  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByWeek,
 } from '../shared/utils/vacationProgram';
 
 const at = (s) => new Date(s);
@@ -112,5 +112,22 @@ describe('deadlineLabel', () => {
   it('день и месяц или null', () => {
     expect(deadlineLabel('2027-01-11')).toBe('11 января');
     expect(deadlineLabel('')).toBeNull();
+  });
+});
+
+describe('campaignRange / blocksByWeek', () => {
+  it('даты из template_config, иначе — от создания до срока', () => {
+    expect(campaignRange({ template_config: { startDate: '2026-12-29', endDate: '2027-01-11' } }))
+      .toEqual({ startDate: '2026-12-29', endDate: '2027-01-11' });
+    expect(campaignRange({ created: '2026-12-15 10:00:00.000Z', deadline: '2027-01-11', template_config: { blocks: [] } }))
+      .toEqual({ startDate: '2026-12-15', endDate: '2027-01-11' });
+  });
+
+  it('блоки без недели и вне диапазона — сверху, остальные по неделям', () => {
+    const { top, byWeek } = blocksByWeek([
+      { id: 'a' }, { id: 'b', week: 2 }, { id: 'c', week: 2 }, { id: 'd', week: 9 }, { id: 'e', week: null },
+    ], 3);
+    expect(top.map((b) => b.id)).toEqual(['a', 'd', 'e']);
+    expect(byWeek.get(2).map((b) => b.id)).toEqual(['b', 'c']);
   });
 });

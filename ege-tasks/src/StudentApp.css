@@ -3055,6 +3055,9 @@
 .student-theme-dark .student-summer-group--extra { border-color: #8c6d1f; }
 .student-theme-dark .student-summer-group--extra .student-summer-group-head { background: #2b2410; color: #f0c869; }
 .student-summer-group--campaign { border-color: #722ed1; }
+.student-summer-week-shared { border-left: 3px solid #b37feb; }
+.student-summer-week-shared-title { padding: 8px 14px 0; font-weight: 600; color: #531dab; font-size: 13px; }
+.student-theme-dark .student-summer-week-shared-title { color: #b37feb; }
 .student-summer-group--campaign .student-summer-group-head { background: #f9f0ff; color: #531dab; }
 .student-theme-dark .student-summer-group--campaign { border-color: #51258f; }
 .student-theme-dark .student-summer-group--campaign .student-summer-group-head { background: #1f1430; color: #b37feb; }

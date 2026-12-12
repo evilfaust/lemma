@@ -114,10 +114,15 @@ export function sessionFacts(attempts = []) {
  * @param {object[]} items     study_program_items всех программ кампании
  * @param {object[]} attempts  попытки по сессиям этих элементов
  * @param {object}   campaign  сама кампания (нужен deadline как запасной срок)
+ * @param {object[]} blocks    общие блоки класса (v3.9.550): у блока с выдачей
+ *                             одна сессия на всех, попытки делятся по
+ *                             attempt.student (решение без входа сюда не попадёт)
+ * @param {object}   blockConfig { startDate, endDate } — даты для недель блоков
  * @param {Date}     now
  */
 export function computeCampaignProgress({
-  students = [], programs = {}, items = [], attempts = [], campaign = null, now = new Date(),
+  students = [], programs = {}, items = [], attempts = [], campaign = null,
+  blocks = [], blockConfig = null, now = new Date(),
 } = {}) {
   // Попытки по сессиям.
   const bySession = new Map();
@@ -152,6 +157,11 @@ export function computeCampaignProgress({
 
   const week = (it) => Number(it.params?.week) || 1;
 
+  // Общие блоки с выдачей: неделя блока (без недели — на весь период,
+  // «ожидается» только к сроку кампании).
+  const shared = (blocks || []).filter((b) => b?.session_id);
+  const blockWeekNow = currentWeekIndex(blockConfig, now);
+
   for (const s of students) {
     const prog = programs[s.id];
     const list = prog ? (byProgram.get(prog.id) || []) : [];
@@ -162,9 +172,8 @@ export function computeCampaignProgress({
     let answered = 0;
     let lastActivity = 0;
 
-    for (const it of list) {
-      const sessionAttempts = bySession.get(it.session) || [];
-      if (!sessionAttempts.length) continue;
+    const count = (sessionAttempts) => {
+      if (!sessionAttempts.length) return;
       for (const a of sessionAttempts) lastActivity = Math.max(lastActivity, attemptTime(a));
       const best = bestAttempt(sessionAttempts);
       if (best) {
@@ -174,6 +183,10 @@ export function computeCampaignProgress({
       } else {
         inProgress += 1; // попытка начата, но не сдана
       }
+    };
+    for (const it of list) count(bySession.get(it.session) || []);
+    for (const b of shared) {
+      count((bySession.get(b.session_id) || []).filter((a) => a.student === s.id));
     }
 
     // Ожидалось к сегодня: работы недель, которые уже наступили.
@@ -181,8 +194,19 @@ export function computeCampaignProgress({
     let expected = null;
     if (wk != null) expected = list.filter((it) => week(it) <= wk).length;
     else if (campaignOverdue) expected = list.length;
+    if (shared.length) {
+      const due = (b) => {
+        const w = Number(b.week);
+        if (Number.isInteger(w) && w >= 1 && blockWeekNow != null) return w <= blockWeekNow;
+        return campaignOverdue;
+      };
+      const sharedDue = shared.filter(due).length;
+      if (expected != null || sharedDue > 0 || blockWeekNow != null || campaignOverdue) {
+        expected = (expected || 0) + sharedDue;
+      }
+    }
 
-    const works = list.length;
+    const works = list.length + shared.length;
     const started = done + inProgress > 0;
     const behindBy = expected == null ? 0 : Math.max(0, expected - done);
 

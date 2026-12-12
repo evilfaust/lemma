@@ -86,3 +86,27 @@ describe('StudentSummerProgram — кампания', () => {
     current = { program, campaign: null };
   });
 });
+
+describe('StudentSummerProgram — общее задание по неделям (v3.9.550)', () => {
+  it('блок с неделей стоит внутри недели и входит в её счёт', async () => {
+    current = {
+      program: { ...program, campaign: 'c1' },
+      campaign: {
+        id: 'c1',
+        template_config: {
+          blocks: [
+            { id: 'b1', title: 'Устный счёт для всех', session_id: 'shared1', work_title: 'Устный счёт', week: 2 },
+            { id: 'b2', title: 'Прочитать статью', url: 'https://example.com', url_label: 'Статья' },
+          ],
+        },
+      },
+    };
+    render(<StudentSummerProgram student={{ id: 'st1', name: 'Ученик' }} />);
+    // Неделя 2: своя работа + общий блок, ничего не сдано.
+    await waitFor(() => expect(screen.getByText('0 из 2')).toBeInTheDocument());
+    expect(screen.getByText('Устный счёт для всех')).toBeInTheDocument();
+    // Блок без недели — сверху отдельной карточкой.
+    expect(screen.getByText(/Прочитать статью/)).toBeInTheDocument();
+    current = { program, campaign: null };
+  });
+});

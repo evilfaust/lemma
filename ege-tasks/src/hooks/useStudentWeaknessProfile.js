@@ -70,3 +70,30 @@ export function useStudentWeaknessProfile(student, { external } = {}) {
 
   return { profile, loading, error, reload: load };
 }
+
+// Тот же профиль без хука — для массовой сборки программ класса (v3.9.550).
+// external — { taskResults, exams } классных ext_journal-данных: грузить один
+// раз на класс (loadExternalWeaknessData) и раздавать всем ученикам.
+export async function loadExternalWeaknessData() {
+  const [taskResults, exams] = await Promise.all([api.getExtTaskResultsAll(), api.getExtExams()]);
+  return { taskResults, exams };
+}
+
+export async function loadWeaknessProfile({ student, external, egeBaseTopics = [] }) {
+  const attempts = await api.getAttemptsByStudentAll(student.id);
+  const attemptDateById = new Map(attempts.map((a) => [a.id, a.created]));
+  const internalAnswers = attempts.length
+    ? await api.getAttemptAnswersByAttempts(attempts.map((a) => a.id))
+    : [];
+  const topicByNum = new Map();
+  for (const t of egeBaseTopics || []) if (t.ege_number) topicByNum.set(t.ege_number, t);
+  const ext = external || await loadExternalWeaknessData();
+  return buildWeaknessProfile({
+    student,
+    internalAnswers,
+    attemptDateById,
+    externalTaskResults: ext?.taskResults || [],
+    topicByNum,
+    examDateById: new Map((ext?.exams || []).map((e) => [e.exam_id, e.date])),
+  });
+}

@@ -96,3 +96,35 @@ export function deadlineLabel(deadline) {
   const d = parseDate(deadline);
   return d ? dayjs(d).locale('ru').format('D MMMM') : null;
 }
+
+// ─── Кампания: даты каникул и общее задание по неделям (v3.9.550) ──────────
+
+/**
+ * Даты каникул кампании: `template_config.startDate/endDate`, иначе — по
+ * сроку кампании от дня её создания (как у новой программы ученика).
+ * Этими же датами собираются программы класса, поэтому номер недели блока
+ * общего задания совпадает с неделей в программе ученика.
+ */
+export function campaignRange(campaign) {
+  const tc = campaign?.template_config || {};
+  if (tc.startDate && tc.endDate) return { startDate: tc.startDate, endDate: tc.endDate };
+  return defaultVacationRange({ now: parseDate(campaign?.created) || new Date(), deadline: campaign?.deadline });
+}
+
+/**
+ * Блоки общего задания: без недели — «на всё время» (сверху), с неделей —
+ * внутри этой недели. Неделя вне диапазона (даты сдвинули) — тоже сверху,
+ * чтобы блок не пропал.
+ * → { top: block[], byWeek: Map<week, block[]> }
+ */
+export function blocksByWeek(blocks = [], weeksCount = Infinity) {
+  const top = [];
+  const byWeek = new Map();
+  for (const b of blocks || []) {
+    const w = Number(b?.week);
+    if (!Number.isInteger(w) || w < 1 || w > weeksCount) { top.push(b); continue; }
+    if (!byWeek.has(w)) byWeek.set(w, []);
+    byWeek.get(w).push(b);
+  }
+  return { top, byWeek };
+}

@@ -165,3 +165,51 @@ describe('lastActivityLabel', () => {
     expect(lastActivityLabel(new Date('2026-07-06T09:00:00Z'), now)).toBe('2 нед. назад');
   });
 });
+
+describe('computeCampaignProgress — общие блоки класса (v3.9.550)', () => {
+  const students = [student('s1', 'Аня'), student('s2', 'Боря')];
+  const blocks = [
+    { id: 'b1', title: 'Устный счёт', session_id: 'shared1', week: 1 },
+    { id: 'b2', title: 'Итоговая', session_id: 'shared2', week: 5 },
+    { id: 'b3', title: 'Ссылка', url: 'https://example.com' }, // без выдачи — не считается
+  ];
+
+  it('выдача одна на класс — попытки делятся по ученику', () => {
+    const attempts = [
+      { ...attempt('shared1', 'submitted', 8, 10, '2026-07-03T10:00:00Z'), student: 's1' },
+    ];
+    const res = computeCampaignProgress({
+      students, programs: {}, items: [], attempts, blocks, blockConfig: CONFIG, now: NOW,
+    });
+    expect(res.byStudent.s1.works).toBe(2);
+    expect(res.byStudent.s1.done).toBe(1);
+    expect(res.byStudent.s2.done).toBe(0);
+    expect(res.byStudent.s2.pace).toBe(PACE.NOT_STARTED);
+    expect(res.totals.works).toBe(4);
+    expect(res.totals.done).toBe(1);
+  });
+
+  it('неделя блока даёт «ожидалось к сегодня»', () => {
+    const res = computeCampaignProgress({
+      students, programs: {}, items: [], attempts: [], blocks, blockConfig: CONFIG, now: NOW,
+    });
+    // Неделя 3: блок недели 1 уже ожидался, недели 5 — ещё нет.
+    expect(res.byStudent.s1.expected).toBe(1);
+  });
+
+  it('складывается с личными работами программы', () => {
+    const programs = { s1: program('p1', 's1') };
+    const items = [item('i1', 'p1', 1, 'se1')];
+    const attempts = [
+      attempt('se1', 'submitted', 3, 4, '2026-07-02T10:00:00Z'),
+      { ...attempt('shared1', 'submitted', 9, 10, '2026-07-03T10:00:00Z'), student: 's1' },
+    ];
+    const res = computeCampaignProgress({
+      students, programs, items, attempts, blocks, blockConfig: CONFIG, now: NOW,
+    });
+    expect(res.byStudent.s1.works).toBe(3);
+    expect(res.byStudent.s1.done).toBe(2);
+    expect(res.byStudent.s1.expected).toBe(2);
+    expect(res.byStudent.s1.pace).toBe(PACE.ON_TRACK);
+  });
+});

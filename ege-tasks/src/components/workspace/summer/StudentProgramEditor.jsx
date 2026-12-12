@@ -14,7 +14,7 @@ import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { useStudentWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
 import { WEAK_STATUS } from '../../../shared/utils/weaknessProfile';
 import { summerWeeks } from '../../../shared/utils/summerWeeks';
-import { defaultVacationRange, deadlineLabel } from '../../../shared/utils/vacationProgram';
+import { campaignRange, defaultVacationRange, deadlineLabel } from '../../../shared/utils/vacationProgram';
 import { WorkspacePageHeader, EmptyState, Chip, SubmitChip } from '../ui';
 import MaterialPickerModal from '../MaterialPickerModal';
 import MathRenderer from '../../MathRenderer';
@@ -135,7 +135,8 @@ export default function StudentProgramEditor() {
         if (cancelled) return;
         setCampaign(camp);
 
-        const def = defaultVacationRange({ deadline: camp?.deadline });
+        // Даты по умолчанию — каникулы кампании (по ним же недели общего задания).
+        const def = camp ? campaignRange(camp) : defaultVacationRange();
         if (prog?.config?.blocks) {
           setConfig({
             ...prog.config,

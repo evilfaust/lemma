@@ -65,12 +65,16 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
     const values = await form.validateFields();
     setSaving(true);
     try {
+      const { range, ...rest } = values;
       const data = {
-        ...values,
+        ...rest,
         deadline: values.deadline ? values.deadline.toISOString() : null,
         year: values.year || new Date().getFullYear(),
+        // Даты каникул — в template_config рядом с блоками общего задания.
+        template_config: range?.[0] && range?.[1]
+          ? { blocks: [], startDate: range[0].format('YYYY-MM-DD'), endDate: range[1].format('YYYY-MM-DD') }
+          : { blocks: [] },
       };
-      delete data.year_picker; // dayjs year picker if used
       await onCreate(data);
       form.resetFields();
       onClose();
@@ -115,9 +119,16 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
         <Form.Item
           name="deadline"
           label="Дедлайн"
-          extra="Ученик увидит срок в своём задании; по нему же строятся недели плана"
+          extra="Ученик увидит срок в своём задании"
         >
           <DatePicker style={{ width: '100%' }} placeholder="Выберите дату" format="D MMMM YYYY" />
+        </Form.Item>
+        <Form.Item
+          name="range"
+          label="Каникулы"
+          extra="По этим датам идут недели плана. Не задано — от сегодня до дедлайна"
+        >
+          <DatePicker.RangePicker style={{ width: '100%' }} format="D MMMM YYYY" />
         </Form.Item>
         <Form.Item name="instructions" label="Инструкция для учеников">
           <Input.TextArea rows={3} placeholder="Общее описание задания, пожелания… Ученик увидит её в начале задания" maxLength={2000} />
