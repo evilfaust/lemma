@@ -91,7 +91,7 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
       destroyOnHidden
     >
       <Form form={form} layout="vertical" style={{ marginTop: 16 }}
-        initialValues={{ year: new Date().getFullYear(), mode: 'individual' }}
+        initialValues={{ year: new Date().getFullYear() }}
       >
         <Form.Item name="title" label="Название" rules={[{ required: true, message: 'Укажите название' }]}>
           <Input placeholder="Летнее задание 10А 2026" maxLength={300} />
@@ -112,17 +112,15 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
             return { value: y, label: String(y) };
           })} />
         </Form.Item>
-        <Form.Item name="deadline" label="Дедлайн">
+        <Form.Item
+          name="deadline"
+          label="Дедлайн"
+          extra="Ученик увидит срок в своём задании; по нему же строятся недели плана"
+        >
           <DatePicker style={{ width: '100%' }} placeholder="Выберите дату" format="D MMMM YYYY" />
         </Form.Item>
-        <Form.Item name="mode" label="Режим задания">
-          <Select options={[
-            { value: 'individual', label: '📊 Индивидуальное (по профилю слабостей)' },
-            { value: 'identical',  label: '👥 Одинаковое для всех' },
-          ]} />
-        </Form.Item>
         <Form.Item name="instructions" label="Инструкция для учеников">
-          <Input.TextArea rows={3} placeholder="Общее описание задания, пожелания…" maxLength={2000} />
+          <Input.TextArea rows={3} placeholder="Общее описание задания, пожелания… Ученик увидит её в начале задания" maxLength={2000} />
         </Form.Item>
       </Form>
     </Modal>

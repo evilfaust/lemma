@@ -28,15 +28,15 @@ function StudentBottomNav({ active, go, hasSummer }) {
   );
 }
 
-// Каникулярное задание видно, пока у ученика есть программа этого лета — и
-// только в сезон (июнь–сентябрь), а не круглый год.
+// Каникулярное задание видно, пока у ученика есть текущая программа: по датам
+// каникул и сроку кампании (зимой, весной, летом), а не по месяцам года.
 function useHasSummerProgram(student) {
   const [has, setHas] = useState(false);
   useEffect(() => {
-    if (!student?.id || !summerSeason()) { setHas(false); return undefined; }
+    if (!student?.id) { setHas(false); return undefined; }
     let cancelled = false;
-    api.getStudyProgramForStudent(student.id, { season: 'summer', year: new Date().getFullYear() })
-      .then((prog) => { if (!cancelled) setHas(!!prog); })
+    api.getCurrentStudyProgram(student.id)
+      .then((cur) => { if (!cancelled) setHas(!!cur); })
       .catch(() => { if (!cancelled) setHas(false); });
     return () => { cancelled = true; };
   }, [student?.id]);
@@ -68,7 +68,6 @@ import BootSpinner from './student/pwa/BootSpinner';
 import PullToRefresh from './student/pwa/PullToRefresh';
 import MarathonLiveBoard from './components/marathon/MarathonLiveBoard';
 import StudentHome from './components/student/StudentHome';
-import { summerSeason } from './utils/studentHome';
 import { roomCodeFromPath, manualIdFromPath } from './utils/stereo/room';
 import { CUBE_MANUAL_SET_TITLE, manualSetIdFromPath } from './utils/stereo/manualSetLink';
 import { workFromLocation } from './utils/geometryWorkLink';

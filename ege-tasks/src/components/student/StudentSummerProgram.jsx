@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { summerWeeks } from '../../shared/utils/summerWeeks';
+import { deadlineLabel } from '../../shared/utils/vacationProgram';
 import { sessionFacts } from '../workspace/summer/campaignProgress';
 import MathRenderer from '../MathRenderer';
 import { attemptResultsHidden } from '../../utils/resultsVisibility';
@@ -21,30 +22,29 @@ export default function StudentSummerProgram({ student }) {
   const [loading, setLoading] = useState(true);
   const [attempts, setAttempts] = useState([]);
   const [factLoading, setFactLoading] = useState(false);
-  const year = new Date().getFullYear();
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        const prog = await api.getStudyProgramForStudent(student.id, { season: 'summer', year });
+        // Текущая программа — по датам и сроку кампании, не по сезону/году
+        // (то же правило решает, видна ли кнопка на главной).
+        const cur = await api.getCurrentStudyProgram(student.id);
         if (cancelled) return;
-        setProgram(prog);
-        if (prog) {
-          setItems(await api.getProgramItems(prog.id));
-          // Общее задание класса — из кампании, к которой привязана программа.
-          if (prog.campaign) {
-            const camp = await api.getCampaign(prog.campaign).catch(() => null);
-            if (!cancelled) setCampaign(camp);
-          }
+        setProgram(cur?.program || null);
+        // Общее задание класса, инструкция и срок — из кампании программы.
+        setCampaign(cur?.campaign || null);
+        if (cur?.program) {
+          const list = await api.getProgramItems(cur.program.id);
+          if (!cancelled) setItems(list);
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [student.id, year]);
+  }, [student.id]);
 
   const campaignBlocks = useMemo(() => campaign?.template_config?.blocks || [], [campaign]);
 
@@ -120,9 +120,11 @@ export default function StudentSummerProgram({ student }) {
   const weekFiles = program?.config?.weekFiles || {};
   const extra = program?.config?.extra || null;
   const hasExtra = extra && (extra.text?.trim() || (extra.files || []).length || (extra.links || []).length);
+  const deadline = deadlineLabel(campaign?.deadline);
+  const instructions = campaign?.instructions?.trim() || '';
 
   if (loading) return <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>;
-  if (!program || (!items.length && !hasExtra && !campaignBlocks.length)) {
+  if (!program || (!items.length && !hasExtra && !campaignBlocks.length && !instructions)) {
     return (
       <div style={{ padding: 24 }}>
         <Empty description="Каникулярного задания пока нет. Загляни позже — учитель его соберёт." />
@@ -136,6 +138,21 @@ export default function StudentSummerProgram({ student }) {
       <p className="student-summer-hint">
         Здесь весь план на каникулы. Выполняй по неделям — не сразу всё, а порцию каждую неделю.
       </p>
+
+      {deadline && (
+        <div className="student-summer-deadline">
+          <ClockCircleOutlined /> Сдать всё до <b>{deadline}</b>
+        </div>
+      )}
+
+      {instructions && (
+        <div className="student-summer-group student-summer-group--campaign">
+          <div className="student-summer-group-head">Что нужно сделать</div>
+          <div className="student-summer-item student-summer-extra-text">
+            <MathRenderer text={instructions} inline={false} />
+          </div>
+        </div>
+      )}
 
       {totals.total > 0 && (
         <div className="student-summer-progress">

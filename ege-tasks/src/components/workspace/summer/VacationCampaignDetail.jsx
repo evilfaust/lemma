@@ -48,7 +48,6 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
         group:        campaign.group,
         year:         campaign.year,
         deadline:     campaign.deadline ? dayjs(campaign.deadline) : null,
-        mode:         campaign.mode,
         status:       campaign.status,
         instructions: campaign.instructions,
       });

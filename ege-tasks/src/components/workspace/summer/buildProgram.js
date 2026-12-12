@@ -44,10 +44,11 @@ export async function assembleSummerProgram({ student, profile, config, group, y
   const blocks = config?.blocks || {};
   const weeks = Math.max(1, summerWeeks(config?.startDate, config?.endDate).length || 9);
 
-  // 1. Программа ученика — ищем по кампании (если есть) или по сезону/году.
+  // 1. Программа ученика — по кампании (если есть) или текущая без кампании
+  //    (по датам, а не по сезону/году — то же правило, что у редактора).
   let program = campaignId
     ? await api.getStudyProgramForCampaign(student.id, campaignId)
-    : await api.getStudyProgramForStudent(student.id, { season: 'summer', year });
+    : (await api.getCurrentStudyProgram(student.id, { individualOnly: true }))?.program || null;
   const progData = {
     student: student.id,
     group: group?.id || null,

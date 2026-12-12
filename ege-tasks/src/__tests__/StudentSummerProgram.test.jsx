@@ -25,9 +25,11 @@ const attempts = [
   { id: 'a2', session: 'se2', status: 'started', score: 0, total: 0, created: '2026-06-04T10:00:00Z' },
 ];
 
+let current = { program, campaign: null };
+
 vi.mock('../shared/services/pocketbase', () => ({
   api: {
-    getStudyProgramForStudent: vi.fn(async () => program),
+    getCurrentStudyProgram: vi.fn(async () => current),
     getProgramItems: vi.fn(async () => items),
     getCampaign: vi.fn(async () => null),
     getAttemptsBySessions: vi.fn(async () => attempts),
@@ -61,5 +63,26 @@ describe('StudentSummerProgram — статус выполнения', () => {
     // Неделя 1: две работы, сдана одна. Неделя 2: одна, не сдана.
     await waitFor(() => expect(screen.getByText('1 из 2')).toBeInTheDocument());
     expect(screen.getByText('0 из 1')).toBeInTheDocument();
+  });
+});
+
+describe('StudentSummerProgram — кампания', () => {
+  it('показывает срок и инструкцию кампании', async () => {
+    current = {
+      program: { ...program, campaign: 'c1' },
+      campaign: { id: 'c1', deadline: '2027-01-11', instructions: 'Решайте по одной работе в день', template_config: { blocks: [] } },
+    };
+    render(<StudentSummerProgram student={{ id: 'st1', name: 'Ученик' }} />);
+    await waitFor(() => expect(screen.getByText(/Сдать всё до/)).toBeInTheDocument());
+    expect(screen.getByText(/11 января/)).toBeInTheDocument();
+    expect(screen.getByText('Решайте по одной работе в день')).toBeInTheDocument();
+    current = { program, campaign: null };
+  });
+
+  it('нет текущей программы — пустое состояние', async () => {
+    current = null;
+    render(<StudentSummerProgram student={{ id: 'st1', name: 'Ученик' }} />);
+    await waitFor(() => expect(screen.getByText(/Каникулярного задания пока нет/)).toBeInTheDocument());
+    current = { program, campaign: null };
   });
 });

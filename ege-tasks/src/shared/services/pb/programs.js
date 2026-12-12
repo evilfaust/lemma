@@ -1,6 +1,7 @@
 import { pb, _logAudit, andOwner } from './client.js';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { getFullListByOr } from './chunked.js';
+import { pickCurrentProgram } from '../../utils/vacationProgram';
 
 // Индивидуальные летние программы (study_programs + study_program_items).
 // owner ставится из токена учителя; мутации значимых записей логируются в audit_log.
@@ -28,45 +29,63 @@ export const programsApi = {
     return pb.collection('study_programs').getOne(id, { expand: 'student,group' });
   },
 
-  // Программа конкретного ученика (последняя по сезону/году). null если нет.
-  async getStudyProgramForStudent(studentId, { season = 'summer', year } = {}) {
+  // Текущая каникулярная программа ученика — по датам программы и сроку
+  // кампании, без сезона и года (правило — shared/utils/vacationProgram.js).
+  // Её же читает кабинет ученика: кнопка на главной и экран «Каникулы».
+  // individualOnly — только программы без кампании (редактор «Индивидуальные»).
+  // → { program, campaign } | null
+  async getCurrentStudyProgram(studentId, { individualOnly = false, now = new Date() } = {}) {
+    if (!studentId) return null;
     try {
-      const parts = [`student = "${escapeFilter(studentId)}"`, `season = "${escapeFilter(season)}"`];
-      if (year) parts.push(`year = ${Number(year)}`);
-      const list = await pb.collection('study_programs').getList(1, 1, {
+      const parts = [`student = "${escapeFilter(studentId)}"`];
+      if (individualOnly) parts.push('campaign = ""');
+      const programs = await pb.collection('study_programs').getFullList({
         filter: parts.join(' && '),
         sort: '-created',
+        requestKey: null,
       });
-      return list.items[0] || null;
+      const campaignIds = [...new Set(programs.map((p) => p.campaign).filter(Boolean))];
+      const campaigns = campaignIds.length
+        ? await getFullListByOr('vacation_campaigns', 'id', campaignIds, { requestKey: null })
+        : [];
+      return pickCurrentProgram(programs, new Map(campaigns.map((c) => [c.id, c])), now);
     } catch (error) {
-      console.error('Error fetching student study program:', error);
+      console.error('Error fetching current study program:', error);
       return null;
     }
   },
 
-  // Программы сразу по списку учеников — для экранов, где ростер уже на руках.
+  // Текущие индивидуальные программы (без кампании) по списку учеников —
+  // для списка «Индивидуальные программы». Правило «текущая» то же, что у
+  // редактора (getCurrentStudyProgram individualOnly): иначе в списке была бы
+  // одна программа, а по клику открывалась другая.
   //
   // 🚨 Ищем по ученику, а не по `study_programs.group`: перевод на новый учебный
   // год создаёт НОВУЮ группу, а программа остаётся привязанной к прошлогодней.
   // Фильтр по группе после перевода находил пустоту — каникулярное задание
-  // выглядело потерянным. Возвращаем { studentId → последняя программа }.
-  async getStudyProgramsByStudents(studentIds = [], { season = '', year } = {}) {
+  // выглядело потерянным. Возвращаем { studentId → программа }.
+  async getCurrentIndividualPrograms(studentIds = [], { now = new Date() } = {}) {
     const ids = [...new Set(studentIds.filter(Boolean))];
     if (!ids.length) return {};
     try {
-      const extra = [];
-      if (season) extra.push(`season = "${escapeFilter(season)}"`);
-      if (year) extra.push(`year = ${Number(year)}`);
       const rows = await getFullListByOr(
         'study_programs', 'student', ids,
         { sort: '-created' },
-        extra.length ? { extraFilter: extra.join(' && ') } : {},
+        { extraFilter: 'campaign = ""' },
       );
+      const byStudent = new Map();
+      for (const p of rows) {
+        if (!byStudent.has(p.student)) byStudent.set(p.student, []);
+        byStudent.get(p.student).push(p);
+      }
       const out = {};
-      for (const p of rows) if (!out[p.student]) out[p.student] = p; // сортировка: свежая первой
+      for (const [sid, list] of byStudent) {
+        const cur = pickCurrentProgram(list, new Map(), now);
+        if (cur) out[sid] = cur.program;
+      }
       return out;
     } catch (error) {
-      console.error('Error fetching study programs by students:', error);
+      console.error('Error fetching current individual programs:', error);
       return {};
     }
   },

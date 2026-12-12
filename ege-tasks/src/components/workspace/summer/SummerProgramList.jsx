@@ -34,8 +34,9 @@ export default function SummerProgramList() {
         setStudents(roster);
         // Программы ищем по ученикам, а не по группе: после перевода на новый
         // учебный год программа осталась на прошлогодней группе, и фильтр по
-        // группе показывал бы «программа не собрана» у всего класса.
-        setPrograms(await api.getStudyProgramsByStudents(roster.map((s) => s.id)));
+        // группе показывал бы «программа не собрана» у всего класса. Берём
+        // текущую индивидуальную — ту же, что откроет редактор.
+        setPrograms(await api.getCurrentIndividualPrograms(roster.map((s) => s.id)));
       })
       .catch(() => message.error('Не удалось загрузить учеников'))
       .finally(() => setLoading(false));

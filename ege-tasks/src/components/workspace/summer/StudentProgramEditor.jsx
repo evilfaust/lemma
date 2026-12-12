@@ -13,7 +13,8 @@ import { api } from '../../../shared/services/pocketbase';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { useStudentWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
 import { WEAK_STATUS } from '../../../shared/utils/weaknessProfile';
-import { summerWeeks, defaultSummerRange } from '../../../shared/utils/summerWeeks';
+import { summerWeeks } from '../../../shared/utils/summerWeeks';
+import { defaultVacationRange, deadlineLabel } from '../../../shared/utils/vacationProgram';
 import { WorkspacePageHeader, EmptyState, Chip, SubmitChip } from '../ui';
 import MaterialPickerModal from '../MaterialPickerModal';
 import MathRenderer from '../../MathRenderer';
@@ -54,8 +55,8 @@ const DIFFICULTY_OPTS = [
 ];
 
 const DEFAULT_CONFIG = {
-  startDate: null, // по умолчанию 1 июля текущего года
-  endDate: null,   // ... по 31 августа
+  startDate: null, // по умолчанию — defaultVacationRange (до срока кампании / лето / 2 недели)
+  endDate: null,
   blocks: {
     algebra: { enabled: true, perTopic: 4, maxTopics: 6 },
     geometry: { enabled: true, perTopic: 4, maxTopics: 4 },
@@ -77,7 +78,7 @@ export default function StudentProgramEditor() {
 
   const [student, setStudent] = useState(null);
   const [group, setGroup] = useState(null);
-  const [config, setConfig] = useState(() => ({ ...DEFAULT_CONFIG, ...defaultSummerRange(new Date().getFullYear()) }));
+  const [config, setConfig] = useState(() => ({ ...DEFAULT_CONFIG, ...defaultVacationRange() }));
   const [program, setProgram] = useState(null);
   const [items, setItems] = useState([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -120,43 +121,33 @@ export default function StudentProgramEditor() {
           const g = await api.getTeachingGroup(s.teaching_group).catch(() => null);
           if (!cancelled) setGroup(g);
         }
-        const [campaignProg, seasonProg, camp] = await Promise.all([
-          campaignId ? api.getStudyProgramForCampaign(studentId, campaignId) : Promise.resolve(null),
-          api.getStudyProgramForStudent(studentId, { season: 'summer', year }),
+        // Из кампании — только программа этой кампании. Из «Индивидуальных» —
+        // текущая программа без кампании (по датам, не по году: декабрьская
+        // программа в январе не теряется, прошлое лето зимой не подхватывается).
+        // До v3.9.549 при пустом черновике кампании сюда подставлялась летняя
+        // программа и ПРИВЯЗЫВАЛАСЬ к кампании — зимой «Пересобрать» стёр бы её.
+        const [prog, camp] = await Promise.all([
+          campaignId
+            ? api.getStudyProgramForCampaign(studentId, campaignId)
+            : api.getCurrentStudyProgram(studentId, { individualOnly: true }).then((cur) => cur?.program || null),
           campaignId ? api.getCampaign(campaignId).catch(() => null) : Promise.resolve(null),
         ]);
-        if (!cancelled) setCampaign(camp);
         if (cancelled) return;
+        setCampaign(camp);
 
-        // Выбираем программу: при наличии campaignId предпочитаем не-черновик.
-        // Если campaign вернул пустой черновик, а season нашёл выданную — берём season
-        // и привязываем его к кампании для единообразия.
-        let prog;
-        if (campaignId) {
-          const campaignIsEmpty = campaignProg?.status === 'draft';
-          const seasonHasTasks = seasonProg && seasonProg.status !== 'draft';
-          if (campaignIsEmpty && seasonHasTasks) {
-            prog = seasonProg;
-            if (!seasonProg.campaign) {
-              api.updateStudyProgram(seasonProg.id, { campaign: campaignId }).catch(() => {});
-            }
-          } else {
-            prog = campaignProg || seasonProg;
-          }
+        const def = defaultVacationRange({ deadline: camp?.deadline });
+        if (prog?.config?.blocks) {
+          setConfig({
+            ...prog.config,
+            startDate: prog.config.startDate || def.startDate,
+            endDate: prog.config.endDate || def.endDate,
+          });
         } else {
-          prog = seasonProg;
+          // Черновик из «Создать черновики для всех» — без настроек: даты от срока кампании.
+          setConfig((c) => ({ ...c, startDate: def.startDate, endDate: def.endDate }));
         }
-
         if (prog) {
           setProgram(prog);
-          if (prog.config?.blocks) {
-            const def = defaultSummerRange(year);
-            setConfig({
-              ...prog.config,
-              startDate: prog.config.startDate || def.startDate,
-              endDate: prog.config.endDate || def.endDate,
-            });
-          }
           await loadItems(prog.id);
         }
       } catch {
@@ -166,7 +157,7 @@ export default function StudentProgramEditor() {
       }
     })();
     return () => { cancelled = true; };
-  }, [studentId, year, loadItems, message]);
+  }, [studentId, campaignId, loadItems, message]);
 
   // Факт выполнения: попытки по выдачам плана. Берём именно ПО СЕССИЯМ, а не по
   // attempt.student — иначе теряются решения без входа в аккаунт (аноним по ссылке).
@@ -864,7 +855,7 @@ export default function StudentProgramEditor() {
         onClose={() => setPreview(false)}
         width={520}
       >
-        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} />
+        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} campaign={campaign} />
       </Drawer>
 
       <ShareMemoModal
@@ -950,12 +941,20 @@ function StudentFactSummary({ fact, loading }) {
 }
 
 // ─── Предпросмотр ученического вида (read-only, без зависимости от student-CSS) ───
-function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBlocks = [] }) {
+function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBlocks = [], campaign = null }) {
   const hasExtra = extra && (extra.text?.trim() || (extra.files || []).length || (extra.links || []).length);
-  if (!weeksInfo.length && !hasExtra && !campaignBlocks.length) return <EmptyState title="Нет недель" />;
+  const deadline = deadlineLabel(campaign?.deadline);
+  const instructions = campaign?.instructions?.trim() || '';
+  if (!weeksInfo.length && !hasExtra && !campaignBlocks.length && !instructions) return <EmptyState title="Нет недель" />;
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <Text type="secondary">Так план выглядит у ученика: по неделям, порциями.</Text>
+      {deadline && <Chip tone="amber">Сдать всё до {deadline}</Chip>}
+      {instructions && (
+        <Card size="small" title="Что нужно сделать" style={{ borderColor: '#d3adf7' }}>
+          <MathRenderer text={instructions} inline={false} />
+        </Card>
+      )}
       {campaignBlocks.map((b) => (
         <Card key={b.id} size="small" title={`📋 ${b.title || 'Общее задание'}`} style={{ borderColor: '#d3adf7' }}>
           {b.description && <div style={{ marginBottom: 6 }}><MathRenderer text={b.description} inline={false} /></div>}

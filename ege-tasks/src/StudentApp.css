@@ -3036,6 +3036,18 @@
   color: #888;
 }
 .student-theme-dark .student-summer-hint { color: #aaa; }
+.student-summer-deadline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff7e6;
+  color: #ad4e00;
+  font-size: 14px;
+}
+.student-theme-dark .student-summer-deadline { background: #2b2410; color: #f0c869; }
 .student-theme-dark .student-summer-week-dates { color: #999; }
 
 .student-summer-group--extra { border-color: #faad14; }
