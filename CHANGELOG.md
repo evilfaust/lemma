@@ -31,6 +31,8 @@
   `vacationCampaignDetail.test.jsx` (2, страница целиком на моках), +3 в
   `campaignProgress.test.js`, +2 в `vacationProgram.test.js`, +1 в
   `StudentSummerProgram.test.jsx`; полный прогон 5859 тестов и сборка.
+- Опубликовано 12.12.2026 вместе с 3.9.549: оба фронтенда
+  `3.9.550-20261212081734` (коммит `21503fb3`), сервер не менялся.
 
 ## [3.9.549] — 2026-12-12
 
