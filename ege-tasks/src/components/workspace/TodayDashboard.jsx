@@ -15,6 +15,7 @@ import { lessonStart, lessonStartEnd, lessonProgress } from './lessonTime';
 import { KIND_COLORS } from '../../shared/services/pb/schoolEvents';
 import WeekNavigator from './today/WeekNavigator';
 import NowHero from './today/NowHero';
+import VacationCampaignsCard from './today/VacationCampaignsCard';
 import KpiCluster from './today/KpiCluster';
 import useAssignmentAttention from './today/useAssignmentAttention';
 import { assignmentDeadlineTime, assignmentNeedsAttention, assignmentPath } from '../../utils/assignmentAttention';
@@ -579,6 +580,8 @@ export default function TodayDashboard() {
               <AssignmentAttentionList assignments={assignments} attention={attention} />
             </SectionCard>
           </div>
+
+          <VacationCampaignsCard now={now} />
 
           <SectionCard
             icon={<CheckSquareOutlined />}

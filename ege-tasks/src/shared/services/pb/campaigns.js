@@ -1,5 +1,6 @@
 import { pb, _logAudit, andOwner } from './client.js';
 import { escapeFilter } from '../../utils/escapeFilter';
+import { getFullListByOr } from './chunked.js';
 
 // Кампании каникулярных заданий (vacation_campaigns).
 export const campaignsApi = {
@@ -87,6 +88,23 @@ export const campaignsApi = {
       console.error('getCampaignProgramItems:', err);
       return [];
     }
+  },
+
+  // Каникулы в журнале класса (v3.9.551): кампании ЭТОГО класса (журнал
+  // привязан к классу конкретного года — летняя кампания прошлогоднего класса
+  // осталась в его журнале), их программы и пункты. Без кампаний — один запрос.
+  async getGroupVacationJournal(groupId) {
+    const campaigns = await pb.collection('vacation_campaigns').getFullList({
+      filter: `group = "${escapeFilter(groupId)}"`,
+      sort: 'created',
+      fields: 'id,title,group,deadline,status,template_config,created',
+    });
+    if (!campaigns.length) return { campaigns: [], programs: [], items: [] };
+    const programs = await getFullListByOr('study_programs', 'campaign', campaigns.map((c) => c.id), {
+      fields: 'id,student,campaign,config,status',
+    });
+    const items = await this.getCampaignProgramItems(programs.map((p) => p.id));
+    return { campaigns, programs, items };
   },
 
   // Пометить программу «проверена».

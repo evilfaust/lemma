@@ -27,6 +27,7 @@ import {
 } from '../../../utils/classJournal';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
 import { collectDailyJournal } from '../../../utils/dailyTestJournal';
+import { collectVacationJournal } from '../../../utils/vacationJournal';
 import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
 import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 import { journalLessonSessionIds } from '../../../utils/journalLessonLinks';
@@ -235,6 +236,10 @@ export default function ClassJournal() {
           throw e;
         }) : Promise.resolve({ tests: [], assignments: [] }),
       ]);
+      // Каникулы (v3.9.551): без них журнал работает как раньше.
+      const vacation = await Promise.resolve()
+        .then(() => api.getGroupVacationJournal?.(gid))
+        .catch(() => null) || null;
 
       // Выбывшие из класса с отметками в журнале остаются строкой «выбыл».
       const inRoster = new Set(roster.map((s) => s.id));
@@ -272,7 +277,7 @@ export default function ClassJournal() {
       materializing.current = new Map();
       setData({
         groupId: gid, group, students, columns: stored, marks, attempts, deadlines, lessons, sessions, attendance, missing,
-        blocks, blocksMissing: blocksMissing || missing, daily,
+        blocks, blocksMissing: blocksMissing || missing, daily, vacation,
       });
       if (onlineFailed) message.warning('Онлайн-результаты не загрузились — показаны только ручные колонки');
       if (daily.missing) message.warning('Серверный модуль журнала ЕДТ ещё не установлен');
@@ -300,7 +305,11 @@ export default function ClassJournal() {
   }, [pending]);
 
   // ── Производные ───────────────────────────────────────────────────────────
-  const online = useMemo(() => collectDailyJournal(collectOnline(data?.attempts || []), data?.daily), [data?.attempts, data?.daily]);
+  // Личные работы каникулярных программ — одной колонкой на кампанию (v3.9.551).
+  const online = useMemo(() => collectVacationJournal(
+    collectDailyJournal(collectOnline(data?.attempts || []), data?.daily),
+    { ...(data?.vacation || {}), attempts: data?.attempts || [], students: data?.students || [] },
+  ), [data?.attempts, data?.daily, data?.vacation, data?.students]);
   const lessonsById = useMemo(() => new Map((data?.lessons || []).map((l) => [l.id, l])), [data?.lessons]);
   const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
   const eventBlocks = useMemo(() => blocks.filter((block) => !isTopicBlock(block)), [blocks]);
@@ -445,6 +454,8 @@ export default function ClassJournal() {
   // при первой правке (клетки, настроек, «скрыть»).
   const ensureColumnId = useCallback(async (col) => {
     if (col.id) return col.id;
+    // Каникулы (v3.9.551) не закрепляются: колонка считается из кампании.
+    if (col.readOnly) throw new Error('Колонка только для чтения');
     const known = dataRef.current?.columns.find((c) => sameOnline(col, c));
     if (known) return known.id;
     if (materializing.current.has(col.key)) return materializing.current.get(col.key);
@@ -507,6 +518,7 @@ export default function ClassJournal() {
     const col = columns[c];
     const row = grid.rows[r];
     if (!col || col.topicSummary || !row) return null;
+    if (col.readOnly) return 'Колонка считается сама — правится на странице кампании';
     if (!canEdit) return 'Нет прав на правку журнала';
     const cell = row.cells[c];
     const parsed = parseCellInput(raw, col, { prev: cell.stored });
@@ -520,7 +532,7 @@ export default function ClassJournal() {
   }, [columns, grid, canEdit, writeCells]);
 
   const handlePaste = useCallback((r0, c0, text) => {
-    if (!canEdit || columns[c0]?.topicSummary) return;
+    if (!canEdit || columns[c0]?.topicSummary || columns[c0]?.readOnly) return;
     const block = parseClipboard(text);
     const plan = planPaste(block, { row: r0, col: c0, rowCount: grid.rows.length, colCount: columns.length });
     const items = [];
@@ -529,7 +541,7 @@ export default function ClassJournal() {
     for (const { r, c, raw } of plan.cells) {
       const col = columns[c];
       const row = grid.rows[r];
-      if (col.topicSummary) continue;
+      if (col.topicSummary || col.readOnly) continue;
       if (col.online) {
         if (raw) skippedOnline += 1;
         continue;
@@ -1099,7 +1111,7 @@ export default function ClassJournal() {
 
   const topic = topicModal?.topicId ? blocksById.get(topicModal.topicId) : null;
   const topicCandidates = useMemo(
-    () => allColumns.filter((column) => !column.blockId && !column.period && (
+    () => allColumns.filter((column) => !column.blockId && !column.period && !column.readOnly && (
       column.topicId ? column.topicId === topic?.id : canManage(column)
     )),
     [allColumns, canManage, topic?.id],
@@ -1345,6 +1357,7 @@ export default function ClassJournal() {
       case 'open-test': openTest(col); break;
       case 'open-daily-test': navigate(`/app/daily-tests${col.dailySeriesId ? `?series=${encodeURIComponent(col.dailySeriesId)}` : ''}`); break;
       case 'open-sheet': openSheet(col.ref); break;
+      case 'open-campaign': navigate(`/app/summer/campaign/${col.vacationId}`); break;
       case 'open-geometry-work': navigate(`/app/geometry/works/${col.ref.id}`); break;
       case 'hide': setHidden(col, true); break;
       case 'show': setHidden(col, false); break;
@@ -1360,6 +1373,8 @@ export default function ClassJournal() {
   const writable = canEdit && !data?.missing;
 
   const menuFor = useCallback((col) => {
+    // Каникулы считаются сами: ни ввода, ни настроек — только страница кампании.
+    if (col.vacationId) return [{ key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть кампанию' }];
     const items = [];
     const manage = writable && canManage(col);
     if (writable) items.push({ key: 'entry', icon: <UnorderedListOutlined />, label: 'Ввод списком' });

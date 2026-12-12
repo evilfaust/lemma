@@ -38,6 +38,7 @@
 
 import { collectAcademicYears, parseAcademicYear } from './academicYear';
 import { dailyJournalStatus } from './dailyTestJournal';
+import { vacationJournalStatus } from './vacationJournal';
 import { journalLessonCandidates } from './journalLessonLinks';
 import { currentScore, remediationOf } from './workRemediation';
 
@@ -136,7 +137,7 @@ const MONTHS = [
 // ─── Колонка ────────────────────────────────────────────────────────────────
 
 export function isOnlineSource(source) {
-  return source === 'work' || source === 'session' || source === 'daily_test';
+  return source === 'work' || source === 'session' || source === 'daily_test' || source === 'vacation';
 }
 
 /** Шкала колонки. Онлайн-колонка всегда в процентах: это доля верных в попытке. */
@@ -710,6 +711,7 @@ export function onlineStatus(col, agg, { now = new Date(), assigned = false } = 
   if (col?.dailyTestId) return col.dailyAvailable === false
     ? { kind: 'none', pct: null, tip: 'Данные ЕДТ временно недоступны' }
     : dailyJournalStatus(agg?.daily, now);
+  if (col?.vacationId) return vacationJournalStatus(agg?.vacation, now);
   const fmt = (v) => {
     const d = new Date(String(v).replace(' ', 'T'));
     if (Number.isNaN(d.getTime())) return '';
@@ -839,6 +841,8 @@ export function mergeColumns(stored = [], online = new Map(), {
       sessionId: info.sessionId,
       mcTestId: info.mcTestId || '',
       ...(info.dailyTestId ? { dailyTestId: info.dailyTestId, dailySeriesId: info.dailySeriesId, dailyAvailable: true } : {}),
+      // Каникулы: только для чтения, в средний не входят (v3.9.551).
+      ...(info.vacationId ? { vacationId: info.vacationId, readOnly: true, no_avg: true, category: 'Каникулы' } : {}),
       lessonId: '',
       ref: null,
       blockId: '',
@@ -1599,6 +1603,9 @@ export function resolveCell(col, mark, agg, {
       text = 'долг';
       textTone = 'rose';
     }
+    // Каникулы (v3.9.551): клетка пишется «4/10», кроме вида «Оценка».
+    if (status.label && !(view === 'grade' && grade != null)) text = status.label;
+    if (status.textTone) textTone = status.textTone;
     return {
       kind: status.kind === 'none' ? 'empty' : 'online',
       stored: '', absent: false, value: status.pct, grade,

@@ -30,6 +30,7 @@ const TOPIC_W = 153;
 const SUM_W = 56;
 
 function baseScaleLabel(col) {
+  if (col.vacationId) return 'каникулы';
   if (col.online) return 'онлайн';
   switch (col.scale) {
     case 'points': return col.max_score ? `из ${formatNumber(col.max_score)}` : 'баллы';
@@ -62,7 +63,8 @@ function columnTip(col, block) {
     col.lessonLabel ? `урок: ${col.lessonLabel} — «н» из посещаемости` : null,
     col.ref?.type === 'sheet' ? `лист генератора: «${col.ref.title || ''}»` : null,
     col.ref?.type === 'geometry_work' ? `работа по геометрии: «${col.ref.title || ''}»` : null,
-    col.online ? (col.virtual ? 'онлайн-работа: результаты из попыток учеников' : 'онлайн-работа') : null,
+    col.vacationId ? 'каникулярное задание: сдано из скольких работ — считается само, ввод на странице кампании'
+      : col.online ? (col.virtual ? 'онлайн-работа: результаты из попыток учеников' : 'онлайн-работа') : null,
     columnWeight(col) === 0 && !col.period ? 'не входит в средний' : columnWeight(col) !== 1 ? `вес ×${formatNumber(columnWeight(col))}` : null,
     col.note || null,
   ].filter(Boolean).join('\n');
@@ -226,7 +228,7 @@ export default function JournalGrid({
   };
 
   const startEdit = (r, c, text, replace) => {
-    if (!canEdit || !rows[r] || !columns[c] || columns[c].topicSummary) return;
+    if (!canEdit || !rows[r] || !columns[c] || columns[c].topicSummary || columns[c].readOnly) return;
     setSel({ r, c });
     setStatus('');
     setEditBoth({ r, c, text, replace, error: '' });
@@ -344,7 +346,7 @@ export default function JournalGrid({
       case 'Delete':
       case 'Backspace': {
         e.preventDefault();
-        if (!canEdit || columns[sel.c]?.topicSummary) return;
+        if (!canEdit || columns[sel.c]?.topicSummary || columns[sel.c]?.readOnly) return;
         const err = onCommit(sel.c, sel.r, '');
         setStatus(err ? `${describe(sel.r, sel.c)}: ${err}` : '');
         return;
@@ -380,7 +382,7 @@ export default function JournalGrid({
   };
 
   const onPasteGrid = (e) => {
-    if (e.target !== e.currentTarget || editRef.current || !sel || !canEdit || columns[sel.c]?.topicSummary) return;
+    if (e.target !== e.currentTarget || editRef.current || !sel || !canEdit || columns[sel.c]?.topicSummary || columns[sel.c]?.readOnly) return;
     const text = e.clipboardData?.getData('text/plain');
     if (text == null) return;
     e.preventDefault();

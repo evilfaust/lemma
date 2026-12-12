@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
+import { summerWeeks } from './summerWeeks';
 
 // Какая каникулярная программа ученика «текущая» — одно правило для кабинета
 // ученика (кнопка на главной и сам экран) и для редактора учителя.
@@ -127,4 +128,116 @@ export function blocksByWeek(blocks = [], weeksCount = Infinity) {
     byWeek.get(w).push(b);
   }
   return { top, byWeek };
+}
+
+// ─── Этап 2 (v3.9.551): каникулы в ленте ученика и у учителя ────────────────
+
+const SUBMITTED_STATUSES = new Set(['submitted', 'corrected']);
+
+/**
+ * Недели программы и номер текущей. Даты — программы, иначе каникулы кампании.
+ * current: 0 — каникулы ещё не начались, weeks.length — уже кончились.
+ * Без дат недель нет — current = Infinity (всё «уже пора»).
+ */
+export function programWeeks(program, campaign, now = new Date()) {
+  const cfg = program?.config || {};
+  const dates = cfg.startDate && cfg.endDate ? cfg : (campaign ? campaignRange(campaign) : {});
+  const weeks = summerWeeks(dates.startDate, dates.endDate);
+  if (!weeks.length) return { weeks, current: Infinity };
+  const t = now.getTime();
+  if (t < weeks[0].from.getTime()) return { weeks, current: 0 };
+  const idx = weeks.findIndex((w) => t < w.to.getTime() + DAY);
+  return { weeks, current: idx < 0 ? weeks.length : weeks[idx].week };
+}
+
+/**
+ * Работы каникул, которые ученику пора сделать (лента «Сделать» на главной):
+ * личные работы текущей и прошлых недель, «каждую неделю» и общие блоки класса
+ * с выдачей — пока не сдано. Общий блок — одна выдача на класс, поэтому
+ * засчитываются только попытки этого ученика.
+ * → { rows: [{ key, kind, item, title, link, dueLabel, done, weekNo }], due, done }
+ *   due/done — сколько работ уже пора сделать и сколько из них сдано.
+ */
+export function vacationTodos({
+  program, campaign, items = [], attempts = [], studentId, now = new Date(),
+} = {}) {
+  if (!program) return { rows: [], due: 0, done: 0 };
+  const { weeks, current } = programWeeks(program, campaign, now);
+  const submitted = new Set(attempts.filter((a) => SUBMITTED_STATUSES.has(a.status)).map((a) => a.session));
+  const submittedOwn = new Set(attempts
+    .filter((a) => SUBMITTED_STATUSES.has(a.status) && a.student === studentId)
+    .map((a) => a.session));
+  const end = (w) => weeks.find((x) => x.week === w)?.to || null;
+  const fmt = (d) => dayjs(d).locale('ru').format('D MMMM');
+  const deadline = parseDate(campaign?.deadline);
+
+  const label = (w) => {
+    if (w == null) return deadline ? `каникулы · до ${fmt(deadline)}` : 'каникулы · каждую неделю';
+    if (Number.isFinite(current) && w < current) return `каникулы · неделя ${w} — догнать`;
+    const to = end(w);
+    return to ? `каникулы · до ${fmt(to)}` : 'каникулы';
+  };
+
+  const all = [];
+  for (const it of items) {
+    if (!it.session) continue;
+    const w = it.params?.week == null ? null : Number(it.params.week);
+    if (w != null && !(w <= current)) continue;
+    // «Каждую неделю» — пока каникулы идут.
+    if (w == null && current === 0) continue;
+    all.push({
+      key: `vac:${it.id}`, weekNo: w, session: it.session,
+      title: it.title || it.expand?.session?.student_title || 'Работа на каникулы',
+      done: submitted.has(it.session),
+    });
+  }
+  const blocks = campaign?.template_config?.blocks || [];
+  for (const b of blocks) {
+    if (!b?.session_id) continue;
+    const w = Number.isInteger(Number(b.week)) && Number(b.week) >= 1 && Number.isFinite(current) ? Number(b.week) : null;
+    if (w != null && !(w <= current)) continue;
+    if (w == null && current === 0) continue;
+    all.push({
+      key: `vacb:${b.id}`, weekNo: w, session: b.session_id,
+      title: b.title || b.work_title || 'Общее задание класса',
+      done: submittedOwn.has(b.session_id),
+    });
+  }
+
+  // Сначала долги прошлых недель, потом текущая, потом «на всё время».
+  const order = (r) => (r.weekNo == null ? Infinity : r.weekNo);
+  const rows = all
+    .filter((r) => !r.done)
+    .sort((a, b) => order(a) - order(b))
+    .map((r) => ({
+      key: r.key,
+      kind: 'work',
+      item: { kind: 'work', session_id: r.session },
+      title: r.title,
+      link: { href: `/student/${r.session}`, action: 'Решать' },
+      dueLabel: label(r.weekNo),
+      done: false,
+      weekNo: r.weekNo,
+      vacation: true,
+    }));
+  return { rows, due: all.length, done: all.filter((r) => r.done).length };
+}
+
+/**
+ * Кампании, о которых учителю стоит помнить на «Сегодня»: выдано, каникулы
+ * начнутся в ближайшую неделю, идут или кончились не больше SHOW_AFTER_DAYS
+ * назад (досдают). Черновики и архив — нет.
+ */
+export function activeCampaigns(campaigns = [], now = new Date()) {
+  const t = now.getTime();
+  return campaigns.filter((c) => {
+    if (c?.status !== 'issued') return false;
+    const { startDate, endDate } = campaignRange(c);
+    const start = parseDate(startDate);
+    const ends = [parseDate(endDate), parseDate(c.deadline)].filter(Boolean);
+    const end = ends.length ? Math.max(...ends.map((d) => d.getTime())) : null;
+    if (start && t < start.getTime() - 7 * DAY) return false;
+    if (end != null && t > end + (SHOW_AFTER_DAYS + 1) * DAY) return false;
+    return true;
+  });
 }

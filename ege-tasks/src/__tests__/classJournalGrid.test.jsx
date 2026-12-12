@@ -32,6 +32,7 @@ const apiMock = vi.hoisted(() => ({
   generateIntensiveFeedback: vi.fn(),
   saveFeedbackExamples: vi.fn(),
   updateStudentProfile: vi.fn(),
+  getGroupVacationJournal: vi.fn(),
 }));
 
 // Сценарии с окнами antd (Form, DatePicker) под нагрузкой полного прогона
@@ -197,6 +198,51 @@ function renderScreen(url = '/app/journal') {
     </MemoryRouter>,
   );
 }
+
+describe('ClassJournal — каникулы одной колонкой (v3.9.551)', () => {
+  it('личные работы программ свёрнуты в «Каникулы», клетка «сдано из», правка закрыта', async () => {
+    apiMock.getJournalColumns.mockResolvedValue([]);
+    const personal = (id, work, title) => ({
+      id, work, created: '2026-12-29 09:00:00.000Z', deadline: '', passing_score: 0,
+      student_title: title, expand: { work: { id: work, title } },
+    });
+    apiMock.getJournalAttempts.mockResolvedValue([
+      { id: 'a1', student: 's1', session: 'ps1', status: 'submitted', score: 4, total: 5, submitted_at: '2026-12-30 10:00:00.000Z', expand: { session: personal('ps1', 'pw1', 'Логарифмы — Мария') } },
+      { id: 'a2', student: 's2', session: 'ps3', status: 'started', score: 0, total: 5, expand: { session: personal('ps3', 'pw3', 'Степени — Илья') } },
+      { id: 'a3', student: 's1', session: 'sess1', status: 'submitted', score: 8, total: 10, submitted_at: '2026-09-11 10:00:00.000Z', expand: { session } },
+    ]);
+    apiMock.getGroupVacationJournal.mockResolvedValue({
+      campaigns: [{ id: 'vc1', title: 'Зима', group: 'g1', status: 'issued', deadline: '2099-01-11', template_config: { startDate: '2026-12-29', endDate: '2027-01-11' } }],
+      programs: [
+        { id: 'p1', student: 's1', campaign: 'vc1', config: { startDate: '2026-12-29', endDate: '2027-01-11' } },
+        { id: 'p2', student: 's2', campaign: 'vc1', config: { startDate: '2026-12-29', endDate: '2027-01-11' } },
+      ],
+      items: [
+        { id: 'i1', program: 'p1', session: 'ps1', params: { week: 1 } },
+        { id: 'i2', program: 'p1', session: 'ps2', params: { week: 2 } },
+        { id: 'i3', program: 'p2', session: 'ps3', params: { week: 1 } },
+      ],
+    });
+    const { container } = renderScreen();
+    await screen.findByText('Каникулы: Зима');
+    expect(apiMock.getGroupVacationJournal).toHaveBeenCalledWith('g1');
+    // Личных колонок нет, обычная работа класса осталась.
+    expect(screen.queryByText('Логарифмы — Мария')).not.toBeInTheDocument();
+    expect(screen.queryByText('Степени — Илья')).not.toBeInTheDocument();
+    expect(screen.getByText('Тест: степени')).toBeInTheDocument();
+    const headers = [...container.querySelectorAll('.cj-colh__title')].map((el) => el.textContent);
+    const c = headers.findIndex((t) => t.includes('Каникулы: Зима'));
+    expect(c).toBeGreaterThanOrEqual(0);
+    const cell = container.querySelector(`td[data-r="0"][data-c="${c}"]`);
+    expect(cell.textContent).toBe('1/2');
+    expect(container.querySelector(`td[data-r="1"][data-c="${c}"]`).textContent).toBe('0/1');
+    // Набор поверх клетки не открывает ввод.
+    fireEvent.mouseDown(cell);
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '5' });
+    expect(cell.querySelector('input')).toBeNull();
+    expect(apiMock.createJournalColumn).not.toHaveBeenCalled();
+  });
+});
 
 describe('ClassJournal — экран на моках API', () => {
   it('подключает персональные ЕДТ и закрепляет ручную правку без фиктивной выдачи', async () => {

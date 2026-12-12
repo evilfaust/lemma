@@ -23,6 +23,7 @@ import StudentAvatar from '../students/StudentAvatar';
 import LessonClassmates from './LessonClassmates';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
+import useVacationTodo from './useVacationTodo';
 
 // Формулы в тексте задания — отдельным чанком (v3.9.374): ради одного
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
@@ -204,9 +205,15 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const openTodos = todos.filter((r) => !r.done);
   // Домашние тесты и РНО — первыми в «Сделать» (этап 3 DAILY_TESTS_REDESIGN.md).
   const { rows: dailyRows } = useDailyHome(student.id);
-  const todoCount = openTodos.length + dailyRows.length;
-  const shownTodos = todos.slice(0, TODO_SHOW);
-  const hiddenTodos = todos.length - shownTodos.length;
+  // Каникулы (v3.9.551): несданные работы недели — в общий список «Сделать».
+  const vacation = useVacationTodo(student, hasSummer);
+  const todoCount = openTodos.length + dailyRows.length + vacation.rows.length;
+  const allTodos = useMemo(
+    () => [...todos.filter((r) => !r.done), ...vacation.rows, ...todos.filter((r) => r.done)],
+    [todos, vacation.rows],
+  );
+  const shownTodos = allTodos.slice(0, TODO_SHOW);
+  const hiddenTodos = allTodos.length - shownTodos.length;
   const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
   const nothing = !loading && !remediationOffers.loading && !hasRemediation && !hasNow && !groups.length && !results.length
     && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabIntervals && !hasDailyTests;
@@ -360,12 +367,12 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
         </Section>
       )}
 
-      {(groups.length > 0 || dailyRows.length > 0) && (
+      {(groups.length > 0 || dailyRows.length > 0 || vacation.rows.length > 0) && (
         <Section
           title={todoCount ? `Сделать · ${todoCount}` : 'Сделать'}
           extra={groups.length > 0 ? <MoreLink onClick={() => go('courses')}>Уроки и ДЗ</MoreLink> : null}
         >
-          {todos.length === 0 && dailyRows.length === 0
+          {allTodos.length === 0 && dailyRows.length === 0
             ? <div className="sh-empty">Домашних заданий нет.</div>
             : (
               <div className="sh-card sh-list">
@@ -407,7 +414,13 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             <span className="sh-summer-icon"><CalendarOutlined /></span>
             <div className="sh-lesson-main">
               <div className="sh-lesson-title">Моя программа на каникулы</div>
-              <div className="sh-lesson-sub">Задания по неделям и что уже сделано</div>
+              <div className="sh-lesson-sub">
+                {vacation.due > 0
+                  ? (vacation.rows.length
+                    ? `Сделано ${vacation.done} из ${vacation.due} · осталось ${vacation.rows.length}`
+                    : `Всё, что пора, сделано: ${vacation.done} из ${vacation.due}`)
+                  : 'Задания по неделям и что уже сделано'}
+              </div>
             </div>
             <RightOutlined className="sh-lesson-arrow" />
           </button>

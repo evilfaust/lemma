@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseDate, programEnd, programVisible, pickCurrentProgram, defaultVacationRange,
-  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByWeek,
+  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByWeek, programWeeks, vacationTodos, activeCampaigns,
 } from '../shared/utils/vacationProgram';
 
 const at = (s) => new Date(s);
@@ -129,5 +129,66 @@ describe('campaignRange / blocksByWeek', () => {
     ], 3);
     expect(top.map((b) => b.id)).toEqual(['a', 'd', 'e']);
     expect(byWeek.get(2).map((b) => b.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('этап 2: лента ученика и «Сегодня» (v3.9.551)', () => {
+  const program = { id: 'p1', config: { startDate: '2026-12-29', endDate: '2027-01-11' } };
+  const campaign = {
+    id: 'c1', status: 'issued', deadline: '2027-01-11',
+    template_config: {
+      startDate: '2026-12-29', endDate: '2027-01-11',
+      blocks: [
+        { id: 'b1', title: 'Устный счёт', session_id: 'shared1', week: 2 },
+        { id: 'b2', title: 'Повторить формулы', session_id: 'shared2' },
+        { id: 'b3', title: 'Статья', url: 'https://example.com' },
+      ],
+    },
+  };
+  const items = [
+    { id: 'i1', session: 's1', title: 'Логарифмы', params: { week: 1 } },
+    { id: 'i2', session: 's2', title: 'Тригонометрия', params: { week: 2 } },
+    { id: 'i3', session: 's3', title: 'Устный счёт', params: {} },
+    { id: 'i4', session: null, title: 'Без выдачи', params: { week: 1 } },
+  ];
+
+  it('programWeeks: до каникул 0, внутри — номер недели, после — последняя', () => {
+    expect(programWeeks(program, campaign, new Date(2026, 11, 20)).current).toBe(0);
+    expect(programWeeks(program, campaign, new Date(2026, 11, 30)).current).toBe(1);
+    expect(programWeeks(program, campaign, new Date(2027, 0, 6)).current).toBe(2);
+    expect(programWeeks(program, campaign, new Date(2027, 0, 20)).current).toBe(2);
+    expect(programWeeks({ config: {} }, null).current).toBe(Infinity);
+  });
+
+  it('vacationTodos: долг прошлой недели сверху, общий блок — по своим попыткам', () => {
+    const attempts = [
+      { session: 's2', status: 'submitted', student: 'st1' },
+      // Общую выдачу сдал другой ученик — нашему она не засчитана.
+      { session: 'shared1', status: 'submitted', student: 'st2' },
+      { session: 's3', status: 'started', student: 'st1' },
+    ];
+    const res = vacationTodos({ program, campaign, items, attempts, studentId: 'st1', now: new Date(2027, 0, 6) });
+    expect(res.rows.map((r) => r.title)).toEqual(['Логарифмы', 'Устный счёт', 'Устный счёт', 'Повторить формулы']);
+    expect(res.rows[0].dueLabel).toBe('каникулы · неделя 1 — догнать');
+    expect(res.rows[1].dueLabel).toMatch(/^каникулы · до 11 января/);
+    expect(res.rows[0].link.href).toBe('/student/s1');
+    expect(res).toMatchObject({ due: 5, done: 1 });
+  });
+
+  it('vacationTodos: до начала каникул пусто, без программы пусто', () => {
+    expect(vacationTodos({ program, campaign, items, now: new Date(2026, 11, 20) }).rows).toEqual([]);
+    expect(vacationTodos({ program: null }).rows).toEqual([]);
+  });
+
+  it('activeCampaigns: выданные за неделю до каникул и до трёх недель после', () => {
+    const list = [
+      campaign,
+      { ...campaign, id: 'draft', status: 'draft' },
+      { ...campaign, id: 'old', template_config: { startDate: '2026-06-01', endDate: '2026-08-31' }, deadline: '2026-08-31' },
+    ];
+    expect(activeCampaigns(list, new Date(2026, 11, 23)).map((c) => c.id)).toEqual(['c1']);
+    expect(activeCampaigns(list, new Date(2026, 11, 10)).map((c) => c.id)).toEqual([]);
+    expect(activeCampaigns(list, new Date(2027, 0, 30)).map((c) => c.id)).toEqual(['c1']);
+    expect(activeCampaigns(list, new Date(2027, 1, 10)).map((c) => c.id)).toEqual([]);
   });
 });

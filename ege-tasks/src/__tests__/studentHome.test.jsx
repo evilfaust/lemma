@@ -15,6 +15,9 @@ const mockApi = vi.hoisted(() => ({
   getMyStereoFeed: vi.fn(),
   getMyDailyTestSummary: vi.fn(),
   getLessonClassmates: vi.fn(),
+  getCurrentStudyProgram: vi.fn(),
+  getProgramItems: vi.fn(),
+  getAttemptsBySessions: vi.fn(),
 }));
 vi.mock('../shared/services/pocketbase', () => ({ api: mockApi, default: {} }));
 
@@ -214,6 +217,29 @@ describe('экран главной', () => {
     );
     await act(async () => {});
   };
+
+  it('каникулы: несданные работы недели — в «Сделать», на карточке — сколько сделано', async () => {
+    mockApi.getMyLessons.mockResolvedValue(null);
+    mockApi.getRecentStudentAttempts.mockResolvedValue([]);
+    mockApi.getMyStereoFeed.mockResolvedValue(null);
+    // 7 октября — вторая неделя каникул 30.09–13.10.
+    mockApi.getCurrentStudyProgram.mockResolvedValue({
+      program: { id: 'p1', config: { startDate: '2026-09-30', endDate: '2026-10-13' } },
+      campaign: { id: 'c1', template_config: { blocks: [] } },
+    });
+    mockApi.getProgramItems.mockResolvedValue([
+      { id: 'i1', session: 's1', title: 'Логарифмы', params: { week: 1 } },
+      { id: 'i2', session: 's2', title: 'Тригонометрия', params: { week: 2 } },
+      { id: 'i3', session: 's3', title: 'Будущая', params: { week: 3 } },
+    ]);
+    mockApi.getAttemptsBySessions.mockResolvedValue([{ id: 'a', session: 's1', status: 'submitted', student: 'st1' }]);
+    await renderHome({ hasSummer: true });
+    await act(async () => {});
+    expect(screen.getByText('Сделать · 1')).toBeInTheDocument();
+    expect(screen.getByText('Тригонометрия')).toBeInTheDocument();
+    expect(screen.queryByText('Будущая')).not.toBeInTheDocument();
+    expect(screen.getByText('Сделано 1 из 2 · осталось 1')).toBeInTheDocument();
+  });
 
   it('без назначенных домашних тестов не показывает кнопку', async () => {
     mockApi.getMyLessons.mockResolvedValue(null);
