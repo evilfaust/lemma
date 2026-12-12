@@ -144,7 +144,10 @@ function studentState(column, sessions, student, mark, attendance, wholeGroup, n
   return { ...state, url: `https://student.oipav.ru/student/${session.id}`, deadline: session.getString('deadline') };
 }
 
-function readJournal(app, owner, { group: groupId, topic, work_filter: workFilter, whole_group: wholeGroup }) {
+// Общий путь журнала и разбора ответов: класс → тема → видимые онлайн-колонки →
+// выдачи владельца → попытки текущего состава. При неоднозначной теме
+// возвращает готовый ответ в поле `reply`.
+function loadTopic(app, owner, { group: groupId, topic, work_filter: workFilter }) {
   const { validId } = require(`${__hooks}/hermes_training_lib.js`);
   if (owner.getString('role') !== 'superadmin' && !owner.getStringSlice('allowed_sections').includes('workspace')) {
     throw new ForbiddenError('Нужен доступ к рабочему пространству учителя.');
@@ -160,10 +163,12 @@ function readJournal(app, owner, { group: groupId, topic, work_filter: workFilte
   const topics = app.findRecordsByFilter('journal_blocks', 'group = {:group} && kind = "topic"', 'title,id', 0, 0, { group: groupId })
     .map(block => ({ id: block.id, title: block.getString('title') }));
   const query = normalize(topic);
-  if (!query) return { group: groupInfo, topics };
+  if (!query) return { reply: { group: groupInfo, topics } };
   const exact = topics.filter(item => item.id === query || normalize(item.title) === query);
   const matches = exact.length ? exact : topics.filter(item => normalize(item.title).includes(query));
-  if (matches.length !== 1) return { group: groupInfo, topics: matches, error: matches.length ? 'ambiguous_topic' : 'topic_not_found' };
+  if (matches.length !== 1) {
+    return { reply: { group: groupInfo, topics: matches, error: matches.length ? 'ambiguous_topic' : 'topic_not_found' } };
+  }
 
   const selected = matches[0];
   const columns = app.findRecordsByFilter('journal_columns',
@@ -212,6 +217,15 @@ function readJournal(app, owner, { group: groupId, topic, work_filter: workFilte
     if (!id) return [];
     return entries.filter(({ session }) => (field === 'work' ? session.getString('work') : session.id) === id);
   });
+  return { group, groupInfo, selected, columns, roster, marks, attendance, entries, issued, window };
+}
+
+function readJournal(app, owner, query) {
+  const context = loadTopic(app, owner, query);
+  if (context.reply) return context.reply;
+  const { groupInfo, selected, columns, roster, marks, attendance, issued } = context;
+  const tests = columns.map(column => ({ id: column.id, title: column.getString('title') }));
+  const wholeGroup = query.whole_group;
   const now = Date.now();
   const students = roster.map(student => ({
     name: student.getString('name') || student.getString('username'),
@@ -221,4 +235,4 @@ function readJournal(app, owner, { group: groupId, topic, work_filter: workFilte
   return { group: groupInfo, topic: selected, whole_group: wholeGroup === '1', tests, students };
 }
 
-module.exports = { readJournal };
+module.exports = { readJournal, loadTopic, byIds, normalize };
