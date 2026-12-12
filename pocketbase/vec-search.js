@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
-import { buildTaskEmbeddingText } from './task-embedding-text.mjs';
+import { buildTaskEmbeddingText, stripDrawings } from './task-embedding-text.mjs';
 import {
   cosF32, shuffled, normalizeAnswer, isDiscriminativeAnswer, applyAllowed,
   seedTargetCos, pickByTargetCos, distributeParallel, parallelMatch, parallelTier, mmrSelect, kmeansMedoids,
@@ -1392,7 +1392,7 @@ const GEO_TAG_KIND = { object: 'объекты', method: 'методы', fact: '
 // Упрощённый cleanLatex (порт vector-benchmark/lib/cleanLatex.mjs).
 function cleanLatexForEmbed(input) {
   if (!input) return '';
-  let s = String(input);
+  let s = stripDrawings(input);
   s = s.replace(/\$\$?/g, ' ');
   s = s.replace(/\\[()[\]]/g, ' ');
   for (let i = 0; i < 3; i++) s = s.replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');

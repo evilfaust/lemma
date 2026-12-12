@@ -2,9 +2,22 @@
 // Цель: убрать разметку, которая мешает текстовой модели, сохранив смысл.
 // НЕ полноценный парсер — намеренно простой, для бенчмарка достаточно.
 
+// Чертежи платформы: ```planim/```stereo/```plot/```chart/```numline/```grid и
+// их инлайн-вид `planim: …` в ячейках таблиц. Для смысла задачи это шум, а
+// координаты точек раздувают текст сверх окна модели (bge-m3 отвечает
+// «input length exceeds the context length» — вектор не пересчитывался).
+const DRAWING_LANGS = 'planim|stereo|plot|chart|numline|grid';
+const DRAWING_BLOCK_RE = new RegExp('(^|\\n)[ \\t]*```(?:' + DRAWING_LANGS + ')\\b[\\s\\S]*?(?:\\n[ \\t]*```[ \\t]*(?=\\n|$)|$)', 'g');
+const DRAWING_INLINE_RE = new RegExp('`(?:' + DRAWING_LANGS + ')\\s*:[^`]*`', 'g');
+
+export function stripDrawings(input) {
+  if (!input) return '';
+  return String(input).replace(DRAWING_BLOCK_RE, '$1 ').replace(DRAWING_INLINE_RE, ' ');
+}
+
 export function cleanLatex(input) {
   if (!input) return '';
-  let s = String(input);
+  let s = stripDrawings(input);
 
   // 1. Снять обёртки формул: $...$, $$...$$, \( \), \[ \]
   s = s.replace(/\$\$?/g, ' ');
