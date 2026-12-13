@@ -806,8 +806,6 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
 
   const worksContent = (
     <>
-      <Button icon={<NodeIndexOutlined />} disabled={works.length < 2}
-        onClick={() => setRepeatedErrorsOpen(true)}>Повторяющиеся ошибки</Button>
       {/* Hero Metrics — на телефоне не показываем: сначала сами работы */}
       {!isMobile && !hasSearch && (
       <StatRow cols={4}>
@@ -891,6 +889,14 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
         <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
           {filteredWorks.length} из {works.length}
         </span>
+        {!isMobile && (
+          <Tooltip title="Где класс ошибается повторно — по нескольким работам">
+            <Button icon={<NodeIndexOutlined />} disabled={works.length < 2}
+              onClick={() => setRepeatedErrorsOpen(true)}>
+              Повторяющиеся ошибки
+            </Button>
+          </Tooltip>
+        )}
         {canEdit && !isMobile && (
           <Tooltip title="Загрузить готовую работу текстом: задачи разойдутся по темам">
             <Button icon={<ImportOutlined />} onClick={() => navigate('/app/works/import')}>
