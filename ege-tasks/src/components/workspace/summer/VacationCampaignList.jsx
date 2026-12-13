@@ -1,29 +1,46 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  App, Button, Card, DatePicker, Form, Input, List, Modal, Select, Space,
-  Spin, Tag, Typography,
+  Alert, App, Button, Card, Checkbox, DatePicker, Form, Input, List, Modal, Select, Space,
+  Spin, Tag, Tooltip, Typography,
 } from 'antd';
-import { PlusOutlined, RightOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, RightOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../../../shared/services/pocketbase';
 import { WorkspacePageHeader, EmptyState, GroupChip, Chip } from '../ui';
 import { groupSelectLabel } from './groupLabel';
 import { buildGroupLineage } from '../../../utils/yearRollover';
+import { useAuth } from '../../../contexts/AuthContext';
+import { deleteCampaignCascade, loadCampaignDeletePlan } from './campaignDelete';
 
 const { Text } = Typography;
 
 const STATUS_COLOR = { draft: 'default', issued: 'blue', archived: 'default' };
 const STATUS_LABEL = { draft: 'Черновик', issued: 'Выдано', archived: 'Архив' };
 
-function CampaignCard({ campaign, successor, onClick }) {
+function CampaignCard({ campaign, successor, onClick, onDelete }) {
   const group = campaign.expand?.group;
+  const actions = [<RightOutlined key="go" style={{ color: '#bbb' }} />];
+  if (onDelete) {
+    actions.unshift(
+      <Tooltip key="del" title="Удалить кампанию">
+        <Button
+          type="text"
+          size="small"
+          danger
+          icon={<DeleteOutlined />}
+          aria-label="Удалить кампанию"
+          onClick={(e) => { e.stopPropagation(); onDelete(); }}
+        />
+      </Tooltip>,
+    );
+  }
   return (
     <List.Item
       className="ws-clickable"
       style={{ padding: '12px 16px', cursor: 'pointer' }}
       onClick={onClick}
-      actions={[<RightOutlined key="go" style={{ color: '#bbb' }} />]}
+      actions={actions}
     >
       <List.Item.Meta
         title={
@@ -138,6 +155,87 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
   );
 }
 
+// Подтверждение удаления: сначала считаем, что уйдёт вместе с кампанией.
+function DeleteCampaignModal({ campaign, onClose, onDeleted }) {
+  const { message } = App.useApp();
+  const [plan, setPlan] = useState(null);
+  const [planError, setPlanError] = useState(false);
+  const [withWorks, setWithWorks] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!campaign) return undefined;
+    let alive = true;
+    setPlan(null);
+    setPlanError(false);
+    setWithWorks(true);
+    loadCampaignDeletePlan(api, campaign.id)
+      .then((p) => { if (alive) setPlan(p); })
+      .catch(() => { if (alive) setPlanError(true); });
+    return () => { alive = false; };
+  }, [campaign]);
+
+  const handleOk = async () => {
+    if (!plan) return;
+    setDeleting(true);
+    try {
+      await deleteCampaignCascade(api, campaign.id, plan, { withWorks });
+      message.success('Кампания удалена');
+      onDeleted(campaign.id);
+    } catch {
+      message.error('Не удалось удалить кампанию');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const programs = plan?.programIds.length || 0;
+  const works = plan?.workIds.length || 0;
+
+  return (
+    <Modal
+      open={!!campaign}
+      title={`Удалить кампанию «${campaign?.title || 'без названия'}»?`}
+      okText="Удалить"
+      okButtonProps={{ danger: true, disabled: !plan }}
+      cancelText="Отмена"
+      onOk={handleOk}
+      onCancel={deleting ? undefined : onClose}
+      confirmLoading={deleting}
+      destroyOnHidden
+    >
+      {planError ? (
+        <Alert type="error" showIcon message="Не удалось загрузить программы кампании" />
+      ) : !plan ? (
+        <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+      ) : (
+        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+          <Text>
+            {programs
+              ? `Вместе с кампанией удалятся программы учеников: ${programs}.`
+              : 'Программ учеников в кампании нет.'}
+          </Text>
+          {works > 0 && (
+            <Checkbox checked={withWorks} onChange={(e) => setWithWorks(e.target.checked)}>
+              Удалить и работы программ ({works}) вместе с выдачами и результатами учеников
+            </Checkbox>
+          )}
+          {works > 0 && !withWorks && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Работы останутся в «Моих работах», ученики их по-прежнему увидят.
+            </Text>
+          )}
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Работы общего задания и их выдачи классу не удаляются — это ваши работы
+            из «Моих работ».
+          </Text>
+          <Text type="danger">Действие нельзя отменить.</Text>
+        </Space>
+      )}
+    </Modal>
+  );
+}
+
 export default function VacationCampaignList() {
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -145,6 +243,8 @@ export default function VacationCampaignList() {
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
+  const { canDelete } = useAuth();
 
   const load = async () => {
     setLoading(true);
@@ -229,6 +329,7 @@ export default function VacationCampaignList() {
                     campaign={c}
                     successor={c.group ? successorOf(c.group) : null}
                     onClick={() => navigate(`/app/summer/campaign/${c.id}`)}
+                    onDelete={canDelete ? () => setToDelete(c) : null}
                   />
                 )}
               />
@@ -253,6 +354,15 @@ export default function VacationCampaignList() {
           </Space>
         </Card>
       )}
+
+      <DeleteCampaignModal
+        campaign={toDelete}
+        onClose={() => setToDelete(null)}
+        onDeleted={(id) => {
+          setToDelete(null);
+          setCampaigns((list) => list.filter((c) => c.id !== id));
+        }}
+      />
 
       <CreateCampaignModal
         open={modalOpen}
