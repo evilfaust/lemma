@@ -9,6 +9,8 @@ const { api, topics } = vi.hoisted(() => ({
     getWorks: vi.fn(),
     getWorkFolders: vi.fn().mockResolvedValue([]),
     getSessionsByWorks: vi.fn(),
+    getWorkStats: vi.fn().mockResolvedValue({}),
+    getSessionsByWork: vi.fn().mockResolvedValue([]),
     updateWork: vi.fn(),
     manageWorkFolder: vi.fn(),
   },

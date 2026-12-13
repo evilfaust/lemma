@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from 'react';
 import { Button, Tag, Empty, Spin, Modal, Typography, Tabs, Input, Select, Progress, Tooltip, App, Dropdown } from 'antd';
 import {
   DeleteOutlined, SendOutlined, ReloadOutlined, EyeOutlined, EditOutlined,
@@ -31,6 +31,7 @@ import {
 } from '../utils/workClass';
 import { getWorkFolderPath, indexWorkFolders, isInWorkFolder, workFolderKey, workFolderLabel } from '../utils/workFolders';
 import { variantTaskIds } from '../utils/workShowLink';
+import { summarizeWorkStats } from '../utils/workStats';
 import ResultWorkspace from './results/ResultWorkspace';
 import MathRenderer from './MathRenderer';
 import { PageHeader, StatRow, Stat, FilterRow } from '../ui';
@@ -53,10 +54,13 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
 
   const [activeTab, setActiveTab] = useState('works');
   const [searchText, setSearchText] = useState('');
+  // Список фильтруется по отложенному запросу: поле ввода не ждёт перерисовки
+  // сотен карточек на каждую букву.
+  const searchQuery = useDeferredValue(searchText);
   const [classFilter, setClassFilter] = useState(null);
   const classGroups = useWorkClassGroups();
   const classGroupsById = useMemo(() => new Map(classGroups.map(group => [group.id, group])), [classGroups]);
-  const hasSearch = Boolean(searchText.trim());
+  const hasSearch = Boolean(searchQuery.trim());
   const showMcTests = hasSearch || activeTab === 'mc';
   const topicsById = useMemo(() => new Map(topics.map(topic => [topic.id, topic])), [topics]);
   const [mcTests, setMcTests] = useState([]);
@@ -221,8 +225,30 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     });
   };
 
+  // Сводка карточек (выдачи, попытки, средний балл) — одним запросом к хуку
+  // work-stats и НЕ блокирует список: работы видны сразу, цифры дозагружаются.
+  // statsRequest отсекает ответ на устаревший список (быстрая смена фильтра).
+  const statsRequest = useRef(0);
+  const loadStats = useCallback(async (workList) => {
+    const request = ++statsRequest.current;
+    const ids = workList.map(w => w.id);
+    if (!ids.length) {
+      setWorkStats({});
+      return;
+    }
+    try {
+      const stats = await api.getWorkStats(ids);
+      if (request === statsRequest.current) setWorkStats(stats);
+    } catch (error) {
+      console.error('Error loading work stats:', error);
+      if (request === statsRequest.current) setWorkStats({});
+    }
+  }, []);
+
   // Load works
+  const worksRequest = useRef(0);
   const loadWorks = useCallback(async () => {
+    const request = ++worksRequest.current;
     setLoading(true);
     try {
       const archived = statusFilter === 'archived';
@@ -231,65 +257,18 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
         archived,
         topic: topicFilter || undefined,
       });
+      if (request !== worksRequest.current) return;
       setWorks(data);
-      await loadStats(data);
+      setSessionsByWork({});
+      setLoading(false);
+      loadStats(data);
+      return;
     } catch (err) {
       console.error('Error loading works:', err);
       message.error('Ошибка загрузки работ');
     }
-    setLoading(false);
-  }, [statusFilter, topicFilter]);
-
-  const loadStats = useCallback(async (workList) => {
-    const ids = workList.map(w => w.id);
-    if (!ids.length) {
-      setWorkStats({});
-      setSessionsByWork({});
-      return;
-    }
-
-    try {
-      const sessions = await api.getSessionsByWorks(ids);
-      const sessionIds = sessions.map(s => s.id);
-      const attempts = sessionIds.length > 0 ? await api.getAttemptsBySessions(sessionIds) : [];
-
-      const stats = {};
-      const sessMap = {};
-      ids.forEach(id => {
-        stats[id] = { sessions: 0, attempts: 0, avgScore: null, totalScore: 0, totalMax: 0 };
-        sessMap[id] = [];
-      });
-
-      sessions.forEach(s => {
-        if (!stats[s.work]) stats[s.work] = { sessions: 0, attempts: 0, avgScore: null, totalScore: 0, totalMax: 0 };
-        stats[s.work].sessions += 1;
-        if (!sessMap[s.work]) sessMap[s.work] = [];
-        sessMap[s.work].push(s);
-      });
-
-      const sessionToWork = new Map(sessions.map(s => [s.id, s.work]));
-
-      attempts.forEach(a => {
-        const workId = sessionToWork.get(a.session);
-        if (!workId || !stats[workId]) return;
-        stats[workId].attempts += 1;
-        stats[workId].totalScore += (a.score || 0);
-        stats[workId].totalMax += (a.total || 0);
-      });
-
-      Object.keys(stats).forEach(workId => {
-        const { totalMax, totalScore } = stats[workId];
-        stats[workId].avgScore = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : null;
-      });
-
-      setWorkStats(stats);
-      setSessionsByWork(sessMap);
-    } catch (error) {
-      console.error('Error loading work stats:', error);
-      setWorkStats({});
-      setSessionsByWork({});
-    }
-  }, []);
+    if (request === worksRequest.current) setLoading(false);
+  }, [statusFilter, topicFilter, loadStats]);
 
   useEffect(() => {
     loadWorks();
@@ -311,18 +290,23 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     try {
       const tests = await api.getMCTests();
       setMcTests(tests);
+      // Выдачи всех тестов и их попытки — пачкой, а не по два запроса на тест.
+      const sessions = await api.getSessionsByMCTests(tests.map(mc => mc.id));
+      const attempts = sessions.length
+        ? await api.getAttemptsBySessions(sessions.map(s => s.id), { fields: 'id,session' })
+        : [];
       const sessByTest = {};
       const attByTest = {};
-      await Promise.all(tests.map(async (mc) => {
-        const sessions = await api.getSessionsByMCTest(mc.id);
-        sessByTest[mc.id] = sessions;
-        if (sessions.length) {
-          const att = await api.getAttemptsBySessions(sessions.map(s => s.id));
-          attByTest[mc.id] = att;
-        } else {
-          attByTest[mc.id] = [];
-        }
-      }));
+      const testOfSession = new Map();
+      tests.forEach(mc => { sessByTest[mc.id] = []; attByTest[mc.id] = []; });
+      sessions.forEach(s => {
+        (sessByTest[s.mc_test] || (sessByTest[s.mc_test] = [])).push(s);
+        testOfSession.set(s.id, s.mc_test);
+      });
+      attempts.forEach(a => {
+        const testId = testOfSession.get(a.session);
+        if (testId) (attByTest[testId] || (attByTest[testId] = [])).push(a);
+      });
       setMcSessionsByTest(sessByTest);
       setMcAttemptsByTest(attByTest);
     } catch (err) {
@@ -376,15 +360,26 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     setPreviewLoading(prev => ({ ...prev, [workId]: false }));
   }, [previewVariants]);
 
+  // Выдачи работы — только у раскрытой карточки (список нужен для выбора
+  // выдачи в «Результатах»); перечитываем при каждом раскрытии: выдачу могли
+  // создать во вкладке «Выдача».
+  const loadWorkSessions = useCallback(async (workId) => {
+    const sessions = await api.getSessionsByWork(workId);
+    setSessionsByWork(prev => ({ ...prev, [workId]: sessions }));
+  }, []);
+
   // Expand/collapse card
   const toggleExpanded = useCallback((workId) => {
     setExpandedWorkId(prev => {
       const newId = prev === workId ? null : workId;
-      if (newId) loadVariants(newId);
+      if (newId) {
+        loadVariants(newId);
+        loadWorkSessions(newId);
+      }
       return newId;
     });
     setResultsSessionId(null);
-  }, [loadVariants]);
+  }, [loadVariants, loadWorkSessions]);
 
   // Delete work
   const handleDelete = (e, workId, workTitle) => {
@@ -488,17 +483,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   };
 
   // Computed stats for hero cards
-  const heroStats = useMemo(() => {
-    const allStats = Object.values(workStats);
-    const totalWorks = works.length;
-    const activeWorks = works.filter(w => !w.archived).length;
-    const totalAttempts = allStats.reduce((sum, s) => sum + s.attempts, 0);
-    const totalScore = allStats.reduce((sum, s) => sum + s.totalScore, 0);
-    const totalMax = allStats.reduce((sum, s) => sum + s.totalMax, 0);
-    const avgScore = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : null;
-
-    return { totalWorks, activeWorks, totalAttempts, avgScore };
-  }, [works, workStats]);
+  const heroStats = useMemo(() => summarizeWorkStats(works, workStats), [works, workStats]);
 
   const classFilterOptions = useMemo(() => {
     const options = new Map();
@@ -613,7 +598,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
       const workClass = getWorkClass(work);
       return matchesWorkClass(classFilter, workClass)
         && (!hasSearch || matchesWorkSearch(
-          searchText, workClass, work.title, topicOptionLabel(work.expand?.topic), workFolderLabel(getWorkFolderPath(work)),
+          searchQuery, workClass, work.title, topicOptionLabel(work.expand?.topic), workFolderLabel(getWorkFolderPath(work)),
           classGroupsById.get(workClass?.groupId)?.name,
         ));
     });
@@ -652,7 +637,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     result.sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0));
 
     return result;
-  }, [works, statusFilter, sortBy, folderFilter, activeFolderPath, workStats, classFilter, hasSearch, searchText, classGroupsById]);
+  }, [works, statusFilter, sortBy, folderFilter, activeFolderPath, workStats, classFilter, hasSearch, searchQuery, classGroupsById]);
 
   const visibleFolderIndex = useMemo(() => indexWorkFolders(
     folderFilter ? filteredWorks : filteredWorks.filter(work => !work.is_pinned),
@@ -662,12 +647,8 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     && visibleFolderIndex.root.children.length > 0;
 
 
-  // Get session for a work (first one)
-  const getSessionForWork = useCallback((workId) => {
-    const sessions = sessionsByWork[workId];
-    if (!sessions || sessions.length === 0) return null;
-    return sessions[0];
-  }, [sessionsByWork]);
+  // Последняя выдача работы — из сводки (бейдж «Приём открыт/закрыт»).
+  const getSessionForWork = (workId) => workStats[workId]?.session || null;
 
   // Score color — использует токены Hybrid
   const getScoreColor = (score) => {
@@ -1151,7 +1132,8 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
 
                 {/* Expanded Body */}
                 {isExpanded && (() => {
-                  const workSessions = sessionsByWork[work.id] || [];
+                  // Пока список выдач грузится — последняя из сводки.
+                  const workSessions = sessionsByWork[work.id] || (stats.session ? [stats.session] : []);
                   const activeSessionId = workSessions.some(s => s.id === resultsSessionId)
                     ? resultsSessionId
                     : workSessions[0]?.id || null;
@@ -1385,7 +1367,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const visibleMcTests = mcTests.filter(test => (
     matchesWorkClass(classFilter, Number(test.class_number))
     && (!hasSearch || matchesWorkSearch(
-      searchText, Number(test.class_number), test.title, test.description,
+      searchQuery, Number(test.class_number), test.title, test.description,
       ...(test.topics || []).map(id => topicOptionLabel(topicsById.get(id))),
     ))
   ));
@@ -1610,10 +1592,10 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
             {mcContent}
           </section>
           {(isSuperAdmin || teacher?.allowed_sections?.includes('workspace')) && <section className="wm-search-section"><Typography.Title level={4}>Домашние работы</Typography.Title>
-            <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchText} /></Suspense></section>}
+            <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchQuery} /></Suspense></section>}
           <section className="wm-search-section">
             <Typography.Title level={4}>Листы генераторов</Typography.Title>
-            <GeneratorSheetsTab search={searchText} classFilter={classFilter} />
+            <GeneratorSheetsTab search={searchQuery} classFilter={classFilter} />
           </section>
         </>
       ) : (
@@ -1624,8 +1606,8 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
             { key: 'works', label: <span><SolutionOutlined /> Контрольные работы</span>, children: worksContent },
             { key: 'mc', label: <span><FormOutlined /> Тесты с выбором</span>, children: mcContent },
             { key: 'shared', label: <span><ShareAltOutlined /> Общие работы</span>, children: sharedContent },
-            ...((isSuperAdmin || teacher?.allowed_sections?.includes('workspace')) ? [{ key: 'daily', label: <span><ReadOutlined /> Домашние работы</span>, children: <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchText} /></Suspense> }] : []),
-            { key: 'sheets', label: <span><ExperimentOutlined /> Листы генераторов</span>, children: <GeneratorSheetsTab search={searchText} classFilter={classFilter} /> },
+            ...((isSuperAdmin || teacher?.allowed_sections?.includes('workspace')) ? [{ key: 'daily', label: <span><ReadOutlined /> Домашние работы</span>, children: <Suspense fallback={<Spin />}><DailyLibraryTab canEdit={canEdit} search={searchQuery} /></Suspense> }] : []),
+            { key: 'sheets', label: <span><ExperimentOutlined /> Листы генераторов</span>, children: <GeneratorSheetsTab search={searchQuery} classFilter={classFilter} /> },
           ]}
         />
       )}

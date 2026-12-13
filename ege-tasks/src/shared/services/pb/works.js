@@ -3,6 +3,7 @@ import { getFullListByOr } from './chunked.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { variantOrder } from '../../../utils/variantOrder';
+import { statsFromRecords, statsFromRows } from '../../../utils/workStats';
 
 // Название работы хранится копией в двух местах: в плане каникулярной программы
 // (study_program_items.title) и в заголовке выдачи (work_sessions.student_title).
@@ -127,6 +128,28 @@ export const worksApi = {
       if (strict) throw error;
       return [];
     }
+  },
+
+  // Сводка карточек «Моих работ» (v3.9.554): { [workId]: { sessions, attempts,
+  // totalScore, totalMax, avgScore, session } } — utils/workStats.js.
+  // Один SQL в хуке work_stats.pb.js; без хука (404, старый сервер) — прежний
+  // путь: все выдачи работ, затем все их попытки.
+  async getWorkStats(workIds = []) {
+    const ids = [...new Set(workIds.filter(Boolean))];
+    if (!ids.length) return {};
+    try {
+      const res = await pb.send('/api/lemma/work-stats', {
+        method: 'POST', body: { ids }, requestKey: null,
+      });
+      return statsFromRows(res?.items);
+    } catch (error) {
+      if (error?.status !== 404) console.warn('work-stats: запасной путь', error);
+    }
+    const sessions = await this.getSessionsByWorks(ids, { strict: true });
+    const attempts = sessions.length
+      ? await this.getAttemptsBySessions(sessions.map(s => s.id))
+      : [];
+    return statsFromRecords(sessions, attempts);
   },
 
   // ── Шаринг работ (v3.9.118) ──────────────────────────────────────────────
