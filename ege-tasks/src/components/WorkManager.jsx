@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import useIsMobile from '../hooks/useIsMobile';
 import SessionPanel from './worksheet/SessionPanel';
 import WorkShowPanel from './worksheet/WorkShowPanel';
+import LoadMoreSentinel from './worksheet/LoadMoreSentinel';
 import WorkLessonLinks from './worksheet/WorkLessonLinks';
 import ParallelVariantsModal from './worksheet/ParallelVariantsModal';
 import RelatedWorksModal from './worksheet/RelatedWorksModal';
@@ -44,6 +45,8 @@ const { Option } = Select;
 const UNFILED = '__none__';
 const PINNED = '__pinned__';
 const COLLAPSED_WORK_FOLDERS = 'wm.collapsedWorkFolders';
+// Карточек за порцию: сотни карточек с дюжиной кнопок каждая рисовались разом.
+const WORK_CARDS_PAGE = 40;
 
 const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const { message, modal } = App.useApp();
@@ -199,6 +202,14 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const [topicFilter, setTopicFilter] = useState(null);
   const [sortBy, setSortBy] = useState('date_desc');
   const [folderFilter, setFolderFilter] = useState(null);
+  // Сколько карточек отрисовано; остальные — по мере прокрутки (LoadMoreSentinel).
+  // Сбрасывается только при смене фильтров и поиска: правка работы (закрепить,
+  // папка, пришла сводка) не должна обрезать уже прокрученный список.
+  const [cardLimit, setCardLimit] = useState(WORK_CARDS_PAGE);
+  useEffect(() => {
+    setCardLimit(WORK_CARDS_PAGE);
+  }, [statusFilter, topicFilter, folderFilter, classFilter, searchQuery, sortBy]);
+  const showMoreCards = useCallback(() => setCardLimit(prev => prev + WORK_CARDS_PAGE), []);
   const [workFolderPaths, setWorkFolderPaths] = useState([]);
   const [folderEditor, setFolderEditor] = useState(null);
   const [folderEditorSaving, setFolderEditorSaving] = useState(false);
@@ -789,6 +800,10 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     else if (key === 'delete') handleDelete(e, work.id, work.title);
   };
 
+  // Бюджет карточек на этот рендер: обход папок тратит его по порядку вывода,
+  // свёрнутые папки карточек не рисуют и его не тратят.
+  const cardBudget = { left: cardLimit, cut: false };
+
   const worksContent = (
     <>
       <Button icon={<NodeIndexOutlined />} disabled={works.length < 2}
@@ -900,6 +915,11 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
         <div className="wm-work-list">
           {(() => {
             const renderWorkCard = (work) => {
+            if (cardBudget.left <= 0) {
+              cardBudget.cut = true;
+              return null;
+            }
+            cardBudget.left -= 1;
             const isExpanded = expandedWorkId === work.id;
             const stats = workStats[work.id] || {};
             const session = getSessionForWork(work.id);
@@ -1216,6 +1236,10 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
 
             const renderGroup = ({ key, label, count, icon, renderContents, indent = false, showEmpty = false, actions }) => {
               if (!count && !showEmpty) return null;
+              if (cardBudget.left <= 0) {
+                cardBudget.cut = true;
+                return null;
+              }
               const collapsed = collapsedFolders.has(key);
               return (
                 <div key={key} className="wm-folder-branch">
@@ -1287,6 +1311,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
               </>
             );
           })()}
+          {cardBudget.cut && <LoadMoreSentinel key={cardLimit} onMore={showMoreCards} />}
         </div>
       )}
 

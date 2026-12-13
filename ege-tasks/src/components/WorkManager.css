@@ -47,6 +47,13 @@
   gap: 8px;
 }
 
+/* Маркер подгрузки карточек при прокрутке (LoadMoreSentinel) */
+.wm-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
 .wm-work-card {
   background: var(--bg-raised);
   border-radius: var(--radius-lg);
