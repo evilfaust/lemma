@@ -35,7 +35,7 @@ const OFFLINE_HTML = `<!doctype html>
   }
 </style></head>
 <body><div class="box">
-  <img src="/pwa/icon-192.png" alt="" onerror="this.remove()">
+  <img src="/pwa/lemma-v2-192.png" alt="" onerror="this.remove()">
   <h1>Нет подключения к интернету</h1>
   <p>Lemma откроется сама, как только связь появится.</p>
   <button type="button" onclick="location.reload()">Повторить</button>

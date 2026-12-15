@@ -827,10 +827,10 @@ function AppLayout() {
         title={`Lemma${APP_VERSION ? ` v${APP_VERSION}` : ''} © 2026 Oleg Pavlyuchenko. Лицензия AGPL-3.0 — исходный код открыт`}
         style={{ display: 'flex', lineHeight: 0, maxWidth: '100%' }}
       >
-        {/* Свёрнутое меню шириной 64px: широкая надпись-логотип (5.5:1) в него
+        {/* Свёрнутое меню шириной 64px: широкая надпись-логотип (~5:1) в него
             не помещается и вылезает на шапку — показываем квадратную эмблему. */}
         <img
-          src={menuCollapsed ? '/icon-new.png' : '/lemma-logo-new.png'}
+          src={menuCollapsed ? '/lemma-mark-v2.png' : '/lemma-logo-v2.png'}
           alt="Lemma"
           style={{
             height: menuCollapsed ? 34 : 38,

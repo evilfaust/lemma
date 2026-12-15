@@ -111,7 +111,7 @@ export function InstallAppCard({ className = '' }) {
   return (
     <>
       <div className={`pwa-install ${className}`}>
-        <img className="pwa-install-icon" src="/pwa/icon-192.png" alt="" />
+        <img className="pwa-install-icon" src="/pwa/lemma-v2-192.png" alt="" />
         <div className="pwa-install-text">
           <div className="pwa-install-title">Lemma на телефоне</div>
           <div className="pwa-install-sub">Значок на экране — открывается как приложение</div>

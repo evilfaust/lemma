@@ -314,6 +314,21 @@ describe('манифест и иконки', () => {
     expect(manifest.icons.some((i) => i.purpose === 'maskable')).toBe(true);
   });
 
+  // На student.oipav.ru картинки отдаются с `immutable` на год: подменить файл
+  // под тем же именем нельзя — у учеников останется старая иконка, а Chrome не
+  // увидит смены в манифесте и не обновит значок на рабочем столе. Новый
+  // логотип = новые имена файлов (lemma-v3-…), старые — удалить.
+  it('все картинки манифеста и student.html существуют', () => {
+    const html = read('student.html');
+    const refs = [
+      ...manifest.icons.map((i) => i.src),
+      ...[...html.matchAll(/(?:href|src)="(\/[\w./-]+\.png)"/g)].map((m) => m[1]),
+    ];
+    for (const r of refs) {
+      expect(fs.existsSync(path.resolve(root, 'public', r.replace(/^\//, '')))).toBe(true);
+    }
+  });
+
   it('student.html: манифест, иконка iPhone 180, viewport-fit в обеих строках', () => {
     const html = read('student.html');
     expect(html).toContain('<link rel="manifest" href="/manifest.json"');
@@ -346,6 +361,12 @@ describe.skipIf(!fs.existsSync(DEPLOY))('деплой: порядок залив
     expect(assets).not.toContain('--delete');
     expect(script).toMatch(/assets -type f -mtime \+\d+ -delete/);
     for (const f of ['manifest.json', 'sw.js']) expect(script).toContain(`"$DIST/${f}"`);
+    // Картинки из корня public/, на которые ссылается student.html, заливаются
+    // поимённо: переименовали логотип — допиши в скрипт, иначе на VPS 404.
+    const html = read('student.html');
+    const rootImages = [...html.matchAll(/(?:href|src)="\/([\w.-]+\.png)"/g)].map((m) => m[1]);
+    expect(rootImages.length).toBeGreaterThan(0);
+    for (const f of rootImages) expect(script).toContain(`"$DIST/${f}"`);
     // pwa/ — отдельной командой или в цикле папок «for d in … pwa»
     const pwaLoop = /for d in [^;\n]*\bpwa\b[^\n]*\n\s*rsync [^\n]*"\$DIST\/\$d\/"/.test(script);
     expect(script.includes('"$DIST/pwa/"') || pwaLoop).toBe(true);

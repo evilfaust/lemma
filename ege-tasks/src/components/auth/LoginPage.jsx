@@ -59,7 +59,7 @@ export default function LoginPage() {
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <img
-            src="/lemma-logo-new.png"
+            src="/lemma-logo-v2.png"
             alt="Lemma"
             style={{ height: 64, width: 'auto', borderRadius: 8 }}
           />

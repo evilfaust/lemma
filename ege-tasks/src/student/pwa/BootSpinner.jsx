@@ -7,7 +7,7 @@
 export default function BootSpinner({ inline = false, text = 'Загружаем…' }) {
   return (
     <div className={`boot${inline ? ' boot--inline' : ''}`} role="status" aria-label="Загрузка">
-      {!inline && <img className="boot-logo" src="/pwa/icon-192.png" alt="" />}
+      {!inline && <img className="boot-logo" src="/pwa/lemma-v2-192.png" alt="" />}
       <div className="boot-spinner" />
       {text && <div>{text}</div>}
     </div>

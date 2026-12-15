@@ -237,7 +237,7 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
       {themeCorner}
       <div className="student-home-card">
         <div className="student-home-logo">
-          <img src="/lemma-logo-new.png" alt="Лемма" />
+          <img src="/lemma-logo-v2.png" alt="Лемма" />
         </div>
         <h1 className="student-home-title">Кабинет ученика</h1>
         <p className="student-home-guest-lead">
