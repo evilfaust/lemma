@@ -1,0 +1,154 @@
+/* Экран «Начать работу» ученика: карточка в языке главной (sh-*).
+   Цвета — переменные на .student-entry, тёмная тема переопределяет их ниже. */
+
+.student-entry {
+  --se-ink: #1a1a2e;
+  --se-ink-2: #5d6275;
+  --se-ink-3: #8b90a3;
+  --se-card: rgba(255, 255, 255, 0.94);
+  --se-line: #e8eaf2;
+  --se-fact-bg: #f6f7fb;
+  --se-accent: #4361ee;
+  --se-accent-soft: rgba(67, 97, 238, 0.1);
+  --se-late: #c92a2a;
+  --se-late-soft: rgba(224, 49, 49, 0.08);
+  --se-shadow: 0 10px 30px rgba(24, 32, 79, 0.08);
+
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: calc(76px + env(safe-area-inset-top)) 16px 32px;
+  animation: studentFadeInUp 0.35s ease-out;
+}
+
+.student-theme-dark .student-entry {
+  --se-ink: #eceef5;
+  --se-ink-2: #a9aec0;
+  --se-ink-3: #7c8196;
+  --se-card: rgba(28, 28, 44, 0.92);
+  --se-line: rgba(255, 255, 255, 0.08);
+  --se-fact-bg: rgba(255, 255, 255, 0.04);
+  --se-accent: #7b8cff;
+  --se-accent-soft: rgba(123, 140, 255, 0.14);
+  --se-late: #ff8787;
+  --se-late-soft: rgba(255, 135, 135, 0.1);
+  --se-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.se-card {
+  padding: 20px;
+  border: 1px solid var(--se-line);
+  border-radius: 24px;
+  background: var(--se-card);
+  box-shadow: var(--se-shadow);
+  color: var(--se-ink);
+}
+
+.se-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.se-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--se-accent-soft);
+  color: var(--se-accent);
+  font-size: 18px;
+}
+.se-kind { font-size: 13px; font-weight: 600; color: var(--se-ink-2); }
+
+.se-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.3px;
+  color: var(--se-ink);
+  overflow-wrap: anywhere;
+}
+.se-sub {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--se-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.se-facts { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
+.se-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--se-fact-bg);
+}
+.se-fact-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--se-accent-soft);
+  color: var(--se-accent);
+  font-size: 17px;
+}
+.se-fact-icon--avatar { background: transparent; }
+.se-fact-text { display: flex; flex-direction: column; min-width: 0; }
+.se-fact-label { font-size: 12px; color: var(--se-ink-3); }
+.se-fact-value {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--se-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.se-fact--late { background: var(--se-late-soft); }
+.se-fact--late .se-fact-icon { background: transparent; color: var(--se-late); }
+.se-fact--late .se-fact-label { color: var(--se-late); }
+
+.se-note { margin: 10px 2px 0; font-size: 13px; line-height: 1.4; color: var(--se-ink-2); }
+
+.student-entry .se-start {
+  margin-top: 20px;
+  height: 52px;
+  border: none;
+  border-radius: 14px;
+  background: var(--st-brand);
+  box-shadow: var(--st-shadow-brand);
+  font-size: 17px;
+  font-weight: 700;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.1s ease;
+}
+@media (hover: hover) {
+  .student-entry .se-start:not(:disabled):hover {
+    background: var(--st-brand-hover);
+    box-shadow: var(--st-shadow-brand-hover);
+  }
+}
+.student-entry .se-start:not(:disabled):active { transform: scale(0.985); }
+
+/* Скелет загрузки — та же карточка. */
+.se-skel { border-radius: 10px; background: var(--se-fact-bg); animation: seSkel 1.2s ease-in-out infinite; }
+.se-skel--chip { width: 45%; height: 20px; margin-bottom: 16px; }
+.se-skel--title { width: 85%; height: 28px; }
+.se-skel--line { width: 55%; height: 16px; margin-top: 10px; }
+.se-skel--row { height: 56px; margin-top: 18px; border-radius: 16px; }
+.se-skel--btn { height: 52px; margin-top: 20px; border-radius: 14px; }
+@keyframes seSkel { 50% { opacity: 0.5; } }
+
+@media (min-width: 700px) {
+  .student-entry { padding-top: calc(96px + env(safe-area-inset-top)); }
+  .se-card { padding: 28px; }
+  .se-title { font-size: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-entry, .se-skel { animation: none; }
+}

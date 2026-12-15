@@ -1,17 +1,24 @@
 import StudentDeadlineNotice from './StudentDeadlineNotice';
 import { useState } from 'react';
-import { Button, Result, Spin, Typography } from 'antd';
-import { LoadingOutlined, StopOutlined, UserOutlined, RocketOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { Button, Result } from 'antd';
+import { StopOutlined, RocketOutlined, ClockCircleOutlined, FileTextOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
+import { relDayLabel } from '../../utils/studentHome';
+import StudentAvatar from '../students/StudentAvatar';
+import './studentEntry.css';
 
-const { Title, Text } = Typography;
+/** «сегодня, 23:59» / «чт, 9 окт, 23:59». */
+function deadlineLabel(value) {
+  const d = dayjs(value);
+  return d.isValid() ? `${relDayLabel(d)}, ${d.format('HH:mm')}` : '';
+}
 
 /**
- * Страница подтверждения входа ученика.
- * Показывает приветствие и кнопку начала теста.
+ * Страница подтверждения входа ученика: что за работа, кто решает, срок — и «Начать».
  */
-const StudentEntryPage = ({ sessionId, deviceId, studentSession }) => {
+const StudentEntryPage = ({ studentSession }) => {
   const { session, loading, error, startAttempt } = studentSession;
   const [starting, setStarting] = useState(false);
 
@@ -24,19 +31,20 @@ const StudentEntryPage = ({ sessionId, deviceId, studentSession }) => {
     setStarting(false);
   };
 
-  // Загрузка
   if (loading) {
     return (
-      <div className="student-skeleton">
-        <div className="student-skeleton-circle" />
-        <div className="student-skeleton-line" style={{ width: '60%' }} />
-        <div className="student-skeleton-line" style={{ width: '40%' }} />
-        <div className="student-skeleton-btn" />
+      <div className="student-entry" role="status" aria-label="Загружаем работу">
+        <div className="se-card se-card--skeleton">
+          <div className="se-skel se-skel--chip" />
+          <div className="se-skel se-skel--title" />
+          <div className="se-skel se-skel--line" />
+          <div className="se-skel se-skel--row" />
+          <div className="se-skel se-skel--btn" />
+        </div>
       </div>
     );
   }
 
-  // Ошибка
   if (error || !session) {
     return (
       <Result
@@ -63,46 +71,61 @@ const StudentEntryPage = ({ sessionId, deviceId, studentSession }) => {
   }
 
   const studentTitle = studentWorkTitle(session, 'Самостоятельная работа');
+  const workTitle = session.expand?.work?.title;
+  const showWorkTitle = workTitle && workTitle.trim() !== studentTitle.trim();
+  const isTest = Boolean(session.mc_test || session.trig_mc_test);
+  const kind = isTest ? 'Тест с вариантами ответа' : 'Работа от учителя';
+  const due = session.deadline ? deadlineLabel(session.deadline) : '';
+  const overdue = due && dayjs(session.deadline).isBefore(dayjs());
 
   return (
     <div className="student-entry">
-      <div className="student-entry-hero">
-        <div className="student-entry-badge">
-          <RocketOutlined />
+      <section className="se-card" aria-labelledby="se-title">
+        <div className="se-head">
+          <span className="se-badge" aria-hidden="true"><FileTextOutlined /></span>
+          <span className="se-kind">{kind}</span>
         </div>
 
-        <Title level={3} className="student-entry-title">
-          {studentTitle}
-        </Title>
+        <h1 id="se-title" className="se-title">{studentTitle}</h1>
+        {showWorkTitle && <p className="se-sub">{workTitle}</p>}
 
-        {session.expand?.work?.title && (
-          <Text className="student-entry-work-title">
-            {session.expand.work.title}
-          </Text>
+        <ul className="se-facts">
+          <li className="se-fact">
+            <span className="se-fact-icon se-fact-icon--avatar">
+              <StudentAvatar student={student || { name: studentName }} size={36} />
+            </span>
+            <span className="se-fact-text">
+              <span className="se-fact-label">Решает</span>
+              <span className="se-fact-value">{studentName}</span>
+            </span>
+          </li>
+          {due && (
+            <li className={`se-fact${overdue ? ' se-fact--late' : ''}`}>
+              <span className="se-fact-icon"><ClockCircleOutlined /></span>
+              <span className="se-fact-text">
+                <span className="se-fact-label">{overdue ? 'Срок прошёл' : 'Сдать до'}</span>
+                <span className="se-fact-value">{due}</span>
+              </span>
+            </li>
+          )}
+        </ul>
+
+        {session.strict_deadline && due && !overdue && (
+          <p className="se-note">После срока приём ответов закроется автоматически.</p>
         )}
 
-        <div className="student-entry-student">
-          <div className="student-entry-student-icon">
-            <UserOutlined />
-          </div>
-          <span className="student-entry-student-name">
-            {studentName}
-          </span>
-        </div>
-      </div>
-
-      <div className="student-entry-start-btn">
         <Button
           type="primary"
           size="large"
           block
+          className="se-start"
           onClick={handleStart}
           loading={starting}
           icon={<RocketOutlined />}
         >
-          Начать тест
+          {isTest ? 'Начать тест' : 'Начать работу'}
         </Button>
-      </div>
+      </section>
     </div>
   );
 };

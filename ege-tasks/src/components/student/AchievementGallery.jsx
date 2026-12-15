@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Spin, Progress, Select, Empty, Modal, theme } from 'antd';
-import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined } from '@ant-design/icons';
+import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined, GiftOutlined, BarChartOutlined, MessageOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds } from '../../utils/achievementEngine';
 import AchievementBadge from './AchievementBadge';
@@ -153,11 +153,19 @@ const AchievementGallery = ({ studentSession }) => {
   return (
     <div className="achievement-gallery achievement-gallery--collection" style={palette}>
       <header className="ag-header">
-        <div><h1>Достижения</h1><p>Твоя коллекция побед</p></div>
-        <nav className="ag-story-links" aria-label="Сторис и награды"><button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
-          aria-label="Артефакты" aria-describedby={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>
-          <span>Артефакты</span><small id={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>{artifactsAvailable ? 'К коллекции ↓' : 'Пока недоступны'}</small>
-        </button><button type="button" ref={rankingOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setRanking(true)} aria-label="Рейтинг участников"><span>Рейтинг</span><small>{artifactsAvailable ? 'Баллы и артефакты →' : 'Пока недоступен'}</small></button><button type="button" ref={repliesOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setReplies(true)} aria-label="Мои ответы на сторис"><span>Мои ответы</span><small>{artifactsAvailable ? 'Проверка учителя →' : 'Нет доступа'}</small></button></nav>
+        <div className="ag-header-title"><h1>Достижения</h1><p>Твоя коллекция побед</p></div>
+        <nav className="ag-story-links" aria-label="Сторис и награды">
+          <button type="button" className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={scrollToArtifacts}
+            aria-label="Артефакты" aria-describedby={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>
+            <GiftOutlined aria-hidden="true" /><span>Артефакты</span><small id={!artifactsAvailable ? 'artifacts-unavailable' : undefined}>{artifactsAvailable ? 'К коллекции ↓' : 'Пока недоступны'}</small>
+          </button>
+          <button type="button" ref={rankingOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setRanking(true)} aria-label="Рейтинг участников">
+            <BarChartOutlined aria-hidden="true" /><span>Рейтинг</span><small>{artifactsAvailable ? 'Баллы' : 'Пока недоступен'}</small>
+          </button>
+          <button type="button" ref={repliesOpener} className="ag-artifacts-jump" disabled={!artifactsAvailable} onClick={() => setReplies(true)} aria-label="Мои ответы на сторис">
+            <MessageOutlined aria-hidden="true" /><span>Мои ответы</span><small>{artifactsAvailable ? 'Проверка' : 'Нет доступа'}</small>
+          </button>
+        </nav>
       </header>
 
       <section className="ag-summary" aria-label="Прогресс коллекции">

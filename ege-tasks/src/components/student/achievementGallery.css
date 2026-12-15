@@ -5,17 +5,20 @@
   color: var(--ag-text);
 }
 
-.ag-header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:20px; padding-right:0; }
-.ag-header > div { min-width:0; }
-.ag-artifacts-jump { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-height:48px; padding:8px 0; border:0; background:transparent; color:var(--ag-accent-text); font:inherit; cursor:pointer; }
-.ag-artifacts-jump > span { font-size:clamp(22px,4vw,28px); font-weight:750; line-height:1.2; }
-.ag-artifacts-jump > small { font-size:12px; }
-.ag-artifacts-jump:disabled { color:var(--ag-muted); cursor:default; }
-.ag-artifacts-jump:focus-visible { outline:3px solid var(--ag-accent); outline-offset:4px; border-radius:4px; }
+.ag-header { display:flex; flex-direction:column; gap:14px; margin-bottom:16px; }
+.ag-header-title { min-width:0; padding-right:64px; }
+.ag-story-links { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.ag-artifacts-jump { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-width:0; min-height:72px; padding:10px 6px; border:1px solid var(--ag-border); border-radius:16px; background:var(--ag-soft); color:var(--ag-accent-text); font:inherit; text-align:center; cursor:pointer; transition:background .15s, border-color .15s; }
+.ag-artifacts-jump > .anticon { font-size:20px; margin-bottom:2px; }
+.ag-artifacts-jump > span { max-width:100%; font-size:14px; font-weight:700; line-height:1.2; overflow-wrap:anywhere; }
+.ag-artifacts-jump > small { max-width:100%; font-size:11px; line-height:1.2; color:var(--ag-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ag-artifacts-jump:disabled { background:transparent; color:var(--ag-muted); cursor:default; }
+.ag-artifacts-jump:not(:disabled):active { transform:scale(.98); }
+.ag-artifacts-jump:focus-visible { outline:3px solid var(--ag-accent); outline-offset:3px; }
 .ag-artifacts-section { scroll-margin-top:24px; }
 .ag-artifacts-section:focus { outline:none; }
-.ag-header h1 { margin: 0 0 4px; font-size: clamp(28px, 5vw, 36px); font-weight: 800; line-height: 1.2; letter-spacing: -.7px; color: var(--ag-text); }
-.ag-header p { margin: 0; font-size: 16px; color: var(--ag-muted); }
+.ag-header h1 { margin: 0 0 2px; font-size: clamp(26px, 5vw, 32px); font-weight: 800; line-height: 1.2; letter-spacing: -.7px; color: var(--ag-text); }
+.ag-header p { margin: 0; font-size: 14px; color: var(--ag-muted); }
 .ag-summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; border: 1px solid var(--ag-border); border-radius: 20px; background: var(--ag-soft); }
 .ag-summary-copy { flex: 1; min-width: 0; color: var(--ag-muted); font-size: 14px; }
 .ag-summary-copy p { margin: 4px 0 0; color: var(--ag-text); font-size: 20px; }
@@ -79,6 +82,7 @@
   .ag-card:hover .achievement-badge { transform: translateY(-4px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
   .ag-card:hover .achievement-icon { transform: scale(1.1) rotate(5deg); }
   .ag-status-tabs button:not([aria-pressed="true"]):hover { background: var(--ag-soft); color: var(--ag-accent-text); }
+  .ag-artifacts-jump:not(:disabled):hover { border-color: var(--ag-accent); }
 }
 .ag-card:active .achievement-badge { transform: scale(.98); }
 .ag-loading { padding: 60px; text-align: center; }
@@ -94,11 +98,14 @@
 .achievement-preview .ant-modal-close { width: 44px; height: 44px; top: 8px; right: 8px; }
 .achievement-preview .ant-modal-title { padding-right: 28px; }
 @media (min-width: 700px) {
+  .ag-story-links { max-width: 520px; }
   .achievement-gallery--collection .achievement-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .ag-summary { padding: 24px; }
 }
 @media (max-width: 360px) {
   .achievement-gallery--collection { padding-inline: 0; }
+  .ag-story-links { gap: 6px; }
+  .ag-artifacts-jump > span { font-size: 13px; }
   .ag-selects { grid-template-columns: 1fr; }
   .ag-status-tabs button { font-size: 13px; }
   .ag-card-status { left: 8px; right: 8px; }
@@ -113,4 +120,3 @@
   .achievement-gallery--collection .ag-card:hover .achievement-icon { transform: none; }
 }
 
-.ag-story-links { display:flex; flex-wrap:wrap; gap:12px 24px; }
