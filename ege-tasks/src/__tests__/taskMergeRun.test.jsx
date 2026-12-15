@@ -11,6 +11,8 @@ const plan = (n) => Array.from({ length: n }, (_, i) => ({ winner: id(i * 2), lo
 describe('план слияния', () => {
   it('разбирает и проверяет файл', () => {
     expect(parseMergePlan(JSON.stringify(plan(2)))).toEqual(plan(2));
+    expect(parseMergePlan(JSON.stringify([{ winner: id(1), losers: [id(2)], force: true }, { winner: id(3), losers: [id(4)], force: 'yes' }])))
+      .toEqual([{ winner: id(1), losers: [id(2)], force: true }, { winner: id(3), losers: [id(4)] }]);
     expect(() => parseMergePlan('{')).toThrow('JSON');
     expect(() => parseMergePlan('{}')).toThrow('список');
     expect(() => parseMergePlan(JSON.stringify([{ winner: id(1), losers: [] }]))).toThrow('Группа 1');

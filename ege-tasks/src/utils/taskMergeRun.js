@@ -1,5 +1,5 @@
 // Запуск слияния дублей задач по плану (окно bank/TaskMergeRunner).
-// План — JSON-массив групп [{ winner, losers: [...] }], его готовит отчёт по
+// План — JSON-массив групп [{ winner, losers: [...], force? }], его готовит отчёт по
 // дублям (output/task-duplicates-*/merge-groups-auto.json). Сервер — хук
 // /api/tasks/merge, который всё равно перепроверяет каждую группу.
 
@@ -36,7 +36,9 @@ export function parseMergePlan(text) {
       if (seen.has(id)) throw new Error(`Задача ${id} встречается в плане дважды`);
       seen.add(id);
     }
-    return { winner, losers };
+    // force: слить, хотя у копий разные темы или текст (группы «нужен взгляд»,
+    // решение учителя). Без флага хук такие группы отклоняет.
+    return g.force === true ? { winner, losers, force: true } : { winner, losers };
   });
 }
 
