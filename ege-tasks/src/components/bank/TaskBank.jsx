@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Tabs, Button, Spin } from 'antd';
-import { DatabaseOutlined, ReloadOutlined, UnorderedListOutlined, ImportOutlined } from '@ant-design/icons';
+import { DatabaseOutlined, ReloadOutlined, UnorderedListOutlined, ImportOutlined, MergeCellsOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { useReferenceData } from '../../contexts/ReferenceDataContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -23,6 +23,8 @@ import DuplicateTab from '../catalog/DuplicateTab';
 import VectorDuplicatesTab from '../catalog/VectorDuplicatesTab';
 import MergeModal from '../catalog/MergeModal';
 import './bank.css';
+
+const TaskMergeRunner = lazy(() => import('./TaskMergeRunner'));
 
 const TABS = ['overview', 'topics', 'coverage', 'topic-audit', 'subtopics', 'tags', 'sources', 'duplicates', 'vec-duplicates'];
 
@@ -65,7 +67,8 @@ export default function TaskBank({ onOpenTasks, onOpenWork, onOpenImport }) {
     topics, subtopics, tags, sources, years, tasksSnapshot,
     loading: refLoading, reloadData,
   } = useReferenceData();
-  const { canEdit } = useAuth();
+  const { canEdit, isSuperAdmin } = useAuth();
+  const [mergeRunnerOpen, setMergeRunnerOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'overview';
   const [reloadKey, setReloadKey] = useState(0);
@@ -166,7 +169,16 @@ export default function TaskBank({ onOpenTasks, onOpenWork, onOpenImport }) {
       label: label('Дубли', nameDuplicates || null),
       children: dupLoading
         ? <div className="bank-loading"><Spin /></div>
-        : <DuplicateTab duplicateGroups={duplicateGroups} onOpenTasks={openTasks} onMerge={openMerge} />,
+        : (
+          <>
+            {isSuperAdmin && (
+              <div className="bank-merge-bar">
+                <Button icon={<MergeCellsOutlined />} onClick={() => setMergeRunnerOpen(true)}>Слить дубли по плану…</Button>
+              </div>
+            )}
+            <DuplicateTab duplicateGroups={duplicateGroups} onOpenTasks={openTasks} onMerge={openMerge} />
+          </>
+        ),
     },
     { key: 'vec-duplicates', label: 'Похожие (вектор)', children: <VectorDuplicatesTab onOpenTasks={openTasks} onOpenWork={onOpenWork} /> },
   ];
@@ -193,6 +205,12 @@ export default function TaskBank({ onOpenTasks, onOpenWork, onOpenImport }) {
         <div className="bank-loading"><Spin size="large" /></div>
       ) : (
         <Tabs className="bank-tabs" activeKey={tab} onChange={setTab} items={items} />
+      )}
+
+      {mergeRunnerOpen && (
+        <Suspense fallback={null}>
+          <TaskMergeRunner open onClose={() => setMergeRunnerOpen(false)} onMerged={reloadAll} />
+        </Suspense>
       )}
 
       <MergeModal

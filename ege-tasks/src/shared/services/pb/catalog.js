@@ -303,6 +303,17 @@ export const catalogApi = {
     }
   },
 
+  // Слияние дублей (хук task_merge.pb.js, только superadmin): копии каждой
+  // группы сливаются в winner — ссылки и ответы учеников переходят, копии
+  // удаляются. Группа — своя транзакция; dryRun всё выполняет и откатывает.
+  async mergeTaskGroups({ groups, dryRun = false, batch = '' }) {
+    return pb.send('/api/tasks/merge', {
+      method: 'POST',
+      body: { groups, dryRun, batch },
+      requestKey: null,
+    });
+  },
+
   // Загрузить statement_md для поиска дубликатов (тяжёлый, вызывать лениво)
   async getTasksForDuplicateCheck() {
     try {

@@ -246,3 +246,6 @@
   .bank-kpi__value { font-size: 22px; }
 }
 .bank-page .ws-card__head { flex-wrap: wrap; row-gap: 8px; }
+
+/* Слияние дублей по плану (только superadmin) */
+.bank-merge-bar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
