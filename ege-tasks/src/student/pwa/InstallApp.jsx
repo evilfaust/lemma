@@ -2,8 +2,9 @@ import { useState, useSyncExternalStore } from 'react';
 import { Modal } from 'antd';
 import { MobileOutlined, CloseOutlined } from '@ant-design/icons';
 import {
-  subscribeInstall, currentInstallPlatform, promptInstall, isInAppBrowser, isStandalone,
+  subscribeInstall, currentInstallPlatform, promptInstall, isInAppBrowser, isStandalone, currentIsIos,
 } from './install';
+import { needsIconRefresh, markIconRefreshed, homeIconGeneration } from './iconRefresh';
 import './pwa.css';
 
 /*
@@ -99,11 +100,82 @@ export function InstallGuideModal({ platform, onClose }) {
   );
 }
 
-/** Карточка на главной: видна на телефоне, пока приложение не установлено и не закрыта крестиком. */
+/**
+ * Окно «Как поменять значок» (v3.9.560): iOS не обновляет значок с экрана
+ * «Домой» — только удалить и добавить заново. Вход при этом сбрасывается,
+ * поэтому первым шагом — вспомнить логин и пароль, и честно: старый значок
+ * работает, менять не обязательно.
+ */
+export function IconRefreshModal({ open, onClose, onDone }) {
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      centered
+      width={420}
+      title="Как поменять значок"
+      className="pwa-guide"
+      okText="Понятно"
+      onOk={onDone}
+      cancelButtonProps={{ style: { display: 'none' } }}
+    >
+      <ol className="pwa-guide-steps">
+        <Step n={1}>Проверьте, что помните <b>логин и пароль</b>: после переустановки нужно будет войти заново.</Step>
+        <Step n={2}>Нажмите и подержите <b>старый значок Lemma</b> на экране «Домой» и выберите <b>«Удалить»</b>.</Step>
+        <Step n={3}>Откройте в Safari <b>student.oipav.ru</b>, нажмите <b>«Поделиться»</b> <ShareIcon /> → <b>«На экран „Домой“»</b> → <b>«Добавить»</b>.</Step>
+        <Step n={4}>Откройте новый значок и войдите.</Step>
+      </ol>
+      <p className="pwa-guide-note">
+        Старый значок тоже работает — менять его не обязательно.
+        Не помните пароль — не удаляйте, а спросите учителя.
+      </p>
+    </Modal>
+  );
+}
+
+/** Плашка «У Lemma новый значок»: iPhone, открыто значком, значок старый; закрыли — больше нет. */
+function IconRefreshCard({ className = '' }) {
+  const [hidden, setHidden] = useState(false);
+  const [guide, setGuide] = useState(false);
+  if (hidden) return null;
+  const done = () => {
+    markIconRefreshed(window.localStorage);
+    setGuide(false);
+    setHidden(true);
+  };
+  return (
+    <>
+      <div className={`pwa-install pwa-icon-refresh ${className}`}>
+        <img className="pwa-install-icon" src="/pwa/lemma-v2-192.png" alt="" />
+        <div className="pwa-install-text">
+          <div className="pwa-install-title">У Lemma новый значок</div>
+          <div className="pwa-install-sub">На iPhone он сам не меняется — можно поставить заново</div>
+        </div>
+        <button type="button" className="pwa-install-btn" onClick={() => setGuide(true)}>
+          Как поменять
+        </button>
+        <button type="button" className="pwa-install-close" onClick={done} aria-label="Скрыть" title="Скрыть">
+          <CloseOutlined />
+        </button>
+      </div>
+      <IconRefreshModal open={guide} onClose={() => setGuide(false)} onDone={done} />
+    </>
+  );
+}
+
+/**
+ * Карточка на главной: видна на телефоне, пока приложение не установлено и не
+ * закрыта крестиком. В установленном на iPhone со старым значком вместо неё —
+ * плашка «У Lemma новый значок».
+ */
 export function InstallAppCard({ className = '' }) {
   const { platform, start, modal } = useInstallAction();
   const [dismissed, setDismissed] = useState(readDismissed);
-  if (!platform || dismissed || isStandalone()) return modal;
+  const standalone = isStandalone();
+  if (needsIconRefresh({ ios: currentIsIos(), standalone, generation: homeIconGeneration() })) {
+    return <IconRefreshCard className={className} />;
+  }
+  if (!platform || dismissed || standalone) return modal;
   const close = () => {
     try { localStorage.setItem(DISMISS_KEY, '1'); } catch { /* приватный режим */ }
     setDismissed(true);

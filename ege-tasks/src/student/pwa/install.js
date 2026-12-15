@@ -53,6 +53,17 @@ export function isStandalone(win = typeof window !== 'undefined' ? window : unde
   return win.navigator?.standalone === true;
 }
 
+/** iPhone/iPad; iPad с iPadOS 13+ представляется Mac — узнаём по сенсорному экрану. */
+export function isIosDevice({ ua = '', platform = '', maxTouchPoints = 0 } = {}) {
+  return /iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+export function currentIsIos() {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator || {};
+  return isIosDevice({ ua: nav.userAgent || '', platform: nav.platform || '', maxTouchPoints: nav.maxTouchPoints || 0 });
+}
+
 /**
  * Какой способ установки предложить.
  * @returns {'prompt'|'ios'|'android'|null} — `prompt`: системный диалог Android;
@@ -60,8 +71,7 @@ export function isStandalone(win = typeof window !== 'undefined' ? window : unde
  */
 export function installPlatform({ ua = '', platform = '', maxTouchPoints = 0, standalone = false, hasPrompt = false } = {}) {
   if (standalone) return null;
-  const ios = /iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
-  if (ios) return 'ios';
+  if (isIosDevice({ ua, platform, maxTouchPoints })) return 'ios';
   if (/Android/i.test(ua)) return hasPrompt ? 'prompt' : 'android';
   return null;
 }
