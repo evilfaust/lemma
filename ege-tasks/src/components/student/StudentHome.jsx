@@ -276,34 +276,41 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
 
   return (
     <div className="sh">
-      <header className={`sh-head${lem?.slot === 'head' ? ' sh-head--lem' : ''}`}>
-        {lem?.slot === 'head' && (
-          <LemMascot key={lem.pose} pose={lem.pose} size={84} className="sh-head-lem" />
-        )}
-        <div className="sh-head-text">
-          <div className="sh-hello">{GREETINGS[dayPart(now)]}, {name}!</div>
+      {/* Шапка (v3.9.568): строка «дата · класс + кнопки», под ней карточка
+          приветствия. Лем стоит в карточке справа на её нижнем краю — под ним
+          сплошной фон карточки, а не градиент страницы. */}
+      <header className="sh-head">
+        <div className="sh-top">
           <div className="sh-date">
             {todayLabel(now)}
             {className && <span className="sh-class">{className}</span>}
           </div>
-          {lem?.slot === 'head' && lem.text && <div className="sh-lem-say">{lem.text}</div>}
-        </div>
-        <div className="sh-head-actions">
-          <button
-            type="button"
-            className="student-theme-toggle"
-            onClick={onToggleTheme}
-            title={isDark ? 'Светлая тема' : 'Тёмная тема'}
-            aria-label={isDark ? 'Светлая тема' : 'Тёмная тема'}
-          >
-            {isDark ? <SunOutlined aria-hidden="true" /> : <MoonOutlined aria-hidden="true" />}
-          </button>
-          <StudentStoryLauncher studentId={student.id} />
-          <Dropdown menu={menu} trigger={['click']} placement="bottomRight">
-            <button type="button" className="sh-avatar" title="Профиль" aria-label="Профиль">
-              <StudentAvatar student={student} size={36} />
+          <div className="sh-head-actions">
+            <button
+              type="button"
+              className="student-theme-toggle"
+              onClick={onToggleTheme}
+              title={isDark ? 'Светлая тема' : 'Тёмная тема'}
+              aria-label={isDark ? 'Светлая тема' : 'Тёмная тема'}
+            >
+              {isDark ? <SunOutlined aria-hidden="true" /> : <MoonOutlined aria-hidden="true" />}
             </button>
-          </Dropdown>
+            <StudentStoryLauncher studentId={student.id} />
+            <Dropdown menu={menu} trigger={['click']} placement="bottomRight">
+              <button type="button" className="sh-avatar" title="Профиль" aria-label="Профиль">
+                <StudentAvatar student={student} size={36} />
+              </button>
+            </Dropdown>
+          </div>
+        </div>
+        <div className={`sh-hero${lem?.slot === 'head' ? ' sh-hero--lem' : ''}`}>
+          <div className="sh-hero-text">
+            <div className="sh-hello">{GREETINGS[dayPart(now)]}, {name}!</div>
+            {lem?.slot === 'head' && lem.text && <div className="sh-lem-say">{lem.text}</div>}
+          </div>
+          {lem?.slot === 'head' && (
+            <LemMascot key={lem.pose} pose={lem.pose} size={112} className="sh-hero-lem" />
+          )}
         </div>
       </header>
 

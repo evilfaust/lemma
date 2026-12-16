@@ -63,6 +63,10 @@ describe('Лем на главной', () => {
     expect(lems()).toHaveLength(1);
     expect(document.querySelector('.sh-head .lem-mascot')).toBeTruthy();
     expect(document.querySelector('.sh-hello').textContent).toBe('Привет, Пётр!');
+    // v3.9.568: Лем — в карточке приветствия, кнопки — отдельной строкой над ней.
+    expect(document.querySelector('.sh-hero.sh-hero--lem .lem-mascot')).toBeTruthy();
+    expect(document.querySelector('.sh-top .sh-head-actions')).toBeTruthy();
+    expect(document.querySelector('.sh-top .lem-mascot')).toBeNull();
   });
 
   it('пока лента грузится — Лема нет', async () => {
