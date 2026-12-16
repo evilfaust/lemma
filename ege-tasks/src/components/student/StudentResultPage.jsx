@@ -12,6 +12,8 @@ import { drillResultAnswers, drillGivenOption } from '../../utils/drillTest';
 import { sessionResultsHidden, HIDDEN_RESULTS_NOTE } from '../../utils/resultsVisibility';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { studentAnswersInTaskOrder } from '../../utils/studentAnswerOrder';
+import { moodForPercent } from '../../utils/lemMascot';
+import LemMascot from './LemMascot';
 
 const { Title, Text } = Typography;
 
@@ -194,7 +196,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
           <Text className="student-result-meta">{attempt?.student_name}</Text>
         </div>
         <div className="student-result-score-card student-result-hidden">
-          <CheckCircleOutlined className="student-result-hidden-icon" />
+          <LemMascot mood="submitted" seed={attempt?.id} size={120} className="student-result-lem" />
           <div className="student-result-score-label">
             Ответы приняты. {HIDDEN_RESULTS_NOTE}
           </div>
@@ -225,6 +227,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
 
       {/* Score card */}
       <div className="student-result-score-card">
+        <LemMascot mood={moodForPercent(percentage)} seed={attempt?.id} size={130} className="student-result-lem" />
         <div className={`student-result-score-value ${scoreClass}`}>
           {score} из {total}
         </div>

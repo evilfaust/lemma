@@ -7,6 +7,7 @@ import { api } from '../../services/pocketbase';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { relDayLabel } from '../../utils/studentHome';
 import StudentAvatar from '../students/StudentAvatar';
+import LemMascot from './LemMascot';
 import './studentEntry.css';
 
 /** «сегодня, 23:59» / «чт, 9 окт, 23:59». */
@@ -81,6 +82,7 @@ const StudentEntryPage = ({ studentSession }) => {
   return (
     <div className="student-entry">
       <section className="se-card" aria-labelledby="se-title">
+        <LemMascot mood="start" size={128} className="se-lem" />
         <div className="se-head">
           <span className="se-badge" aria-hidden="true"><FileTextOutlined /></span>
           <span className="se-kind">{kind}</span>

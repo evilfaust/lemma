@@ -1,0 +1,26 @@
+/* Маскот Лем (v3.9.563). Высота — пропом size, ширина — по пропорциям позы. */
+.lem-mascot {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  animation: lemPop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+@keyframes lemPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lem-mascot { animation: none; }
+}
+
+/* Экран «Начать работу»: Лем над названием работы. */
+.se-card .se-lem { margin: -4px auto 10px; }
+
+/* Итоги: Лем над баллом, настроение — по проценту верных. */
+.student-result-score-card .student-result-lem { margin: -12px auto 12px; }
