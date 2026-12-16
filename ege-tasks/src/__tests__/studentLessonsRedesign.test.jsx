@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConfigProvider, theme } from 'antd';
-import { groupLessonHomework, lessonPresentationRows, visibleLessonRows } from '../utils/studentLessonPresentation';
+import { groupLessonHomework, groupLessonItems, lessonPresentationRows, visibleLessonRows } from '../utils/studentLessonPresentation';
 import StudentLessonHomework, { StudentLessonItems } from '../components/student/StudentLessonHomework';
 
 const api = vi.hoisted(() => ({ getMyLessons: vi.fn(), getStudentLessonAttempts: vi.fn(), getLessonClassmates: vi.fn() }));
@@ -134,10 +134,10 @@ describe('уроки: реальные типы сценариев', () => {
       [{ id: 'g1', name: '11 БАЗА', kind: 'class' }, { id: 'g2', name: '10 ПРОФИЛЬ', kind: 'class' }], { initialLesson: target });
     const card = screen.getByText('Нужный урок').closest('.sc-card');
     expect(card).toHaveFocus();
-    expect(card.querySelector('details')).toHaveAttribute('open');
+    // Нужный урок раскрыт сразу: все семь работ видны без «Ещё заданий».
+    expect(within(card).queryByRole('button', { name: /Ещё заданий/ })).toBeNull();
     expect(within(card).getByText('11 БАЗА')).toBeVisible();
     expect(screen.getByText('Второй класс').closest('.sc-card')).toHaveTextContent('10 ПРОФИЛЬ');
-    fireEvent.click(within(card).getByRole('button', { name: /Ещё заданий: 4/ }));
     expect(within(card).getByRole('link', { name: /Работа 6.*Решать/ })).toHaveAttribute('href', '/student/s6');
   });
 
@@ -152,12 +152,54 @@ describe('уроки: реальные типы сценариев', () => {
     expect(screen.getByRole('button', { name: 'Следующая неделя' })).toBeEnabled();
   });
 
-  it('сохраняет комнату курса и доску, получает цвета из активной тёмной темы', async () => {
+  it('сохраняет комнату курса и доску; цвета — переменные страницы', async () => {
     await openPortal([lesson('Урок курса')], [{ id: 'g1', name: 'Курс', kind: 'course', conference_url: 'https://example.test/room', board_url: 'https://example.test/board' }], { dark: true });
     expect(screen.getByRole('link', { name: /Комната курса/ })).toHaveAttribute('href', 'https://example.test/room');
     expect(screen.getByRole('link', { name: /Доска/ })).toHaveAttribute('href', 'https://example.test/board');
+    // v3.9.569: тёмная тема — через .student-theme-dark и переменные .sl-page, без токенов Ant inline.
     const portal = screen.getByRole('heading', { name: 'Уроки' }).closest('.sc-portal');
-    expect(portal.style.getPropertyValue('--sl-surface')).toBe('#141414');
-    expect(portal.style.getPropertyValue('--sl-text')).toContain('255');
+    expect(portal).toHaveClass('sl-page');
+    expect(portal.style.getPropertyValue('--sl-surface')).toBe('');
+  });
+});
+
+describe('карточка урока: классное и домашнее раздельно (v3.9.569)', () => {
+  it('раскладывает пункты по времени: к этому уроку, на уроке, к следующему, результаты', () => {
+    const l = lesson('Пара', { items: [
+      { kind: 'work', title: 'Классная', role: 'class' },
+      { kind: 'work', title: 'Домашняя к следующему', role: 'homework', due: 'next' },
+      { kind: 'work', title: 'Домашняя к этому', role: 'homework', due: 'lesson' },
+      { kind: 'paper', title: 'Бумажная', role: 'class' },
+      { kind: 'file', title: 'Конспект' },
+    ] });
+    const incoming = [{ item: { kind: 'work', title: 'С прошлого урока', role: 'homework', due: 'next' }, from: lesson('Раньше') }];
+    expect(groupLessonItems(l, incoming).map(g => [g.key, g.entries.map(e => e.item.title)])).toEqual([
+      ['due', ['С прошлого урока', 'Домашняя к этому']],
+      ['class', ['Классная', 'Конспект']],
+      ['next', ['Домашняя к следующему']],
+      ['results', ['Бумажная']],
+    ]);
+  });
+
+  it('пара с десятком заданий: группы подписаны, «по желанию» — у необязательной работы, не у файла', async () => {
+    const items = [
+      ...Array.from({ length: 6 }, (_, i) => ({ ...work(`c${i}`, `Классная ${i}`), role: 'class' })),
+      { ...work('opt', 'Дополнительная'), role: 'class', required: false },
+      { kind: 'file', title: 'Конспект', file_url: 'https://example.test/c.pdf', role: 'class', required: false },
+      { ...work('h1', 'Домашняя 1'), role: 'homework', due: 'next' },
+      { ...work('h2', 'Домашняя 2'), role: 'homework', due: 'next' },
+    ];
+    await openPortal([lesson('Большая пара', { items }), lesson('Следующая', { date_plan: '2026-11-18T12:00:00' })]);
+    const card = screen.getByText('Большая пара').closest('.sc-card');
+    const classGroup = within(card).getByRole('region', { name: 'На уроке' });
+    const hwGroup = within(card).getByRole('region', { name: /ДЗ к следующему уроку · 18 нояб/ });
+    expect(classGroup).toHaveClass('sl-group--class');
+    expect(hwGroup).toHaveClass('sl-group--hw');
+    expect(within(hwGroup).getByRole('link', { name: /Домашняя 1.*Решать/ })).toBeVisible();
+    expect(within(classGroup).queryByText('Домашняя 1')).toBeNull();
+    fireEvent.click(within(classGroup).getByRole('button', { name: /Ещё заданий: 5/ }));
+    expect(within(classGroup).getByRole('link', { name: /Дополнительная.*по желанию/ })).toBeVisible();
+    expect(within(classGroup).getByRole('link', { name: /Конспект/ })).not.toHaveTextContent('по желанию');
+    expect(card.querySelector('details')).toBeNull();
   });
 });

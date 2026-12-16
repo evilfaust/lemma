@@ -91,7 +91,7 @@ describe('вкладка «Уроки»: неделя', () => {
     render(<StudentCoursePortal student={{ id: 's1' }} />);
     expect(await screen.findByText('Тема среды')).toBeTruthy();
     expect(screen.getByText('5–11 октября')).toBeTruthy();
-    expect(screen.getByText('Сделать к этому уроку')).toBeTruthy();
+    expect(screen.getByText('ДЗ к этому уроку')).toBeTruthy();
     // У среды отметка ДЗ, у понедельника — нет (там ДЗ задано, а не сдаётся)
     expect(screen.getByLabelText(/среда, 7 октября: уроков: 1, есть ДЗ/)).toBeTruthy();
     expect(screen.getByLabelText(/понедельник, 5 октября: уроков: 1$/)).toBeTruthy();
@@ -110,7 +110,8 @@ describe('вкладка «Уроки»: неделя', () => {
     expect(screen.getByText('В этот день уроков нет')).toBeTruthy();
     expect(mockApi.getMyLessons).toHaveBeenCalledTimes(1); // в загруженном окне
 
-    fireEvent.click(screen.getByText('Сегодня'));
+    // «Сегодня» есть и меткой срока ДЗ (v3.9.569) — жмём именно кнопку недели.
+    fireEvent.click(screen.getByRole('button', { name: 'Сегодня' }));
     expect(screen.getByText('5–11 октября')).toBeTruthy();
 
     for (let i = 0; i < 20; i++) fireEvent.click(screen.getByLabelText('Следующая неделя'));

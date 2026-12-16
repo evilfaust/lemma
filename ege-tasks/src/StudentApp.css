@@ -2994,6 +2994,10 @@
   right: calc(12px + env(safe-area-inset-right));
   z-index: 60;
 }
+/* Разделы кабинета (Уроки, Прогресс, Достижения): кнопка уезжает вместе со
+   страницей — прилипшая, она наезжала на «Неделя · Списком» и карточки
+   (v3.9.569). Экраны теста и входа держат её прилипшей. */
+.student-app.student-has-bnav > .student-theme-corner { position: absolute; }
 
 /* ---- Каникулярное задание: что уже сделано ---- */
 .student-summer-progress {

@@ -32,3 +32,42 @@ export function visibleLessonRows(rows, expanded) {
   picked.add(different >= 0 ? different : 2);
   return rows.filter((_, i) => picked.has(i));
 }
+
+/**
+ * Пункты карточки урока — по тому, КОГДА их делать (v3.9.569): ученик
+ * с первого взгляда отличает классную работу от домашней. Раньше карточка
+ * делилась на «Обязательно / Материалы», а «ДЗ к этому уроку» / «на уроке»
+ * стояло серой подписью под каждым пунктом — при 10–12 заданиях на паре
+ * домашнее и классное сливались. Обязательность теперь — метка «по желанию».
+ */
+export const LESSON_GROUPS = [
+  { key: 'due', label: 'ДЗ к этому уроку', tone: 'hw' },
+  { key: 'class', label: 'На уроке', tone: 'class' },
+  { key: 'next', label: 'ДЗ к следующему уроку', tone: 'hw' },
+  { key: 'results', label: 'Результаты', tone: 'result' },
+];
+
+/** Группа своего пункта урока: 'due' | 'class' | 'next' | 'results'. */
+export function lessonItemGroup(item) {
+  if (item?.kind === 'paper') return 'results';
+  if (item?.role === 'homework') return item.due === 'next' ? 'next' : 'due';
+  return 'class';
+}
+
+/**
+ * Группы карточки: `incoming` — ДЗ, заданное на прошлых уроках к этому
+ * (`{ item, from }`), идёт в «ДЗ к этому уроку». Пустые группы не отдаются.
+ */
+export function groupLessonItems(lesson, incoming = []) {
+  const buckets = new Map(LESSON_GROUPS.map(g => [g.key, []]));
+  for (const entry of incoming) buckets.get(entry.item?.kind === 'paper' ? 'results' : 'due').push(entry);
+  for (const item of Array.isArray(lesson?.items) ? lesson.items : []) {
+    buckets.get(lessonItemGroup(item)).push({ item, from: lesson });
+  }
+  return LESSON_GROUPS.map(g => ({ ...g, entries: buckets.get(g.key) })).filter(g => g.entries.length);
+}
+
+/** Метка «по желанию» — только у того, что делают (работа, условия), не у файлов. */
+export function isOptionalTask(item, required) {
+  return !required && (item?.kind === 'work' || item?.kind === 'show');
+}
