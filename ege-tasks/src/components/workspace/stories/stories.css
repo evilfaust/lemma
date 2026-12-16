@@ -51,11 +51,15 @@
 
 .stories-preview-media { position:relative; aspect-ratio:9/19.5; min-height:0; border-radius:24px; isolation:isolate; }
 .stories-preview-media img,.stories-preview-media video { position:absolute; inset:0; width:100%; height:100%; max-height:none; }
-.stories-preview-top,.stories-preview-bottom { position:absolute; left:0; right:0; z-index:1; padding:16px 12px; pointer-events:none; color:#fff; font-size:12px; }
-.stories-preview-top { top:0; background:linear-gradient(#000b,transparent); display:flex; justify-content:space-between; }
+/* Полосы — в долях высоты телефона, как у ученика: шапка ≈ 9 %, подпись и кнопки ≈ 20 %. */
+.stories-preview-top,.stories-preview-bottom { position:absolute; left:0; right:0; z-index:1; box-sizing:border-box; pointer-events:none; color:#fff; font-size:12px; }
+.stories-preview-top { top:0; height:9%; padding:14px 12px 0; background:linear-gradient(#000b,transparent); display:flex; justify-content:space-between; }
 .stories-preview-top>span:first-child { position:absolute; top:8px; left:12px; right:12px; height:2px; background:#fff9; }
-.stories-preview-bottom { bottom:0; background:linear-gradient(transparent,#000d); padding-top:40px; }
-.stories-preview-bottom>span { display:block; border:1px solid #fff7; border-radius:24px; padding:8px; text-align:center; }
+.stories-preview-bottom { bottom:0; height:20%; padding:0 12px 12px; display:flex; flex-direction:column; justify-content:flex-end; background:linear-gradient(transparent,#0009 30%,#000c); }
+.stories-preview-bottom>p { margin:0 0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stories-preview-bottom>span { display:block; border:1px solid #fff7; border-radius:24px; padding:6px; text-align:center; }
+.stories-preview-media--framed img,.stories-preview-media--framed video { top:9%; bottom:auto; height:71%; }
+.stories-preview-media--framed .stories-preview-top,.stories-preview-media--framed .stories-preview-bottom { background:#141414; }
 
 .stories-participant-artifacts { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .stories-participant-artifacts>span:not(:first-child) { width:32px; height:32px; overflow:hidden; border-radius:8px; }

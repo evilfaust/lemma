@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CameraOutlined, CloseOutlined, LeftOutlined, MessageOutlined, PauseOutlined, PlayCircleOutlined, RightOutlined, SoundOutlined } from '@ant-design/icons';
+import { CameraOutlined, CloseOutlined, EyeOutlined, LeftOutlined, MessageOutlined, MutedOutlined, PauseOutlined, PlayCircleOutlined, RightOutlined, SoundOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 import { STORY_STATUS, storyMediaStyle, storyCanResubmit, storyError, storyIsOpen, storyRemaining, validateStoryPhotos, compressStoryPhoto } from '../../utils/stories';
@@ -17,6 +17,10 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
   const root = useRef(null), video = useRef(null), input = useRef(null), opener = useRef(document.activeElement), controls = useRef({});
   const composerReturn = useRef(''), viewed = useRef(new Set()), streamRetry = useRef(0), resumeAt = useRef(0);
   const [streamRefresh, setStreamRefresh] = useState(0);
+  // «Рассмотреть задание»: шапка и низ убираются. hold — пока палец на экране,
+  // sticky — по кнопке в шапке до тапа по кадру или Escape.
+  const [peek, setPeek] = useState(''), [captionOpen, setCaptionOpen] = useState(false), [captionLong, setCaptionLong] = useState(false);
+  const holdTimer = useRef(0), holdUsed = useRef(false), captionRef = useRef(null), peekButton = useRef(null);
   const index = stories.findIndex(s => s.id === id), story = stories[index];
   const closed = !story || !storyIsOpen(story, clock + offset);
   const asset = useStoryAsset(closed ? null : story, 'media', '', streamRefresh);
@@ -24,10 +28,35 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
   const currentSubmission = story && (local[`${story.id}-${composer}`] || story.submissions?.find(s => s.kind === composer));
   useBlockAppReload(Boolean(composer) || busy);
   const close = () => {
+    if (peek) { endPeek(); return; }
     if (busy) return;
     if (composer && (answer || comment || photos.length) && !window.confirm('Закрыть сторис? Неотправленные данные будут потеряны.')) return;
     onClose();
   };
+  function endPeek() {
+    const wasSticky = peek === 'sticky';
+    setPeek('');
+    if (wasSticky) requestAnimationFrame(() => peekButton.current?.focus());
+  }
+  function holdStart(e) {
+    holdUsed.current = false;
+    if (composer || busy || peek === 'sticky' || e.button > 0) return;
+    clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => { holdUsed.current = true; setPeek('hold'); }, 280);
+  }
+  function holdEnd() {
+    clearTimeout(holdTimer.current);
+    setPeek(p => p === 'hold' ? '' : p);
+  }
+  // Отпущенный после удержания палец — не «следующая сторис»; тап в режиме
+  // просмотра возвращает подписи, а не листает.
+  function mediaClickCapture(e) {
+    if (!holdUsed.current && peek !== 'sticky') return;
+    e.preventDefault(); e.stopPropagation();
+    holdUsed.current = false;
+    if (peek === 'sticky') endPeek();
+  }
+  useEffect(() => () => clearTimeout(holdTimer.current), []);
   function navigate(direction) {
     if (composer || busy) return;
     const next = index + direction;
@@ -56,6 +85,7 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
   }, []);
   useEffect(() => {
     setProgress(0); setLoaded(false); setBroken(false); setPaused(Boolean(reducedMotion)); setMuted(true); setComposer('');
+    setPeek(''); setCaptionOpen(false);
     streamRetry.current = 0; resumeAt.current = 0;
   }, [id]);
   // Учителю видно, кто открыл сторис. Отметка — один раз за показ.
@@ -87,9 +117,15 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
   useEffect(() => { if (loaded && story?.media_kind !== 'video') setProgress(100); }, [loaded, story?.id]);
   useEffect(() => {
     if (!video.current) return;
-    if (paused || composer || closed) video.current.pause();
+    if (paused || composer || closed || peek === 'hold') video.current.pause();
     else video.current.play()?.catch(() => setPaused(true));
-  }, [paused, composer, closed, asset.url]);
+  }, [paused, composer, closed, peek, asset.url]);
+  // Подпись — одной строкой; «ещё» появляется, только если она не влезла.
+  useLayoutEffect(() => {
+    const el = captionRef.current;
+    if (!el || captionOpen) return;
+    setCaptionLong(el.scrollWidth > el.clientWidth + 1);
+  }, [story?.id, story?.caption, captionOpen]);
   useEffect(() => { if (closed) { setPaused(true); setComposer(''); } }, [closed]);
   async function submit(e) {
     e.preventDefault(); if (busy || closed) return;
@@ -116,24 +152,34 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
   }
   if (!story) return null;
   const remaining = storyRemaining(story, clock + offset);
-  return createPortal(<div ref={root} className="student-story-viewer" role="dialog" aria-modal="true" aria-label="Сторис учителя">
+  const framed = story.media_layout?.fit === 'contain';
+  const summary = storySubmissionSummary(story, local);
+  const hasSound = story.media_kind === 'video' && story.sound_enabled;
+  return createPortal(<div ref={root} tabIndex={-1} className={`student-story-viewer${framed ? ' ssv--framed' : ''}${peek ? ' is-peek' : ''}`} role="dialog" aria-modal="true" aria-label="Сторис учителя">
     <header className="ssv-header" aria-hidden={Boolean(composer)}><div className="ssv-segments" aria-label={`История ${index + 1} из ${stories.length}`}>{stories.map((s, i) => <span key={s.id}><span style={{ width: `${i < index ? 100 : i === index ? progress : 0}%` }} /></span>)}</div>
       <div className="ssv-author"><span className="ssv-avatar">{story.teacher_name?.[0] || 'У'}</span><div><b>{story.teacher_name || 'Твой учитель'}</b><small>{remaining}</small></div>
+        <button type="button" ref={peekButton} disabled={Boolean(composer)} onClick={() => { setPeek('sticky'); root.current?.focus(); }} aria-label="Рассмотреть задание" title="Рассмотреть задание (или удерживай палец на экране)"><EyeOutlined aria-hidden="true" /></button>
+        {hasSound && <button type="button" aria-label={muted ? 'Включить звук' : 'Выключить звук'} aria-pressed={!muted} onClick={() => setMuted(v => !v)}>{muted ? <MutedOutlined aria-hidden="true" /> : <SoundOutlined aria-hidden="true" />}</button>}
         {story.media_kind === 'video' && <button type="button" disabled={Boolean(composer)} onClick={() => setPaused(v => !v)} aria-label={paused ? 'Продолжить сторис' : 'Пауза'}>{paused ? <PlayCircleOutlined aria-hidden="true" /> : <PauseOutlined aria-hidden="true" />}</button>}
         <button type="button" data-story-close onClick={close} aria-label="Закрыть сторис" disabled={busy}><CloseOutlined aria-hidden="true" /></button>
       </div>
     </header>
     <>
-      <div className="ssv-media" aria-hidden={Boolean(composer)}>
-        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={videoLoaded} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => setPaused(true)} onError={videoFailed} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
+      <div className="ssv-media" aria-hidden={Boolean(composer)} onPointerDown={holdStart} onPointerUp={holdEnd} onPointerCancel={holdEnd} onPointerLeave={holdEnd} onClickCapture={mediaClickCapture} onContextMenu={e => e.preventDefault()}>
+        {asset.url && !broken && (story.media_kind === 'video' ? <video key={id} ref={video} style={storyMediaStyle(story.media_layout)} src={asset.url} playsInline autoPlay muted={muted || !story.sound_enabled} preload="auto" onLoadedData={videoLoaded} onTimeUpdate={e => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration * 100 : 0)} onEnded={() => setPaused(true)} onError={videoFailed} /> : <img style={storyMediaStyle(story.media_layout)} src={asset.url} alt={story.caption || story.title} draggable={false} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />)}
         {(!loaded || asset.error || broken) && <span className="ssv-loading" role="status">{asset.error || (broken ? 'Не удалось показать медиафайл' : 'Загружаем сторис…')}</span>}
         {!composer && <><button type="button" className="ssv-prev" disabled={index === 0} onClick={() => navigate(-1)} aria-label="Предыдущая сторис"><LeftOutlined aria-hidden="true" /></button><button type="button" className="ssv-next" onClick={() => navigate(1)} aria-label="Следующая сторис"><RightOutlined aria-hidden="true" /></button></>}
       </div>
-      <footer className="ssv-footer" aria-hidden={Boolean(composer)}><div className="ssv-caption"><p>{story.caption}</p><span className="ssv-reward">{story.scoring_mode === 'cumulative'
-        ? <>{story.answer_enabled ? `Ответ: ${story.answer_points}` : ''}{story.answer_enabled && story.solution_enabled ? ' · ' : ''}{story.solution_enabled ? `Решение: ${story.answer_points + story.solution_points}` : ''} баллов{story.earned_points ? ` · Получено ${story.earned_points}` : ''}</>
-        : <>{story.points} баллов{story.award_mode === 'solution' ? ' за принятое решение' : ' за верный ответ или решение'}</>}</span></div>
-      {storySubmissionSummary(story, local).length > 0 && <ul className="ssv-my-status" aria-label="Мои отправки">{storySubmissionSummary(story, local).map(item => <li key={item.kind} className={`ssv-my-status--${item.status}`}><b>{item.text}</b>{item.feedback && <span>Учитель: {item.feedback}</span>}</li>)}</ul>}
-      <div className="ssv-extra-actions">{story.media_kind === 'video' && story.sound_enabled && <button type="button" aria-label={muted ? 'Включить звук' : 'Выключить звук'} aria-pressed={!muted} onClick={() => setMuted(v => !v)}><SoundOutlined aria-hidden="true" /> {muted ? 'Без звука' : 'Со звуком'}</button>}</div>
+      <footer className="ssv-footer" aria-hidden={Boolean(composer)}>
+        <div className={`ssv-caption${captionOpen ? ' is-open' : ''}`}>
+          {story.caption && <div className="ssv-caption-row"><p ref={captionRef}>{story.caption}</p>{(captionLong || captionOpen) && <button type="button" className="ssv-more" aria-expanded={captionOpen} onClick={() => setCaptionOpen(v => !v)}>{captionOpen ? 'Свернуть' : 'ещё'}</button>}</div>}
+          <div className="ssv-meta"><span className="ssv-reward">{story.scoring_mode === 'cumulative'
+            ? <>{story.answer_enabled ? `Ответ: ${story.answer_points}` : ''}{story.answer_enabled && story.solution_enabled ? ' · ' : ''}{story.solution_enabled ? `Решение: ${story.answer_points + story.solution_points}` : ''} баллов{story.earned_points ? ` · Получено ${story.earned_points}` : ''}</>
+            : <>{story.points} баллов{story.award_mode === 'solution' ? ' за принятое решение' : ' за верный ответ или решение'}</>}</span>
+            {summary.length > 0 && <ul className="ssv-my-status" aria-label="Мои отправки">{summary.map((item, i) => <li key={item.kind || i} className={`ssv-my-status--${item.status}`}><b>{item.text}</b></li>)}</ul>}
+          </div>
+          {summary.filter(item => item.feedback).map((item, i) => <p key={item.kind || i} className="ssv-feedback">Учитель: {item.feedback}</p>)}
+        </div>
         {closed ? <p role="status">Приём ответов завершён</p> : <div className="ssv-answer-actions">{story.answer_enabled && <button type="button" data-story-compose="answer" onClick={() => openComposer('answer')}><MessageOutlined aria-hidden="true" /> Отправить ответ</button>}{story.solution_enabled && <button type="button" data-story-compose="solution" onClick={() => openComposer('solution')}><CameraOutlined aria-hidden="true" /> Отправить решение</button>}</div>}
       </footer>
     </>
