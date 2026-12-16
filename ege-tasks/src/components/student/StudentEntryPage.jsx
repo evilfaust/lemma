@@ -5,17 +5,11 @@ import { Button, Result } from 'antd';
 import { StopOutlined, RocketOutlined, ClockCircleOutlined, FileTextOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
-import { relDayLabel } from '../../utils/studentHome';
+import { deadlineLabel } from '../../utils/studentHome';
 import StudentAvatar from '../students/StudentAvatar';
 import LemMascot from './LemMascot';
 import { startMood } from '../../utils/lemMascot';
 import './studentEntry.css';
-
-/** «сегодня, 23:59» / «чт, 9 окт, 23:59». */
-function deadlineLabel(value) {
-  const d = dayjs(value);
-  return d.isValid() ? `${relDayLabel(d)}, ${d.format('HH:mm')}` : '';
-}
 
 /**
  * Страница подтверждения входа ученика: что за работа, кто решает, срок — и «Начать».

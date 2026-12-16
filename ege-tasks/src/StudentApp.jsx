@@ -469,7 +469,7 @@ function StudentScreens() {
     return (
       <ConfigProvider theme={antdTheme}>
         <div className={`student-app${isDark ? ' student-theme-dark' : ''}`}>
-          {!student ? <><div style={{ padding: 16 }}><a href="/student/">← Главная</a></div><StudentAuthPage sessionTitle="Лаборатория · Метод интервалов" onAuthSuccess={handleAuthSuccess} /></> :
+          {!student ? <><div style={{ padding: 16 }}><a href="/student/">← Главная</a></div><StudentAuthPage sessionTitle="Лаборатория · Метод интервалов" onAuthSuccess={handleAuthSuccess} inline /></> :
             <Suspense fallback={<BootSpinner />}><StudentIntervalLab key={`${student.id}:${intervalLabId}`} id={intervalLabId} /></Suspense>}
         </div>
       </ConfigProvider>
@@ -488,7 +488,7 @@ function StudentScreens() {
       <ConfigProvider theme={antdTheme}>
         <div className={`student-app${isDark ? ' student-theme-dark' : ''}`}>
           <div style={{ padding: 16 }}><a href="/student/">← Главная</a></div>
-          <StudentAuthPage sessionTitle={CUBE_MANUAL_SET_TITLE} onAuthSuccess={handleAuthSuccess} />
+          <StudentAuthPage sessionTitle={CUBE_MANUAL_SET_TITLE} onAuthSuccess={handleAuthSuccess} inline />
         </div>
       </ConfigProvider>
     );
@@ -579,6 +579,7 @@ function StudentScreens() {
           <StudentAuthPage
             onAuthSuccess={handleAuthSuccess}
             sessionTitle={studentWorkTitle(session, '')}
+            session={session}
           />
         )}
 

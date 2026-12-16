@@ -99,6 +99,12 @@ export function relDayLabel(d, now = dayjs()) {
   return day.format('dd, D MMM');
 }
 
+/** Срок сдачи: «сегодня, 23:59» / «чт, 9 окт, 23:59». */
+export function deadlineLabel(value, now = dayjs()) {
+  const d = dayjs(value);
+  return d.isValid() ? `${relDayLabel(d, now)}, ${d.format('HH:mm')}` : '';
+}
+
 /** Отсчёт до урока: «через 25 мин», «через 2 ч», иначе день. */
 export function untilLabel(lesson, now = dayjs()) {
   const w = lessonWindow(lesson);

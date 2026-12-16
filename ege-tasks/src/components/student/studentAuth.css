@@ -1,0 +1,230 @@
+/* Вход и регистрация ученика (v3.9.565): та же карточка, что «Начать работу»
+   (studentEntry.css) — Лем, чип вида работы, заголовок, факт срока, кнопка бренда.
+   Цвета — переменные на .student-auth-v2, тёмная тема переопределяет их ниже. */
+
+.student-auth-v2 {
+  --sa-ink: #1a1a2e;
+  --sa-ink-2: #5d6275;
+  --sa-ink-3: #8b90a3;
+  --sa-card: rgba(255, 255, 255, 0.94);
+  --sa-line: #e8eaf2;
+  --sa-field: #f6f7fb;
+  --sa-field-line: #e3e6f0;
+  --sa-accent: #4361ee;
+  --sa-accent-soft: rgba(67, 97, 238, 0.1);
+  --sa-late: #c92a2a;
+  --sa-late-soft: rgba(224, 49, 49, 0.08);
+  --sa-shadow: 0 10px 30px rgba(24, 32, 79, 0.08);
+  --sa-switch-on: #fff;
+  --sa-switch-shadow: 0 1px 3px rgba(24, 32, 79, 0.12);
+
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: calc(76px + env(safe-area-inset-top)) 16px 32px;
+  animation: studentFadeInUp 0.35s ease-out;
+}
+
+/* Над экраном нет фиксированной панели — ссылка «← Главная» стоит в потоке. */
+.student-auth-v2--inline { padding-top: 4px; }
+
+.student-theme-dark .student-auth-v2 {
+  --sa-ink: #eceef5;
+  --sa-ink-2: #a9aec0;
+  --sa-ink-3: #7c8196;
+  --sa-card: rgba(28, 28, 44, 0.92);
+  --sa-line: rgba(255, 255, 255, 0.08);
+  --sa-field: rgba(255, 255, 255, 0.04);
+  --sa-field-line: rgba(255, 255, 255, 0.1);
+  --sa-accent: #7b8cff;
+  --sa-accent-soft: rgba(123, 140, 255, 0.14);
+  --sa-late: #ff8787;
+  --sa-late-soft: rgba(255, 135, 135, 0.1);
+  --sa-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --sa-switch-on: rgba(255, 255, 255, 0.1);
+  --sa-switch-shadow: none;
+}
+
+.sa-card {
+  padding: 20px;
+  border: 1px solid var(--sa-line);
+  border-radius: 24px;
+  background: var(--sa-card);
+  box-shadow: var(--sa-shadow);
+  color: var(--sa-ink);
+}
+
+.sa-card .sa-lem { margin: -4px auto 10px; }
+
+.sa-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.sa-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--sa-accent-soft);
+  color: var(--sa-accent);
+  font-size: 18px;
+}
+.sa-kind { font-size: 13px; font-weight: 600; color: var(--sa-ink-2); }
+
+.sa-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.3px;
+  color: var(--sa-ink);
+  overflow-wrap: anywhere;
+}
+.sa-sub {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--sa-ink-2);
+}
+
+/* Срок — как строка-факт «Сдать до» на экране «Начать работу». */
+.sa-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--sa-field);
+}
+.sa-fact-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--sa-accent-soft);
+  color: var(--sa-accent);
+  font-size: 17px;
+}
+.sa-fact-text { display: flex; flex-direction: column; min-width: 0; }
+.sa-fact-label { font-size: 12px; color: var(--sa-ink-3); }
+.sa-fact-value { font-size: 15px; font-weight: 650; color: var(--sa-ink); }
+.sa-fact--late { background: var(--sa-late-soft); }
+.sa-fact--late .sa-fact-icon { background: transparent; color: var(--sa-late); }
+.sa-fact--late .sa-fact-label { color: var(--sa-late); }
+
+/* Переключатель «Вход · Регистрация» — сегменты-таблетки вместо вкладок. */
+.sa-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 20px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--sa-field);
+  border: 1px solid var(--sa-line);
+}
+.sa-switch-btn {
+  height: 38px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sa-ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.sa-switch-btn.is-active {
+  background: var(--sa-switch-on);
+  color: var(--sa-accent);
+  box-shadow: var(--sa-switch-shadow);
+}
+.sa-switch-btn:focus-visible { outline: 2px solid var(--sa-accent); outline-offset: 1px; }
+
+/* Поля: мягкая заливка, скругление как у фактов, без тяжёлой рамки. */
+.sa-form { margin-top: 18px; }
+.sa-form .ant-form-item { margin-bottom: 14px; }
+.sa-form .ant-form-item-label { padding-bottom: 6px; }
+.sa-form .ant-form-item-label > label {
+  height: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sa-ink-2);
+}
+.sa-form .ant-form-item-extra { margin-top: 4px; font-size: 12px; color: var(--sa-ink-3); }
+
+.student-app .sa-form .ant-input-affix-wrapper {
+  height: 50px;
+  padding: 0 14px;
+  border: 1.5px solid var(--sa-field-line);
+  border-radius: 14px;
+  background: var(--sa-field);
+  box-shadow: none;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+.student-app .sa-form .ant-input-affix-wrapper:hover { border-color: var(--sa-accent); }
+.student-app .sa-form .ant-input-affix-wrapper-focused,
+.student-app .sa-form .ant-input-affix-wrapper:focus-within {
+  border-color: var(--sa-accent);
+  background: var(--sa-card);
+  box-shadow: 0 0 0 3px var(--sa-accent-soft);
+}
+.student-app .sa-form .ant-input-affix-wrapper-status-error {
+  border-color: var(--sa-late);
+}
+.student-app .sa-form .ant-input-affix-wrapper .ant-input {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  /* 16px — iOS не увеличивает страницу при фокусе. */
+  font-size: 16px;
+  color: var(--sa-ink);
+}
+.sa-form .ant-input-prefix { margin-inline-end: 10px; color: var(--sa-ink-3); font-size: 16px; }
+.sa-form .ant-input-password-icon { color: var(--sa-ink-3); }
+
+.sa-error {
+  margin: 2px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sa-late-soft);
+  color: var(--sa-late);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.student-auth-v2 .sa-submit {
+  margin-top: 8px;
+  height: 52px;
+  border: none;
+  border-radius: 14px;
+  background: var(--st-brand);
+  box-shadow: var(--st-shadow-brand);
+  font-size: 17px;
+  font-weight: 700;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.1s ease;
+}
+@media (hover: hover) {
+  .student-auth-v2 .sa-submit:not(:disabled):hover {
+    background: var(--st-brand-hover);
+    box-shadow: var(--st-shadow-brand-hover);
+  }
+}
+.student-auth-v2 .sa-submit:not(:disabled):active { transform: scale(0.985); }
+
+@media (min-width: 700px) {
+  .student-auth-v2:not(.student-auth-v2--inline) { padding-top: calc(96px + env(safe-area-inset-top)); }
+  .sa-card { padding: 28px; }
+  .sa-title { font-size: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-auth-v2 { animation: none; }
+  .sa-switch-btn, .student-app .sa-form .ant-input-affix-wrapper { transition: none; }
+}
