@@ -140,6 +140,7 @@ import { filtersToSearch, parseFiltersFromSearch } from './utils/taskListLink';
 import {
   buildTaskGeneratorMenu, TASK_GENERATOR_CATALOG, TASK_GENERATOR_MENU_GROUP, TASK_GENERATORS,
 } from './utils/taskGeneratorCatalog';
+import lemmaWordmark from './assets/lemma-wordmark.svg';
 import 'katex/dist/katex.min.css';
 import './theme/tokens.css';
 import './App.css';
@@ -825,19 +826,17 @@ function AppLayout() {
         target="_blank"
         rel="noreferrer"
         title={`Lemma${APP_VERSION ? ` v${APP_VERSION}` : ''} © 2026 Oleg Pavlyuchenko. Лицензия AGPL-3.0 — исходный код открыт`}
-        style={{ display: 'flex', lineHeight: 0, maxWidth: '100%' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 0, maxWidth: '100%' }}
       >
-        {/* Свёрнутое меню шириной 64px: широкая надпись-логотип (~5:1) в него
-            не помещается и вылезает на шапку — показываем квадратную эмблему. */}
         <img
-          src={menuCollapsed ? '/lemma-mark-v2.png' : '/lemma-logo-v2.png'}
-          alt="Lemma"
-          style={{
-            height: menuCollapsed ? 34 : 38,
-            width: 'auto', maxWidth: '100%', objectFit: 'contain',
-            borderRadius: menuCollapsed ? 0 : 6,
-          }}
+          src="/lemma-mark-v2.png"
+          alt={menuCollapsed ? 'Lemma' : ''}
+          width={menuCollapsed ? 34 : 38}
+          height={menuCollapsed ? 34 : 38}
         />
+        {!menuCollapsed && (
+          <img src={lemmaWordmark} alt="Lemma" width={118} height={26} />
+        )}
       </a>
       {!menuCollapsed && APP_VERSION && (
         <span style={{ fontSize: 10, lineHeight: 1, color: '#bfbfbf', letterSpacing: 0.2 }}>
