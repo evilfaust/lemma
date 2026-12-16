@@ -11,7 +11,7 @@ import { slotRangeFromCode } from '../workspace/lessonTime';
 import { homeworkFeed, isNextDue, resolveHomework } from '../../utils/homework';
 import { lessonsByDay, mergeRange, rangeToLoad } from '../../utils/studentWeek';
 import { itemResult, resultLabel, resultTone, itemRequired } from '../../utils/lessonResults';
-import { groupLessonItems, isOptionalTask } from '../../utils/studentLessonPresentation';
+import { groupLessonItems } from '../../utils/studentLessonPresentation';
 import { retakeLabel } from '../../utils/attemptRetake';
 import { currentLesson } from '../../utils/studentHome';
 import LessonClassmates from './LessonClassmates';
@@ -94,13 +94,12 @@ function ResultBadge({ res }) {
  * Строка пункта: нажимается вся (на телефоне не надо целиться в кнопку),
  * справа — метка действия «Решать ›». Без ссылки — просто строка.
  */
-function ItemLine({ icon, title, fullTitle, hint, tag, status, action, primary, href, external, onClick, tone }) {
+function ItemLine({ icon, title, fullTitle, hint, status, action, primary, href, external, onClick, tone }) {
   const body = (
     <>
       <span className={`sc-item-icon${tone ? ` is-${tone}` : ''}`}>{icon}</span>
       <span className="sc-item-body">
         <span className="sc-item-title" title={fullTitle || title}>{title}</span>
-        {tag && <span className="sl-optional">{tag}</span>}
         {hint && <span className="sc-item-kind">{hint}</span>}
         {status}
       </span>
@@ -124,7 +123,6 @@ function ItemLine({ icon, title, fullTitle, hint, tag, status, action, primary, 
 }
 
 function ItemRow({ item, meta, displayTitle, results = NO_RESULTS }) {
-  const tag = isOptionalTask(item, itemRequired(item)) ? 'по желанию' : null;
   const hint = item.kind === 'show' ? 'Условия · решать в тетради'
     : item.kind === 'file' ? 'Файл к уроку' : item.kind === 'paper' ? 'Писали на бумаге' : null;
   const res = itemResult(item, results.attempts);
@@ -145,18 +143,18 @@ function ItemRow({ item, meta, displayTitle, results = NO_RESULTS }) {
     if (finished && res.retake && item.session_id) {
       // Ещё попытка (v3.9.380): строка ведёт в выдачу, разбор — там же
       line = (
-        <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
           action={res.retake.kind === 'issued' ? 'Начать попытку' : 'Пересдать'} primary
           href={`/student/${item.session_id}`} />
       );
     } else if (finished) {
       line = (
-        <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<CheckCircleFilled />} tone="done" title={displayTitle || item.title || 'Работа'} status={status}
           action={openResult ? 'Подробнее' : null} onClick={openResult} />
       );
     } else {
       line = (
-        <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={<PlayCircleOutlined />} title={displayTitle || item.title || 'Работа'} status={status}
+        <ItemLine fullTitle={item.title} hint={hint} icon={<PlayCircleOutlined />} title={displayTitle || item.title || 'Работа'} status={status}
           action={item.session_id ? (res.state === 'started' ? 'Продолжить' : 'Решать') : null} primary
           href={item.session_id ? `/student/${item.session_id}` : null} />
       );
@@ -164,19 +162,19 @@ function ItemRow({ item, meta, displayTitle, results = NO_RESULTS }) {
   } else if (item.kind === 'paper') {
     // Писали на бумаге (v3.9.358): решать нечего — только результат.
     line = (
-      <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={res.state === 'done' ? <FormOutlined /> : <LockOutlined />} title={displayTitle || item.title || 'Работа'}
+      <ItemLine fullTitle={item.title} hint={hint} icon={res.state === 'done' ? <FormOutlined /> : <LockOutlined />} title={displayTitle || item.title || 'Работа'}
         status={status} action={openResult ? 'Подробнее' : null} onClick={openResult} />
     );
   } else if (item.kind === 'show') {
     // Работа в режиме показа (v3.9.306): только условия, решают в тетради.
     // geometry — работа по геометрии (/w/<id>, v3.9.308), иначе обычная (/r/<id>).
     line = (
-      <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={<ReadOutlined />} title={displayTitle || item.title || 'Задания'} action={item.work_id ? 'Открыть' : null}
+      <ItemLine fullTitle={item.title} hint={hint} icon={<ReadOutlined />} title={displayTitle || item.title || 'Задания'} action={item.work_id ? 'Открыть' : null}
         href={item.work_id ? `/student/${item.geometry ? 'w' : 'r'}/${item.work_id}` : null} />
     );
   } else if (item.kind === 'file') {
     line = (
-      <ItemLine fullTitle={item.title} hint={hint} tag={tag} icon={<DownloadOutlined />} title={displayTitle || item.title || 'Материал'} action={item.file_url ? 'Открыть' : null}
+      <ItemLine fullTitle={item.title} hint={hint} icon={<DownloadOutlined />} title={displayTitle || item.title || 'Материал'} action={item.file_url ? 'Открыть' : null}
         href={item.file_url || null} external />
     );
   } else {

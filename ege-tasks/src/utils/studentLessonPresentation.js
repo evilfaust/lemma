@@ -38,7 +38,9 @@ export function visibleLessonRows(rows, expanded) {
  * с первого взгляда отличает классную работу от домашней. Раньше карточка
  * делилась на «Обязательно / Материалы», а «ДЗ к этому уроку» / «на уроке»
  * стояло серой подписью под каждым пунктом — при 10–12 заданиях на паре
- * домашнее и классное сливались. Обязательность теперь — метка «по желанию».
+ * домашнее и классное сливались. Пометок «по желанию» / «необязательно»
+ * ученику не показываем: для него это значит «можно не делать» (решение
+ * пользователя 16.12.2026).
  */
 export const LESSON_GROUPS = [
   { key: 'due', label: 'ДЗ к этому уроку', tone: 'hw' },
@@ -67,7 +69,3 @@ export function groupLessonItems(lesson, incoming = []) {
   return LESSON_GROUPS.map(g => ({ ...g, entries: buckets.get(g.key) })).filter(g => g.entries.length);
 }
 
-/** Метка «по желанию» — только у того, что делают (работа, условия), не у файлов. */
-export function isOptionalTask(item, required) {
-  return !required && (item?.kind === 'work' || item?.kind === 'show');
-}

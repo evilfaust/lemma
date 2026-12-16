@@ -181,7 +181,7 @@ describe('карточка урока: классное и домашнее ра
     ]);
   });
 
-  it('пара с десятком заданий: группы подписаны, «по желанию» — у необязательной работы, не у файла', async () => {
+  it('пара с десятком заданий: группы подписаны, пометок «по желанию» нет нигде', async () => {
     const items = [
       ...Array.from({ length: 6 }, (_, i) => ({ ...work(`c${i}`, `Классная ${i}`), role: 'class' })),
       { ...work('opt', 'Дополнительная'), role: 'class', required: false },
@@ -198,8 +198,9 @@ describe('карточка урока: классное и домашнее ра
     expect(within(hwGroup).getByRole('link', { name: /Домашняя 1.*Решать/ })).toBeVisible();
     expect(within(classGroup).queryByText('Домашняя 1')).toBeNull();
     fireEvent.click(within(classGroup).getByRole('button', { name: /Ещё заданий: 5/ }));
-    expect(within(classGroup).getByRole('link', { name: /Дополнительная.*по желанию/ })).toBeVisible();
-    expect(within(classGroup).getByRole('link', { name: /Конспект/ })).not.toHaveTextContent('по желанию');
+    // Решение 16.12.2026: «по желанию» для ученика = «можно не делать» — не показываем.
+    expect(within(classGroup).getByRole('link', { name: /Дополнительная.*Решать/ })).toBeVisible();
+    expect(card).not.toHaveTextContent(/по желанию|необязательн/i);
     expect(card.querySelector('details')).toBeNull();
   });
 });
