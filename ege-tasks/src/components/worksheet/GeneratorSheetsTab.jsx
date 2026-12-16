@@ -201,8 +201,14 @@ export function GeneratorSheetsTab({ search: externalSearch, classFilter = null 
                       day: 'numeric', month: 'long', year: 'numeric',
                     })}
                   </span>
-                  <Tag style={{ margin: 0 }}>Вариантов: {item.variants_count || 0}</Tag>
-                  <Tag style={{ margin: 0 }}>Заданий: {item.questions_count || 0}</Tag>
+                  {item.generator === 'exam_tickets' ? (
+                    <Tag style={{ margin: 0 }}>Билетов: {item.questions_count || 0}</Tag>
+                  ) : (
+                    <>
+                      <Tag style={{ margin: 0 }}>Вариантов: {item.variants_count || 0}</Tag>
+                      <Tag style={{ margin: 0 }}>Заданий: {item.questions_count || 0}</Tag>
+                    </>
+                  )}
                   {item.folder && (
                     <Tag style={{ margin: 0 }} icon={<FolderOutlined />}>{item.folder}</Tag>
                   )}
@@ -221,7 +227,7 @@ export function GeneratorSheetsTab({ search: externalSearch, classFilter = null 
                     onClick={() => togglePin(item)}
                   />
                 </Tooltip>
-                {journalAllowed && (
+                {journalAllowed && item.generator !== 'exam_tickets' && (
                   <Tooltip title="В журнал класса — колонка по этому листу">
                     <Button
                       type="text" size="small" icon={<SolutionOutlined />}

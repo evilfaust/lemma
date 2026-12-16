@@ -89,33 +89,7 @@
   flex: 0 0 auto;
 }
 
-/* ── Линия разреза ────────────────────────────────────────────────────────── */
-
-.mwsp-cut-line {
-  display: flex;
-  align-items: center;
-  flex: 0 0 5mm;
-  height: 5mm;
-  padding: 0 1mm;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
-
-.mwsp-cut-dash {
-  flex: 1;
-  border-top: 0.2pt dashed var(--mw-rule-2);
-}
-
-.mwsp-cut-icon {
-  font-size: 3.2mm;
-  line-height: 1;
-  color: var(--mw-ink-4);
-  padding: 0 1.5mm;
-  display: inline-block;
-  transform: rotate(270deg) scaleX(-1);
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
+/* ── Линия разреза — общий shared/CutLine (cutLine.css) ───────────────── */
 
 /* ── Блок задачи ──────────────────────────────────────────────────────────── */
 

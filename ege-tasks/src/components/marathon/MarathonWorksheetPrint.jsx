@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import MathRenderer from '../../shared/components/MathRenderer';
 import MarathonWorksheetSettings from './MarathonWorksheetSettings';
+import CutLine from '../shared/CutLine';
 import { printPaged } from '../../utils/printPage';
 import {
   DEFAULT_MARATHON_WORKSHEET_SETTINGS, MM_PX, fontMmOf,
@@ -35,18 +36,6 @@ function readStored() {
   } catch {
     return { ...DEFAULT_MARATHON_WORKSHEET_SETTINGS };
   }
-}
-
-/* ── Линия разреза ────────────────────────────────────────────────────────── */
-
-function CutLine() {
-  return (
-    <div className="mwsp-cut-line">
-      <div className="mwsp-cut-dash" />
-      <span className="mwsp-cut-icon">✂</span>
-      <div className="mwsp-cut-dash" />
-    </div>
-  );
 }
 
 /* ── Один блок ────────────────────────────────────────────────────────────── */
@@ -155,7 +144,7 @@ function WorksheetSheet({ slots, settings, geomOf, baseGeom }) {
     <div className="mwsp-sheet">
       {cells.map((slot, pos) => (
         <div key={slot.key} className="mwsp-slot">
-          {pos > 0 && <CutLine />}
+          {pos > 0 && <CutLine className="mwsp-cut-line" />}
           {slot.task ? (
             <WorksheetBlock
               task={slot.task}

@@ -394,6 +394,16 @@ export const SHEET_GENERATORS = {
     instruction: 'Вычислите примеры и закрасьте клетки:',
     kind: 'nonogram',
   },
+
+  // ── Экзаменационные билеты (лаборатория) ──
+  // Пятая форма снимка: `{ tickets: [{id, text}], logoData }`, шапка и печать —
+  // в settings (`utils/examTickets.js`). Генерации нет — билеты пишет учитель.
+  exam_tickets: {
+    label: 'Экзаменационные билеты',
+    route: '/app/lab/tickets',
+    instruction: '',
+    kind: 'tickets',
+  },
 };
 
 export const SHEET_GENERATOR_TYPES = Object.keys(SHEET_GENERATORS);
@@ -412,7 +422,7 @@ export function sheetGeneratorRoute(type) {
   return SHEET_GENERATORS[type]?.route || null;
 }
 
-// Форма снимка заданий: 'flat' (Variant[][]), 'sections', 'classify' или 'nonogram'
+// Форма снимка заданий: 'flat' (Variant[][]), 'sections', 'classify', 'nonogram' или 'tickets'
 export function sheetKind(type) {
   return SHEET_GENERATORS[type]?.kind || 'flat';
 }

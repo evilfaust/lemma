@@ -17,7 +17,7 @@ import {
   MenuFoldOutlined, MenuUnfoldOutlined,
   ExperimentOutlined, HomeOutlined, CalendarOutlined, ProfileOutlined,
   FilterOutlined, CodeSandboxOutlined, RadiusSettingOutlined,
-  BorderOutlined,
+  BorderOutlined, IdcardOutlined,
 } from '@ant-design/icons';
 // ── Ленивая загрузка страниц-компонентов ────────────────────────────────────
 // Все компоненты ниже используются ТОЛЬКО как элементы маршрутов (через page-
@@ -118,6 +118,7 @@ const QuadraticSystemsGenerator = lazy(() => import('./components/QuadraticSyste
 const DoubleInequalitiesGenerator = lazy(() => import('./components/DoubleInequalitiesGenerator'));
 const IntervalMethodGenerator = lazy(() => import('./components/IntervalMethodGenerator'));
 const IntervalLab = lazy(() => import('./components/lab/interval/IntervalLab'));
+const ExamTicketsPage = lazy(() => import('./components/lab/tickets/ExamTicketsPage'));
 const GraphTasksGenerator = lazy(() => import('./components/functions/GraphTasksGenerator'));
 const DerivativesGenerator = lazy(() => import('./components/functions/DerivativesGenerator'));
 const ChartTasksGenerator = lazy(() => import('./components/functions/ChartTasksGenerator'));
@@ -241,6 +242,7 @@ export const R = {
   // Лаборатория
   EXCALIDRAW:          '/app/lab/excalidraw',
   INTERVAL_LAB:        '/app/lab/intervals',
+  EXAM_TICKETS:        '/app/lab/tickets',
   // Администрирование
   ADMIN_USERS:         '/app/admin/users',
   ADMIN_AUDIT:         '/app/admin/audit',
@@ -331,6 +333,7 @@ const ROUTE_META = [
   { re: /^\/app\/listki\/[^/]+$/,          menuKey: 'listki', menuGroup: 'listki', title: 'Листки — Просмотр' },
   { re: /^\/app\/listki$/,                 menuKey: 'listki', menuGroup: 'listki', title: 'Листки' },
   { re: /^\/app\/lab\/intervals/, menuKey: 'interval-lab', menuGroup: 'lab', title: 'Лаборатория — Метод интервалов' },
+  { re: /^\/app\/lab\/tickets/,           menuKey: 'exam-tickets',     menuGroup: 'lab', title: 'Экзаменационные билеты' },
   { re: /^\/app\/lab\/excalidraw/,         menuKey: 'excalidraw',       menuGroup: 'lab', title: 'Excalidraw', noMargin: true },
   { re: /^\/app\/admin\/users/,            menuKey: 'admin-users',      menuGroup: 'admin-group', title: 'Управление пользователями' },
   { re: /^\/app\/admin\/audit/,            menuKey: 'admin-audit',      menuGroup: 'admin-group', title: 'Журнал действий' },
@@ -410,6 +413,7 @@ const MENU_KEY_PATH = {
   'listki':                 R.LISTKI,
   excalidraw:               R.EXCALIDRAW,
   'interval-lab':           R.INTERVAL_LAB,
+  'exam-tickets':           R.EXAM_TICKETS,
   'admin-users':            R.ADMIN_USERS,
   'admin-audit':            R.ADMIN_AUDIT,
 };
@@ -766,6 +770,7 @@ function AppLayout() {
     {
       key: 'lab', icon: <EditOutlined />, label: 'Лаборатория', section: 'lab',
       children: [
+        { key: 'exam-tickets', icon: <IdcardOutlined />, label: 'Экзаменационные билеты' },
         { key: 'interval-lab', icon: <ExperimentOutlined />, label: 'Метод интервалов · эксперимент', editOnly: true },
         { key: 'excalidraw', icon: <EditOutlined />, label: 'Excalidraw' },
       ],
@@ -1100,6 +1105,9 @@ function App() {
               {/* Лаборатория */}
               <Route element={<ProtectedRoute requireSection="lab" requireEdit />}>
                 <Route path={R.INTERVAL_LAB} element={<IntervalLab />} />
+              </Route>
+              <Route element={<ProtectedRoute requireSection="lab" />}>
+                <Route path={R.EXAM_TICKETS} element={<ExamTicketsPage />} />
               </Route>
               <Route path={R.EXCALIDRAW} element={
                 <Suspense fallback={<LazyFallback />}>
