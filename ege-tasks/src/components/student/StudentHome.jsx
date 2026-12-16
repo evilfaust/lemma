@@ -24,6 +24,8 @@ import LessonClassmates from './LessonClassmates';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
 import StudentDailyTodo, { useDailyHome } from './StudentDailyTodo';
 import useVacationTodo from './useVacationTodo';
+import LemMascot from './LemMascot';
+import { homeLemState, inVacationRange, dayPart, GREETINGS } from '../../utils/lemHome';
 
 // Формулы в тексте задания — отдельным чанком (v3.9.374): ради одного
 // описания главная тянула markdown, KaTeX и движки чертежей (~250 КБ сжатых).
@@ -104,6 +106,25 @@ function TodoRow({ row }) {
       )}
     </div>
   );
+}
+
+/** Подсказка Лема первой строкой списка: поза слева, заголовок и фраза. */
+function LemHint({ lem }) {
+  return (
+    <div className={`sh-lem-hint sh-lem-hint--${lem.pose}`} role="note">
+      <LemMascot pose={lem.pose} size={lem.pose === 'tired' ? 58 : 72} className="sh-lem-hint-img" />
+      <div className="sh-lem-hint-main">
+        {lem.title && <div className="sh-lem-hint-title">{lem.title}</div>}
+        {lem.text && <div className="sh-lem-hint-text">{lem.text}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Что Лем уже праздновал: { session, day } — радость держится до конца дня. */
+const cheerKey = (id) => `lemma-lem-cheer:${id}`;
+function readCheer(id) {
+  try { return JSON.parse(localStorage.getItem(cheerKey(id)) || 'null'); } catch { return null; }
 }
 
 function ResultRow({ r }) {
@@ -212,6 +233,24 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
     () => [...todos.filter((r) => !r.done), ...vacation.rows, ...todos.filter((r) => r.done)],
     [todos, vacation.rows],
   );
+  // Лем (v3.9.566): один на экране, место и поза — по происходящему.
+  const hasTodoSection = groups.length > 0 || dailyRows.length > 0 || vacation.rows.length > 0;
+  const [seenCheer] = useState(() => readCheer(student.id));
+  const lemRaw = useMemo(() => homeLemState({
+    now, seed: student.id, nowLesson, upcoming, todos, assigned, vacation, dailyCount: dailyRows.length,
+    inVacation: inVacationRange(vacation.range, now), results, seenCheer, hasTodoSection,
+  }), [now, student.id, nowLesson, upcoming, todos, assigned, vacation, dailyRows.length, results, seenCheer, hasTodoSection]);
+  // Место без своего блока на экране — Лем остаётся в шапке.
+  const lemPlaced = (lemRaw.slot === 'tests' && !assigned.length) || (lemRaw.slot === 'todo' && !hasTodoSection)
+    || (lemRaw.slot === 'lesson' && !upcoming);
+  const lem = loading ? null : (lemPlaced ? { ...lemRaw, slot: 'head', text: lemRaw.text || lemRaw.title } : lemRaw);
+  useEffect(() => {
+    if (!lem?.cheerSession || seenCheer?.session === lem.cheerSession) return;
+    try {
+      localStorage.setItem(cheerKey(student.id), JSON.stringify({ session: lem.cheerSession, day: dayjs().format('YYYY-MM-DD') }));
+    } catch { /* приватный режим — порадуется ещё раз */ }
+  }, [lem?.cheerSession, seenCheer, student.id]);
+
   const shownTodos = allTodos.slice(0, TODO_SHOW);
   const hiddenTodos = allTodos.length - shownTodos.length;
   const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
@@ -237,13 +276,17 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
 
   return (
     <div className="sh">
-      <header className="sh-head">
+      <header className={`sh-head${lem?.slot === 'head' ? ' sh-head--lem' : ''}`}>
+        {lem?.slot === 'head' && (
+          <LemMascot key={lem.pose} pose={lem.pose} size={84} className="sh-head-lem" />
+        )}
         <div className="sh-head-text">
-          <div className="sh-hello">Привет, {name}!</div>
+          <div className="sh-hello">{GREETINGS[dayPart(now)]}, {name}!</div>
           <div className="sh-date">
             {todayLabel(now)}
             {className && <span className="sh-class">{className}</span>}
           </div>
+          {lem?.slot === 'head' && lem.text && <div className="sh-lem-say">{lem.text}</div>}
         </div>
         <div className="sh-head-actions">
           <button
@@ -352,6 +395,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
       {assigned.length > 0 && (
         <Section title={`Тесты от учителя · ${assigned.length}`}>
           <div className="sh-card sh-list">
+            {lem?.slot === 'tests' && <LemHint lem={lem} />}
             {assigned.map((test) => (
               <div key={test.id} className="sh-todo">
                 <div className="sh-todo-icon"><PlayCircleOutlined /></div>
@@ -376,6 +420,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             ? <div className="sh-empty">Домашних заданий нет.</div>
             : (
               <div className="sh-card sh-list">
+                {lem?.slot === 'todo' && <LemHint lem={lem} />}
                 <StudentDailyTodo rows={dailyRows} go={go} />
                 {shownTodos.map((row) => <TodoRow key={row.key} row={row} />)}
                 {hiddenTodos > 0 && (
@@ -390,7 +435,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
 
       {upcoming && (
         <Section title="Ближайший урок">
-          <button type="button" className="sh-card sh-lesson" onClick={() => go('courses')}>
+          <button type="button" className={`sh-card sh-lesson${lem?.slot === 'lesson' ? ' sh-lesson--lem' : ''}`} onClick={() => go('courses')}>
             <div className="sh-lesson-date">
               <span className="sh-lesson-day">{dayjs(upcoming.date_plan).format('D')}</span>
               <span className="sh-lesson-mon">{dayjs(upcoming.date_plan).locale('ru').format('MMM')}</span>
@@ -403,6 +448,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
               </div>
               <div className="sh-lesson-until">{untilLabel(upcoming, now)}</div>
             </div>
+            {lem?.slot === 'lesson' && <LemMascot pose={lem.pose} size={80} className="sh-lesson-lem" />}
             <RightOutlined className="sh-lesson-arrow" />
           </button>
         </Section>

@@ -413,3 +413,53 @@
 }
 .student-theme-dark .sh-loading { color: #9ca3af; }
 .sh-todo-due.sh-assigned-overdue { color: var(--sh-low); }
+
+/* ── Лем на главной (v3.9.566): один персонаж, место — по ситуации ──
+   Правила — utils/lemHome.js. Анимация появления и reduced-motion — lemMascot.css.
+   🚨 Селекторы — двумя классами: lemMascot.css подключается позже и своим
+   `.lem-mascot { margin: 0 auto }` перебил бы одноклассовые правила. */
+.sh-head--lem .sh-head-text { flex: 1; }
+.sh-head .sh-head-lem {
+  flex: 0 0 auto;
+  margin: -10px -4px -6px -6px;
+  max-width: 96px;
+}
+.sh-lem-say {
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--sh-accent);
+  overflow-wrap: anywhere;
+}
+
+.sh-lem-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 8px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 12px;
+  background: var(--sh-accent-soft);
+}
+.sh-list > .sh-lem-hint + * { border-top: 0; }
+.sh-lem-hint .sh-lem-hint-img { flex: 0 0 auto; margin: 0; max-width: 120px; }
+.sh-lem-hint-main { min-width: 0; }
+.sh-lem-hint-title { font-size: 15.5px; font-weight: 700; color: var(--sh-ink); }
+.sh-lem-hint-text {
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--sh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.sh-lesson--lem { position: relative; overflow: hidden; }
+.sh-lesson--lem .sh-lesson-main { padding-right: 70px; }
+.sh-lesson .sh-lesson-lem {
+  position: absolute;
+  right: 26px;
+  bottom: -2px;
+  margin: 0;
+  pointer-events: none;
+}
