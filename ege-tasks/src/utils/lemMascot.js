@@ -5,8 +5,8 @@
  * Позы — исходники `design_handoff_lemma/lem/png`, в приложении — WebP
  * в `src/assets/lem/` (Vite даёт имена с хешем, кэш `immutable` не мешает).
  *
- * Грустного и сердитого Лема пока нет: слабый результат временно показывают
- * «Усталость» и «Смущение» (`LEM_MOODS.low`). Появятся позы — заменить здесь.
+ * Позы 17–23 (v3.9.564): огорчение, недовольство, «не сдавайся», ожидание,
+ * торжество, приветствие, спешка.
  */
 
 /** Позы: ключ = имя файла в `src/assets/lem/<ключ>.webp`, размер — для разметки без скачка. */
@@ -27,32 +27,58 @@ export const LEM_POSES = {
   reading: { title: 'Сосредоточенность', w: 360, h: 354 },
   gratitude: { title: 'Благодарность', w: 360, h: 257 },
   almost: { title: 'Почти', w: 360, h: 218 },
+  sad: { title: 'Огорчение', w: 360, h: 308 },
+  displeased: { title: 'Недовольство', w: 302, h: 360 },
+  encouragement: { title: 'Не сдавайся', w: 302, h: 360 },
+  waiting: { title: 'Ожидание', w: 271, h: 360 },
+  perfect: { title: 'Торжество', w: 286, h: 360 },
+  greeting: { title: 'Приветствие', w: 319, h: 360 },
+  hurry: { title: 'Спешка', w: 360, h: 252 },
 };
 
 /** Настроения → подходящие позы. */
 export const LEM_MOODS = {
-  // Перед началом работы — любая «рабочая» поза.
-  start: ['determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery'],
-  // 90 % и выше.
+  // Перед началом работы — приветствие или любая «рабочая» поза.
+  start: ['greeting', 'greeting', 'determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery'],
+  // Срок сдачи — в ближайшие сутки или уже прошёл (а приём открыт).
+  hurry: ['hurry'],
+  // 100 %.
+  perfect: ['perfect'],
+  // 90–99 %.
   excellent: ['joy', 'success'],
   // 70–89 %.
   good: ['relief', 'discovery', 'success'],
   // 40–69 %: «почти», не сдаёмся.
-  almost: ['almost', 'determination', 'thinking'],
-  // Ниже 40 %. 🚨 Временно, пока нет грустного/сердитого Лема.
-  low: ['tired', 'shyness'],
+  almost: ['almost', 'determination', 'encouragement'],
+  // 20–39 %: огорчён, но подбадривает.
+  low: ['sad', 'encouragement'],
+  // Ниже 20 %: огорчение или недовольство.
+  veryLow: ['sad', 'displeased'],
   // Работа сдана, результаты закрыты учителем.
-  submitted: ['gratitude'],
+  submitted: ['waiting'],
 };
 
-/** Настроение по проценту верных: те же пороги, что у цвета балла (70 / 40). */
+/** Настроение по проценту верных: пороги цвета балла (70 / 40) + 100, 90 и 20. */
 export function moodForPercent(percent) {
   const p = Number(percent);
   if (!Number.isFinite(p)) return 'almost';
+  if (p >= 100) return 'perfect';
   if (p >= 90) return 'excellent';
   if (p >= 70) return 'good';
   if (p >= 40) return 'almost';
-  return 'low';
+  if (p >= 20) return 'low';
+  return 'veryLow';
+}
+
+/** Сутки — порог «спешки» на экране «Начать работу». */
+export const HURRY_MS = 24 * 60 * 60 * 1000;
+
+/** Настроение экрана «Начать работу»: срок в ближайшие сутки или прошёл — спешка. */
+export function startMood(deadline, now = Date.now()) {
+  if (!deadline) return 'start';
+  const t = new Date(deadline).getTime();
+  if (!Number.isFinite(t)) return 'start';
+  return t - now <= HURRY_MS ? 'hurry' : 'start';
 }
 
 /** Устойчивый хеш строки: один и тот же seed — одна и та же поза. */

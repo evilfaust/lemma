@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
-import { LEM_POSES, LEM_MOODS, moodForPercent, pickLemPose } from '../utils/lemMascot';
+import { LEM_POSES, LEM_MOODS, moodForPercent, pickLemPose, startMood, HURRY_MS } from '../utils/lemMascot';
 import LemMascot from '../components/student/LemMascot';
 
 const ASSETS = resolve(__dirname, '../assets/lem');
@@ -17,22 +17,38 @@ describe('маскот Лем', () => {
     }
   });
 
-  it('настроение по проценту: пороги 90 / 70 / 40', () => {
-    expect(moodForPercent(100)).toBe('excellent');
+  it('настроение по проценту: пороги 100 / 90 / 70 / 40 / 20', () => {
+    expect(moodForPercent(100)).toBe('perfect');
+    expect(moodForPercent(99.9)).toBe('excellent');
     expect(moodForPercent(90)).toBe('excellent');
     expect(moodForPercent(89.9)).toBe('good');
     expect(moodForPercent(70)).toBe('good');
     expect(moodForPercent(69)).toBe('almost');
     expect(moodForPercent(40)).toBe('almost');
     expect(moodForPercent(39)).toBe('low');
-    expect(moodForPercent(0)).toBe('low');
+    expect(moodForPercent(20)).toBe('low');
+    expect(moodForPercent(19)).toBe('veryLow');
+    expect(moodForPercent(0)).toBe('veryLow');
     expect(moodForPercent(NaN)).toBe('almost');
   });
 
   it('хороший результат — только радостные позы, слабый — не радостные', () => {
-    const happy = new Set(['joy', 'success', 'relief', 'discovery']);
-    for (const pose of [...LEM_MOODS.excellent, ...LEM_MOODS.good]) expect(happy.has(pose)).toBe(true);
-    for (const pose of LEM_MOODS.low) expect(happy.has(pose)).toBe(false);
+    const happy = new Set(['joy', 'success', 'relief', 'discovery', 'perfect']);
+    for (const pose of [...LEM_MOODS.perfect, ...LEM_MOODS.excellent, ...LEM_MOODS.good]) expect(happy.has(pose)).toBe(true);
+    for (const pose of [...LEM_MOODS.low, ...LEM_MOODS.veryLow]) expect(happy.has(pose)).toBe(false);
+    expect(LEM_MOODS.perfect).toEqual(['perfect']);
+    expect(LEM_MOODS.veryLow).toEqual(expect.arrayContaining(['sad', 'displeased']));
+    expect(LEM_MOODS.submitted).toEqual(['waiting']);
+  });
+
+  it('экран «Начать работу»: спешка, если срок в ближайшие сутки или прошёл', () => {
+    const now = Date.parse('2026-12-16T12:00:00Z');
+    expect(startMood(null, now)).toBe('start');
+    expect(startMood('ерунда', now)).toBe('start');
+    expect(startMood(new Date(now + HURRY_MS + 60000).toISOString(), now)).toBe('start');
+    expect(startMood(new Date(now + 3 * 3600000).toISOString(), now)).toBe('hurry');
+    expect(startMood(new Date(now - 3600000).toISOString(), now)).toBe('hurry');
+    expect(LEM_MOODS.start).toContain('greeting');
   });
 
   it('с seed поза устойчива, без seed — из списка настроения', () => {

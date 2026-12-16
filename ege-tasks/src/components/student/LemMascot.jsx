@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo } from 'react';
 import { LEM_POSES, pickLemPose } from '../../utils/lemMascot';
 import './lemMascot.css';
 
@@ -12,7 +12,8 @@ const srcOf = (pose) => FILES[`../../assets/lem/${pose}.webp`];
  * Украшение: для скринридера пустой alt.
  */
 export default function LemMascot({ mood = 'start', pose, seed, size = 120, className = '' }) {
-  const [randomPose] = useState(() => pickLemPose(mood));
+  // Случайная поза — одна на настроение: перерисовка её не меняет.
+  const randomPose = useMemo(() => pickLemPose(mood), [mood]);
   const key = pose || (seed != null && seed !== '' ? pickLemPose(mood, { seed }) : randomPose);
   const src = srcOf(key);
   const meta = LEM_POSES[key];
