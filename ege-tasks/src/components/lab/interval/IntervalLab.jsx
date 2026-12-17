@@ -1,17 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Drawer, Empty, Segmented, Spin, Switch, Table, Tag, Tooltip } from 'antd';
-import { ExperimentOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Progress, Segmented, Spin, Switch, Table, Tooltip, Typography } from 'antd';
+import { BarChartOutlined, ExperimentOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
-import { WorkspacePageHeader } from '../../workspace/ui';
+import { WorkspacePageHeader, EmptyState, SectionCard, Chip, groupHex } from '../../workspace/ui';
 import { LEVELS, LEVEL_COUNT, STEP_KEYS, LADDER_LABELS, TASKS_PER_LEVEL } from '../../../utils/lab/intervalTrainer';
 import { applyTaskResult, emptyProgress, restartLevel, ratingOf, starsOf, levelsDone } from '../../../utils/lab/intervalGame';
 import IntervalTrainer from './IntervalTrainer';
 import { Tex } from './Tex';
 import './intervalLab.css';
 
+const { Text } = Typography;
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+
+/** Показатели в строку — метрики раздела (.ws-stat). */
+function Stats({ items }) {
+  return (
+    <div className="li-stats">
+      {items.map(([label, value, of]) => (
+        <div key={label}>
+          <div className="ws-stat__label">{label}</div>
+          <div className="ws-stat__value">{value}{of != null && <small> из {of}</small>}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Полоска уровней: звёзды пройденных, «…» начатого. */
 export function LevelStrip({ progress }) {
@@ -40,88 +55,76 @@ function stepRows(progresses) {
       acc.tasks += st.tasks; acc.errors += st.errors; acc.shown += st.shown;
     }
     return { ...acc, rate: acc.tasks ? acc.errors / acc.tasks : 0 };
-  }).filter(r => r.tasks > 0);
+  }).filter(r => r.tasks > 0).sort((a, b) => b.rate - a.rate);
 }
 
 function StepTable({ rows }) {
-  if (!rows.length) return <p className="li-muted">Пока нет решённых заданий.</p>;
+  if (!rows.length) return <div className="ws-card__empty">Пока нет решённых заданий.</div>;
   const max = Math.max(...rows.map(r => r.rate), 0.01);
   return (
-    <div className="li-table-scroll">
-      <table className="li-report">
-        <thead><tr><th>Шаг</th><th>Заданий</th><th>Ошибок</th><th>На задание</th><th>Показан ответ</th></tr></thead>
-        <tbody>
-          {[...rows].sort((a, b) => b.rate - a.rate).map(r => (
-            <tr key={r.key}>
-              <td>{LADDER_LABELS[r.key]}</td>
-              <td>{r.tasks}</td>
-              <td>{r.errors}</td>
-              <td><span className="li-bar"><i style={{ width: `${(r.rate / max) * 100}%` }} /></span>{r.rate.toFixed(2).replace('.', ',')}</td>
-              <td>{r.shown}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table size="small" rowKey="key" pagination={false} scroll={{ x: true }} dataSource={rows}
+      columns={[
+        { title: 'Шаг', render: (_, r) => LADDER_LABELS[r.key] },
+        { title: 'Заданий', dataIndex: 'tasks', align: 'right' },
+        { title: 'Ошибок', dataIndex: 'errors', align: 'right' },
+        {
+          title: 'На задание', render: (_, r) => (
+            <span className="li-rate">
+              <Progress percent={(r.rate / max) * 100} showInfo={false} size="small" strokeColor="var(--c-rose)" />
+              {r.rate.toFixed(2).replace('.', ',')}
+            </span>
+          ),
+        },
+        { title: 'Показан ответ', dataIndex: 'shown', align: 'right' },
+      ]} />
   );
 }
 
 function StudentDetails({ student }) {
   const p = student.progress;
+  const levels = LEVELS.map((L, i) => ({ n: i + 1, L, best: p.best?.[i + 1], run: p.run?.[i + 1] })).filter(r => r.best || r.run);
   return <>
-    <div className="li-kpis">
-      <div><span>Рейтинг</span><b>{ratingOf(p)}</b></div>
-      <div><span>Звёзды</span><b>{starsOf(p)} <small>из {3 * LEVEL_COUNT}</small></b></div>
-      <div><span>Заданий</span><b>{p.tasks}</b></div>
-      <div><span>Без ошибок</span><b>{pct(p.clean, p.tasks)}%</b></div>
+    <Stats items={[['Рейтинг', ratingOf(p)], ['Звёзды', starsOf(p), 3 * LEVEL_COUNT], ['Заданий', p.tasks], ['Без ошибок', `${pct(p.clean, p.tasks)}%`]]} />
+    <div className="li-stack">
+      <SectionCard title="Уровни" bodyClass="li-card-body">
+        <Table size="small" rowKey="n" pagination={false} scroll={{ x: true }} dataSource={levels}
+          columns={[
+            { title: 'Уровень', render: (_, r) => `${r.n}. ${r.L.name}` },
+            { title: 'Звёзды', render: (_, r) => (r.best ? <span className="li-stars">{'★'.repeat(r.best.stars)}</span> : '—') },
+            { title: 'Рекорд', render: (_, r) => r.best?.score ?? '—', align: 'right' },
+            { title: 'Пройден раз', render: (_, r) => r.best?.passes ?? 0, align: 'right' },
+            { title: 'Сейчас', render: (_, r) => (r.run ? `задание ${r.run.taskNo + 1} из ${TASKS_PER_LEVEL}, ошибок ${r.run.lvErr}` : '—') },
+          ]} />
+      </SectionCard>
+      <SectionCard icon={<WarningOutlined />} iconColor="var(--c-rose)" title="Где ошибается" bodyClass="li-card-body">
+        <StepTable rows={stepRows([p])} />
+      </SectionCard>
+      <SectionCard title="Последние задания" meta={p.log?.length ? `${p.log.length}` : null}>
+        {p.log?.length ? (
+          <ol className="li-log">
+            {p.log.map((e, i) => (
+              <li key={i} className={e.failed ? 'is-failed' : e.errors ? 'is-errors' : 'is-clean'}>
+                <div className="li-log-head">
+                  <span>Уровень {e.level} · задание {e.taskNo + 1}</span>
+                  <span>{fmtDate(e.at)}</span>
+                </div>
+                <div className="li-log-tex"><Tex tex={e.tex} /></div>
+                <div className="li-log-meta">
+                  {e.failed ? <Chip tone="rose">жизни кончились</Chip> : e.errors ? <Chip tone="amber">ошибок: {e.errors}</Chip> : <Chip tone="teal">без ошибок</Chip>}
+                  {Object.entries(e.byStep || {}).map(([k, n]) => <Chip key={k} dot={false}>{LADDER_LABELS[k]}: {n}</Chip>)}
+                  {e.shown?.length > 0 && <Chip tone="violet" dot={false}>показан шаг: {e.shown.map(k => LADDER_LABELS[k]).join(', ')}</Chip>}
+                  <Text type="secondary">+{e.points} очк.</Text>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : <div className="ws-card__empty">Нет заданий.</div>}
+      </SectionCard>
     </div>
-    <h3>Уровни</h3>
-    <div className="li-table-scroll">
-      <table className="li-report">
-        <thead><tr><th>Уровень</th><th>Звёзды</th><th>Рекорд</th><th>Пройден раз</th><th>Сейчас</th></tr></thead>
-        <tbody>
-          {LEVELS.map((L, i) => {
-            const n = i + 1, best = p.best?.[n], run = p.run?.[n];
-            if (!best && !run) return null;
-            return (
-              <tr key={n}>
-                <td>{n}. {L.name}</td>
-                <td className="li-gold">{best ? '★'.repeat(best.stars) : '—'}</td>
-                <td>{best?.score ?? '—'}</td>
-                <td>{best?.passes ?? 0}</td>
-                <td>{run ? `задание ${run.taskNo + 1} из ${TASKS_PER_LEVEL}, ошибок ${run.lvErr}` : '—'}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-    <h3>Где ошибается</h3>
-    <StepTable rows={stepRows([p])} />
-    <h3>Последние задания</h3>
-    {p.log?.length ? (
-      <ol className="li-log">
-        {p.log.map((e, i) => (
-          <li key={i} className={e.failed ? 'is-failed' : e.errors ? 'is-errors' : 'is-clean'}>
-            <div className="li-log-head">
-              <span>Уровень {e.level} · задание {e.taskNo + 1}</span>
-              <span>{fmtDate(e.at)}</span>
-            </div>
-            <div className="li-log-tex"><Tex tex={e.tex} /></div>
-            <div className="li-log-meta">
-              {e.failed ? <Tag color="red">жизни кончились</Tag> : e.errors ? <Tag color="gold">ошибок: {e.errors}</Tag> : <Tag color="green">без ошибок</Tag>}
-              {Object.entries(e.byStep || {}).map(([k, n]) => <Tag key={k}>{LADDER_LABELS[k]}: {n}</Tag>)}
-              {e.shown?.length > 0 && <Tag color="purple">показан шаг: {e.shown.map(k => LADDER_LABELS[k]).join(', ')}</Tag>}
-              <span className="li-muted">+{e.points} очк.</span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    ) : <p className="li-muted">Нет заданий.</p>}
   </>;
 }
 
-function ProgressPanel({ group }) {
+function ProgressPanel({ group, enabled }) {
   const [rows, setRows] = useState(null), [error, setError] = useState(''), [open, setOpen] = useState(null);
   const load = useCallback(async () => {
     setError(''); setRows(null);
@@ -136,33 +139,41 @@ function ProgressPanel({ group }) {
   const started = rows?.filter(r => r.progress?.tasks) || [];
   const steps = useMemo(() => stepRows(started.map(r => r.progress)), [started]);
   const selected = rows?.find(r => r.id === open);
-  if (error) return <Alert type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />;
-  if (!rows) return <Spin />;
   const tasks = started.reduce((s, r) => s + r.progress.tasks, 0);
   const clean = started.reduce((s, r) => s + r.progress.clean, 0);
-  return <>
-    <div className="li-header">
-      <div className="li-kpis">
-        <div><span>Начали</span><b>{started.length} <small>из {rows.length}</small></b></div>
-        <div><span>Решено заданий</span><b>{tasks}</b></div>
-        <div><span>Без ошибок</span><b>{pct(clean, tasks)}%</b></div>
-      </div>
-      <Button icon={<ReloadOutlined aria-hidden />} onClick={load}>Обновить</Button>
-    </div>
+
+  let body;
+  if (error) body = <Alert type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />;
+  else if (!rows) body = <div className="li-wait"><Spin /></div>;
+  else body = <>
+    {!enabled && <Alert className="li-note" type="info" showIcon message="Тренажёр этому классу выключен: ученики его не видят. Прежний прогресс сохраняется." />}
+    <Stats items={[['Начали', started.length, rows.length], ['Решено заданий', tasks], ['Без ошибок', `${pct(clean, tasks)}%`]]} />
     <Table size="small" rowKey="id" pagination={false} scroll={{ x: true }} dataSource={rows}
-      locale={{ emptyText: 'В классе нет учеников с аккаунтом' }}
+      locale={{ emptyText: <EmptyState title="В классе нет учеников с аккаунтом" description="Тренажёр доступен только ученикам, которые входят в Lemma." /> }}
       columns={[
         { title: 'Ученик', dataIndex: 'name', sorter: (a, b) => a.name.localeCompare(b.name, 'ru') },
         { title: 'Уровни 1–10', render: (_, r) => <LevelStrip progress={r.progress} /> },
-        { title: 'Рейтинг', render: (_, r) => (r.progress ? ratingOf(r.progress) : '—'), sorter: (a, b) => ratingOf(a.progress) - ratingOf(b.progress), defaultSortOrder: 'descend' },
+        { title: 'Рейтинг', align: 'right', render: (_, r) => (r.progress ? ratingOf(r.progress) : '—'), sorter: (a, b) => ratingOf(a.progress) - ratingOf(b.progress), defaultSortOrder: 'descend' },
         { title: 'Пройдено', render: (_, r) => (r.progress ? `${levelsDone(r.progress)} · ★${starsOf(r.progress)}` : '—') },
         { title: 'Заданий', render: (_, r) => (r.progress?.tasks ? `${r.progress.tasks} · ${pct(r.progress.clean, r.progress.tasks)}% чисто` : '—') },
         { title: 'Был', render: (_, r) => fmtDate(r.progress?.updatedAt) },
-        { title: '', render: (_, r) => r.progress?.tasks ? <Button size="small" onClick={() => setOpen(r.id)}>Подробнее</Button> : <span className="li-muted">не начинал</span> },
+        { title: '', align: 'right', render: (_, r) => (r.progress?.tasks ? <Button size="small" type="link" onClick={() => setOpen(r.id)}>Подробнее</Button> : <Text type="secondary">не начинал</Text>) },
       ]} />
-    <h2 style={{ marginTop: 24 }}>Где ошибается класс</h2>
-    <p className="li-muted">Ошибки на шаге в расчёте на одно задание с этим шагом — сверху самые трудные шаги.</p>
-    <StepTable rows={steps} />
+  </>;
+
+  return <>
+    <SectionCard icon={<BarChartOutlined />} iconColor="var(--c-blue)" title={`${group.name} — прогресс`}
+      meta={group.past ? group.year || 'прошлый год' : null}
+      extra={<Button size="small" type="text" icon={<ReloadOutlined aria-hidden />} onClick={load} style={{ marginLeft: 'auto' }}>Обновить</Button>}
+      bodyClass="li-card-body">
+      {body}
+    </SectionCard>
+    {rows && !error && (
+      <SectionCard icon={<WarningOutlined />} iconColor="var(--c-rose)" title="Где ошибается класс"
+        meta="ошибок на шаге в расчёте на одно задание — сверху самые трудные" bodyClass="li-card-body">
+        <StepTable rows={steps} />
+      </SectionCard>
+    )}
     <Drawer title={selected?.name} open={!!selected} width={720} onClose={() => setOpen(null)} destroyOnHidden>
       {selected?.progress && <StudentDetails student={selected} />}
     </Drawer>
@@ -196,34 +207,50 @@ function ClassesPanel() {
   };
 
   if (error && !groups) return <Alert type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />;
-  if (!groups) return <Spin />;
+  if (!groups) return <div className="li-wait"><Spin /></div>;
   // Включённые классы прошлых лет: доступ у перешедших учеников остаётся.
   const extra = enabled.filter(c => !groups.some(g => g.id === c.group)).map(c => ({ id: c.group, name: c.name, year: c.year, past: true }));
   const rows = [...groups, ...extra];
   const current = rows.find(g => g.id === selected);
+  const stop = (e) => e.stopPropagation();
+
   return <>
-    {error && <Alert style={{ marginBottom: 16 }} type="error" showIcon message={error} closable onClose={() => setError('')} />}
-    <p>Включите тренажёр классу — у его учеников на главной появится карточка «Метод интервалов». Прогресс хранится на сервере: видно, кто какие уровни прошёл и на каком шаге ошибается.</p>
-    {rows.length === 0 ? <Empty description="Классов текущего учебного года нет" /> : (
-      <Table size="small" rowKey="id" pagination={false} dataSource={rows} rowClassName={r => (r.id === selected ? 'li-row-selected' : '')}
-        columns={[
-          { title: 'Класс', render: (_, g) => <>{g.name}{g.past && <Tag style={{ marginLeft: 8 }}>{g.year || 'прошлый год'}</Tag>}</> },
-          {
-            title: 'Тренажёр ученикам', render: (_, g) => (
-              <Switch checked={enabledIds.has(g.id)} loading={busy === g.id} disabled={!canEdit || (!!busy && busy !== g.id)}
-                checkedChildren="включён" unCheckedChildren="выключен" onChange={on => toggle(g, on)} aria-label={`Тренажёр для ${g.name}`} />
-            ),
-          },
-          { title: '', render: (_, g) => <Button size="small" type={g.id === selected ? 'primary' : 'default'} onClick={() => setSelected(g.id)}>Прогресс</Button> },
-        ]} />
+    {error && <Alert className="li-note" type="error" showIcon message={error} closable onClose={() => setError('')} />}
+    <Text type="secondary" className="li-lead">
+      Включите тренажёр классу — у его учеников на главной появится карточка «Метод интервалов». Нажмите на класс, чтобы увидеть, кто какие уровни прошёл и на каком шаге ошибается.
+    </Text>
+    {rows.length === 0 ? (
+      <EmptyState title="Классов текущего учебного года нет" description="Создайте класс в разделе «Классы и группы»." />
+    ) : (
+      <div className="ws-grid">
+        {rows.map(g => {
+          const hex = groupHex(g);
+          const on = enabledIds.has(g.id);
+          const initials = (g.name || '?').replace(/[«»"]/g, '').trim().slice(0, 2).toUpperCase();
+          return (
+            <div key={g.id} className={`ws-tile li-tile${g.id === selected ? ' is-selected' : ''}`} onClick={() => setSelected(g.id)}>
+              <div className="ws-tile__top">
+                <span className="ws-tile__badge" style={{ color: hex.base, background: hex.soft }}>{initials}</span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="ws-tile__name">{g.name}</div>
+                  <div className="ws-tile__sub">{g.past ? g.year || 'прошлый год' : on ? 'ученики видят тренажёр' : 'тренажёр выключен'}</div>
+                </div>
+              </div>
+              <div className="ws-tile__foot">
+                <span onClick={stop}>
+                  <Switch size="small" checked={on} loading={busy === g.id} disabled={!canEdit || (!!busy && busy !== g.id)}
+                    onChange={v => toggle(g, v)} aria-label={`Тренажёр для ${g.name}`} />
+                </span>
+                <Text type="secondary" className="li-switch-label">{on ? 'включён' : 'выключен'}</Text>
+                <Button size="small" type={g.id === selected ? 'primary' : 'text'} icon={<BarChartOutlined />} style={{ marginLeft: 'auto' }}
+                  onClick={(e) => { stop(e); setSelected(g.id); }}>Прогресс</Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     )}
-    {current && (
-      <section className="li-panel" style={{ marginTop: 20 }}>
-        <h2>{current.name}: прогресс</h2>
-        {!enabledIds.has(current.id) && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="Тренажёр этому классу выключен: ученики его не видят. Прежний прогресс сохраняется." />}
-        <ProgressPanel key={current.id} group={current} />
-      </section>
-    )}
+    {current && <div className="li-stack li-progress"><ProgressPanel key={current.id} group={current} enabled={enabledIds.has(current.id)} /></div>}
   </>;
 }
 
@@ -245,11 +272,11 @@ function DemoTrainer() {
 export default function IntervalLab() {
   const [tab, setTab] = useState('classes');
   return (
-    <main className="li-page">
+    <div style={{ maxWidth: 1100 }}>
       <WorkspacePageHeader icon={<ExperimentOutlined />} accent="violet" title="Метод интервалов"
         subtitle="Тренажёр лаборатории: 10 уровней по 5 заданий, шаги решения добавляются постепенно"
         extra={<Segmented value={tab} onChange={setTab} options={[{ label: 'Классы и прогресс', value: 'classes' }, { label: 'Попробовать тренажёр', value: 'try' }]} />} />
       {tab === 'classes' ? <ClassesPanel /> : <DemoTrainer />}
-    </main>
+    </div>
   );
 }

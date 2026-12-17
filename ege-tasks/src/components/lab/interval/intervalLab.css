@@ -1,42 +1,38 @@
-/* Метод интервалов: страница учителя и обёртка ученика (сам тренажёр — trainer.css). */
-.li-page { max-width: 1120px; margin: 0 auto; padding: 24px; color: var(--ink, #26334d); }
-.li-page h2 { font-size: 19px; margin: 8px 0 12px; }
-.li-page h3 { font-size: 16px; margin: 20px 0 8px; }
-.li-page p { line-height: 1.6; }
-.li-header { display: flex; justify-content: space-between; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
-.li-panel { border: 1px solid var(--border, #dce2ed); border-radius: 18px; padding: 20px; background: var(--surface, #fff); margin-bottom: 20px; }
-.li-muted { color: var(--ink-3, #67748c); }
-.li-gold { color: #c88a0a; letter-spacing: 1px; }
-.li-row-selected > td { background: rgba(67, 97, 238, .06) !important; }
+/* Метод интервалов: страница учителя. Оформление — общий UI раздела
+   (WorkspacePageHeader, ws-tile, SectionCard, ws-stat, Chip, antd) и токены
+   theme/tokens.css. Здесь — только раскладка и то, чего в разделе не было:
+   полоска уровней ученика и журнал его заданий. */
+.li-lead { display: block; margin: 0 0 14px; max-width: 72ch; }
+.li-note { margin-bottom: 12px; }
+.li-wait { padding: 32px; text-align: center; }
+.li-stack { display: grid; gap: 14px; }
+.li-progress { margin-top: 18px; }
+.li-card-body { padding: 12px 14px 14px; }
+.li-switch-label { font-size: 12.5px; }
 
-.li-kpis { display: flex; flex-wrap: wrap; gap: 8px 28px; }
-.li-kpis span { display: block; font-size: 12px; color: var(--ink-3, #67748c); text-transform: uppercase; letter-spacing: .05em; }
-.li-kpis b { font-size: 22px; font-weight: 800; color: #2446a0; font-variant-numeric: tabular-nums; }
-.li-kpis small { font-size: 13px; font-weight: 500; color: var(--ink-3, #67748c); }
+.li-tile.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft), var(--shadow-sm); }
 
+.li-stats { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 0 0 14px; }
+.li-stats .ws-stat__value { font-size: 24px; font-variant-numeric: tabular-nums; }
+.li-stats .ws-stat__value small { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
+
+.li-rate { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.li-rate .ant-progress { width: 80px; margin: 0; }
+.li-stars { color: var(--c-amber); letter-spacing: 1px; }
+
+/* полоска уровней 1–10 */
 .li-strip { display: inline-grid; grid-template-columns: repeat(10, 20px); gap: 3px; }
-.li-strip-cell { height: 20px; border-radius: 4px; background: #eef1f6; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; color: #fff; }
-.li-strip-cell.is-s1 { background: #e9c46a; color: #5b4300; }
-.li-strip-cell.is-s2 { background: #d4a017; }
-.li-strip-cell.is-s3 { background: #2446a0; }
-.li-strip-cell.is-run { box-shadow: inset 0 0 0 2px #2446a0; color: #2446a0; }
-.li-strip-cell.is-run.is-s1, .li-strip-cell.is-run.is-s2, .li-strip-cell.is-run.is-s3 { color: #fff; }
+.li-strip-cell { height: 20px; border-radius: 5px; background: var(--rule-soft); font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; color: var(--ink-3); }
+.li-strip-cell.is-s1 { background: var(--c-amber-soft); color: var(--c-amber); }
+.li-strip-cell.is-s2 { background: var(--c-blue-soft); color: var(--c-blue); }
+.li-strip-cell.is-s3 { background: var(--c-teal-soft); color: var(--c-teal); }
+.li-strip-cell.is-run { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
 
-.li-table-scroll { overflow: auto; }
-.li-report { width: 100%; border-collapse: collapse; font-size: 14px; }
-.li-report th, .li-report td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border, #dce2ed); white-space: nowrap; }
-.li-report th { font-weight: 600; color: var(--ink-3, #67748c); font-size: 13px; }
-.li-bar { display: inline-block; width: 80px; height: 8px; border-radius: 4px; background: #eef1f6; margin-right: 8px; vertical-align: middle; overflow: hidden; }
-.li-bar i { display: block; height: 100%; background: #c3302a; border-radius: 4px; }
-
-.li-log { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.li-log li { border: 1px solid var(--border, #dce2ed); border-left-width: 4px; border-radius: 10px; padding: 8px 12px; }
-.li-log li.is-clean { border-left-color: #1c7649; }
-.li-log li.is-errors { border-left-color: #d4a017; }
-.li-log li.is-failed { border-left-color: #c3302a; }
-.li-log-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-3, #67748c); }
+/* последние задания ученика */
+.li-log { list-style: none; padding: 6px 8px 4px; margin: 0; display: grid; gap: 8px; }
+.li-log li { border: 1px solid var(--rule); border-left: 3px solid var(--c-teal); border-radius: 9px; padding: 8px 12px; }
+.li-log li.is-errors { border-left-color: var(--c-amber); }
+.li-log li.is-failed { border-left-color: var(--c-rose); }
+.li-log-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-3); }
 .li-log-tex { overflow-x: auto; padding: 6px 0; font-size: 15px; }
-.li-log-meta { display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
-
-
-@media (max-width: 600px) { .li-page { padding: 16px 10px; } .li-panel { padding: 14px 10px; } }
+.li-log-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

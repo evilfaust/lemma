@@ -30,7 +30,7 @@ beforeEach(() => {
 describe('учитель: классы и прогресс', () => {
   it('включает тренажёр классу; курсы не предлагаются; прошлогодний класс виден', async () => {
     render(<App><IntervalLab /></App>);
-    const row = (await screen.findByText('9А')).closest('tr');
+    const row = (await screen.findByText('9А', { selector: '.ws-tile__name' })).closest('.ws-tile');
     expect(screen.queryByText('Курс')).toBeNull();
     expect(screen.getByText('2025/2026')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('switch'));
@@ -39,8 +39,8 @@ describe('учитель: классы и прогресс', () => {
   });
   it('показывает прогресс, трудные шаги и подробности ученика', async () => {
     render(<App><IntervalLab /></App>);
-    const row = (await screen.findByText('9А')).closest('tr');
-    fireEvent.click(within(row).getByRole('button', { name: 'Прогресс' }));
+    const row = (await screen.findByText('9А', { selector: '.ws-tile__name' })).closest('.ws-tile');
+    fireEvent.click(within(row).getByRole('button', { name: /Прогресс/ }));
     expect(await screen.findByText('Петя')).toBeInTheDocument();
     expect(screen.queryByText('Без аккаунта')).toBeNull();
     expect(screen.getByText('не начинал')).toBeInTheDocument();
