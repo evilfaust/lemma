@@ -1,9 +1,10 @@
 /// <reference path="../pb_data/types.d.ts" />
-routerAdd('GET', '/api/lab-interval/teacher', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'teacherList'));
-routerAdd('POST', '/api/lab-interval/teacher', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'create'));
-routerAdd('GET', '/api/lab-interval/teacher/{id}', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'teacherDetail'));
-routerAdd('POST', '/api/lab-interval/teacher/{id}/status', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'status'));
+// Тренажёр «Метод интервалов» (v3.9.573). Логика — lab_interval_lib.js
+// (🚨 на VPS класть ОБА файла + restart). Обработчики не видят переменных
+// файла, поэтому библиотека подключается внутри каждого.
+routerAdd('GET', '/api/lab-interval/teacher', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'teacherClasses'));
+routerAdd('POST', '/api/lab-interval/teacher/class', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'setClass'));
+routerAdd('GET', '/api/lab-interval/teacher/progress/{group}', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'teacherProgress'));
 routerAdd('GET', '/api/lab-interval/my', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'my'));
-routerAdd('GET', '/api/lab-interval/student/{id}', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'view'));
-routerAdd('POST', '/api/lab-interval/student/{id}/start', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'start'));
-routerAdd('POST', '/api/lab-interval/student/{id}/action', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'action'));
+routerAdd('POST', '/api/lab-interval/my/task', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'task'));
+routerAdd('POST', '/api/lab-interval/my/restart', c => require(`${__hooks}/lab_interval_lib.js`).route($app, c, 'restart'));

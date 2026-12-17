@@ -771,7 +771,7 @@ function AppLayout() {
       key: 'lab', icon: <EditOutlined />, label: 'Лаборатория', section: 'lab',
       children: [
         { key: 'exam-tickets', icon: <IdcardOutlined />, label: 'Экзаменационные билеты' },
-        { key: 'interval-lab', icon: <ExperimentOutlined />, label: 'Метод интервалов · эксперимент', editOnly: true },
+        { key: 'interval-lab', icon: <ExperimentOutlined />, label: 'Метод интервалов · тренажёр', editOnly: true },
         { key: 'excalidraw', icon: <EditOutlined />, label: 'Excalidraw' },
       ],
     },

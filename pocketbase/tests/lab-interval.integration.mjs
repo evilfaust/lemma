@@ -1,3 +1,4 @@
+// Тренажёр «Метод интервалов»: проверка хука на настоящем PocketBase.
 // Только синтетическая БД во временном каталоге. Никаких обращений к VPS.
 // POCKETBASE_BIN=/path/to/pocketbase node pocketbase/tests/lab-interval.integration.mjs
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'lemma-interval-check-'));
 const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
 await mkdir(migrations); await mkdir(hooks);
-await copyFile(join(root, 'pb_migrations/1789900000_lab_interval_experiment.js'), join(migrations, '1789900000_lab_interval_experiment.js'));
+await copyFile(join(root, 'pb_migrations/1796500000_lab_interval_trainer.js'), join(migrations, '1796500000_lab_interval_trainer.js'));
 for (const name of ['lab_interval.pb.js', 'lab_interval_lib.js']) await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
@@ -23,24 +24,31 @@ migrate(app => {
   const rel = (name, col, max = 1) => ({ name, type: 'relation', collectionId: app.findCollectionByNameOrId(col).id, maxSelect: max });
   const col = (name, type, fields) => { const c = new Collection({ name, type, fields: fields.concat(dates()) }); app.save(c); return c; };
   col('teachers', 'auth', [{ name: 'role', type: 'text' }, { name: 'name', type: 'text' }, { name: 'allowed_sections', type: 'json' }]);
-  col('teaching_groups', 'base', [{ name: 'name', type: 'text' }, { name: 'kind', type: 'text' }, rel('owner', 'teachers'), rel('co_teachers', 'teachers', 50)]);
+  const groups = col('teaching_groups', 'base', [{ name: 'name', type: 'text' }, { name: 'kind', type: 'text' }, { name: 'year', type: 'text' }, rel('owner', 'teachers'), rel('co_teachers', 'teachers', 50)]);
+  groups.fields.add(new RelationField({ name: 'prev_group', collectionId: groups.id, maxSelect: 1 }));
+  app.save(groups);
   col('students', 'auth', [{ name: 'name', type: 'text' }, rel('teaching_group', 'teaching_groups')]);
   col('group_memberships', 'base', [rel('student', 'students'), rel('group', 'teaching_groups'), { name: 'status', type: 'text' }]);
   col('audit_log', 'base', ['teacher_id','teacher_name','action','collection_name','record_id','record_summary'].map(name => ({ name, type: 'text' })));
   function seed(name, id, values, password) { const r = new Record(app.findCollectionByNameOrId(name)); r.set('id', id); Object.keys(values).forEach(k => r.set(k, values[k])); if (password) r.setPassword(password); app.save(r); }
   const pw = 'Experiment-Test-2026';
-  [['t11111111111111','editor',['lab']],['t22222222222222','editor',['lab']],['t33333333333333','viewer',['lab']],['t44444444444444','editor',[]]].forEach((t,i) => seed('teachers',t[0],{email:'teacher'+(i+1)+'@lab.invalid',name:'Учитель '+i,role:t[1],allowed_sections:t[2]},pw));
-  seed('teaching_groups','g11111111111111',{name:'Тестовая группа',owner:'t11111111111111'});
+  [['t11111111111111','editor',['lab']],['t22222222222222','editor',['lab']],['t33333333333333','viewer',['lab']],['t44444444444444','editor',[]],['t55555555555555','editor',['lab']]].forEach((t,i) => seed('teachers',t[0],{email:'teacher'+(i+1)+'@lab.invalid',name:'Учитель '+i,role:t[1],allowed_sections:t[2]},pw));
+  seed('teaching_groups','g11111111111111',{name:'9А',year:'2025/2026',owner:'t11111111111111',co_teachers:['t55555555555555']});
   seed('teaching_groups','g22222222222222',{name:'Другая группа',owner:'t22222222222222'});
+  seed('teaching_groups','g33333333333333',{name:'10А',year:'2026/2027',owner:'t11111111111111',prev_group:'g11111111111111'});
+  seed('teaching_groups','g44444444444444',{name:'Курс',kind:'course',owner:'t11111111111111'});
   seed('students','s11111111111111',{email:'student1@lab.invalid',name:'Ученик 1',teaching_group:'g11111111111111'},pw);
   seed('students','s22222222222222',{email:'student2@lab.invalid',name:'Ученик 2',teaching_group:'g22222222222222'},pw);
+  seed('students','s33333333333333',{email:'student3@lab.invalid',name:'Ученик 3',teaching_group:'g33333333333333'},pw);
+  seed('students','s44444444444444',{email:'student4@lab.invalid',name:'Ушедший',teaching_group:''},pw);
+  seed('group_memberships','m11111111111111',{student:'s33333333333333',group:'g33333333333333',status:'active'});
+  seed('group_memberships','m22222222222222',{student:'s44444444444444',group:'g11111111111111',status:'left'});
 });
 `);
 const probe = net.createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
 const port = probe.address().port; await new Promise(r => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
-let logs = '', server;
-let checks = 0;
+let logs = '', server, checks = 0;
 const eq = (actual, expected, message) => { assert.deepEqual(actual, expected, message); checks++; };
 async function request(path, token, method = 'GET', body, expected = 200) {
   const response = await fetch(base + path, { method, headers: { ...(token ? { Authorization: token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -49,87 +57,94 @@ async function request(path, token, method = 'GET', body, expected = 200) {
   return data;
 }
 const api = '/api/lab-interval';
-const tasks = [1,2,3].map(i => ({ key: 'q'+i, skill: 'product', expression: '(x+1)(x-2)>0', roots: [-1,2], answerLatex: '(-\\infty;-1)\\cup(2;+\\infty)', expected: { changes: [true,true], points: [false,false], signs: [1,-1,1], answer: { gaps:[true,false,true], points:[false,false] } } }));
+const task = (taskNo, errors = {}, level = 3) => ({ level, taskNo, tex: '(x+1)(x-2) > 0', errors, shown: [], steps: ['order', 'fill', 'signs', 'roofs', 'answer'] });
 try {
   server = spawn(resolve(binary), ['serve', '--http', `127.0.0.1:${port}`, '--dir', join(dir, 'data'), '--migrationsDir', migrations, '--hooksDir', hooks], { stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', b => { logs += b; }); server.stderr.on('data', b => { logs += b; });
   let ready = false;
   for (let i = 0; i < 100; i++) {
     if (server.exitCode !== null) throw new Error(logs);
-    try { if ((await fetch(base + '/api/health')).ok) { ready = true; break; } } catch { /* Запуск изолированного процесса. */ }
+    try { if ((await fetch(base + '/api/health')).ok) { ready = true; break; } } catch { /* сервер ещё стартует */ }
     await new Promise(r => setTimeout(r, 100));
   }
   assert(ready, logs);
   const login = async (col, who) => (await request(`/api/collections/${col}/auth-with-password`, null, 'POST', { identity: `${who}@lab.invalid`, password: 'Experiment-Test-2026' })).token;
-  const t1 = await login('teachers','teacher1'), t2 = await login('teachers','teacher2');
-  const viewer = await login('teachers','teacher3'), limited = await login('teachers','teacher4');
-  const s1 = await login('students','student1'), s2 = await login('students','student2');
-  const body = { title:'Пилот', group:'g11111111111111', participants:['s11111111111111'], tasks, hints:true };
-  await request(api+'/teacher', null, 'GET', undefined, 401);
-  await request(api+'/teacher', limited, 'GET', undefined, 403);
-  await request(api+'/teacher', viewer, 'POST', body, 403);
-  await request(api+'/teacher', t2, 'POST', body, 403);
-  await request(api+'/teacher', t1, 'POST', { ...body, participants:['s22222222222222'] }, 400);
-  const { id } = await request(api+'/teacher', t1, 'POST', body);
-  eq((await request(api+'/teacher', t1)).works.length, 1);
-  eq((await request(api+'/teacher', t2)).works.length, 0);
-  await request(api+`/teacher/${id}`, t2, 'GET', undefined, 404);
-  await request(api+`/teacher/${id}/status`, viewer, 'POST', {isOpen:false}, 404);
-  eq((await request(api+'/my', s2)).works, []);
-  eq((await request(api+'/my', s1)).works[0].status, 'untouched');
-  await request(api+`/student/${id}?version=2`, s2, 'GET', undefined, 404);
-  await request(api+`/student/${id}/start?version=2`, s2, 'POST', {}, 404);
-  for (const col of ['lab_interval_works','lab_interval_attempts']) {
-    await request(`/api/collections/${col}/records`, s1, 'GET', undefined, 403);
-    await request(`/api/collections/${col}/records`, s1, 'POST', {}, 403);
-  }
-  await request(api+`/student/${id}`, s1, 'GET', undefined, 409);
-  await request(api+`/student/${id}/start`, s1, 'POST', {}, 409);
-  let view = await request(api+`/student/${id}/start?version=2`, s1, 'POST', {});
-  const aid = view.attempt.id;
-  eq((await request(api+`/student/${id}/start?version=2`, s1, 'POST', {})).attempt.id, aid);
-  eq(view.current.roots, undefined);
-  eq(JSON.stringify(view).includes('expected'), false);
-  await request(`/api/collections/lab_interval_works/records/${id}`, s1, 'GET', undefined, 403);
-  await request(`/api/collections/lab_interval_attempts/records/${aid}`, s1, 'PATCH', { status:'completed' }, 403);
-  const send = async (kind, value) => { view = await request(api+`/student/${id}/action`, s1, 'POST', { version:2, revision:view.attempt.state.revision, kind, value }); return view; };
-  await send('check', '999'); eq(view.attempt.state.taskIndex, 0); eq(view.attempt.state.stepIndex, 0);
-  const duplicate = () => fetch(base + api + `/student/${id}/action`, { method:'POST', headers:{Authorization:s1,'Content-Type':'application/json'}, body:JSON.stringify({version:2,revision:1,kind:'hint'}) });
-  const parallel = await Promise.all([duplicate(), duplicate()]);
-  eq(parallel.map(r => r.status).sort(), [200,409], 'Две одновременные отправки одной ревизии');
-  view = await request(api+`/student/${id}?version=2`, s1);
-  await request(api+`/student/${id}/action`, s1, 'POST', { version:2, revision:0, kind:'skip' }, 409);
-  eq((await request(api+`/student/${id}?version=2`, s1)).attempt.state.revision, 2);
-  await send('hint');
-  await request(api+`/student/${id}/action`, s1, 'POST', { revision:view.attempt.state.revision,kind:'skip' }, 409);
-  await send('check', '2;-1'); eq(view.attempt.state.stepIndex, 1);
-  await send('check', [2,-1]); eq(view.attempt.state.stepIndex, 1);
-  await send('check', [-1,2]); eq(view.current.roots, [-1,2]);
-  for (const step of ['changes','points','signs','answer']) await send('check', tasks[0].expected[step]);
-  eq(view.attempt.status, 'started');
-  await send('check', '(-∞;-1) ∪ (2;+∞)');
-  eq(view.attempt.summary.helped, 1);
-  await request(api+`/teacher/${id}/status`, t1, 'POST', {isOpen:false});
-  await request(api+`/student/${id}/action`, s1, 'POST', {version:2,revision:view.attempt.state.revision,kind:'skip'}, 403);
-  eq((await request(api+`/student/${id}?version=2`, s1)).work.isOpen, false);
-  await request(api+`/teacher/${id}/status`, t1, 'POST', {isOpen:true});
-  await send('skip');
-  await send('check', '-1; 2');
-  await send('check', [-1,2]);
-  for (const step of ['changes','points','signs','answer']) await send('check', tasks[2].expected[step]);
-  await send('check', '(-∞;-1) ∪ (2;+∞)');
-  eq(view.attempt.status, 'completed'); eq(view.current, null);
-  eq(view.attempt.summary.independent, 1); eq(view.attempt.summary.skipped, 1);
-  await request(api+`/student/${id}/action`, s1, 'POST', {version:2,revision:view.attempt.state.revision,kind:'skip'}, 409);
-  const result = await request(api+`/teacher/${id}`, t1);
-  eq(result.attempts.length, 1); eq(result.attempts[0].summary.errors, 2); eq(result.work.tasks[0].answerLatex, tasks[0].answerLatex);
-  const noHints = await request(api+'/teacher', t1, 'POST', {...body, hints:false});
-  await request(api+`/student/${noHints.id}/start?version=2`, s1, 'POST', {});
-  await request(api+`/student/${noHints.id}/action`, s1, 'POST', {version:2,revision:0,kind:'hint'}, 403);
-  console.log(`PocketBase: ${checks} проверок пройдено; миграция, права, изоляция группы, шаги, ревизии, отчёт и закрытие работы.`);
+  const t1 = await login('teachers', 'teacher1'), t2 = await login('teachers', 'teacher2');
+  const viewer = await login('teachers', 'teacher3'), limited = await login('teachers', 'teacher4'), co = await login('teachers', 'teacher5');
+  const s1 = await login('students', 'student1'), s2 = await login('students', 'student2'), s3 = await login('students', 'student3');
+
+  // Права учителя
+  await request(api + '/teacher', null, 'GET', undefined, 401);
+  await request(api + '/teacher', limited, 'GET', undefined, 403);
+  await request(api + '/teacher', s1, 'GET', undefined, 401);
+  await request(api + '/teacher/class', viewer, 'POST', { group: 'g11111111111111', enabled: true }, 403);
+  await request(api + '/teacher/class', t2, 'POST', { group: 'g11111111111111', enabled: true }, 403);
+  await request(api + '/teacher/class', t1, 'POST', { group: 'g44444444444444', enabled: true }, 400);
+  await request(api + '/teacher/class', t1, 'POST', { group: 'nope', enabled: true }, 404);
+
+  // До включения ученик тренажёра не видит и записать ничего не может
+  eq(await request(api + '/my', s1), { enabled: false, progress: null });
+  await request(api + '/my/task', s1, 'POST', task(0), 403);
+  await request(api + '/my', null, 'GET', undefined, 401);
+  await request(api + '/my', t1, 'GET', undefined, 401);
+
+  await request(api + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: true });
+  await request(api + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: true }); // повтор — без дубля
+  eq((await request(api + '/teacher', t1)).classes.map(c => c.group), ['g11111111111111']);
+  eq((await request(api + '/teacher', co)).classes.map(c => c.group), ['g11111111111111']);
+  eq((await request(api + '/teacher', t2)).classes, []);
+
+  eq((await request(api + '/my', s1)).enabled, true);
+  eq((await request(api + '/my', s2)).enabled, false);
+  // Новый год: класс 10А — наследник 9А по prev_group
+  eq((await request(api + '/my', s3)).enabled, true);
+
+  // Прогресс: пять заданий закрывают уровень
+  let out = await request(api + '/my/task', s1, 'POST', task(0));
+  eq(out.outcome.points, 100);
+  await request(api + '/my/task', s1, 'POST', task(0), 409).then(r => eq(r.progress.run['3'].taskNo, 1));
+  await request(api + '/my/task', s1, 'POST', { ...task(1), level: 11 }, 400);
+  await request(api + '/my/task', s1, 'POST', { ...task(1), errors: { hack: 1 } }, 400);
+  await request(api + '/my/task', s1, 'POST', { ...task(1), errors: { signs: -2 } }, 400);
+  await request(api + '/my/task', s1, 'POST', { ...task(1), tex: '' }, 400);
+  out = await request(api + '/my/task', s1, 'POST', task(1, { signs: 1 }));
+  eq(out.outcome.points, 70);
+  for (const n of [2, 3]) await request(api + '/my/task', s1, 'POST', task(n));
+  out = await request(api + '/my/task', s1, 'POST', task(4));
+  eq(out.outcome.levelDone.stars, 3);
+  eq(out.progress.best['3'].score, 100 + 70 + 100 + 110 + 120);
+  eq(out.progress.run['3'], undefined);
+  eq(out.progress.steps.signs, { tasks: 5, errors: 1, shown: 0 });
+
+  // Начатый уровень можно начать заново
+  await request(api + '/my/task', s1, 'POST', task(0, {}, 4));
+  out = await request(api + '/my/restart', s1, 'POST', { level: 4 });
+  eq(out.progress.run['4'], undefined);
+  eq(out.progress.best['3'].stars, 3);
+  eq((await request(api + '/my', s1)).progress.tasks, 6);
+
+  // Учитель видит прогресс своего класса, чужой — нет
+  const prog = await request(api + '/teacher/progress/g11111111111111', t1);
+  eq(prog.students.map(s => s.id), ['s11111111111111']);
+  eq(prog.students[0].progress.tasks, 6);
+  eq((await request(api + '/teacher/progress/g11111111111111', co)).students.length, 1);
+  await request(api + '/teacher/progress/g11111111111111', t2, 'GET', undefined, 404);
+  await request(api + '/teacher/progress/g11111111111111', s1, 'GET', undefined, 401);
+
+  // Записи закрыты для Records API
+  await request('/api/collections/lab_interval_progress/records', s1, 'GET', undefined, 403);
+  await request('/api/collections/lab_interval_classes/records', t1, 'GET', undefined, 403);
+
+  // Выключение закрывает тренажёр, прогресс остаётся
+  await request(api + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: false });
+  eq(await request(api + '/my', s1), { enabled: false, progress: null });
+  eq((await request(api + '/my', s3)).enabled, false);
+  eq((await request(api + '/teacher/progress/g11111111111111', t1)).students[0].progress.tasks, 6);
+  console.log(`lab-interval: ${checks} проверок прошли`);
 } catch (e) {
-  console.error(logs.replace(/http:\/\/[^\s]*pbinstal\/[^\s]*/g, '[synthetic setup URL]').slice(-5000)); throw e;
+  console.error(logs.slice(-4000));
+  throw e;
 } finally {
-  if (server && server.exitCode === null) { server.kill('SIGTERM'); await once(server, 'exit'); }
-  await rm(dir, { recursive:true, force:true });
+  server?.kill();
+  await rm(dir, { recursive: true, force: true });
 }
