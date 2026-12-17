@@ -1,6 +1,5 @@
 /* Метод интервалов: страница учителя и обёртка ученика (сам тренажёр — trainer.css). */
 .li-page { max-width: 1120px; margin: 0 auto; padding: 24px; color: var(--ink, #26334d); }
-.li-page--trainer { max-width: 860px; padding: 12px; }
 .li-page h2 { font-size: 19px; margin: 8px 0 12px; }
 .li-page h3 { font-size: 16px; margin: 20px 0 8px; }
 .li-page p { line-height: 1.6; }
@@ -39,7 +38,5 @@
 .li-log-tex { overflow-x: auto; padding: 6px 0; font-size: 15px; }
 .li-log-meta { display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
 
-.ivt-demo-note { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--ivt-ink-weak); color: var(--ivt-ink); font-size: 14px; display: inline-block; }
 
-.student-theme-dark .li-page { --ink: #e5e9f3; --ink-3: #a2acc3; --surface: #202b40; --border: #3a4661; }
 @media (max-width: 600px) { .li-page { padding: 16px 10px; } .li-panel { padding: 14px 10px; } }

@@ -235,8 +235,10 @@ function DemoTrainer() {
   const onTaskDone = useCallback(async (payload) => applyTaskResult(ref.current, payload), []);
   const onRestart = useCallback(async (level) => restartLevel(ref.current, level), []);
   return (
-    <IntervalTrainer progress={progress} onProgress={setProgress} onTaskDone={onTaskDone} onRestart={onRestart}
-      intro={<p className="ivt-demo-note">Пробный режим: так тренажёр видит ученик. Прогресс здесь не сохраняется.</p>} />
+    <div className="sh">
+      <IntervalTrainer progress={progress} onProgress={setProgress} onTaskDone={onTaskDone} onRestart={onRestart}
+        intro={<Alert style={{ marginTop: 12 }} type="info" showIcon message="Пробный режим: так тренажёр видит ученик. Прогресс здесь не сохраняется." />} />
+    </div>
   );
 }
 

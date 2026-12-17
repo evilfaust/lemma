@@ -4,7 +4,6 @@ import { api } from '../../../shared/services/pocketbase';
 import { CabinetLink } from '../../../student/pwa/InstallApp';
 import { useBlockAppReload } from '../../../student/pwa/useAppUpdate';
 import IntervalTrainer from './IntervalTrainer';
-import './intervalLab.css';
 
 /** Ученик: тренажёр с прогрессом на сервере (student.oipav.ru/student/lab-interval). */
 export default function StudentIntervalLab() {
@@ -25,14 +24,15 @@ export default function StudentIntervalLab() {
   const restart = useCallback(async (level) => (await api.restartLabIntervalLevel(level)).progress, []);
 
   return (
-    <main className="li-page li-page--trainer">
-      <CabinetLink />
-      {error && <Alert style={{ margin: '16px 0' }} type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />}
-      {!data && !error && <div style={{ padding: 40, textAlign: 'center' }}><Spin /></div>}
+    <main className="sh ivt-page">
+      <div className="ivt-page-top"><CabinetLink /></div>
+      {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} action={<Button size="small" onClick={load}>Повторить</Button>} />}
+      {!data && !error && <div className="ivt-page-wait"><Spin /></div>}
       {data && !data.enabled && (
-        <section className="li-panel" style={{ marginTop: 16 }}>
-          <h2>Тренажёр пока закрыт</h2>
-          <p>Учитель ещё не включил «Метод интервалов» для твоего класса. Когда включит, тренажёр появится на главной.</p>
+        <section className="sh-section">
+          <div className="sh-empty">
+            <b>Тренажёр пока закрыт</b>. Учитель ещё не включил «Метод интервалов» для твоего класса — когда включит, тренажёр появится на главной.
+          </div>
         </section>
       )}
       {data?.enabled && (

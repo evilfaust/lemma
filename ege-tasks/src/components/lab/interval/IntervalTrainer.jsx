@@ -6,8 +6,11 @@ import {
   LIVES, ANSWER_KEYS, answerValues, tokenTex, answerTex, newRound, roundReducer, currentStep,
   roundPayload, ratingOf, starsOf, levelsDone, parseRoot,
 } from '../../../utils/lab/intervalGame';
+import { Alert, Button } from 'antd';
+import { LeftOutlined } from '@ant-design/icons';
 import NumberLine from './NumberLine';
 import { Tex, TexText, speak } from './Tex';
+import '../../student/studentHome.css';
 import './trainer.css';
 
 const INSTRUCTIONS = {
@@ -19,6 +22,9 @@ const INSTRUCTIONS = {
   roofs: ['Поставь крыши над промежутками, которые входят в ответ: нажми на промежуток.', 'Закрашенную точку, которая входит в ответ отдельно, отметь нажатием на неё — над ней появится «домик».'],
   answer: ['Запиши ответ, собирая его из кнопок.', 'Промежуток: (a; b] · отдельные точки: {a; b} · объединение: ∪ · пустое множество: ∅'],
 };
+
+const PRIMARY = { type: 'primary', size: 'large', className: 'sh-btn' };
+const MSG_TYPE = { err: 'error', ok: 'success', info: 'info' };
 
 const ROOT_KEYS = ['7', '8', '9', '/', '√', '4', '5', '6', ',', '-', '1', '2', '3', '+', 'bs', '0'];
 const keyLabel = (k) => (k === '-' ? '−' : k === 'bs' ? '⌫' : k);
@@ -51,9 +57,9 @@ function exampleTask(level) {
 function Ladder() {
   const rows = useMemo(() => ladder(), []);
   return (
-    <div className="ivt-ladder-wrap">
+    <div className="sh-card ivt-ladder-wrap">
       <table className="ivt-ladder">
-        <thead><tr><th className="ivt-ladder-head">Шаг решения</th>{LEVELS.map((_, i) => <th key={i}>{i + 1}</th>)}</tr></thead>
+        <thead><tr><th className="ivt-ladder-head">Шаг</th>{LEVELS.map((_, i) => <th key={i}>{i + 1}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, k) => (
             <tr key={r.key}>
@@ -79,24 +85,23 @@ function LevelsScreen({ progress, onStart, onRestart, intro, busy }) {
   const examples = useMemo(() => LEVELS.map((_, i) => exampleTask(i + 1)), []);
   return <>
     <header className="ivt-hero">
-      <p className="ivt-eyebrow">Рациональные неравенства</p>
       <h1>Метод интервалов</h1>
-      <p className="ivt-lede">Десять уровней по пять заданий, внутри уровня задания постепенно усложняются. Задания каждый раз новые.</p>
+      <p>Десять уровней по пять заданий. Задания каждый раз новые и внутри уровня постепенно усложняются.</p>
       {intro}
     </header>
-    <div className="ivt-rate">
+    <div className="sh-card ivt-kpi">
       <div><span>Рейтинг</span><b>{ratingOf(progress)}</b></div>
       <div><span>Звёзды</span><b>{starsOf(progress)}<small> из {3 * LEVEL_COUNT}</small></b></div>
-      <div><span>Уровней пройдено</span><b>{levelsDone(progress)}<small> из {LEVEL_COUNT}</small></b></div>
+      <div><span>Уровни</span><b>{levelsDone(progress)}<small> из {LEVEL_COUNT}</small></b></div>
     </div>
-    <Ladder />
-    <p className="ivt-foot">На каждое задание даётся три жизни. Ошибся три раза — тренажёр покажет правильный вариант шага. Рейтинг — сумма рекордов по всем уровням. Незаконченный уровень можно продолжить.</p>
-    <div className="ivt-levels">
+    <section className="sh-section">
+      <div className="sh-section-head"><h2 className="sh-section-title">Уровни</h2></div>
+      <div className="ivt-levels">
       {LEVELS.map((L, i) => {
         const n = i + 1, best = progress?.best?.[n], run = progress?.run?.[n];
         return (
           <div className="ivt-level-wrap" key={n}>
-            <button type="button" className="ivt-level" disabled={busy} onClick={() => onStart(n)}>
+            <button type="button" className="sh-card ivt-level" disabled={busy} onClick={() => onStart(n)}>
               <span className="ivt-level-n">{n}</span>
               <span className="ivt-level-name">{L.name}</span>
               <Stars n={best?.stars || 0} />
@@ -105,11 +110,17 @@ function LevelsScreen({ progress, onStart, onRestart, intro, busy }) {
               {run ? <span className="ivt-level-run">Продолжить: задание {run.taskNo + 1} из {TASKS_PER_LEVEL} · {run.score} очк.</span>
                 : best ? <span className="ivt-level-best">Рекорд: {best.score} очк.</span> : null}
             </button>
-            {run && <button type="button" className="ivt-restart" disabled={busy} onClick={() => onRestart(n)}>Начать уровень заново</button>}
+            {run && <button type="button" className="sh-more ivt-restart" disabled={busy} onClick={() => onRestart(n)}>Начать уровень заново</button>}
           </div>
         );
       })}
-    </div>
+      </div>
+    </section>
+    <section className="sh-section">
+      <div className="sh-section-head"><h2 className="sh-section-title">Что делаешь на каждом уровне</h2></div>
+      <Ladder />
+      <p className="ivt-foot">На задание — три жизни. После трёх ошибок на шаге тренажёр покажет правильный вариант. Рейтинг — сумма рекордов по уровням, незаконченный уровень можно продолжить.</p>
+    </section>
   </>;
 }
 
@@ -122,7 +133,7 @@ function RootsInput({ s, dispatch }) {
         {s.roots.length ? s.roots.map((r, i) => (
           <span className="ivt-root-chip" key={`${r.tex}${i}`}>
             <Tex tex={`x=${r.tex}`} />
-            {!R && <button type="button" aria-label={`Убрать корень ${speak(r.tex)}`} onClick={() => dispatch({ type: 'removeRoot', i })}>×</button>}
+            {!R && <Button type="text" size="small" aria-label={`Убрать корень ${speak(r.tex)}`} onClick={() => dispatch({ type: 'removeRoot', i })}>×</Button>}
           </span>
         )) : <span className="ivt-hint">Здесь появятся записанные корни</span>}
       </div>
@@ -133,10 +144,10 @@ function RootsInput({ s, dispatch }) {
         </div>
         <div className="ivt-root-keys">
           {ROOT_KEYS.map(k => (
-            <button type="button" key={k} className={`ivt-key${k === 'bs' ? ' is-fn' : ''}`} aria-label={k === 'bs' ? 'Стереть' : keyLabel(k)}
-              onClick={() => dispatch({ type: 'rootKey', key: k })}>{keyLabel(k)}</button>
+            <Button key={k} size="large" className="ivt-key" aria-label={k === 'bs' ? 'Стереть' : keyLabel(k)}
+              onClick={() => dispatch({ type: 'rootKey', key: k })}>{keyLabel(k)}</Button>
           ))}
-          <button type="button" className="ivt-key is-add" onClick={() => dispatch({ type: 'addRoot' })}>Добавить корень</button>
+          <Button size="large" type="primary" className="ivt-key is-add" onClick={() => dispatch({ type: 'addRoot' })}>Добавить корень</Button>
         </div>
       </>}
     </div>
@@ -154,17 +165,17 @@ function AnswerInput({ s, dispatch }) {
       <div className="ivt-answer-keys">
         <div className="ivt-key-row">
           {ANSWER_KEYS.map((k, i) => (
-            <button type="button" key={i} className="ivt-key" onClick={() => dispatch({ type: 'token', token: k })}><Tex tex={tokenTex(k, t)} /></button>
+            <Button key={i} size="large" className="ivt-key" onClick={() => dispatch({ type: 'token', token: k })}><Tex tex={tokenTex(k, t)} /></Button>
           ))}
         </div>
         <div className="ivt-key-row">
           {answerValues(t.K).map((k, i) => (
-            <button type="button" key={i} className="ivt-key is-value" onClick={() => dispatch({ type: 'token', token: k })}><Tex tex={tokenTex(k, t)} /></button>
+            <Button key={i} size="large" className="ivt-key is-value" onClick={() => dispatch({ type: 'token', token: k })}><Tex tex={tokenTex(k, t)} /></Button>
           ))}
         </div>
         <div className="ivt-key-row">
-          <button type="button" className="ivt-key is-fn" onClick={() => dispatch({ type: 'backspace' })}>⌫ Стереть</button>
-          <button type="button" className="ivt-key is-fn" onClick={() => dispatch({ type: 'clear' })}>Очистить</button>
+          <Button onClick={() => dispatch({ type: 'backspace' })}>⌫ Стереть</Button>
+          <Button type="text" onClick={() => dispatch({ type: 'clear' })}>Очистить</Button>
         </div>
       </div>
     )}
@@ -197,17 +208,19 @@ function GameScreen({ s, dispatch, level, taskNo, run, progress, save, onNext, o
   const [main, small] = INSTRUCTIONS[step] || [];
   return <>
     <div className="ivt-bar">
-      <button type="button" className="ivt-back" onClick={onLevels}>← Уровни</button>
+      <button type="button" className="sh-more ivt-back" onClick={onLevels}><LeftOutlined /> Уровни</button>
       <div className="ivt-bar-mid">
         <b>Уровень {level} · {L.name}</b>
         <span>Задание {taskNo + 1} из {TASKS_PER_LEVEL} · рейтинг {ratingOf(progress)}</span>
       </div>
-      <div className="ivt-hearts" aria-label={`Жизни: ${s.hearts} из ${LIVES}`}>
-        {Array.from({ length: LIVES }, (_, i) => <Heart key={i} on={i < s.hearts} />)}
+      <div className="ivt-bar-stats">
+        <div className="ivt-hearts" aria-label={`Жизни: ${s.hearts} из ${LIVES}`}>
+          {Array.from({ length: LIVES }, (_, i) => <Heart key={i} on={i < s.hearts} />)}
+        </div>
+        <div className="ivt-score" aria-label={`Очки: ${score}`}>{score}<small>очк.</small></div>
       </div>
-      <div className="ivt-score" aria-label={`Очки: ${score}`}>{score}<small>очк.</small></div>
     </div>
-    <section className="ivt-sheet">
+    <section className="sh-card ivt-sheet">
       <div className="ivt-ineq"><Tex tex={`\\displaystyle ${s.task.tex}`} /></div>
       <ol className="ivt-steps" aria-label="Шаги решения">
         {s.steps.map((k, i) => (
@@ -220,28 +233,28 @@ function GameScreen({ s, dispatch, level, taskNo, run, progress, save, onNext, o
       {step === 'order' && !D && (
         <div className="ivt-tray">
           {s.tray.filter(i => !s.placed.includes(i)).map(i => (
-            <button type="button" key={i} className="ivt-chip" aria-label={speak(s.task.points[i].tex)} disabled={s.revealed}
-              onClick={() => dispatch({ type: 'place', i })}><Tex tex={s.task.points[i].tex} /></button>
+            <Button key={i} size="large" className="ivt-chip" aria-label={speak(s.task.points[i].tex)} disabled={s.revealed}
+              onClick={() => dispatch({ type: 'place', i })}><Tex tex={s.task.points[i].tex} /></Button>
           ))}
         </div>
       )}
       {(step === 'answer' || D) && <AnswerInput s={s} dispatch={dispatch} />}
-      <div key={`${s.si}-${s.hearts}`} className={`ivt-msg ${s.msg ? `is-${s.msg.kind}` : ''}${s.msg?.kind === 'err' ? ' is-shake' : ''}`} role="status">
-        {s.msg && <TexText text={s.msg.text} />}
-        {D && save.error && <p className="ivt-para"><b>{save.error}</b></p>}
+      <div key={`${s.si}-${s.hearts}`} className={`ivt-msg${s.msg?.kind === 'err' ? ' is-shake' : ''}`} role="status">
+        {s.msg && <Alert type={MSG_TYPE[s.msg.kind] || 'info'} message={<TexText text={s.msg.text} />} />}
+        {D && save.error && <Alert type="error" showIcon message={save.error} />}
       </div>
       <div className="ivt-actions">
         {D ? (
           save.error && !save.conflict
-            ? <button type="button" className="ivt-btn is-primary" onClick={save.retry}>Сохранить ещё раз</button>
+            ? <Button {...PRIMARY} onClick={save.retry}>Сохранить ещё раз</Button>
             : save.conflict
-              ? <button type="button" className="ivt-btn is-primary" onClick={onLevels}>К уровням</button>
-              : <button type="button" className="ivt-btn is-primary" disabled={save.busy || !save.done} onClick={onNext}>
+              ? <Button {...PRIMARY} onClick={onLevels}>К уровням</Button>
+              : <Button {...PRIMARY} loading={save.busy} disabled={!save.busy && !save.done} onClick={onNext}>
                 {save.busy ? 'Сохраняю…' : save.done?.outcome.levelDone ? 'Итоги уровня' : 'Следующее задание'}
-              </button>
+              </Button>
         ) : s.revealed
-          ? <button type="button" className="ivt-btn is-primary" onClick={() => dispatch({ type: 'next' })}>Дальше</button>
-          : <button type="button" className="ivt-btn is-primary" onClick={() => dispatch({ type: 'check' })}>Проверить</button>}
+          ? <Button {...PRIMARY} onClick={() => dispatch({ type: 'next' })}>Дальше</Button>
+          : <Button {...PRIMARY} onClick={() => dispatch({ type: 'check' })}>Проверить</Button>}
       </div>
     </section>
   </>;
@@ -250,9 +263,9 @@ function GameScreen({ s, dispatch, level, taskNo, run, progress, save, onNext, o
 function ResultScreen({ level, result, progress, onLevels, onAgain, onNextLevel }) {
   const { stars } = result;
   return <>
-    <div className="ivt-bar"><button type="button" className="ivt-back" onClick={onLevels}>← Уровни</button></div>
-    <section className="ivt-sheet ivt-result">
-      <p className="ivt-eyebrow">Уровень {level} · {LEVELS[level - 1].name}</p>
+    <div className="ivt-bar"><button type="button" className="sh-more ivt-back" onClick={onLevels}><LeftOutlined /> Уровни</button></div>
+    <section className="sh-card ivt-sheet ivt-result">
+      <p className="sh-section-title">Уровень {level} · {LEVELS[level - 1].name}</p>
       <div className="ivt-result-stars"><Stars n={stars} /></div>
       <h2>{stars === 3 ? 'Отлично!' : stars === 2 ? 'Хорошо!' : 'Уровень пройден'}</h2>
       <dl>
@@ -263,8 +276,8 @@ function ResultScreen({ level, result, progress, onLevels, onAgain, onNextLevel 
       </dl>
       {result.newBest && <p className="ivt-new-best">Новый рекорд уровня — рейтинг вырос.</p>}
       <div className="ivt-actions is-center">
-        <button type="button" className="ivt-btn" onClick={onAgain}>Пройти ещё раз</button>
-        {level < LEVEL_COUNT && <button type="button" className="ivt-btn is-primary" onClick={onNextLevel}>Уровень {level + 1}</button>}
+        <Button size="large" className="sh-btn" onClick={onAgain}>Пройти ещё раз</Button>
+        {level < LEVEL_COUNT && <Button {...PRIMARY} onClick={onNextLevel}>Уровень {level + 1}</Button>}
       </div>
     </section>
   </>;
