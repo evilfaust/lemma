@@ -17,7 +17,7 @@ vi.mock('../components/student/StudentStereoFeed', () => ({
   useStereoFeed: () => ({ feed: {} }), LiveRoomCards: () => null, TeacherMaterials: () => null, hasTeacherMaterials: () => false,
 }));
 vi.mock('../student/pwa/InstallApp', () => ({ InstallAppCard: () => null, useInstallAction: () => ({}) }));
-vi.mock('../components/lab/interval/StudentIntervalFeed', () => ({ default: () => null }));
+vi.mock('../components/lab/trainer/StudentTrainersFeed', () => ({ default: () => null }));
 vi.mock('../components/student/LessonClassmates', () => ({ default: () => null }));
 vi.mock('../components/stories/StudentStoryLauncher', () => ({ default: () => null }));
 vi.mock('../components/stories/StoryRewardCards', () => ({ default: () => null }));

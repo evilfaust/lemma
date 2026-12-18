@@ -1,6 +1,8 @@
-// Тренажёр «Метод интервалов»: проверка хука на настоящем PocketBase.
+// Тренажёры лаборатории (каркас 3.9.576): проверка хуков на настоящем
+// PocketBase — перенос данных «Метода интервалов» миграцией, старые адреса
+// /api/lab-interval/* и новые /api/lab-trainer/* для нескольких тренажёров.
 // Только синтетическая БД во временном каталоге. Никаких обращений к VPS.
-// POCKETBASE_BIN=/path/to/pocketbase node pocketbase/tests/lab-interval.integration.mjs
+// POCKETBASE_BIN=/path/to/pocketbase node pocketbase/tests/lab-trainer.integration.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, copyFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,11 +15,22 @@ import net from 'node:net';
 const binary = process.env.POCKETBASE_BIN;
 if (!binary) throw new Error('Укажи POCKETBASE_BIN. Скрипт создаёт только временную синтетическую БД.');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dir = await mkdtemp(join(tmpdir(), 'lemma-interval-check-'));
+const dir = await mkdtemp(join(tmpdir(), 'lemma-trainer-check-'));
 const migrations = join(dir, 'migrations'), hooks = join(dir, 'hooks');
 await mkdir(migrations); await mkdir(hooks);
-await copyFile(join(root, 'pb_migrations/1796500000_lab_interval_trainer.js'), join(migrations, '1796500000_lab_interval_trainer.js'));
-for (const name of ['lab_interval.pb.js', 'lab_interval_lib.js']) await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
+for (const name of ['1796500000_lab_interval_trainer.js', '1796600000_lab_trainers.js']) await copyFile(join(root, 'pb_migrations', name), join(migrations, name));
+for (const name of ['lab_interval.pb.js', 'lab_trainer.pb.js', 'lab_trainer_lib.js']) await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
+// Данные пилота 3.9.573 до переноса: класс 9А включён у учителя 2, прогресс ученика 2.
+await writeFile(join(migrations, '1796550000_old_data.js'), `
+migrate(app => {
+  const c = new Record(app.findCollectionByNameOrId('lab_interval_classes'));
+  c.set('group', 'g22222222222222'); c.set('owner', 't22222222222222'); c.set('enabled', true); app.save(c);
+  const p = new Record(app.findCollectionByNameOrId('lab_interval_progress'));
+  p.set('student', 's22222222222222');
+  p.set('state', { v: 1, best: { 1: { stars: 2, score: 500, passes: 1 } }, run: {}, steps: {}, tasks: 5, clean: 3, failed: 0, log: [] });
+  app.save(p);
+});
+`);
 await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
   const dates = () => [{ name: 'created', type: 'autodate', onCreate: true }, { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true }];
@@ -92,10 +105,11 @@ try {
   await request(api + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: true }); // повтор — без дубля
   eq((await request(api + '/teacher', t1)).classes.map(c => c.group), ['g11111111111111']);
   eq((await request(api + '/teacher', co)).classes.map(c => c.group), ['g11111111111111']);
-  eq((await request(api + '/teacher', t2)).classes, []);
+  eq((await request(api + '/teacher', t2)).classes.map(c => [c.group, c.trainer]), [['g22222222222222', 'interval']]);
 
   eq((await request(api + '/my', s1)).enabled, true);
-  eq((await request(api + '/my', s2)).enabled, false);
+  // Перенесённый пилот: класс включён, прогресс на месте
+  eq((await request(api + '/my', s2)).progress.best['1'].score, 500);
   // Новый год: класс 10А — наследник 9А по prev_group
   eq((await request(api + '/my', s3)).enabled, true);
 
@@ -132,15 +146,51 @@ try {
   await request(api + '/teacher/progress/g11111111111111', s1, 'GET', undefined, 401);
 
   // Записи закрыты для Records API
-  await request('/api/collections/lab_interval_progress/records', s1, 'GET', undefined, 403);
-  await request('/api/collections/lab_interval_classes/records', t1, 'GET', undefined, 403);
+  await request('/api/collections/lab_trainer_progress/records', s1, 'GET', undefined, 403);
+  await request('/api/collections/lab_trainer_classes/records', t1, 'GET', undefined, 403);
 
   // Выключение закрывает тренажёр, прогресс остаётся
   await request(api + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: false });
   eq(await request(api + '/my', s1), { enabled: false, progress: null });
   eq((await request(api + '/my', s3)).enabled, false);
   eq((await request(api + '/teacher/progress/g11111111111111', t1)).students[0].progress.tasks, 6);
-  console.log(`lab-interval: ${checks} проверок прошли`);
+
+  // ─── Новые адреса: несколько тренажёров ───────────────────────────────────
+  const tr = '/api/lab-trainer';
+  const ext = (taskNo, errors = {}) => ({ level: 2, taskNo, tex: 'y = x^3 - 3x', errors, shown: [], steps: ['zeros', 'signs', 'extrema'] });
+  await request(tr + '/teacher/class', t1, 'POST', { group: 'g11111111111111', trainer: 'nope', enabled: true }, 404);
+  await request(tr + '/teacher/class', t1, 'POST', { group: 'g11111111111111', enabled: true }, 404);
+  await request(tr + '/teacher/class', t1, 'POST', { group: 'g11111111111111', trainer: 'extremum', enabled: true });
+  eq((await request(tr + '/teacher', t1)).classes.map(c => [c.group, c.trainer]), [['g11111111111111', 'extremum']]);
+  // Старый адрес видит только «Метод интервалов»
+  eq((await request(api + '/teacher', t1)).classes, []);
+  let my = await request(tr + '/my', s1);
+  eq(Object.keys(my.trainers).sort(), ['extremum', 'interval']);
+  eq(my.trainers.interval, { enabled: false, progress: null });
+  eq(my.trainers.extremum.enabled, true);
+  eq(my.trainers.extremum.progress.tasks, 0);
+  eq((await request(tr + '/my', s3)).trainers.extremum.enabled, true);
+  await request(tr + '/my/interval/task', s1, 'POST', task(0), 403);
+  await request(tr + '/my/nope', s1, 'GET', undefined, 404);
+  // Шаги чужого тренажёра не принимаются
+  await request(tr + '/my/extremum/task', s1, 'POST', { ...ext(0), errors: { roofs: 1 } }, 400);
+  await request(tr + '/my/extremum/task', s1, 'POST', { ...ext(0), level: 10 }, 400);
+  out = await request(tr + '/my/extremum/task', s1, 'POST', ext(0, { signs: 2 }));
+  eq(out.outcome.points, 40);
+  eq(out.progress.steps.signs, { tasks: 1, errors: 2, shown: 0 });
+  eq((await request(tr + '/my/extremum', s1)).progress.run['2'].taskNo, 1);
+  out = await request(tr + '/my/extremum/restart', s1, 'POST', { level: 2 });
+  eq(out.progress.run['2'], undefined);
+  await request(tr + '/my/extremum/restart', s1, 'POST', { level: 10 }, 400);
+  // Прогресс тренажёров раздельный
+  await request(tr + '/teacher/class', t1, 'POST', { group: 'g11111111111111', trainer: 'interval', enabled: true });
+  my = await request(tr + '/my', s1);
+  eq([my.trainers.interval.progress.tasks, my.trainers.extremum.progress.tasks], [6, 1]);
+  eq((await request(tr + '/teacher/progress/extremum/g11111111111111', t1)).students.map(s => s.progress.tasks), [1]);
+  eq((await request(tr + '/teacher/progress/interval/g11111111111111', co)).students.map(s => s.progress.tasks), [6]);
+  await request(tr + '/teacher/progress/extremum/g11111111111111', t2, 'GET', undefined, 404);
+  await request(tr + '/teacher/progress/nope/g11111111111111', t1, 'GET', undefined, 404);
+  console.log(`lab-trainer: ${checks} проверок прошли`);
 } catch (e) {
   console.error(logs.slice(-4000));
   throw e;

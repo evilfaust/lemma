@@ -1,0 +1,36 @@
+/* Тренажёр «Исследование функции». Основа — общий вид тренажёров
+   (trainer/trainer.css: .ivt-line, .ivt-gap, .ivt-pt, кнопки antd).
+   Здесь только новое: варианты производной, стрелки монотонности,
+   отрезок и граница области определения на прямой, отметки max/min. */
+.ext-q { font-size: 15px; color: var(--sh-ink-2); text-align: center; }
+.ext-q .ivt-para { margin: 0; }
+
+.ext-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; padding: 8px 12px; border-radius: 10px; background: var(--sh-accent-soft); font-size: 16px; overflow-x: auto; }
+.ext-fact-label { font-size: 14px; color: var(--sh-ink-2); }
+.ext-given { margin-left: auto; font-size: 12px; color: var(--sh-ink-3); }
+
+.ext-options { display: grid; gap: 8px; margin: 8px 0 4px; }
+.ext-option { display: block; width: 100%; padding: 10px 14px; text-align: left; font: inherit; font-size: 17px; color: inherit; cursor: pointer; overflow-x: auto; }
+.ext-option:hover:not(:disabled) { border-color: var(--sh-accent); }
+.ext-option:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.ext-option.is-on { border-color: var(--sh-accent); box-shadow: 0 0 0 1px var(--sh-accent); background: var(--sh-accent-soft); }
+.ext-option.is-right { border-color: var(--sh-good); box-shadow: 0 0 0 1px var(--sh-good); }
+.ext-option:disabled { cursor: default; }
+
+/* прямая */
+.ext-line { margin-top: 14px; }
+.ext-sign { display: flex; align-items: baseline; gap: 4px; }
+.ext-arrow { font-size: 18px; font-weight: 600; }
+.ext-out { position: absolute; left: 0; top: calc(var(--ay) - 12px); height: 12px; background: repeating-linear-gradient(135deg, var(--sh-ink-3) 0 1.5px, transparent 1.5px 6px); opacity: .55; z-index: 1; }
+.ext-seg { position: absolute; top: calc(var(--ay) + 3px); height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--sh-accent) 35%, transparent); z-index: 1; }
+.ext-bracket { position: absolute; top: calc(var(--ay) - 13px); width: 7px; height: 26px; border: 2.5px solid var(--sh-ink); z-index: 4; pointer-events: none; }
+.ext-bracket.is-a { border-right: 0; transform: translateX(-2px); }
+.ext-bracket.is-b { border-left: 0; transform: translateX(-5px); }
+.ext-pt.is-tick { width: 12px; height: 12px; border-color: transparent; background: transparent; }
+.ext-pt.is-tick::before { content: ""; }
+.ext-pt.is-picked { box-shadow: 0 0 0 4px var(--sh-card), 0 0 0 7px var(--sh-good); }
+.ext-pt.is-break, .ext-pt.is-bound:not(.is-filled) { background: var(--sh-card); }
+.ivt-lab.is-end { font-weight: 600; }
+.ext-mark { position: absolute; top: calc(var(--ay) + 42px); transform: translateX(-50%); padding: 0 7px; border-radius: 999px; font-size: 12.5px; font-weight: 700; line-height: 20px; z-index: 3; }
+.ext-mark.is-max { background: color-mix(in srgb, var(--sh-accent) 16%, transparent); color: var(--sh-accent); }
+.ext-mark.is-min { background: color-mix(in srgb, var(--sh-mid) 20%, transparent); color: var(--sh-mid); }

@@ -74,6 +74,7 @@ import { workFromLocation } from './utils/geometryWorkLink';
 import { showFromLocation } from './utils/workShowLink';
 import { articleIdFromPath } from './utils/theoryLink';
 import { studentWorkTitle } from './utils/studentWorkTitle';
+import { trainerFromPath, trainerByKey } from './utils/lab/trainers';
 
 // Экраны выдачи и разделы кабинета — отдельными чанками (v3.9.374): с ними
 // в старт уезжали markdown, KaTeX и движок стереометрии, а на главной они не
@@ -93,7 +94,7 @@ const StudentCubeManualSet = lazy(() => import('./components/stereo/StudentCubeM
 const StudentGeometryWork = lazy(() => import('./components/geometry/student/StudentGeometryWork'));
 // Работа в режиме показа (только условия, без выдачи) — /r/<id>
 const StudentWorkShow = lazy(() => import('./components/student/StudentWorkShow'));
-const StudentIntervalLab = lazy(() => import('./components/lab/interval/StudentIntervalLab'));
+const StudentTrainerLab = lazy(() => import('./components/lab/trainer/StudentTrainerLab'));
 // Статья теории по ссылке — отдельный чанк (markdown + KaTeX + стили темы).
 const StudentTheoryArticle = lazy(() => import('./components/theory/StudentTheoryArticle'));
 import 'katex/dist/katex.min.css';
@@ -287,8 +288,8 @@ function StudentScreens() {
   const shownWork = useMemo(() => showFromLocation(window.location.pathname, window.location.search), []);
   // Статья теории по ссылке: /t/{id} (или /student/t/{id})
   const theoryArticleId = useMemo(() => articleIdFromPath(window.location.pathname), []);
-  // Тренажёр «Метод интервалов»: /student/lab-interval (старые ссылки с id работы ведут туда же)
-  const intervalLab = useMemo(() => /^\/student\/lab-interval(?:\/[a-z0-9]{15})?\/?$/.test(window.location.pathname), []);
+  // Тренажёры лаборатории: /student/lab/<ключ>; /student/lab-interval — метод интервалов
+  const labTrainer = useMemo(() => trainerFromPath(window.location.pathname), []);
 
   const generateDeviceId = () => {
     if (globalThis.crypto?.randomUUID) {
@@ -311,10 +312,10 @@ function StudentScreens() {
   // Извлекаем sessionId из URL: /student/{sessionId}
   // marathon-live — специальный маршрут, не является sessionId
   const sessionId = useMemo(() => {
-    if (marathonLiveMatch || stereoCode || manualId || manualSetId || geoWork || shownWork || theoryArticleId || intervalLab) return '';
+    if (marathonLiveMatch || stereoCode || manualId || manualSetId || geoWork || shownWork || theoryArticleId || labTrainer) return '';
     const parts = window.location.pathname.split('/student/');
     return parts[1]?.split('/')[0] || '';
-  }, [marathonLiveMatch, stereoCode, manualId, manualSetId, geoWork, shownWork, theoryArticleId, intervalLab]);
+  }, [marathonLiveMatch, stereoCode, manualId, manualSetId, geoWork, shownWork, theoryArticleId, labTrainer]);
 
   // device_id: генерируем или берём из localStorage
   const [deviceId] = useState(() => {
@@ -466,12 +467,12 @@ function StudentScreens() {
     );
   }
 
-  if (intervalLab) {
+  if (labTrainer) {
     return (
       <ConfigProvider theme={antdTheme}>
         <div className={`student-app${isDark ? ' student-theme-dark' : ''}`}>
-          {!student ? <><div style={{ padding: 16 }}><a href="/student/">← Главная</a></div><StudentAuthPage sessionTitle="Тренажёр · Метод интервалов" onAuthSuccess={handleAuthSuccess} inline /></> :
-            <Suspense fallback={<BootSpinner />}><StudentIntervalLab key={student.id} /></Suspense>}
+          {!student ? <><div style={{ padding: 16 }}><a href="/student/">← Главная</a></div><StudentAuthPage sessionTitle={`Тренажёр · ${trainerByKey(labTrainer).title}`} onAuthSuccess={handleAuthSuccess} inline /></> :
+            <Suspense fallback={<BootSpinner />}><StudentTrainerLab key={student.id} trainer={labTrainer} /></Suspense>}
         </div>
       </ConfigProvider>
     );

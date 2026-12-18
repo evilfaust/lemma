@@ -18,7 +18,7 @@ import { InstallAppCard, useInstallAction } from '../../student/pwa/InstallApp';
 import './studentHome.css';
 import StudentRemediationOffers from './StudentRemediationOffers';
 import { useRemediationOffers } from '../../hooks/useRemediationOffers';
-import StudentIntervalFeed from '../lab/interval/StudentIntervalFeed';
+import StudentTrainersFeed from '../lab/trainer/StudentTrainersFeed';
 import StudentAvatar from '../students/StudentAvatar';
 import LessonClassmates from './LessonClassmates';
 import StudentStoryLauncher from '../stories/StudentStoryLauncher';
@@ -161,7 +161,7 @@ function ResultRow({ r }) {
 export default function StudentHome({ student, isDark, onToggleTheme, onLogout, onChangePassword, onAvatarSaved, go, hasSummer }) {
   const [lessonsData, setLessonsData] = useState(undefined); // undefined — грузим, null — недоступно
   const [attempts, setAttempts] = useState(undefined);
-  const [hasLabIntervals, setHasLabIntervals] = useState(false);
+  const [hasLabTrainers, setHasLabTrainers] = useState(false);
   const [hasDailyTests, setHasDailyTests] = useState(false);
   const [dailyUnread, setDailyUnread] = useState(0);
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -255,7 +255,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const hiddenTodos = allTodos.length - shownTodos.length;
   const hasRemediation = remediationOffers.attempts.length > 0 || remediationOffers.error;
   const nothing = !loading && !remediationOffers.loading && !hasRemediation && !hasNow && !groups.length && !results.length
-    && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabIntervals && !hasDailyTests;
+    && !hasTeacherMaterials(feed) && !hasSummer && !assigned.length && !hasLabTrainers && !hasDailyTests;
 
   const menu = {
     items: [
@@ -331,7 +331,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
       <Suspense fallback={null}><StoryReplyCards key={student.id} studentId={student.id} onOpenHistory={() => {
         sessionStorage.setItem(`lemma-story-replies-jump:${student.id}`, '1'); go('gallery');
       }} /></Suspense>
-      <StudentIntervalFeed key={student.id} studentId={student.id} onPresence={setHasLabIntervals} />
+      <StudentTrainersFeed key={student.id} studentId={student.id} onPresence={setHasLabTrainers} />
 
       {/* Пока едут уроки и попытки, лента пуста — без крутилки казалось, что
           у ученика ничего нет или приложение зависло (v3.9.373). */}

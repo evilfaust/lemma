@@ -1,0 +1,127 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import StudentTrainerLab from '../components/lab/trainer/StudentTrainerLab';
+import StudentTrainersFeed from '../components/lab/trainer/StudentTrainersFeed';
+import { emptyProgress } from '../utils/lab/trainerGame';
+import { api } from '../shared/services/pocketbase';
+
+vi.mock('../shared/services/pocketbase', () => ({ api: { getMyLabTrainer: vi.fn(), getMyLabTrainers: vi.fn(), saveLabTrainerTask: vi.fn(), restartLabTrainerLevel: vi.fn() } }));
+vi.mock('../student/pwa/useAppUpdate', () => ({ useBlockAppReload: vi.fn() }));
+vi.mock('../student/pwa/InstallApp', () => ({ CabinetLink: () => <a href="/student/">Главная</a> }));
+
+beforeEach(() => { vi.clearAllMocks(); });
+
+describe('тренажёр у ученика', () => {
+  it('закрыт, пока учитель не включил его классу', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: false, progress: null });
+    render(<StudentTrainerLab trainer="interval" />);
+    expect(await screen.findByText('Тренажёр пока закрыт')).toBeInTheDocument();
+    expect(api.getMyLabTrainer).toHaveBeenCalledWith('interval');
+    expect(screen.getByRole('link', { name: 'Главная' })).toHaveAttribute('href', '/student/');
+  });
+  it('показывает уровни с прогрессом и открывает задание', async () => {
+    const progress = { ...emptyProgress(), best: { 1: { stars: 3, score: 600, passes: 1 } }, run: { 2: { taskNo: 2, score: 210, lvErr: 1, streak: 0 } } };
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress });
+    render(<StudentTrainerLab trainer="interval" />);
+    expect(await screen.findByRole('heading', { name: 'Метод интервалов' })).toBeInTheDocument();
+    expect(screen.getByText('Продолжить: задание 3 из 5 · 210 очк.')).toBeInTheDocument();
+    expect(screen.getByText('Рекорд: 600 очк.')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Нестрогие знаки').closest('button'));
+    expect(await screen.findByText('Уровень 2 · Нестрогие знаки')).toBeInTheDocument();
+    expect(screen.getByText('Задание 3 из 5 · рейтинг 600')).toBeInTheDocument();
+    expect(screen.getByLabelText('Жизни: 3 из 3')).toBeInTheDocument();
+    // Неверная проверка без расстановки — подсказка, жизнь не теряется
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Отметь на прямой все корни');
+    expect(screen.getByLabelText('Жизни: 3 из 3')).toBeInTheDocument();
+  });
+  it('решённое задание уходит на сервер с номером и ошибками', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    api.saveLabTrainerTask.mockImplementation(async (trainer, payload) => ({ progress: { ...emptyProgress(), run: { 1: { taskNo: 1, score: 100, lvErr: 0, streak: 1 } } }, outcome: { points: 100, streak: 1, failed: false, levelDone: null }, payload }));
+    render(<StudentTrainerLab trainer="interval" />);
+    fireEvent.click((await screen.findByText('Два множителя')).closest('button'));
+    // Уровень 1: расставить корни по порядку и поставить знаки.
+    const tray = () => screen.queryAllByRole('button').filter(b => b.className.includes('ivt-chip'));
+    const values = tray().map(b => [b, parseFloat(b.getAttribute('aria-label').replace('минус ', '-'))]).sort((a, b) => a[1] - b[1]);
+    for (const [b] of values) fireEvent.click(b);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Порядок верный');
+    // Знаки: перебор, пока шаг не примется (каждая ошибка — жизнь).
+    const gaps = screen.getAllByRole('button', { name: /Знак на промежутке/ });
+    gaps.forEach(g => fireEvent.click(g));
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    for (let i = 0; i < 3 && !screen.queryByRole('button', { name: /Следующее задание|Сохраняю|Дальше/ }); i++) {
+      // ошибка — пробуем дальше с показом
+      fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    }
+    const nextBtn = screen.queryByRole('button', { name: 'Дальше' });
+    if (nextBtn) fireEvent.click(nextBtn);
+    await waitFor(() => expect(api.saveLabTrainerTask).toHaveBeenCalledOnce());
+    const [key, sent] = api.saveLabTrainerTask.mock.calls[0];
+    expect(key).toBe('interval');
+    expect(sent).toMatchObject({ level: 1, taskNo: 0, steps: ['order', 'signs'] });
+    expect(typeof sent.tex).toBe('string');
+    expect(await screen.findByRole('button', { name: 'Следующее задание' })).toBeEnabled();
+  });
+});
+
+describe('тренажёр «Исследование функции» у ученика', () => {
+  it('открывает задание: условие, варианты производной, проверка без выбора — подсказка', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="extremum" />);
+    expect(await screen.findByRole('heading', { name: 'Исследование функции' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Производная').closest('button'));
+    expect(await screen.findByText('Уровень 3 · Производная')).toBeInTheDocument();
+    const options = screen.getAllByRole('radio');
+    expect(options.length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Выбери производную');
+    expect(screen.getByLabelText('Жизни: 3 из 3')).toBeInTheDocument();
+  });
+  it('первый уровень: производная и нули даны, ученик ставит знаки', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="extremum" />);
+    fireEvent.click((await screen.findByText('Знаки производной')).closest('button'));
+    expect(await screen.findByText('Нули производной:')).toBeInTheDocument();
+    expect(screen.getAllByText('дано')).toHaveLength(2);
+    const gaps = screen.getAllByRole('button', { name: /Знак производной на промежутке/ });
+    expect(gaps.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('карточка в кабинете', () => {
+  it('нет блока, пока ни один тренажёр не включён', async () => {
+    api.getMyLabTrainers.mockResolvedValueOnce({ trainers: { interval: { enabled: false, progress: null }, extremum: { enabled: false, progress: null } } });
+    const onPresence = vi.fn();
+    const { container } = render(<StudentTrainersFeed studentId="s1" onPresence={onPresence} />);
+    await waitFor(() => expect(onPresence).toHaveBeenCalledWith(false));
+    expect(container).toBeEmptyDOMElement();
+  });
+  it('один включённый тренажёр — карточка с текущим уровнем', async () => {
+    api.getMyLabTrainers.mockResolvedValueOnce({ trainers: { interval: { enabled: true, progress: { ...emptyProgress(), tasks: 3, run: { 4: { taskNo: 1 } } } } } });
+    const onPresence = vi.fn();
+    render(<StudentTrainersFeed studentId="s1" onPresence={onPresence} />);
+    const section = await screen.findByRole('region', { name: 'Тренажёр' });
+    expect(within(section).getByText('Метод интервалов')).toBeInTheDocument();
+    expect(within(section).getByText('Уровень 4: задание 2 из 5')).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Продолжить: Метод интервалов' })).toHaveAttribute('href', '/student/lab/interval');
+    expect(onPresence).toHaveBeenCalledWith(true);
+  });
+  it('два тренажёра — общий блок «Тренажёры»', async () => {
+    api.getMyLabTrainers.mockResolvedValueOnce({ trainers: {
+      interval: { enabled: true, progress: { ...emptyProgress(), tasks: 5, best: { 1: { stars: 3 } } } },
+      extremum: { enabled: true, progress: emptyProgress() },
+    } });
+    render(<StudentTrainersFeed studentId="s1" />);
+    const section = await screen.findByRole('region', { name: 'Тренажёры' });
+    expect(within(section).getByText('Пройдено уровней: 1 из 10 · ★ 3')).toBeInTheDocument();
+    expect(within(section).getByText('9 уровней по 5 заданий')).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Начать: Исследование функции' })).toHaveAttribute('href', '/student/lab/extremum');
+  });
+  it('без хука на сервере (404) кабинет работает как раньше', async () => {
+    api.getMyLabTrainers.mockRejectedValueOnce(Object.assign(new Error('nf'), { status: 404 }));
+    const { container } = render(<StudentTrainersFeed studentId="s1" />);
+    await waitFor(() => expect(api.getMyLabTrainers).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+});

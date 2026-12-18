@@ -1,15 +1,18 @@
-// Тренажёр «Метод интервалов» (лаборатория, v3.9.573).
-// CommonJS: исполняется и PocketBase/Goja, и Node-тестами
-// (ege-tasks/src/__tests__/labIntervalServer.test.js).
+// Тренажёры лаборатории (каркас v3.9.576): «Метод интервалов», «Исследование
+// функции» и следующие. CommonJS: исполняется и PocketBase/Goja, и
+// Node-тестами (ege-tasks/src/__tests__/labTrainerServer.test.js).
 //
 // Задания генерирует и проверяет браузер ученика (как тренировки генераторов);
-// сервер хранит прогресс и решает, кому тренажёр открыт.
-// 🚨 scoreTask / starsFor / applyTaskResult — копия
-// ege-tasks/src/utils/lab/intervalGame.js; копии сверяет тест.
+// сервер хранит прогресс (запись на пару «ученик + тренажёр») и решает, кому
+// тренажёр открыт (включение по классам, отдельно для каждого тренажёра).
+// 🚨 TRAINERS сверяется с ege-tasks/src/utils/lab/trainers.js и шагами
+// модулей тренажёров; scoreTask / starsFor / applyTaskResult — копия
+// ege-tasks/src/utils/lab/trainerGame.js. Копии сверяет тест.
 
-const STEP_KEYS = ['roots', 'order', 'mult', 'fill', 'signs', 'roofs', 'answer'];
-const TASKS_PER_LEVEL = 5;
-const LEVEL_COUNT = 10;
+const TRAINERS = {
+  interval: { title: 'Метод интервалов', steps: ['roots', 'order', 'mult', 'fill', 'signs', 'roofs', 'answer'], levels: 10, tasks: 5 },
+  extremum: { title: 'Исследование функции', steps: ['deriv', 'zeros', 'signs', 'extrema', 'pick', 'value'], levels: 9, tasks: 5 },
+};
 const LIVES = 3;
 const LOG_LIMIT = 40;
 
@@ -28,8 +31,13 @@ function all(app, collection, filter, params) {
     if (page.length < 500) return rows;
   }
 }
+function trainerOf(key) {
+  const cfg = Object.prototype.hasOwnProperty.call(TRAINERS, key) ? TRAINERS[key] : null;
+  if (!cfg) fail(404, 'Тренажёр не найден');
+  return cfg;
+}
 
-// ─── Очки и прогресс (копия intervalGame.js) ─────────────────────────────────
+// ─── Очки и прогресс (копия trainerGame.js) ──────────────────────────────────
 const totalErrors = (errors) => Object.values(errors || {}).reduce((s, n) => s + n, 0);
 
 function scoreTask(errors, streak) {
@@ -45,18 +53,19 @@ function emptyProgress() {
   return { v: 1, best: {}, run: {}, steps: {}, tasks: 0, clean: 0, failed: 0, log: [] };
 }
 
-function applyTaskResult(progress, payload, now) {
+function applyTaskResult(progress, payload, cfg, now) {
   now = now || new Date().toISOString();
+  const keys = cfg.steps;
   const p = JSON.parse(JSON.stringify(progress || emptyProgress()));
   const level = payload.level;
   const run = p.run[level] || { taskNo: 0, score: 0, lvErr: 0, streak: 0 };
   if (payload.taskNo !== run.taskNo) fail(409, 'Прогресс изменился на другом устройстве');
   const errors = {};
-  for (const k of STEP_KEYS) if (payload.errors && payload.errors[k]) errors[k] = payload.errors[k];
+  for (const k of keys) if (payload.errors && payload.errors[k]) errors[k] = payload.errors[k];
   const total = totalErrors(errors);
   const sc = scoreTask(total, run.streak);
-  const shown = STEP_KEYS.filter(k => (payload.shown || []).indexOf(k) >= 0);
-  for (const k of STEP_KEYS.filter(k => (payload.steps || []).indexOf(k) >= 0)) {
+  const shown = keys.filter(k => (payload.shown || []).indexOf(k) >= 0);
+  for (const k of keys.filter(k => (payload.steps || []).indexOf(k) >= 0)) {
     const st = p.steps[k] || { tasks: 0, errors: 0, shown: 0 };
     st.tasks += 1;
     st.errors += errors[k] || 0;
@@ -70,7 +79,7 @@ function applyTaskResult(progress, payload, now) {
 
   const next = { taskNo: run.taskNo + 1, score: run.score + sc.points, lvErr: run.lvErr + total, streak: sc.streak };
   let levelDone = null;
-  if (next.taskNo >= TASKS_PER_LEVEL) {
+  if (next.taskNo >= cfg.tasks) {
     const stars = starsFor(next.lvErr);
     const old = p.best[level] || { stars: 0, score: 0, passes: 0 };
     levelDone = { stars, score: next.score, errors: next.lvErr, newBest: next.score > old.score, record: Math.max(old.score, next.score) };
@@ -82,23 +91,24 @@ function applyTaskResult(progress, payload, now) {
 }
 
 /** Итог задания от клиента: только известные поля и разумные числа. */
-function cleanPayload(body) {
+function cleanPayload(body, cfg) {
+  const keys = cfg.steps;
   const level = body && body.level;
-  if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) fail(400, 'Неизвестный уровень');
-  if (!Number.isInteger(body.taskNo) || body.taskNo < 0 || body.taskNo >= TASKS_PER_LEVEL) fail(400, 'Неизвестный номер задания');
+  if (!Number.isInteger(level) || level < 1 || level > cfg.levels) fail(400, 'Неизвестный уровень');
+  if (!Number.isInteger(body.taskNo) || body.taskNo < 0 || body.taskNo >= cfg.tasks) fail(400, 'Неизвестный номер задания');
   if (typeof body.tex !== 'string' || !body.tex || body.tex.length > 1500) fail(400, 'Нет условия задания');
   const errors = {};
   const raw = body.errors && typeof body.errors === 'object' ? body.errors : {};
   for (const k of Object.keys(raw)) {
-    if (STEP_KEYS.indexOf(k) < 0) fail(400, 'Неизвестный шаг');
+    if (keys.indexOf(k) < 0) fail(400, 'Неизвестный шаг');
     const n = raw[k];
     if (!Number.isInteger(n) || n < 0 || n > 50) fail(400, 'Некорректное число ошибок');
     if (n) errors[k] = n;
   }
   const list = (v) => {
     if (v == null) return [];
-    if (!Array.isArray(v) || v.some(k => STEP_KEYS.indexOf(k) < 0)) fail(400, 'Некорректный список шагов');
-    return STEP_KEYS.filter(k => v.indexOf(k) >= 0);
+    if (!Array.isArray(v) || v.some(k => keys.indexOf(k) < 0)) fail(400, 'Некорректный список шагов');
+    return keys.filter(k => v.indexOf(k) >= 0);
   };
   return { level, taskNo: body.taskNo, tex: body.tex, errors, shown: list(body.shown), steps: list(body.steps) };
 }
@@ -151,29 +161,33 @@ function studentGroupLineage(app, stud) {
   return out;
 }
 
-function enabledGroupIds(app) {
-  return all(app, 'lab_interval_classes', 'enabled = true').map(r => r.getString('group'));
-}
-
-function isEnabledFor(app, stud) {
-  const enabled = enabledGroupIds(app);
-  if (!enabled.length) return false;
-  return studentGroupLineage(app, stud).some(id => enabled.indexOf(id) >= 0);
+/** Ключи тренажёров, открытых ученику. */
+function enabledTrainers(app, stud) {
+  const rows = all(app, 'lab_trainer_classes', 'enabled = true');
+  if (!rows.length) return [];
+  const lineage = studentGroupLineage(app, stud);
+  const out = [];
+  for (const r of rows) {
+    const key = r.getString('trainer');
+    if (TRAINERS[key] && out.indexOf(key) < 0 && lineage.indexOf(r.getString('group')) >= 0) out.push(key);
+  }
+  return out;
 }
 
 // ─── Прогресс ────────────────────────────────────────────────────────────────
-function progressRecord(app, studentId) {
-  return app.findRecordsByFilter('lab_interval_progress', 'student = {:s}', '', 1, 0, { s: studentId })[0] || null;
+function progressRecord(app, studentId, trainer) {
+  return app.findRecordsByFilter('lab_trainer_progress', 'student = {:s} && trainer = {:t}', '', 1, 0, { s: studentId, t: trainer })[0] || null;
 }
-function readProgress(app, studentId) {
-  const r = progressRecord(app, studentId);
+function readProgress(app, studentId, trainer) {
+  const r = progressRecord(app, studentId, trainer);
   return r ? json(r, 'state') : emptyProgress();
 }
-function writeProgress(app, studentId, state) {
-  let r = progressRecord(app, studentId);
+function writeProgress(app, studentId, trainer, state) {
+  let r = progressRecord(app, studentId, trainer);
   if (!r) {
-    r = new Record(app.findCollectionByNameOrId('lab_interval_progress'));
+    r = new Record(app.findCollectionByNameOrId('lab_trainer_progress'));
     r.set('student', studentId);
+    r.set('trainer', trainer);
   }
   r.set('state', state);
   app.save(r);
@@ -182,7 +196,7 @@ function writeProgress(app, studentId, state) {
 function audit(app, auth, group, text) {
   const row = new Record(app.findCollectionByNameOrId('audit_log'));
   row.set('teacher_id', auth.id); row.set('teacher_name', auth.getString('name') || auth.getString('username'));
-  row.set('action', 'update'); row.set('collection_name', 'lab_interval_classes');
+  row.set('action', 'update'); row.set('collection_name', 'lab_trainer_classes');
   row.set('record_id', group.id); row.set('record_summary', text.slice(0, 500)); app.save(row);
 }
 
@@ -196,17 +210,28 @@ function groupStudentIds(app, groupId) {
 }
 
 // ─── Маршруты ────────────────────────────────────────────────────────────────
-function route(app, c, action) {
+/**
+ * action — что сделать; fixed — ключ тренажёра для старых адресов
+ * /api/lab-interval/* (иначе берётся из пути {trainer}).
+ */
+function route(app, c, action, fixed) {
   try {
     const info = c.requestInfo(), auth = info.auth, body = info.body || {};
+    const key = () => {
+      const k = fixed || c.request.pathValue('trainer') || body.trainer;
+      trainerOf(k);
+      return k;
+    };
     if (action === 'teacherClasses') {
       teacher(auth);
       const classes = [];
-      for (const r of all(app, 'lab_interval_classes', 'enabled = true')) {
+      for (const r of all(app, 'lab_trainer_classes', 'enabled = true')) {
+        const trainer = r.getString('trainer');
+        if (!TRAINERS[trainer] || (fixed && trainer !== fixed)) continue;
         let group;
         try { group = app.findRecordById('teaching_groups', r.getString('group')); } catch (_) { continue; }
         if (!groupAccess(auth, group)) continue;
-        classes.push({ group: group.id, name: group.getString('name'), year: group.getString('year'), updated: r.getString('updated') });
+        classes.push({ group: group.id, trainer, name: group.getString('name'), year: group.getString('year'), updated: r.getString('updated') });
       }
       return c.json(200, { classes });
     }
@@ -214,59 +239,73 @@ function route(app, c, action) {
       let result;
       app.runInTransaction(tx => {
         editor(auth);
+        const trainer = key();
         const group = groupById(tx, body.group);
         if (!groupAccess(auth, group)) fail(403, 'Нет доступа к классу');
         if (group.getString('kind') === 'course') fail(400, 'Тренажёр включается для классов, а не для курсов');
         if (typeof body.enabled !== 'boolean') fail(400, 'Не указано, включить или выключить');
-        let r = tx.findRecordsByFilter('lab_interval_classes', 'group = {:g}', '', 1, 0, { g: group.id })[0];
+        let r = tx.findRecordsByFilter('lab_trainer_classes', 'group = {:g} && trainer = {:t}', '', 1, 0, { g: group.id, t: trainer })[0];
         if (!r) {
-          r = new Record(tx.findCollectionByNameOrId('lab_interval_classes'));
+          r = new Record(tx.findCollectionByNameOrId('lab_trainer_classes'));
           r.set('group', group.id);
+          r.set('trainer', trainer);
         }
         r.set('owner', auth.id);
         r.set('enabled', body.enabled);
         tx.save(r);
-        audit(tx, auth, group, (body.enabled ? 'Тренажёр «Метод интервалов» включён: ' : 'Тренажёр «Метод интервалов» выключен: ') + group.getString('name'));
-        result = { group: group.id, enabled: body.enabled };
+        audit(tx, auth, group, `Тренажёр «${TRAINERS[trainer].title}» ${body.enabled ? 'включён' : 'выключен'}: ${group.getString('name')}`);
+        result = { group: group.id, trainer, enabled: body.enabled };
       });
       return c.json(200, result);
     }
     if (action === 'teacherProgress') {
       teacher(auth);
+      const trainer = key();
       const group = groupById(app, c.request.pathValue('group'));
       if (!groupAccess(auth, group)) fail(404, 'Класс не найден');
-      const ids = groupStudentIds(app, group.id);
       const students = [];
-      for (const id of ids) {
-        const r = progressRecord(app, id);
+      for (const id of groupStudentIds(app, group.id)) {
+        const r = progressRecord(app, id, trainer);
         if (r) students.push({ id, progress: json(r, 'state') });
       }
       return c.json(200, { students });
     }
+    if (action === 'myAll') {
+      const stud = student(auth);
+      const open = enabledTrainers(app, stud);
+      const trainers = {};
+      for (const k of Object.keys(TRAINERS)) {
+        const enabled = open.indexOf(k) >= 0;
+        trainers[k] = { enabled, progress: enabled ? readProgress(app, stud.id, k) : null };
+      }
+      return c.json(200, { trainers });
+    }
     if (action === 'my') {
       const stud = student(auth);
-      const enabled = isEnabledFor(app, stud);
-      return c.json(200, { enabled, progress: enabled ? readProgress(app, stud.id) : null });
+      const trainer = key();
+      const enabled = enabledTrainers(app, stud).indexOf(trainer) >= 0;
+      return c.json(200, { enabled, progress: enabled ? readProgress(app, stud.id, trainer) : null });
     }
     if (action === 'task' || action === 'restart') {
       let result;
       app.runInTransaction(tx => {
         const stud = student(auth);
-        if (!isEnabledFor(tx, stud)) fail(403, 'Тренажёр не включён для твоего класса');
-        const current = readProgress(tx, stud.id);
+        const trainer = key(), cfg = TRAINERS[trainer];
+        if (enabledTrainers(tx, stud).indexOf(trainer) < 0) fail(403, 'Тренажёр не включён для твоего класса');
+        const current = readProgress(tx, stud.id, trainer);
         if (action === 'task') {
-          const payload = cleanPayload(body);
+          const payload = cleanPayload(body, cfg);
           let out;
-          try { out = applyTaskResult(current, payload); }
+          try { out = applyTaskResult(current, payload, cfg); }
           catch (e) { if (e.status === 409) fail(409, e.message, { progress: current }); throw e; }
-          writeProgress(tx, stud.id, out.progress);
+          writeProgress(tx, stud.id, trainer, out.progress);
           result = out;
         } else {
           const level = body.level;
-          if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) fail(400, 'Неизвестный уровень');
+          if (!Number.isInteger(level) || level < 1 || level > cfg.levels) fail(400, 'Неизвестный уровень');
           const next = JSON.parse(JSON.stringify(current));
           delete next.run[level];
-          writeProgress(tx, stud.id, next);
+          writeProgress(tx, stud.id, trainer, next);
           result = { progress: next };
         }
       });
@@ -274,7 +313,7 @@ function route(app, c, action) {
     }
     fail(404, 'Маршрут не найден');
   } catch (err) {
-    if (!err.status) console.error('[lab-interval] ' + String(err));
+    if (!err.status) console.error('[lab-trainer] ' + String(err));
     const payload = { error: err.status ? err.message : 'Не удалось выполнить действие. Попробуй ещё раз' };
     if (err.extra) Object.assign(payload, err.extra);
     return c.json(err.status || 500, payload);
@@ -282,6 +321,6 @@ function route(app, c, action) {
 }
 
 module.exports = {
-  STEP_KEYS, TASKS_PER_LEVEL, LEVEL_COUNT, scoreTask, starsFor, emptyProgress, applyTaskResult,
-  cleanPayload, teacher, editor, student, groupAccess, studentGroupLineage, isEnabledFor, groupStudentIds, route,
+  TRAINERS, LIVES, LOG_LIMIT, scoreTask, starsFor, emptyProgress, applyTaskResult,
+  cleanPayload, teacher, editor, student, groupAccess, studentGroupLineage, enabledTrainers, groupStudentIds, route,
 };

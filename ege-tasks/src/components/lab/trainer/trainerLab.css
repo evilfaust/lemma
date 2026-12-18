@@ -1,4 +1,4 @@
-/* Метод интервалов: страница учителя. Оформление — общий UI раздела
+/* Тренажёры лаборатории: страница учителя. Оформление — общий UI раздела
    (WorkspacePageHeader, ws-tile, SectionCard, ws-stat, Chip, antd) и токены
    theme/tokens.css. Здесь — только раскладка и то, чего в разделе не было:
    полоска уровней ученика и журнал его заданий. */
@@ -36,3 +36,5 @@
 .li-log-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-3); }
 .li-log-tex { overflow-x: auto; padding: 6px 0; font-size: 15px; }
 .li-log-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.li-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.li-pick .ant-typography { flex: 1 1 320px; font-size: 13px; }

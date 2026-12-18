@@ -117,7 +117,7 @@ const LinearSystemsGenerator = lazy(() => import('./components/LinearSystemsGene
 const QuadraticSystemsGenerator = lazy(() => import('./components/QuadraticSystemsGenerator'));
 const DoubleInequalitiesGenerator = lazy(() => import('./components/DoubleInequalitiesGenerator'));
 const IntervalMethodGenerator = lazy(() => import('./components/IntervalMethodGenerator'));
-const IntervalLab = lazy(() => import('./components/lab/interval/IntervalLab'));
+const TrainerLab = lazy(() => import('./components/lab/trainer/TrainerLab'));
 const ExamTicketsPage = lazy(() => import('./components/lab/tickets/ExamTicketsPage'));
 const GraphTasksGenerator = lazy(() => import('./components/functions/GraphTasksGenerator'));
 const DerivativesGenerator = lazy(() => import('./components/functions/DerivativesGenerator'));
@@ -241,6 +241,7 @@ export const R = {
   LISTOK_EDIT:         '/app/listki/:sheetId/edit',
   // Лаборатория
   EXCALIDRAW:          '/app/lab/excalidraw',
+  LAB_TRAINERS:        '/app/lab/trainers',
   INTERVAL_LAB:        '/app/lab/intervals',
   EXAM_TICKETS:        '/app/lab/tickets',
   // Администрирование
@@ -332,7 +333,7 @@ const ROUTE_META = [
   { re: /^\/app\/listki\/[^/]+\/edit$/,    menuKey: 'listki', menuGroup: 'listki', title: 'Листки — Редактор' },
   { re: /^\/app\/listki\/[^/]+$/,          menuKey: 'listki', menuGroup: 'listki', title: 'Листки — Просмотр' },
   { re: /^\/app\/listki$/,                 menuKey: 'listki', menuGroup: 'listki', title: 'Листки' },
-  { re: /^\/app\/lab\/intervals/, menuKey: 'interval-lab', menuGroup: 'lab', title: 'Лаборатория — Метод интервалов' },
+  { re: /^\/app\/lab\/(trainers|intervals)/, menuKey: 'lab-trainers', menuGroup: 'lab', title: 'Лаборатория — Тренажёры' },
   { re: /^\/app\/lab\/tickets/,           menuKey: 'exam-tickets',     menuGroup: 'lab', title: 'Экзаменационные билеты' },
   { re: /^\/app\/lab\/excalidraw/,         menuKey: 'excalidraw',       menuGroup: 'lab', title: 'Excalidraw', noMargin: true },
   { re: /^\/app\/admin\/users/,            menuKey: 'admin-users',      menuGroup: 'admin-group', title: 'Управление пользователями' },
@@ -412,7 +413,7 @@ const MENU_KEY_PATH = {
   'theory-categories':      R.THEORY_CATEGORIES,
   'listki':                 R.LISTKI,
   excalidraw:               R.EXCALIDRAW,
-  'interval-lab':           R.INTERVAL_LAB,
+  'lab-trainers':           R.LAB_TRAINERS,
   'exam-tickets':           R.EXAM_TICKETS,
   'admin-users':            R.ADMIN_USERS,
   'admin-audit':            R.ADMIN_AUDIT,
@@ -771,7 +772,7 @@ function AppLayout() {
       key: 'lab', icon: <EditOutlined />, label: 'Лаборатория', section: 'lab',
       children: [
         { key: 'exam-tickets', icon: <IdcardOutlined />, label: 'Экзаменационные билеты' },
-        { key: 'interval-lab', icon: <ExperimentOutlined />, label: 'Метод интервалов · тренажёр', editOnly: true },
+        { key: 'lab-trainers', icon: <ExperimentOutlined />, label: 'Тренажёры', editOnly: true },
         { key: 'excalidraw', icon: <EditOutlined />, label: 'Excalidraw' },
       ],
     },
@@ -1104,7 +1105,9 @@ function App() {
 
               {/* Лаборатория */}
               <Route element={<ProtectedRoute requireSection="lab" requireEdit />}>
-                <Route path={R.INTERVAL_LAB} element={<IntervalLab />} />
+                <Route path={R.LAB_TRAINERS} element={<TrainerLab />} />
+                {/* Прежний адрес (3.9.573–575) — тренажёр метода интервалов */}
+                <Route path={R.INTERVAL_LAB} element={<Navigate to={`${R.LAB_TRAINERS}?t=interval`} replace />} />
               </Route>
               <Route element={<ProtectedRoute requireSection="lab" />}>
                 <Route path={R.EXAM_TICKETS} element={<ExamTicketsPage />} />

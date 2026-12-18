@@ -1,4 +1,4 @@
-import { Tex, speak } from './Tex';
+import { Tex, speak } from '../trainer/Tex';
 import { currentStep, roofMembers, runsOf } from '../../../utils/lab/intervalGame';
 
 const W = 94;               // доля ширины под точки; справа — стрелка оси

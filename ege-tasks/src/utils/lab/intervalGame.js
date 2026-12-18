@@ -4,16 +4,24 @@
  * Всё чистое (без React и сети): экран — тонкая обёртка над `roundReducer`.
  * Сообщения ученику — строки с формулами в `$…$` (рендерит `TexText`).
  *
- * 🚨 Очки, звёзды и прогресс (`scoreTask`, `starsFor`, `applyTaskResult`)
- * продублированы на сервере в `pocketbase/pb_hooks/lab_interval_lib.js`:
- * сервер — источник истины для ученика, клиентская копия — пробный режим
- * учителя и мгновенный отклик. Копии сверяет `labIntervalServer.test.js`.
+ * Жизни, очки и прогресс — общие для всех тренажёров (`trainerGame.js`,
+ * серверная копия — `pocketbase/pb_hooks/lab_trainer_lib.js`).
  */
 import { LEVELS, TASKS_PER_LEVEL, STEP_KEYS, stepsFor } from './intervalTrainer';
 import { OPS } from '../inequalityCore';
+import {
+  LIVES, LOG_LIMIT, baseRound, currentStep, failStep, finishRound, advanceStep, totalErrors,
+  scoreTask, starsFor, emptyProgress, ratingOf, starsOf, levelsDone, roundPayload, restartLevel,
+  applyTaskResult as applyGeneric,
+} from './trainerGame';
 
-export const LIVES = 3;
-export const LOG_LIMIT = 40;
+export {
+  LIVES, LOG_LIMIT, currentStep, totalErrors, scoreTask, starsFor, emptyProgress,
+  ratingOf, starsOf, levelsDone, roundPayload, restartLevel,
+};
+
+/** Шаги и число заданий тренажёра — для общего прогресса. */
+export const INTERVAL_CONFIG = { steps: STEP_KEYS, tasks: TASKS_PER_LEVEL };
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const sameValue = (a, b) => Math.abs(a - b) < 1e-7 * Math.max(1, Math.abs(a));
@@ -220,9 +228,8 @@ export function roofMembers(state) {
 export function newRound(task, level, { rnd = Math.random, streak = 0 } = {}) {
   const L = LEVELS[level - 1], K = task.K;
   return {
-    task, level, steps: stepsFor(level), si: 0,
-    hearts: LIVES, errors: {}, shown: [], failed: false, done: false, revealed: false,
-    autoRoofs: !!L.autoRoofs, streakBefore: streak,
+    ...baseRound(task, level, stepsFor(level), { streak }),
+    autoRoofs: !!L.autoRoofs,
     roots: [], rootInput: '',
     tray: L.self ? [] : shuffle(range(K), rnd), placed: [],
     cups: Array(K).fill(false),
@@ -230,12 +237,10 @@ export function newRound(task, level, { rnd = Math.random, streak = 0 } = {}) {
     signs: Array(K + 1).fill(null),
     roofI: L.autoRoofs ? range(K + 1).map(i => task.exp[2 * i]) : Array(K + 1).fill(false),
     roofP: L.autoRoofs ? range(K).map(i => task.exp[2 * i + 1] && !task.exp[2 * i] && !task.exp[2 * i + 2]) : Array(K).fill(false),
-    tokens: [], msg: null, result: null,
+    tokens: [],
   };
 }
 
-export const currentStep = (state) => state.steps[state.si];
-export const totalErrors = (errors) => Object.values(errors || {}).reduce((s, n) => s + n, 0);
 
 const xr = (task, i) => `$x = ${task.points[i].tex}$`;
 const gapTex = (task, i) => `от $${i ? task.points[i - 1].tex : '-\\infty'}$ до $${i < task.K ? task.points[i].tex : '+\\infty'}$`;
@@ -264,47 +269,14 @@ function reveal(s) {
   }
 }
 
-function fail(s, text) {
-  const step = currentStep(s);
-  s.errors = { ...s.errors, [step]: (s.errors[step] || 0) + 1 };
-  s.hearts = Math.max(0, s.hearts - 1);
-  if (s.hearts === 0) {
-    s.failed = true;
-    reveal(s);
-    s.revealed = true;
-    if (!s.shown.includes(step)) s.shown = [...s.shown, step];
-    s.msg = { kind: 'err', text: `${text}\n\n**Жизни на это задание закончились.** Показан правильный вариант — разберись и нажми «Дальше».` };
-  } else s.msg = { kind: 'err', text };
-}
-
-/** Очки за задание. streak — серия чистых заданий до этого. */
-export function scoreTask(errors, streak = 0) {
-  if (errors >= LIVES) return { points: 0, streak: 0, failed: true };
-  if (errors === 0) { const next = streak + 1; return { points: 100 + 10 * (next - 1), streak: next, failed: false }; }
-  return { points: [100, 70, 40][errors], streak: 0, failed: false };
-}
-
-export const starsFor = (levelErrors) => (levelErrors <= 1 ? 3 : levelErrors <= 4 ? 2 : 1);
+const fail = (s, text) => failStep(s, text, reveal);
 
 function finish(s) {
-  s.done = true;
-  s.revealed = false;
   if (!s.steps.includes('answer')) s.tokens = canonTokens(s.task);
-  const total = totalErrors(s.errors);
-  const sc = scoreTask(total, s.streakBefore);
-  s.result = { points: sc.points, streak: sc.streak, failed: sc.failed };
-  s.msg = sc.failed
-    ? { kind: 'info', text: 'Задание разобрано. Очков за него нет — следующее получится.' }
-    : { kind: 'ok', text: `Верно! +${sc.points} очков.${sc.streak > 1 ? ` Серия без ошибок: ${sc.streak}.` : ''}` };
+  finishRound(s);
 }
 
-function advance(s, okText) {
-  if (s.si < s.steps.length - 1) {
-    s.si++;
-    s.revealed = false;
-    s.msg = okText ? { kind: 'ok', text: okText } : null;
-  } else finish(s);
-}
+const advance = (s, okText) => advanceStep(s, okText, finish);
 
 function check(s) {
   const t = s.task, K = t.K;
@@ -472,71 +444,8 @@ export function roundReducer(state, action) {
   return s;
 }
 
-/** Что уходит на сервер после задания. */
-export function roundPayload(state, taskNo) {
-  return {
-    level: state.level, taskNo, tex: state.task.tex,
-    errors: { ...state.errors }, shown: state.shown.slice(), steps: state.steps.slice(),
-  };
-}
-
-// ─── Прогресс ────────────────────────────────────────────────────────────────
-export function emptyProgress() {
-  return { v: 1, best: {}, run: {}, steps: {}, tasks: 0, clean: 0, failed: 0, log: [] };
-}
-
-export const ratingOf = (p) => Object.values(p?.best || {}).reduce((s, b) => s + (b.score || 0), 0);
-export const starsOf = (p) => Object.values(p?.best || {}).reduce((s, b) => s + (b.stars || 0), 0);
-export const levelsDone = (p) => Object.keys(p?.best || {}).length;
-
 /**
- * Итог задания → новый прогресс. 🚨 Копия на сервере (`applyTaskResult` в
- * lab_interval_lib.js) должна давать тот же результат — сверяет тест.
- * Бросает ошибку с кодом 409, если номер задания разошёлся с прогрессом
- * (вторая вкладка, повторная отправка).
+ * Итог задания → новый прогресс (общее правило тренажёров с шагами метода
+ * интервалов). Бросает ошибку с кодом 409 при расхождении номера задания.
  */
-export function applyTaskResult(progress, payload, now = new Date().toISOString()) {
-  const p = JSON.parse(JSON.stringify(progress || emptyProgress()));
-  const level = payload.level;
-  const run = p.run[level] || { taskNo: 0, score: 0, lvErr: 0, streak: 0 };
-  if (payload.taskNo !== run.taskNo) {
-    const e = new Error('Прогресс изменился на другом устройстве');
-    e.status = 409;
-    throw e;
-  }
-  const errors = {};
-  for (const k of STEP_KEYS) if (payload.errors?.[k]) errors[k] = payload.errors[k];
-  const total = totalErrors(errors);
-  const sc = scoreTask(total, run.streak);
-  const shown = STEP_KEYS.filter(k => (payload.shown || []).includes(k));
-  for (const k of STEP_KEYS.filter(k => (payload.steps || []).includes(k))) {
-    const st = p.steps[k] || { tasks: 0, errors: 0, shown: 0 };
-    st.tasks += 1;
-    st.errors += errors[k] || 0;
-    st.shown += shown.includes(k) ? 1 : 0;
-    p.steps[k] = st;
-  }
-  p.tasks += 1;
-  if (total === 0) p.clean += 1;
-  if (sc.failed) p.failed += 1;
-  p.log = [{ level, taskNo: run.taskNo, tex: payload.tex, errors: total, byStep: errors, shown, failed: sc.failed, points: sc.points, at: now }, ...p.log].slice(0, LOG_LIMIT);
-
-  const next = { taskNo: run.taskNo + 1, score: run.score + sc.points, lvErr: run.lvErr + total, streak: sc.streak };
-  let levelDone = null;
-  if (next.taskNo >= TASKS_PER_LEVEL) {
-    const stars = starsFor(next.lvErr);
-    const old = p.best[level] || { stars: 0, score: 0, passes: 0 };
-    levelDone = { stars, score: next.score, errors: next.lvErr, newBest: next.score > old.score, record: Math.max(old.score, next.score) };
-    p.best[level] = { stars: Math.max(old.stars, stars), score: Math.max(old.score, next.score), passes: (old.passes || 0) + 1, at: now };
-    delete p.run[level];
-  } else p.run[level] = next;
-  p.updatedAt = now;
-  return { progress: p, outcome: { ...sc, levelDone } };
-}
-
-/** Начать уровень заново: незаконченный проход стирается. */
-export function restartLevel(progress, level) {
-  const p = JSON.parse(JSON.stringify(progress || emptyProgress()));
-  delete p.run[level];
-  return p;
-}
+export const applyTaskResult = (progress, payload, now) => applyGeneric(progress, payload, INTERVAL_CONFIG, now);

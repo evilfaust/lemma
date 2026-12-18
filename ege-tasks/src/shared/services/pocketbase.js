@@ -39,7 +39,7 @@ import { schoolEventsApi } from './pb/schoolEvents.js';
 import { journalApi } from './pb/journal.js';
 import { stereoApi } from './pb/stereo.js';
 import { calendarFeedApi } from './pb/calendarFeed.js';
-import { labIntervalsApi } from './pb/labIntervals.js';
+import { labTrainersApi } from './pb/labTrainers.js';
 import { dailyTestsApi } from './pb/dailyTests.js';
 import { storiesApi } from './pb/stories.js';
 
@@ -47,7 +47,7 @@ export const api = {
   ...storiesApi,
   ...resultsApi,
   ...dailyTestsApi,
-  ...labIntervalsApi,
+  ...labTrainersApi,
   ...extrasApi,
   ...topicsApi,
   ...tasksApi,

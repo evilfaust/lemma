@@ -1,0 +1,37 @@
+/**
+ * Тренажёры лаборатории — лёгкий реестр (без генераторов и экранов): его
+ * читают кабинет ученика и маршруты. Сами тренажёры грузятся по требованию
+ * (`components/lab/trainer/loadTrainer.js`).
+ *
+ * 🚨 Ключи, число уровней и заданий сверяются с сервером
+ * (`pocketbase/pb_hooks/lab_trainer_lib.js`, TRAINERS) и с модулями
+ * тренажёров — `labTrainerServer.test.js`. Новый тренажёр: запись здесь +
+ * в TRAINERS сервера + модуль `components/lab/<ключ>/…Module.jsx` в `loadTrainer.js`.
+ */
+export const TRAINERS = [
+  {
+    key: 'interval', title: 'Метод интервалов', exam: 'Неравенства',
+    about: 'Корни, порядок, знаки и запись ответа — шаг за шагом.',
+    levelCount: 10, tasksPerLevel: 5,
+  },
+  {
+    key: 'extremum', title: 'Исследование функции', exam: 'ЕГЭ профиль №12',
+    about: 'Производная, её нули и знаки: точки максимума и минимума, наибольшее и наименьшее значение на отрезке.',
+    levelCount: 9, tasksPerLevel: 5,
+  },
+];
+
+export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;
+
+/** Адрес тренажёра у ученика. */
+export const trainerPath = (key) => `/student/lab/${key}`;
+
+/**
+ * Тренажёр по адресу ученического приложения: /student/lab/<ключ>; старый
+ * адрес /student/lab-interval (с id работы пилота или без) — метод интервалов.
+ */
+export function trainerFromPath(pathname) {
+  if (/^\/student\/lab-interval(?:\/[a-z0-9]{15})?\/?$/.test(pathname)) return 'interval';
+  const m = /^\/student\/lab\/([a-z][a-z0-9_]*)\/?$/.exec(pathname);
+  return m && trainerByKey(m[1]) ? m[1] : null;
+}
