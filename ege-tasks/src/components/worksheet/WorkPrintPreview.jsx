@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Input, InputNumber, Segmented, Space, Switch, Tooltip, Typography } from 'antd';
+import { Alert, Button, Input, InputNumber, Segmented, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined, TableOutlined } from '@ant-design/icons';
 import { api } from '../../services/pocketbase';
 import { printPaged } from '../../utils/printPage';
@@ -7,6 +7,8 @@ import { rewriteImageUrls } from '../TaskStatementRenderer';
 import PrintSheet from '../print-sheet/PrintSheet';
 import AppearanceSection from './oral-generator/AppearanceSection';
 import WorkSideBySidePrint from './WorkSideBySidePrint';
+import WorkCopiesPrint from './WorkCopiesPrint';
+import { COPIES_FONT_OPTIONS, COPIES_PER_PAGE_OPTIONS, normalizePerPage, normalizeVariantMode } from '../../utils/workCopies';
 import { SheetLineSpacingControl, sheetOptions } from '../trig/sheetOptions';
 
 const { Text } = Typography;
@@ -29,6 +31,20 @@ export const WORK_PRINT_DEFAULTS = {
   sideShowName: true,
   sideShowDate: true,
   sideShowClass: true,
+  // «Копии на листе»: один вариант несколько раз на A4 с линией отреза.
+  copiesPerPage: 'auto',
+  copiesVariant: 'each',
+  copiesFontSize: 11,
+  copiesHideTaskPrefixes: false,
+  copiesSeparators: true,
+  copiesSpread: true,
+  copiesAnswerLine: false,
+  copiesFigureSize: 's',
+  copiesFigurePlacement: 'right',
+  copiesCutLines: true,
+  copiesShowName: true,
+  copiesShowClass: false,
+  copiesShowDate: true,
   headerMode: 'compact',
   columns: 1,
   margins: 'narrow',
@@ -78,6 +94,7 @@ function loadSettings() {
       sideShowName: raw.sideShowName ?? raw.showStudentInfo ?? true,
       sideShowDate: raw.sideShowDate ?? raw.showStudentInfo ?? true,
       sideShowClass: raw.sideShowClass ?? raw.showStudentInfo ?? true,
+      copiesPerPage: normalizePerPage(raw.copiesPerPage),
     };
   } catch {
     return WORK_PRINT_DEFAULTS;
@@ -182,6 +199,12 @@ export default function WorkPrintPreview({
     }),
   })), [variants, imagesByTask]);
 
+  const [copiesPlan, setCopiesPlan] = useState(null);
+  const copiesVariant = normalizeVariantMode(cfg.copiesVariant, variants.length);
+  const editFromSheet = onEditTask
+    ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }
+    : undefined;
+
   const tasksCount = Math.max(0, ...variants.map((v) => v.tasks?.length || 0));
   const empty = !variants.some((v) => v.tasks?.length);
 
@@ -223,11 +246,119 @@ export default function WorkPrintPreview({
             options={[
               { value: 'sheet', label: 'Обычный лист' },
               { value: 'side', label: '2 варианта рядом' },
+              { value: 'copies', label: 'Копии на листе' },
             ]}
           />
         </Space>
 
-        {cfg.printLayout === 'side' ? (
+        {cfg.printLayout === 'copies' ? (
+          <div style={{ marginBottom: 16 }}>
+            <Text type="secondary">
+              Вариант несколько раз на А4 полосами одной высоты — линии отреза на всех листах в одних местах.
+              «Авто» кладёт столько копий, сколько помещается самый длинный вариант.
+            </Text>
+            <Space wrap style={{ display: 'flex', marginTop: 10 }}>
+              <Input
+                aria-label="Заголовок работы"
+                value={cfg.meta.title}
+                onChange={(e) => patchMeta({ title: e.target.value })}
+                style={{ width: 340, maxWidth: '100%' }}
+              />
+              <Space size={6}>
+                <Text>Копий на листе:</Text>
+                <Segmented
+                  aria-label="Копий на листе"
+                  value={cfg.copiesPerPage}
+                  onChange={setter('copiesPerPage')}
+                  options={[{ value: 'auto', label: 'Авто' }, ...COPIES_PER_PAGE_OPTIONS.map((k) => ({ value: k, label: String(k) }))]}
+                />
+              </Space>
+              {variants.length > 1 && (
+                <Space size={6}>
+                  <Text>Варианты:</Text>
+                  <Select
+                    aria-label="Какие варианты печатать"
+                    value={copiesVariant}
+                    onChange={setter('copiesVariant')}
+                    style={{ width: 250 }}
+                    options={[
+                      { value: 'each', label: 'Каждый вариант — свой лист' },
+                      { value: 'mix', label: 'Вперемешку на листе' },
+                      ...variants.map((v, i) => ({ value: i, label: `Только вариант ${v.number || i + 1}` })),
+                    ]}
+                  />
+                </Space>
+              )}
+            </Space>
+            <Space wrap style={{ display: 'flex', marginTop: 10 }}>
+              <Space size={6}>
+                <Text>Кегль:</Text>
+                <Select
+                  aria-label="Кегль копий"
+                  value={cfg.copiesFontSize}
+                  onChange={setter('copiesFontSize')}
+                  style={{ width: 84 }}
+                  options={COPIES_FONT_OPTIONS.map((pt) => ({ value: pt, label: `${pt} pt` }))}
+                />
+              </Space>
+              <Segmented
+                aria-label="Шрифт копий"
+                value={cfg.fontFamily}
+                onChange={setter('fontFamily')}
+                options={[{ value: 'sans', label: 'Без засечек' }, { value: 'serif', label: 'С засечками' }]}
+              />
+              <Space size={6}>
+                <Text>Чертёж:</Text>
+                <Segmented
+                  aria-label="Размер чертежа"
+                  value={cfg.copiesFigureSize}
+                  onChange={setter('copiesFigureSize')}
+                  options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]}
+                />
+                <Segmented
+                  aria-label="Место чертежа"
+                  value={cfg.copiesFigurePlacement}
+                  onChange={setter('copiesFigurePlacement')}
+                  options={[{ value: 'right', label: 'справа' }, { value: 'below', label: 'под условием' }]}
+                />
+              </Space>
+            </Space>
+            <Space wrap style={{ display: 'flex', marginTop: 10 }}>
+              {[
+                ['copiesCutLines', 'Линии отреза'],
+                ['copiesSpread', 'Место между задачами'],
+                ['copiesSeparators', 'Разделять задачи'],
+                ['copiesAnswerLine', 'Строка «Ответ»'],
+                ['copiesHideTaskPrefixes', 'Скрыть вступления'],
+                ['copiesShowName', 'Фамилия, имя'],
+                ['copiesShowClass', 'Класс'],
+                ['copiesShowDate', 'Дата'],
+                ['showAnswersPage', 'Ответы учителю'],
+              ].map(([key, label]) => (
+                <Space size={6} key={key}>
+                  <Switch size="small" aria-label={label} checked={cfg[key]} onChange={setter(key)} />
+                  <Text>{label}</Text>
+                </Space>
+              ))}
+            </Space>
+            {copiesPlan && (
+              <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
+                По {copiesPlan.perPage} на листе · высота полосы {Math.round(copiesPlan.copyMm)} мм · листов: {copiesPlan.pages}
+              </Text>
+            )}
+            {copiesPlan?.overflow.length > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 8 }}
+                message={`Вариант не помещается в полосу при ${copiesPlan.perPage} на листе`}
+                description={cfg.copiesPerPage === 'auto'
+                  ? 'Вариант длиннее листа — уменьшите кегль или чертёж.'
+                  : 'Выберите меньше копий на листе, «Авто» или уменьшите кегль.'}
+              />
+            )}
+          </div>
+        ) : cfg.printLayout === 'side' ? (
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">Две вертикальные половины А4, по одному варианту на каждой. Размер подгоняется по содержимому.</Text>
             <Space wrap style={{ display: 'flex', marginTop: 10 }}>
@@ -333,6 +464,31 @@ export default function WorkPrintPreview({
 
       {empty ? (
         <Text type="secondary">В работе нет задач для печати.</Text>
+      ) : cfg.printLayout === 'copies' ? (
+        <WorkCopiesPrint
+          variants={sheetVariants}
+          title={cfg.meta.title || workTitle}
+          // В поле «Класс» — само значение: «Класс 8», а не «Класс 8 класс».
+          classLabel={cfg.meta.classLabel || (work?.class ? String(work.class) : '')}
+          perPage={cfg.copiesPerPage}
+          variantMode={copiesVariant}
+          fontSize={cfg.copiesFontSize}
+          fontFamily={cfg.fontFamily}
+          hideTaskPrefixes={cfg.copiesHideTaskPrefixes}
+          taskSeparators={cfg.copiesSeparators}
+          spread={cfg.copiesSpread}
+          answerLine={cfg.copiesAnswerLine}
+          figureSize={cfg.copiesFigureSize}
+          figurePlacement={cfg.copiesFigurePlacement}
+          cutLines={cfg.copiesCutLines}
+          showName={cfg.copiesShowName}
+          showClass={cfg.copiesShowClass}
+          showDate={cfg.copiesShowDate}
+          showVariantLabel={cfg.showVariantLabel}
+          showAnswersPage={cfg.showAnswersPage}
+          onEditTask={editFromSheet}
+          onPlan={setCopiesPlan}
+        />
       ) : cfg.printLayout === 'side' ? (
         <WorkSideBySidePrint
           variants={sheetVariants}

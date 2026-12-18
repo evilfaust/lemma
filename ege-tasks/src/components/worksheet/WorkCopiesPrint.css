@@ -1,0 +1,132 @@
+/* «Копии на листе»: A4 делится на равные горизонтальные полосы, в каждой —
+   вариант целиком, между полосами — линия отреза (общая CutLine).
+   Оформление и печатный канон — от print-sheet (.ps-root): только чёрная
+   краска, миллиметры, номер задачи квадратом. 🚨 Поля листа, высота полосы и
+   её отступы приходят inline из utils/workCopies.js — здесь их не задавать. */
+
+.wcp-measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.wcp-page {
+  width: 210mm;
+  height: 296mm;   /* не 297: округления печати выдавливали пустую страницу */
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--ps-ink);
+  box-shadow: 0 6px 28px rgb(17 24 39 / 10%);
+}
+
+.wcp-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+}
+
+.wcp-copy {
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Не помещается — видно на экране, на печать не идёт. */
+.wcp-copy--over { box-shadow: inset 0 0 0 2px #ff4d4f; }
+
+.wcp-content { display: flow-root; }
+
+/* Свободное место полосы делится между задачами, а не копится внизу. */
+.wcp-root--spread .wcp-copy > .wcp-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.wcp-root--spread .wcp-tasks {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.wcp-root--spread .wcp-tasks > .ps-task {
+  flex: 1 1 auto;
+  align-items: flex-start;
+}
+
+/* ── Шапка полосы ─────────────────────────────────────────────────────────── */
+.wcp-header {
+  border-bottom: 0.35mm solid var(--ps-rule);
+  padding-bottom: 1.6mm;
+  margin-bottom: 2.4mm;
+}
+.wcp-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+}
+.wcp-title {
+  font-size: 3.6mm;
+  font-weight: 700;
+  line-height: 1.25;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wcp-variant {
+  flex: 0 0 auto;
+  font-size: 3.2mm;
+  font-weight: 700;
+  border: 0.3mm solid var(--ps-rule);
+  padding: 0.4mm 1.8mm;
+}
+.wcp-fields {
+  display: flex;
+  gap: 5mm;
+  margin-top: 1.8mm;
+  font-size: 2.7mm;
+  line-height: 1.2;
+}
+.wcp-field {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5mm;
+  white-space: nowrap;
+}
+.wcp-field i {
+  display: inline-block;
+  flex: 1 1 auto;
+  border-bottom: 0.25mm solid var(--ps-rule);
+  height: 3mm;
+}
+.wcp-field--name { flex: 1 1 auto; }
+.wcp-field--class { flex: 0 0 24mm; }
+.wcp-field--date { flex: 0 0 34mm; }
+
+/* Задачи: разделитель — волосяная линия print-sheet; без него — только отступ. */
+.wcp-root .ps-task + .ps-task {
+  margin-top: 2mm;
+  padding-top: 2mm;
+}
+.wcp-root--noseparators .ps-task + .ps-task { border-top: 0; }
+.wcp-root .ps-answer { margin-top: 1.5mm; }
+
+@media print {
+  .wcp-measure { display: none !important; }
+  .wcp-page {
+    width: 100%;
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+  .wcp-root > .wcp-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .wcp-copy--over { box-shadow: none; }
+}
