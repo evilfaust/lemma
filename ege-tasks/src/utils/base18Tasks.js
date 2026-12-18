@@ -7,6 +7,8 @@
  *   mvalue   — «число m равно logₐN»: выражения от m ↔ отрезки;
  *   points   — числа ↔ точки A–D на прямой;
  *   mline    — на прямой число m и точки A–D: выражения от m ↔ точки;
+ *   mnseg    — на прямой числа m и n: выражения от m и n ↔ отрезки;
+ *   mnline   — на прямой числа m, n и точки A–D: выражения ↔ точки;
  *   ineq     — неравенства ↔ множества решений (линейные, квадратные,
  *              показательные, логарифмические, дробные).
  *
@@ -185,6 +187,62 @@ function pickExpressions(R, hardCount) {
   }
   return null;
 }
+
+// ─── Выражения от m и n (mnseg, mnline) ──────────────────────────────────────
+// Как в банке: сумма, разность, произведение, частное, 1/m + n, m² − n².
+const MN_EXPRESSIONS = {
+  easy: [
+    { tex: 'm + n', f: (m, n) => m + n },
+    { tex: 'n - m', f: (m, n) => n - m },
+    { tex: 'm - n', f: (m, n) => m - n },
+    { tex: '2(m + n)', f: (m, n) => 2 * (m + n) },
+    { tex: '2m + n', f: (m, n) => 2 * m + n },
+    { tex: 'm + 2n', f: (m, n) => m + 2 * n },
+  ],
+  hard: [
+    { tex: 'mn', f: (m, n) => m * n },
+    { tex: '-mn', f: (m, n) => -m * n },
+    { tex: '\\frac{n}{m}', f: (m, n) => n / m },
+    { tex: '\\frac{m}{n}', f: (m, n) => m / n },
+    { tex: '\\frac{1}{m} + n', f: (m, n) => 1 / m + n },
+    { tex: '\\frac{1}{n} + m', f: (m, n) => 1 / n + m },
+    { tex: 'm^{2} - n^{2}', f: (m, n) => m * m - n * n },
+    { tex: 'n^{2} - m^{2}', f: (m, n) => n * n - m * m },
+  ],
+};
+
+/** m и n на прямой: шаг 0,1, не у целых, не у нуля, не рядом друг с другом. */
+function mnPair(R, max = 25) {
+  const one = () => {
+    for (;;) {
+      const v = R.ri(-max, max) / 10;
+      const f = v - Math.floor(v);
+      if (Math.abs(v) >= 0.3 && f > 0.15 && f < 0.85) return v;
+    }
+  };
+  for (;;) {
+    const m = one(), n = one();
+    if (Math.abs(m - n) >= 0.5) return { m, n };
+  }
+}
+
+/** Четыре выражения от m и n: значения не меняют целую часть, если m и n
+ *  прочитаны с рисунка с ошибкой до 0,05. */
+function mnValues(R, m, n, hard) {
+  const pool = R.shuffle(MN_EXPRESSIONS.hard).slice(0, hard).concat(R.shuffle(MN_EXPRESSIONS.easy).slice(0, 4 - hard));
+  const D = [-0.05, 0, 0.05];
+  return R.shuffle(pool).map(e => {
+    const v = e.f(m, n), k = Math.floor(v);
+    if (!inside(v, k, 0.1)) retry();
+    for (const dm of D) for (const dn of D) {
+      const w = e.f(m + dm, n + dn);
+      if (!Number.isFinite(w) || !inside(w, k, 0.02)) retry();
+    }
+    return { tex: e.tex, f: e.f, v, k };
+  });
+}
+
+const mnWhy = (m, n, x) => `По рисунку $m \\approx ${approx(m)}$, $n \\approx ${approx(n)}$, тогда $${x.tex} \\approx ${approx(x.v)}$ — это между $${x.k}$ и $${x.k + 1}$.`;
 
 // ─── Неравенства ─────────────────────────────────────────────────────────────
 // Множество решений — список промежутков `{ lo, hi, loIn, hiIn }`
@@ -584,6 +642,43 @@ function mlineTask(R, { hard = 1 } = {}) {
   });
 }
 
+/** На прямой m и n, выражения от них ↔ отрезки. */
+function mnsegTask(R, { hard = 2 } = {}) {
+  const { m, n } = mnPair(R);
+  const vals = mnValues(R, m, n, hard);
+  const ks = vals.map(x => x.k);
+  if (new Set(ks).size !== 4 || Math.min(...ks) < -6 || Math.max(...ks) > 6) retry();
+  const sorted = ks.slice().sort((a, b) => a - b);
+  const items = vals.map(x => ({ tex: x.tex, v: x.v, target: sorted.indexOf(x.k), why: mnWhy(m, n, x) }));
+  const lo = Math.floor(Math.min(m, n)) - 1, hi = Math.ceil(Math.max(m, n)) + 1;
+  return finishMatch({
+    kind: 'mnseg', lettersOn: 'items', m: { v: m }, n: { v: n }, items,
+    targets: sorted.map(k => ({ tex: segTex(k), lo: k, hi: k + 1 })),
+    line: { lo, hi, marks: [{ label: 'm', v: m }, { label: 'n', v: n }] },
+  });
+}
+
+/** На прямой m, n и точки A–D, выражения ↔ точки. Ближайшая к значению
+ *  точка — своя, даже если m и n прочитаны с ошибкой до 0,05. */
+function mnlineTask(R, { hard = 2 } = {}) {
+  const { m, n } = mnPair(R, 20);
+  const vals = mnValues(R, m, n, hard);
+  const { lo, hi } = placePoints(vals.map(x => x.v), [m, n]);
+  const D = [-0.05, 0.05];
+  for (const x of vals) for (const dm of D) for (const dn of D) {
+    const w = x.f(m + dm, n + dn);
+    const near = vals.reduce((b, y) => (Math.abs(y.v - w) < Math.abs(b.v - w) ? y : b));
+    if (near !== x) retry();
+  }
+  const byPos = vals.map((_, i) => i).sort((a, b) => vals[a].v - vals[b].v);
+  const items = vals.map((x, i) => ({ tex: x.tex, v: x.v, target: byPos.indexOf(i), why: mnWhy(m, n, x) }));
+  const targets = byPos.map((i, ti) => ({ label: POINT_NAMES[ti], v: vals[i].v, tex: POINT_NAMES[ti] }));
+  return finishMatch({
+    kind: 'mnline', lettersOn: 'targets', m: { v: m }, n: { v: n }, items, targets,
+    line: { lo, hi, marks: [{ label: 'm', v: m }, { label: 'n', v: n }, ...targets.map(t => ({ label: t.label, v: t.v }))] },
+  });
+}
+
 /** Общие числа неравенств задания: одна точка или пара. */
 function ineqPool(R, fams) {
   const two = fams.some(f => f === 'quad' || f === 'rat') || (fams.includes('log') && R.chance(0.6)) || R.chance(0.5);
@@ -629,13 +724,13 @@ const firstPoint = (pieces) => {
   return p.lo == null ? -1e9 + (p.hi ?? 0) : p.lo;
 };
 
-const BUILDERS = { segments: segmentsTask, mvalue: mvalueTask, points: pointsTask, mline: mlineTask, ineq: ineqTask };
+const BUILDERS = { segments: segmentsTask, mvalue: mvalueTask, points: pointsTask, mline: mlineTask, mnseg: mnsegTask, mnline: mnlineTask, ineq: ineqTask };
 export const KINDS = Object.keys(BUILDERS);
 
 /** Одно задание вида kind; opts — тонкая настройка (семейства, трудность). */
 export function buildMatchTask(kind, { rnd = Math.random, ...opts } = {}) {
   const R = tools(rnd);
-  for (let attempt = 0; attempt < 400; attempt++) {
+  for (let attempt = 0; attempt < 3000; attempt++) {
     try {
       const task = BUILDERS[kind](R, opts);
       task.cat = kind;
@@ -651,7 +746,8 @@ export function buildMatchTask(kind, { rnd = Math.random, ...opts } = {}) {
 
 /** Короткая запись задания для журнала прогресса (≤ 1500 символов). */
 function compactTex(task) {
-  const head = task.kind === 'mvalue' ? `m = ${task.m.tex}:\\ ` : task.kind === 'mline' ? `m \\approx ${approx(task.m.v)}:\\ ` : '';
+  const head = task.kind === 'mvalue' ? `m = ${task.m.tex}:\\ ` : task.kind === 'mline' ? `m \\approx ${approx(task.m.v)}:\\ `
+    : task.n ? `m \\approx ${approx(task.m.v)},\\ n \\approx ${approx(task.n.v)}:\\ ` : '';
   return `${head}${task.items.map(it => it.tex).join(';\\ ')}`;
 }
 
@@ -675,9 +771,11 @@ const numlineBlock = (line) => ['```numline', lineSpec(line.lo, line.hi, line.ma
 /** Условие задания в разметке задач (как задачи №18 в банке). */
 export function statementMd(task) {
   const tail = 'Запишите в ответ цифры, расположив их в порядке, соответствующем буквам:';
-  if (task.kind === 'segments' || task.kind === 'mvalue') {
+  if (task.kind === 'segments' || task.kind === 'mvalue' || task.kind === 'mnseg') {
     return [
       task.kind === 'mvalue' ? `Число $m$ равно $${task.m.tex}$.` : null,
+      task.kind === 'mnseg' ? 'На координатной прямой отмечены числа $m$ и $n$.' : null,
+      task.kind === 'mnseg' ? numlineBlock(task.line) : null,
       'Каждому из четырёх чисел в левом столбце соответствует отрезок, которому оно принадлежит. Установите соответствие между числами и отрезками из правого столбца.',
       table('ЧИСЛА', 'ОТРЕЗКИ',
         task.items.map((it, i) => `${LETTERS[i]}) $${it.tex}$`),
@@ -685,11 +783,11 @@ export function statementMd(task) {
       tail, ANSWER_TABLE(LETTERS),
     ].filter(Boolean).join('\n\n');
   }
-  if (task.kind === 'points' || task.kind === 'mline') {
+  if (task.kind === 'points' || task.kind === 'mline' || task.kind === 'mnline') {
     return [
-      task.kind === 'mline'
-        ? 'На координатной прямой отмечены число $m$ и точки $A$, $B$, $C$ и $D$.'
-        : 'На координатной прямой отмечены точки $A$, $B$, $C$ и $D$.',
+      task.kind === 'mline' ? 'На координатной прямой отмечены число $m$ и точки $A$, $B$, $C$ и $D$.'
+        : task.kind === 'mnline' ? 'На координатной прямой отмечены числа $m$ и $n$ и точки $A$, $B$, $C$ и $D$.'
+          : 'На координатной прямой отмечены точки $A$, $B$, $C$ и $D$.',
       numlineBlock(task.line),
       'Каждой точке соответствует одно из чисел в правом столбце. Установите соответствие между указанными точками и числами.',
       table('ТОЧКИ', 'ЧИСЛА',
@@ -717,6 +815,8 @@ export const EGE_BASE_18_TYPES = {
   points: { label: 'Числа и точки на прямой', subtopic: NUM, build: { kind: 'points' } },
   mline: { label: 'Число m на прямой', subtopic: NUM, build: { kind: 'mline', hard: 1 } },
   mvalue: { label: 'Число m задано: выражения и отрезки', subtopic: NUM, build: { kind: 'mvalue', hard: 2 } },
+  mnseg: { label: 'Числа m и n: выражения и отрезки', subtopic: NUM, build: { kind: 'mnseg', hard: 2 } },
+  mnline: { label: 'Числа m и n и точки на прямой', subtopic: NUM, build: { kind: 'mnline', hard: 2 } },
   ineqBasic: { label: 'Линейные и квадратные неравенства', subtopic: INEQ, build: { kind: 'ineq', fams: ['lin', 'quad'] } },
   ineqExp: { label: 'Показательные неравенства', subtopic: INEQ, build: { kind: 'ineq', fams: ['exp', 'lin'] } },
   ineqLog: { label: 'Логарифмические неравенства', subtopic: INEQ, build: { kind: 'ineq', fams: ['log', 'exp'] } },
@@ -726,7 +826,7 @@ export const EGE_BASE_18_TYPES = {
 
 export const BASE18_LABELS = Object.fromEntries(Object.entries(EGE_BASE_18_TYPES).map(([k, t]) => [k, t.label]));
 export const BASE18_GROUPS = [
-  { label: 'Числа на прямой и отрезки', keys: ['segments', 'points', 'mline', 'mvalue'] },
+  { label: 'Числа на прямой и отрезки', keys: ['segments', 'points', 'mline', 'mvalue', 'mnseg', 'mnline'] },
   { label: 'Неравенства и их решения', keys: ['ineqBasic', 'ineqExp', 'ineqLog', 'ineqRat', 'ineqMix'] },
 ];
 

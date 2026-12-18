@@ -33,7 +33,10 @@ export const LEVELS = [
   { name: 'Логарифмы и степени', about: 'Логарифм — между какими степенями основания; степень −1 — это дробь «наоборот».', kinds: [{ kind: 'segments', fams: NUMBER_FAMILY_KEYS }] },
   { name: 'Точки на прямой', about: 'Числа на прямой: оцени каждое и найди его точку.', kinds: [{ kind: 'points', fams: NUMBER_FAMILY_KEYS }] },
   { name: 'Число m на прямой', about: 'По рисунку прикинь m и найди точки m − 1, 2m, −m…', kinds: [{ kind: 'mline', hard: 0 }] },
-  { name: 'Квадрат, дробь и корень от m', about: 'm², 1/m, √m: квадрат числа меньше 1 меньше самого числа, дробь от него — больше 1.', kinds: [{ kind: 'mline', hard: 2 }, { kind: 'mvalue', hard: 2 }] },
+  {
+    name: 'Выражения от m и n', about: 'm², 1/m, √m — и два числа m, n на прямой: m + n, mn, n/m, 1/m + n. Прочитай числа по рисунку и прикинь выражение.',
+    kinds: [{ kind: 'mline', hard: 2 }, { kind: 'mnseg', hard: 2 }, { kind: 'mvalue', hard: 2 }, { kind: 'mnline', hard: 2 }],
+  },
   { name: 'Линейные и квадратные', about: 'Неравенства и их решения. Особые точки даны: отметь решение на прямой и найди пару.', kinds: [{ kind: 'ineq', fams: ['lin', 'quad'] }], autoBounds: true },
   { name: 'Показательные', about: 'aˣ сравниваем, записав правую часть степенью того же основания. Основание меньше 1 меняет знак.', kinds: [{ kind: 'ineq', fams: ['exp', 'lin'] }] },
   { name: 'Логарифмические', about: 'Сначала область определения, потом граница. Её точка всегда выколота.', kinds: [{ kind: 'ineq', fams: ['log', 'exp'] }] },
@@ -44,9 +47,9 @@ export const LEVELS = [
     kinds: [
       { any: [{ kind: 'segments', fams: NUMBER_FAMILY_KEYS }, { kind: 'points', fams: NUMBER_FAMILY_KEYS }] },
       { kind: 'ineq', fams: INEQ_FAMILY_KEYS },
-      { any: [{ kind: 'mline', hard: 1 }, { kind: 'mvalue', hard: 2 }] },
+      { any: [{ kind: 'mline', hard: 1 }, { kind: 'mvalue', hard: 2 }, { kind: 'mnseg', hard: 2 }] },
       { kind: 'ineq', fams: INEQ_FAMILY_KEYS, form: 'line' },
-      { any: [{ kind: 'points', fams: NUMBER_FAMILY_KEYS }, { kind: 'mvalue', hard: 2 }, { kind: 'segments', fams: NUMBER_FAMILY_KEYS }] },
+      { any: [{ kind: 'points', fams: NUMBER_FAMILY_KEYS }, { kind: 'mnline', hard: 2 }, { kind: 'segments', fams: NUMBER_FAMILY_KEYS }] },
     ],
   },
 ];
@@ -56,8 +59,8 @@ export const LEVEL_COUNT = LEVELS.length;
 /** Шаги одной строки задания вида kind на уровне. */
 export function stepsFor(level, kind) {
   const L = LEVELS[level - 1];
-  if (kind === 'segments' || kind === 'mvalue') return ['estimate'];
-  if (kind === 'points' || kind === 'mline') return ['estimate', 'match'];
+  if (kind === 'segments' || kind === 'mvalue' || kind === 'mnseg') return ['estimate'];
+  if (kind === 'points' || kind === 'mline' || kind === 'mnline') return ['estimate', 'match'];
   return [...(L.autoBounds ? [] : ['bounds']), 'shade', 'match'];
 }
 

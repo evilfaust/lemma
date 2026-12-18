@@ -149,3 +149,19 @@ describe('карточка в кабинете', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('«Числа и неравенства»: экран задания с m и n', () => {
+  it('на прямой — отметки m и n (не кнопки) и отрезки с номерами правого столбца', async () => {
+    const { default: mod } = await import('../components/lab/base18/base18Module');
+    const { buildMatchTask } = await import('../utils/base18Tasks');
+    const { newRound } = await import('../utils/lab/base18Game');
+    const task = buildMatchTask('mnseg');
+    const { container } = render(<mod.Board s={newRound(task, 5)} dispatch={() => {}} />);
+    expect([...container.querySelectorAll('span.b18-mark')].map(e => e.textContent).join(' ')).toMatch(/m.*n/);
+    expect(container.querySelectorAll('button.b18-mark')).toHaveLength(0);
+    expect([...container.querySelectorAll('.b18-seg-no')].map(e => e.textContent).sort()).toEqual(['1', '2', '3', '4']);
+    const pts = newRound(buildMatchTask('mnline'), 5);
+    const again = render(<mod.Board s={{ ...pts, si: 1 }} dispatch={() => {}} />);
+    expect(again.container.querySelectorAll('button.b18-mark')).toHaveLength(4);
+  });
+});

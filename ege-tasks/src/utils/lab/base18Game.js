@@ -124,7 +124,7 @@ function check(s) {
       if (s.est == null) { s.msg = { kind: 'info', text: 'Нажми на отрезок между двумя целыми числами, где лежит число.' }; return; }
       const k = Math.floor(item.v);
       if (s.est !== k) { fail(s, item.why); return; }
-      const seg = t.kind === 'segments' || t.kind === 'mvalue';
+      const seg = t.kind === 'segments' || t.kind === 'mvalue' || t.kind === 'mnseg';
       advance(s, seg
         ? `Верно: $${item.tex}$ лежит на отрезке $${t.targets[item.target].tex}$ — это ${item.target + 1}. ${item.why}`
         : `Верно: $${k} < ${item.tex} < ${k + 1}$.`);
@@ -172,7 +172,7 @@ function check(s) {
       if (s.choice == null) { s.msg = { kind: 'info', text: t.kind === 'ineq' ? 'Выбери в правом столбце решение, которое получилось на прямой.' : 'Выбери точку на прямой.' }; return; }
       if (s.choice !== item.target) {
         if (t.kind === 'ineq') fail(s, `Это другое решение. У тебя на прямой получилось $${piecesTex(item.pieces)}$ — сравни границы и закрашенные точки.`);
-        else fail(s, `${t.kind === 'mline' ? item.why : `$${item.tex} \\approx ${approx(item.v)}$.`} Найди точку, которая стоит около этого числа.`);
+        else fail(s, `${t.kind === 'mline' || t.kind === 'mnline' ? item.why : `$${item.tex} \\approx ${approx(item.v)}$.`} Найди точку, которая стоит около этого числа.`);
         return;
       }
       advance(s, `Пара найдена: ${rowName(s)} → ${t.lettersOn === 'items' ? item.target + 1 : t.targets[item.target].label}.`);

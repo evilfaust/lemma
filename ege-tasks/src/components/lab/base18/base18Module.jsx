@@ -16,13 +16,17 @@ const KIND_WORDS = {
   mvalue: 'Каждому числу соответствует отрезок, которому оно принадлежит.',
   points: 'На прямой отмечены точки A, B, C и D. Каждой точке соответствует одно из чисел.',
   mline: 'На прямой отмечены число m и точки A, B, C и D. Каждой точке соответствует одно из чисел.',
+  mnseg: 'На прямой отмечены числа m и n. Каждому числу соответствует отрезок, которому оно принадлежит.',
+  mnline: 'На прямой отмечены числа m, n и точки A, B, C и D. Каждой точке соответствует одно из чисел.',
   ineq: 'Каждому неравенству соответствует множество его решений.',
 };
 
 const INSTRUCTIONS = {
   estimate: (s) => [
     'Между какими целыми числами лежит число? Нажми на этот отрезок прямой.',
-    s.task.kind === 'mline' || s.task.kind === 'mvalue'
+    s.task.kind === 'mnseg' || s.task.kind === 'mnline'
+      ? 'Прочитай m и n по рисунку, подставь в выражение и прикинь значение.'
+      : s.task.kind === 'mline' || s.task.kind === 'mvalue'
       ? 'Сначала прикинь m, потом подставь его в выражение.'
       : 'Корень — между соседними квадратами, логарифм — между степенями основания, дробь — сколько целых в ней помещается.',
   ],
@@ -90,10 +94,19 @@ function Board({ s, dispatch }) {
   if (D) return null;
   const item = t.items[s.row];
   const rowLabel = t.lettersOn === 'items' ? `${LETTERS[s.row]})` : `${s.row + 1})`;
+  // Прямая шага: отметки рисунка (m, n, A–D — кнопками только точки-ответы)
+  // и отрезки правого столбца с номерами; масштаб — чтобы влезло всё.
   const lineOf = () => {
-    if (t.line) return { lo: t.line.lo, hi: t.line.hi, marks: t.line.marks.map(mk => ({ ...mk, target: t.targets.findIndex(tg => tg.label === mk.label) })) };
-    const ks = t.targets.map(tg => tg.lo);
-    return { lo: Math.min(...ks), hi: Math.max(...ks) + 1, marks: [], optionNos: new Map(ks.map((k, i) => [k, i + 1])) };
+    const marks = (t.line?.marks || []).map(mk => {
+      const ti = t.targets.findIndex(tg => tg.label === mk.label);
+      return { ...mk, target: ti >= 0 ? ti : null };
+    });
+    const ks = t.targets.every(tg => tg.lo != null) ? t.targets.map(tg => tg.lo) : [];
+    const los = [...ks, ...(t.line ? [t.line.lo] : [])], his = [...ks.map(k => k + 1), ...(t.line ? [t.line.hi] : [])];
+    return {
+      lo: Math.min(...los), hi: Math.max(...his), marks,
+      optionNos: ks.length ? new Map(ks.map((k, i) => [k, i + 1])) : undefined,
+    };
   };
   return <>
     <div className="b18-current">

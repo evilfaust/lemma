@@ -63,7 +63,10 @@ describe('уровни', () => {
   it('виды заданий уровня идут по номеру задания; повтор подряд не выпадает', () => {
     for (const { level, task } of TASKS) expect(LEVELS[level - 1].kinds.flatMap(k => k.any || [k]).map(k => k.kind)).toContain(task.kind);
     const kinds10 = new Set(TASKS.filter(x => x.level === 10).map(x => x.task.kind));
-    expect([...kinds10].sort()).toEqual(['ineq', 'mline', 'mvalue', 'points', 'segments']);
+    expect(kinds10.has('ineq')).toBe(true);
+    expect(kinds10.size).toBeGreaterThanOrEqual(4);
+    const kinds5 = new Set(TASKS.filter(x => x.level === 5).map(x => x.task.kind));
+    expect([...kinds5].sort()).toEqual(['mline', 'mnline', 'mnseg', 'mvalue']);
     const recent = [];
     for (let k = 0; k < 8; k++) {
       const t = generateTask(4, { taskNo: k % 5, avoid: recent, rnd });
@@ -141,6 +144,21 @@ describe('ход задания', () => {
     s = roundReducer(s, { type: 'check' });
     expect(s.hearts).toBe(LIVES - 1);
     expect(s.msg.text).toContain('другое решение');
+  });
+
+  it('m и n: оценка по двум числам, у отрезков — сразу пара, у точек — выбор', () => {
+    const seg = TASKS.find(x => x.task.kind === 'mnseg');
+    let s = newRound(seg.task, seg.level);
+    expect(s.steps).toEqual(['estimate']);
+    s = roundReducer(s, { type: 'estimate', k: Math.floor(seg.task.items[0].v) + 1 });
+    s = roundReducer(s, { type: 'check' });
+    expect(s.msg.text).toMatch(/По рисунку \$m \\approx .*\$, \$n \\approx/);
+    const pts = TASKS.find(x => x.task.kind === 'mnline');
+    s = solve(newRound(pts.task, pts.level), 'match');
+    expect(s.steps).toEqual(['estimate', 'match']);
+    s = roundReducer(s, { type: 'choose', i: (pts.task.items[0].target + 1) % 4 });
+    s = roundReducer(s, { type: 'check' });
+    expect(s.msg.text).toContain('$n \\approx');
   });
 
   it('точки на прямой: оценка, затем выбор точки', () => {

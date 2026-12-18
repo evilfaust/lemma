@@ -31,7 +31,15 @@ function parseStatement(md) {
   return { left, right, line: block ? parseNumberLine(block[1]) : null, mTex: mEq ? mEq[1] : null };
 }
 const unmath = (c) => c.replace(/^\$|\$$/g, '');
-const evalAt = (tex, m) => compileFn(tex.replace(/m/g, 'x'))(m);
+// m и n подставляются числами (команды вроде \frac не трогаются)
+const evalAt = (tex, m, n = null) => compileFn(tex.replace(/\\[a-zA-Z]+|[mn]/g, (t) => {
+  if (t === 'm' || t === 'n') {
+    const v = t === 'm' ? m : n;
+    if (v == null) throw new Error(`в «${tex}» нет значения ${t}`);
+    return `(${v})`;
+  }
+  return t;
+}))(0);
 const segOf = (tex) => {
   const m = unmath(tex).match(/\\left\[(-?\d+);\\,(-?\d+)\\right\]/);
   return [Number(m[1]), Number(m[2])];
@@ -87,7 +95,7 @@ for (const type of Object.keys(EGE_BASE_18_TYPES)) for (let i = 0; i < 20; i++) 
 
 const statementOf = (t) => (t.sheet ? t.sheet.statement_md : statementMd(t));
 const answerOf = (t) => (t.sheet ? t.sheet.answer : t.answer);
-const kindOf = (md) => (md.includes('неравенств') ? 'ineq' : md.includes('```numline') ? 'line' : 'segments');
+const kindOf = (md) => (md.includes('неравенств') ? 'ineq' : md.includes('ОТРЕЗКИ') ? 'segments' : 'line');
 
 describe('ядро решений', () => {
   it('промежутки по точкам и знакам', () => {
@@ -122,12 +130,16 @@ describe('задания №18 по напечатанному условию', 
       const md = statementOf(t);
       if (kindOf(md) !== 'segments') continue;
       n++;
-      const { left, right, mTex } = parseStatement(md);
-      const m = mTex ? compileFn(mTex)(0) : null;
+      const { left, right, mTex, line } = parseStatement(md);
+      // m — числом в тексте или отметкой на прямой, n — только отметкой
+      const marks = Object.fromEntries((line?.marks || []).map(mk => [mk.label, mk.x]));
+      const m = mTex ? compileFn(mTex)(0) : marks.m ?? null;
+      const nv = marks.n ?? null;
+      if (line) expect(Object.keys(marks).sort()).toEqual(['m', 'n']);
       const segs = right.map(segOf);
       expect(new Set(segs.map(s => s[0])).size).toBe(4);
       answerOf(t).split('').forEach((d, i) => {
-        const v = evalAt(unmath(left[i]), m);
+        const v = evalAt(unmath(left[i]), m, nv);
         const [a, b] = segs[Number(d) - 1];
         expect(v > a + 0.02 && v < b - 0.02, `${left[i]} = ${v} ∉ [${a}; ${b}]`).toBe(true);
         // Ни в каком другом отрезке
@@ -146,19 +158,20 @@ describe('задания №18 по напечатанному условию', 
       const { left, right, line } = parseStatement(md);
       const marks = Object.fromEntries(line.marks.map(mk => [mk.label, mk.x]));
       const m = marks.m ?? null;
+      const nv = marks.n ?? null;
       const xs = ['A', 'B', 'C', 'D'].map(p => marks[p]);
       expect(xs.every(Number.isFinite)).toBe(true);
       expect(xs.slice().sort((a, b) => a - b)).toEqual(xs); // A–D слева направо
       expect(left.map(unmath)).toEqual(['A', 'B', 'C', 'D']);
       answerOf(t).split('').forEach((d, i) => {
-        const v = evalAt(unmath(right[Number(d) - 1]), m);
+        const v = evalAt(unmath(right[Number(d) - 1]), m, nv);
         const near = xs.map(x => Math.abs(x - v));
         expect(near[i], `${right[Number(d) - 1]} = ${v}, точка ${xs[i]}`).toBeLessThan(0.011);
         near.forEach((dist, j) => { if (j !== i) expect(dist).toBeGreaterThan(0.3); });
       });
       // Все точки и m — на видимой части прямой
       const { from, to } = line.scale;
-      for (const x of [...xs, ...(m == null ? [] : [m])]) expect(x > from && x < to).toBe(true);
+      for (const x of Object.values(marks)) expect(x > from && x < to).toBe(true);
     }
     expect(n).toBeGreaterThan(100);
   });
