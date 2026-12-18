@@ -8,10 +8,11 @@ import { TRAINERS, trainerFromPath, trainerPath } from '../utils/lab/trainers';
 import * as interval from '../utils/lab/intervalTrainer';
 import * as extremum from '../utils/lab/extremumTrainer';
 import * as base18 from '../utils/lab/base18Trainer';
+import * as roots from '../utils/lab/rootsTrainer';
 import { applyTaskResult as intervalApply, INTERVAL_CONFIG } from '../utils/lab/intervalGame';
 
 const lib = createRequire(import.meta.url)('../../../pocketbase/pb_hooks/lab_trainer_lib.js');
-const CORES = { interval, extremum, base18 };
+const CORES = { interval, extremum, base18, roots };
 
 function seeded(seed) {
   let s = seed >>> 0;

@@ -413,7 +413,7 @@ export function buildPart2(cat, { withSegment = true } = {}) {
   }
   const famTex = familiesTex(fams);
   if (!withSegment) {
-    return { exprLatex: eqTex, resultLatex: famTex, varLatex: 'x', hideKeyPrompt: true, cat };
+    return { exprLatex: eqTex, resultLatex: famTex, varLatex: 'x', hideKeyPrompt: true, cat, fams };
   }
   const seg = rand(SEGMENTS);
   const roots = rootsOnSegment(fams, seg);

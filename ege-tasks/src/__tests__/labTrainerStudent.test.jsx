@@ -165,3 +165,28 @@ describe('«Числа и неравенства»: экран задания с
     expect(again.container.querySelectorAll('button.b18-mark')).toHaveLength(4);
   });
 });
+
+describe('тренажёр «Отбор корней на окружности» у ученика', () => {
+  it('первый уровень: серии, отрезок, окружность с 24 точками, дуга уже отмечена', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    const { container } = render(<StudentTrainerLab trainer="roots" />);
+    expect(await screen.findByRole('heading', { name: 'Отбор корней на окружности' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Серии α + 2πn').closest('button'));
+    expect(await screen.findByText('Уровень 1 · Серии α + 2πn')).toBeInTheDocument();
+    expect(screen.getByText(/Отберите корни, принадлежащие отрезку/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Точка / })).toHaveLength(24);
+    expect(container.querySelector('.rc-arc')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Нажимай на точки окружности');
+  });
+  it('шаг «Корни»: варианты с оборотами у каждой точки', async () => {
+    const { default: mod } = await import('../components/lab/roots/rootsModule');
+    const { generateTask } = await import('../utils/lab/rootsTrainer');
+    const { newRound } = await import('../utils/lab/rootsGame');
+    const task = generateTask(4);
+    const s = { ...newRound(task, 4), si: 3 };
+    render(<mod.Board s={s} dispatch={() => {}} />);
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(task.roots.length);
+    expect(screen.getAllByRole('radio').length).toBeGreaterThanOrEqual(3 * task.roots.length);
+  });
+});

@@ -24,6 +24,11 @@ export const TRAINERS = [
     about: 'Числа и отрезки, точки на прямой, число m, неравенства и их решения — каждую строку решаешь сам, потом ищешь пару.',
     levelCount: 10, tasksPerLevel: 5,
   },
+  {
+    key: 'roots', title: 'Отбор корней на окружности', exam: 'ЕГЭ профиль №13 б',
+    about: 'Серии корней и отрезок: точки серий, дуга отрезка и точки на ней — на окружности, потом каждый корень с нужным оборотом.',
+    levelCount: 8, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

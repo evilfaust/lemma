@@ -1,0 +1,38 @@
+/* Тренажёр «Отбор корней на окружности». Основа — общий вид тренажёров
+   (trainer/trainer.css, кнопки antd). Здесь только новое: окружность с
+   точками через π/12, дуга отрезка и выбор корня с оборотом. */
+.rc-q { margin: 4px 0; font-size: 15px; text-align: center; }
+.rc-series { font-size: clamp(16px, 4vw, 20px); }
+.rc-answer { margin: 8px 0 0; text-align: center; font-size: 17px; font-weight: 600; }
+
+.rc-board { display: flex; justify-content: center; margin: 6px 0 2px; }
+.rc-circle { width: min(100%, 380px); height: auto; overflow: visible; touch-action: manipulation; }
+.rc-ring { fill: none; stroke: var(--sh-ink); stroke-width: 1.5; }
+.rc-axis { stroke: var(--sh-ink-3); stroke-width: 1; }
+.rc-arc { fill: none; stroke: var(--sh-accent); stroke-width: 9; stroke-linecap: round; opacity: 0.32; }
+.rc-pt { fill: var(--sh-ink-3); }
+.rc-pt.is-series { fill: var(--sh-card); stroke: var(--sh-ink); stroke-width: 2; }
+.rc-pt.is-chosen { fill: var(--sh-accent); stroke: var(--sh-accent); stroke-width: 2; }
+.rc-end { fill: none; stroke: var(--sh-accent); stroke-width: 2; stroke-dasharray: 3 3; }
+.rc-hit { fill: transparent; cursor: pointer; }
+.rc-hit:hover { fill: var(--sh-accent-soft); fill-opacity: 0.6; }
+.rc-hit:focus-visible { outline: none; stroke: var(--sh-accent); stroke-width: 2; }
+.rc-num { font-size: 13px; font-weight: 700; fill: var(--sh-accent); pointer-events: none; }
+
+.rc-label { pointer-events: none; overflow: visible; }
+.rc-label div { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 13px; color: var(--sh-ink); }
+.rc-label.is-axis div { color: var(--sh-ink-3); font-size: 12px; }
+.rc-label.is-arc div { color: var(--sh-accent); font-weight: 600; }
+
+.rc-hint { margin: 2px 0 0; text-align: center; font-size: 14px; color: var(--sh-ink-2); }
+
+.rc-values { margin: 8px 0 2px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.rc-values li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rc-values-pt { display: inline-flex; align-items: center; gap: 6px; min-width: 120px; font-size: 15px; color: var(--sh-ink-2); }
+.rc-values-pt b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sh-accent-soft); color: var(--sh-accent); font-size: 13px; }
+.rc-values-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-opt { padding: 6px 12px; font: inherit; font-size: 16px; color: inherit; cursor: pointer; }
+.rc-opt:hover:not(:disabled) { border-color: var(--sh-accent); }
+.rc-opt:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.rc-opt.is-on { border-color: var(--sh-accent); box-shadow: 0 0 0 1px var(--sh-accent); background: var(--sh-accent-soft); }
+.rc-opt:disabled { cursor: default; }
