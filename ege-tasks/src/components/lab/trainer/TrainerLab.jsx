@@ -9,11 +9,12 @@ import { TRAINERS, trainerByKey } from '../../../utils/lab/trainers';
 import { applyTaskResult, emptyProgress, restartLevel, ratingOf, starsOf, levelsDone } from '../../../utils/lab/trainerGame';
 import intervalModule from '../interval/intervalModule';
 import extremumModule from '../extremum/extremumModule';
+import base18Module from '../base18/base18Module';
 import TrainerShell from './TrainerShell';
 import { Tex } from './Tex';
 import './trainerLab.css';
 
-const MODULES = { interval: intervalModule, extremum: extremumModule };
+const MODULES = { interval: intervalModule, extremum: extremumModule, base18: base18Module };
 
 const { Text } = Typography;
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');

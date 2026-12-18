@@ -12,6 +12,7 @@
 const TRAINERS = {
   interval: { title: 'Метод интервалов', steps: ['roots', 'order', 'mult', 'fill', 'signs', 'roofs', 'answer'], levels: 10, tasks: 5 },
   extremum: { title: 'Исследование функции', steps: ['deriv', 'zeros', 'signs', 'extrema', 'pick', 'value'], levels: 9, tasks: 5 },
+  base18: { title: 'Числа и неравенства', steps: ['estimate', 'bounds', 'shade', 'match'], levels: 10, tasks: 5 },
 };
 const LIVES = 3;
 const LOG_LIMIT = 40;

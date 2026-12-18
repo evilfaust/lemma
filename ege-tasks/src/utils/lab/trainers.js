@@ -19,6 +19,11 @@ export const TRAINERS = [
     about: 'Производная, её нули и знаки: точки максимума и минимума, наибольшее и наименьшее значение на отрезке.',
     levelCount: 9, tasksPerLevel: 5,
   },
+  {
+    key: 'base18', title: 'Числа и неравенства', exam: 'ЕГЭ база №18',
+    about: 'Числа и отрезки, точки на прямой, число m, неравенства и их решения — каждую строку решаешь сам, потом ищешь пару.',
+    levelCount: 10, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

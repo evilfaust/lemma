@@ -80,13 +80,17 @@ describe('дерево генераторов в боковом меню', () =>
 
   it('сохраняет полное название в подсказке и показывает только доступные ветки', () => {
     const { items, links } = buildTaskGeneratorMenu(section => section === 'worksheets');
-    expect(items.map(({ label }) => label)).toEqual(['Каталог', 'Прикладные задачи', 'Данные и вероятность']);
-    expect(items[2].children[0]).toMatchObject({
+    expect(items.map(({ label }) => label)).toEqual(['Каталог', 'Неравенства', 'Прикладные задачи', 'Данные и вероятность']);
+    expect(items[1].children[0]).toMatchObject({
+      label: 'Неравенства и прямая · Б18',
+      title: 'Неравенства и числа на прямой · ЕГЭ база №18',
+    });
+    expect(items[3].children[0]).toMatchObject({
       label: 'Выбор по таблице · Б6',
       title: 'Выбор по таблице · ЕГЭ база №6',
     });
     expect([...links.values()].map(({ path }) => path)).toEqual([
-      '/app/task-generators', '/app/text-tasks/everyday-math', '/app/text-tasks/table-choice', '/app/text-tasks/probability',
+      '/app/task-generators', '/app/text-tasks/inequalities-match', '/app/text-tasks/everyday-math', '/app/text-tasks/table-choice', '/app/text-tasks/probability',
     ]);
     expect(buildTaskGeneratorMenu(() => false).items).toEqual([]);
   });

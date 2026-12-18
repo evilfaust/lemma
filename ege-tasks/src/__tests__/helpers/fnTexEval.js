@@ -2,7 +2,7 @@
  * Вычислитель напечатанной функции одной переменной — для сторожа тренажёра
  * «Исследование функции». Независим от `derivativeCalc`: читает ТО, ЧТО
  * НАПЕЧАТАНО, — числа с «{,}», x, \frac/\dfrac, \sqrt, степени, e^{…},
- * \ln, \sin, \cos, \pi, скобки (\left/\right) и неявное умножение
+ * \ln, \log_{a}, \sin, \cos, \pi, скобки (\left/\right) и неявное умножение
  * (2x\sqrt{x}, (x - 8) e^{x - 7}). Аргумент функции без скобок — следующий
  * множитель (\sin x, \ln x). Разбор — один раз (`compileFn`), дальше — вызовы.
  */
@@ -62,6 +62,11 @@ export function compileFn(src) {
     if (eat('\\dfrac') || eat('\\frac')) { const a = group(), b = group(); return (x) => a(x) / b(x); }
     if (eat('\\sqrt')) { const a = group(); return (x) => { const v = a(x); return v < 0 ? NaN : Math.sqrt(v); }; }
     if (eat('\\pi')) return num(Math.PI);
+    if (eat('\\log_')) {
+      const b = s[i] === '{' ? group() : (() => { const v = Number(s[i]); i += 1; return num(v); })();
+      const a = power();
+      return (x) => { const v = a(x); return v > 0 ? Math.log(v) / Math.log(b(x)) : NaN; };
+    }
     for (const [name, fn] of FN) if (eat(name)) { const a = power(); return (x) => fn(a(x)); }
     if (s[i] === 'x') { i++; return (x) => x; }
     if (s[i] === 'e') { i++; return num(Math.E); }

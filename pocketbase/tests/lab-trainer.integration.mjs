@@ -165,7 +165,8 @@ try {
   // Старый адрес видит только «Метод интервалов»
   eq((await request(api + '/teacher', t1)).classes, []);
   let my = await request(tr + '/my', s1);
-  eq(Object.keys(my.trainers).sort(), ['extremum', 'interval']);
+  eq(Object.keys(my.trainers).sort(), ['base18', 'extremum', 'interval']);
+  eq(my.trainers.base18, { enabled: false, progress: null });
   eq(my.trainers.interval, { enabled: false, progress: null });
   eq(my.trainers.extremum.enabled, true);
   eq(my.trainers.extremum.progress.tasks, 0);

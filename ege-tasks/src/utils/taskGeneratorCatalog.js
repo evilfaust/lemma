@@ -48,6 +48,7 @@ export const TASK_GENERATORS = {
   EVERYDAY_MATH: entry('/app/text-tasks/everyday-math', 'Бытовые расчёты', 'worksheets', 'Бытовые расчёты · Б1', 1),
   TABLE_CHOICE: entry('/app/text-tasks/table-choice', 'Выбор по таблице', 'worksheets', 'Выбор по таблице · Б6', 6),
   PROBABILITY: entry('/app/text-tasks/probability', 'Вероятность', 'worksheets', 'Вероятность · Б5', 5),
+  BASE18: entry('/app/text-tasks/inequalities-match', 'Неравенства и числа на прямой', 'worksheets', 'Неравенства и прямая · Б18', 18),
 };
 
 const trigEquations = ['TRIG_EQUATIONS', 'TRIG_EQUATIONS_ADV', 'TRIG_EQUATIONS_EGE'];
@@ -72,7 +73,7 @@ export const TASK_GENERATOR_TOPICS = [
         key: 'inequalities',
         label: 'Неравенства',
         entries: ['LINEAR_INEQUALITIES', 'QUADRATIC_INEQUALITIES', 'DOUBLE_INEQUALITIES', 'LINEAR_SYSTEMS',
-          'QUADRATIC_SYSTEMS', 'INTERVAL_METHOD', 'TRIG_INEQUALITIES'],
+          'QUADRATIC_SYSTEMS', 'INTERVAL_METHOD', 'TRIG_INEQUALITIES', 'BASE18'],
       },
     ],
   },

@@ -7,10 +7,11 @@ import * as game from '../utils/lab/trainerGame';
 import { TRAINERS, trainerFromPath, trainerPath } from '../utils/lab/trainers';
 import * as interval from '../utils/lab/intervalTrainer';
 import * as extremum from '../utils/lab/extremumTrainer';
+import * as base18 from '../utils/lab/base18Trainer';
 import { applyTaskResult as intervalApply, INTERVAL_CONFIG } from '../utils/lab/intervalGame';
 
 const lib = createRequire(import.meta.url)('../../../pocketbase/pb_hooks/lab_trainer_lib.js');
-const CORES = { interval, extremum };
+const CORES = { interval, extremum, base18 };
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -65,7 +66,7 @@ describe('две копии правил очков и прогресса', () =
         const taskNo = a.run[level]?.taskNo ?? 0;
         const errors = {};
         for (const key of cfg.steps) if (rnd() < 0.15) errors[key] = 1 + Math.floor(rnd() * 2);
-        const payload = { level, taskNo, tex: `t${k}`, errors, shown: rnd() < 0.1 ? ['signs'] : [], steps: cfg.steps.filter(() => rnd() < 0.7) };
+        const payload = { level, taskNo, tex: `t${k}`, errors, shown: rnd() < 0.1 ? [cfg.steps[cfg.steps.length - 1]] : [], steps: cfg.steps.filter(() => rnd() < 0.7) };
         const now = new Date(Date.UTC(2026, 11, 18, 0, k)).toISOString();
         const x = game.applyTaskResult(a, payload, cfg, now), y = lib.applyTaskResult(b, lib.cleanPayload(payload, cfg), cfg, now);
         expect(y).toEqual(x);

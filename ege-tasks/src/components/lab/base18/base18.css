@@ -1,0 +1,60 @@
+/* Тренажёр «Числа и неравенства». Основа — общий вид тренажёров
+   (trainer/trainer.css: .ivt-line, .ivt-gap, .ivt-pt, кнопки antd).
+   Здесь только новое: два столбца соответствия, таблица ответа,
+   отрезки-кнопки на прямой с настоящим масштабом, отметки m и A–D. */
+.b18-q { margin: 0 0 6px; font-size: 15px; color: var(--sh-ink-2); text-align: center; }
+
+.b18-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; margin: 6px 0 10px; }
+.b18-cols.is-points { grid-template-columns: auto minmax(0, 1fr); }
+.b18-col { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; align-content: start; }
+.b18-col li { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 8px; border-radius: 8px; font-size: 16px; overflow-x: auto; }
+.b18-col li b { font-weight: 600; color: var(--sh-ink-2); }
+.b18-col li.is-current { background: var(--sh-accent-soft); box-shadow: inset 3px 0 0 var(--sh-accent); }
+.b18-col li.is-done { color: var(--sh-ink-2); }
+.b18-numline { display: inline-block; max-width: 100%; }
+.b18-numline svg { max-width: 100%; height: auto; }
+
+.b18-answer { margin: 0 auto 4px; border-collapse: collapse; font-size: 15px; }
+.b18-answer th, .b18-answer td { width: 44px; height: 30px; border: 1px solid var(--sh-line); text-align: center; }
+.b18-answer th { font-weight: 600; color: var(--sh-ink-2); }
+.b18-answer td { font-weight: 700; font-size: 17px; }
+
+.b18-current { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0 2px; padding: 8px 12px; border-radius: 10px; background: var(--sh-accent-soft); font-size: clamp(18px, 4.4vw, 22px); overflow-x: auto; }
+.b18-current-row { font-size: 15px; font-weight: 600; color: var(--sh-ink-2); }
+
+/* Прямая с масштабом: отрезки [k; k + 1] — кнопки над осью */
+.b18-ruler { height: 132px; --ay: 70px; }
+.b18-seg { position: absolute; top: calc(var(--ay) - 40px); height: 40px; padding: 0; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: inherit; font: inherit; z-index: 1; }
+button.b18-seg { cursor: pointer; }
+button.b18-seg:hover { background: var(--sh-accent-soft); }
+.b18-seg.is-option { background: color-mix(in srgb, var(--sh-ink-3) 8%, transparent); }
+.b18-seg.is-on { background: color-mix(in srgb, var(--sh-accent) 22%, transparent); box-shadow: inset 0 -3px 0 var(--sh-accent); }
+.b18-seg-no { display: inline-block; margin-top: 6px; min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--sh-card); border: 1px solid var(--sh-line); font-size: 13px; font-weight: 600; line-height: 20px; }
+.b18-tick { position: absolute; top: calc(var(--ay) - 6px); width: 2px; height: 12px; background: var(--sh-ink); transform: translateX(-50%); z-index: 2; }
+.b18-dot { position: absolute; top: var(--ay); width: 10px; height: 10px; border-radius: 50%; background: var(--sh-ink); transform: translate(-50%, -50%); z-index: 3; }
+.b18-dot.is-m { background: var(--sh-accent); }
+.b18-dot.is-on { box-shadow: 0 0 0 4px var(--sh-card), 0 0 0 7px var(--sh-good); }
+.b18-mark { position: absolute; top: calc(var(--ay) - 34px); transform: translateX(-50%); padding: 0 6px; min-width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 16px; font-weight: 600; z-index: 4; }
+.b18-mark.is-m { color: var(--sh-accent); }
+button.b18-mark { cursor: pointer; border: 1.5px solid var(--sh-line); background: var(--sh-card); }
+button.b18-mark:hover { border-color: var(--sh-accent); }
+button.b18-mark.is-on { border-color: var(--sh-good); box-shadow: 0 0 0 1px var(--sh-good); }
+
+/* Решение неравенства */
+.b18-gap.is-in { background: color-mix(in srgb, var(--sh-accent) 13%, transparent); }
+.b18-gap.is-in .ivt-sign { color: var(--sh-accent); }
+.b18-gap.is-out { background: transparent; }
+.b18-gap.is-out .ivt-sign { color: var(--sh-ink-3); font-weight: 400; font-size: 15px; }
+.b18-hatch { position: absolute; top: calc(var(--ay) - 2px); height: 4px; background: var(--sh-accent); z-index: 3; pointer-events: none; }
+
+.b18-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 8px 0 4px; }
+.b18-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; text-align: left; font: inherit; font-size: 16px; color: inherit; cursor: pointer; overflow-x: auto; }
+.b18-option:hover:not(:disabled) { border-color: var(--sh-accent); }
+.b18-option:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.b18-option.is-on { border-color: var(--sh-accent); box-shadow: 0 0 0 1px var(--sh-accent); background: var(--sh-accent-soft); }
+.b18-option:disabled { cursor: default; }
+
+@media (max-width: 560px) {
+  .b18-cols { grid-template-columns: minmax(0, 1fr); }
+  .b18-cols.is-points { grid-template-columns: auto minmax(0, 1fr); }
+}

@@ -11,6 +11,7 @@
 import { EGE_BASE_6_TYPES, generateTableChoiceVariants, TABLE_CHOICE_GROUPS, TABLE_CHOICE_LABELS } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, EVERYDAY_MATH_GROUPS, EVERYDAY_MATH_LABELS, generateEverydayMathVariants } from './egeBase1Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
+import { BASE18_GROUPS, BASE18_LABELS, EGE_BASE_18_TYPES, generateBase18Variants } from './base18Tasks';
 import {
   generateOralCountingVariants,
   CATEGORY_LABELS as CL_ORAL,
@@ -284,6 +285,17 @@ export const SHEET_GENERATORS = {
     generate: generateProbabilityVariants,
     workTopic: 'ЕГЭ-База. №5 Начала теории вероятностей',
     workSubtopic: cat => EGE_BASE_5_TYPES[cat]?.subtopic,
+  },
+  // Задания на соответствие А–Г ↔ 1–4 (числа и отрезки, точки на прямой,
+  // неравенства и решения) — общее ядро с тренажёром «Числа и неравенства».
+  base18_matching: {
+    label: 'Неравенства и числа на прямой · ЕГЭ база №18',
+    route: '/app/text-tasks/inequalities-match',
+    categoryLabels: BASE18_LABELS,
+    categoryGroups: BASE18_GROUPS,
+    generate: generateBase18Variants,
+    workTopic: 'ЕГЭ-База. №18 Неравенства',
+    workSubtopic: cat => EGE_BASE_18_TYPES[cat]?.subtopic,
   },
 
   // ── Тригонометрия ──

@@ -53,6 +53,7 @@ const EXAM_TYPE_BY_GENERATOR = {
   table_choice:            'ege_base',
   everyday_math:           'ege_base',
   probability:             'ege_base',
+  base18_matching:         'ege_base',
 };
 
 // Чем заканчивается строка задания на листе — тем же правилом собирается ответ:
@@ -85,6 +86,7 @@ const PROMPT_BY_GENERATOR = {
   table_choice:            'plain',
   everyday_math:           'plain',
   probability:             'plain',
+  base18_matching:         'plain',
 };
 
 /**

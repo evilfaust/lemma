@@ -89,6 +89,30 @@ describe('тренажёр «Исследование функции» у уче
   });
 });
 
+describe('тренажёр «Числа и неравенства» у ученика', () => {
+  it('первый уровень: строка задания, отрезки на прямой с номерами, таблица ответа', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="base18" />);
+    expect(await screen.findByRole('heading', { name: 'Числа и неравенства' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Корни и дроби').closest('button'));
+    expect(await screen.findByText('Уровень 1 · Корни и дроби')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Ответ' })).toBeInTheDocument();
+    const segs = screen.getAllByRole('button', { name: /^Отрезок от/ });
+    expect(segs.length).toBeGreaterThanOrEqual(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Нажми на отрезок');
+    expect(screen.getByLabelText('Жизни: 3 из 3')).toBeInTheDocument();
+  });
+  it('неравенства: промежутки и точки на прямой — кнопки', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="base18" />);
+    fireEvent.click((await screen.findByText('Линейные и квадратные')).closest('button'));
+    expect(await screen.findByText('Уровень 6 · Линейные и квадратные')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Промежуток/ }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('button', { name: /^Точка .*выколота$/ }).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('карточка в кабинете', () => {
   it('нет блока, пока ни один тренажёр не включён', async () => {
     api.getMyLabTrainers.mockResolvedValueOnce({ trainers: { interval: { enabled: false, progress: null }, extremum: { enabled: false, progress: null } } });
