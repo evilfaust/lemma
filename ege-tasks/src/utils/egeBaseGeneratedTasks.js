@@ -16,6 +16,8 @@ import { examAnswerLatex } from './oralAnswerFilter';
 import { EGE_BASE_6_TYPES, generateEgeBase6Task } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, generateEgeBase1Task } from './egeBase1Tasks';
 import { EGE_BASE_5_TYPES, generateEgeBase5Task } from './egeBase5Tasks';
+import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
+import { generateUniqueTextTask } from './textTaskGeneration';
 
 export const EGE_GENERATOR_SOURCE = 'Генератор Lemma · ЕГЭ база';
 const registry = [];
@@ -99,6 +101,13 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_5_TYPES)) {
     make: ({ used, usedModels }) => generateEgeBase5Task(type, usedModels, used),
   });
 }
+// №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_18_TYPES)) {
+  registry.push({
+    id: `base18:${type}`, number: 18, subtopic, label,
+    make: ({ used, usedModels }) => generateUniqueTextTask(() => generateBase18Task(type), label, usedModels, used),
+  });
+}
 export const EGE_BASE_GENERATORS = registry;
 const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 export function generatorsForTopic(topic, subtopics, selected = []) {
@@ -161,7 +170,7 @@ export async function generateEgeBaseTask({ topic, subtopics, generatorId, selec
     const task = await g.make({ used, usedModels });
     if (!task) continue;
     const answer = examAnswerLatex(String(task.answer ?? task.resultLatex));
-    if (answer === null || (g.number === 7 && (!/^[1-4]{4}$/.test(answer) || new Set(answer).size !== 4))) continue;
+    if (answer === null || ((g.number === 7 || g.number === 18) && (!/^[1-4]{4}$/.test(answer) || new Set(answer).size !== 4))) continue;
     const statement_md = task.statement_md ?? (task.question ? graphStatement(task) : `${g.instruction}:\n\n$${task.exprLatex}$.`);
     if (!statement_md || used.has(statement_md)) continue;
     used.add(statement_md);

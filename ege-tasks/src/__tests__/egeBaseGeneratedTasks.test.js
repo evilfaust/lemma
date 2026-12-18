@@ -8,7 +8,7 @@ import { buildEgeBaseVariants } from '../utils/buildEgeBaseVariants';
 import { EGE_BASE_6_TYPES } from '../utils/egeBase6Tasks';
 import { evalAlg } from './helpers/algTexEval';
 
-const topics = [1, 3, 5, 6, 7, 14, 16, 17].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
+const topics = [1, 3, 5, 6, 7, 14, 16, 17, 18].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
 const subtopics = [...new Map(EGE_BASE_GENERATORS.filter(g => g.number !== 6)
   .map(g => [`${g.number}:${g.subtopic}`, g])).values()]
   .map((g, i) => ({ id: `sub${i}`, topic: `topic${g.number}`, name: g.subtopic }));
@@ -22,7 +22,7 @@ const argsFor = g => ({ topic: topics.find(t => t.ege_number === g.number), subt
 
 describe('прототипы базового ЕГЭ', () => {
   it('не подмешивает профильные производные и непроверенные тригонометрические типы', () => {
-    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,5,6,7,14,16,17]);
+    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,5,6,7,14,16,17,18]);
     expect(EGE_BASE_GENERATORS.filter(g => g.id.startsWith('graph:')).map(g => g.id)).toEqual([
       'graph:f_tangent_match', 'graph:f_sign_match', 'graph:b_interval_match',
       'graph:b_tangent_graphs', 'graph:b_linear_slope', 'graph:b_char_match',
@@ -46,7 +46,7 @@ describe('прототипы базового ЕГЭ', () => {
       expect(task.subtopic).toEqual([subtopics.find(s=>s.topic===task.topic && s.name===g.subtopic).id]);
       expect(task).not.toHaveProperty('code'); expect(task).not.toHaveProperty('id');
       expect(task.answer).toMatch(/^-?\d+(,\d+)?$/); expect(task.statement_md).not.toMatch(/undefined|NaN/);
-      if (g.number === 7) { expect(task.answer).toMatch(/^[1-4]{4}$/); expect(new Set(task.answer).size).toBe(4); expect(task.statement_md).toContain('|'); }
+      if (g.number === 7 || g.number === 18) { expect(task.answer).toMatch(/^[1-4]{4}$/); expect(new Set(task.answer).size).toBe(4); expect(task.statement_md).toContain('|'); }
       for (const m of task.statement_md.matchAll(/```(chart|plot)\n([\s\S]*?)\n```/g)) {
         if(m[1]==='chart') expect(parseChartSpec(m[2]).errors).toEqual([]);
         else { const model=parseCoordPlot(m[2]); expect(model.errors).toEqual([]); expect(coordPlotSvg(model)).toContain('<svg'); }
