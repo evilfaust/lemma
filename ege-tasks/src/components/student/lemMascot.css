@@ -10,6 +10,12 @@
   animation: lemPop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
 }
 
+/* Анимированного Лема можно нажать — он повторит движение (v3.9.587). */
+.lem-mascot--anim {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @keyframes lemPop {
   from { opacity: 0; transform: translateY(8px) scale(0.94); }
   to { opacity: 1; transform: none; }

@@ -92,7 +92,7 @@ const StudentAuthPage = ({ onAuthSuccess, sessionTitle, session = null, initialT
   return (
     <div className={`student-auth-v2${inline ? ' student-auth-v2--inline' : ''}`}>
       <section className="sa-card" aria-labelledby="sa-title">
-        <LemMascot pose="greeting" size={112} className="sa-lem" />
+        <LemMascot pose="greeting" size={112} className="sa-lem" animate />
 
         {head.kind && (
           <div className="sa-head">

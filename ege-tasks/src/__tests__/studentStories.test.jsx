@@ -56,6 +56,25 @@ describe('ответ и решение в ученическом просмот�
     await waitFor(() => expect(api.submitStory).toHaveBeenCalledWith({ story: story.id, kind: 'answer', answer: '6,25', comment: '', photos: [], revision: 0 }));
     expect(await screen.findByText(/Верно!.*баллов/)).toBeInTheDocument(); expect(onRefresh).toHaveBeenCalled();
   });
+  it('Лем благодарит за принятый ответ и молчит за неверный (v3.9.587)', async () => {
+    api.submitStory.mockResolvedValue({ id: 'reply', status: 'correct', revision: 1, attempts: 1 });
+    const first = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));
+    fireEvent.change(screen.getByLabelText('Ответ'), { target: { value: '6,25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));
+    const notice = (await screen.findByText(/Верно!.*баллов/)).closest('.ssv-notice');
+    expect(notice.querySelector('img.lem-mascot')?.dataset.pose).toBe('gratitude');
+    expect(first.onRefresh).toHaveBeenCalled();
+  });
+  it('за неверный ответ Лема в уведомлении нет', async () => {
+    api.submitStory.mockResolvedValue({ id: 'reply', status: 'incorrect', revision: 1, attempts: 1 });
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));
+    fireEvent.change(screen.getByLabelText('Ответ'), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));
+    const notice = (await screen.findByText(/Пока неверно/)).closest('.ssv-notice');
+    expect(notice.querySelector('img.lem-mascot')).toBeNull();
+  });
   it('сохраняет введённый ответ при ошибке отправки', async () => {
     api.submitStory.mockRejectedValue(new Error('Нет связи')); setup();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить ответ' }));

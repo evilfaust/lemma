@@ -6,13 +6,14 @@ import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 import { STORY_STATUS, storyMediaStyle, storyCanResubmit, storyError, storyIsOpen, storyRemaining, validateStoryPhotos, compressStoryPhoto } from '../../utils/stories';
 import { storySubmissionSummary } from '../../utils/storyReplies';
 import { useStoryAsset } from './StoryAssets';
+import LemMascot from '../student/LemMascot';
 import './studentStories.css';
 
 export default function StudentStoryViewer({ stories, studentId, offset = 0, startId = '', onClose, onRefresh }) {
   const [id, setId] = useState(stories.some(s => s.id === startId) ? startId : stories[0]?.id), [paused, setPaused] = useState(false), [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0), [loaded, setLoaded] = useState(false), [broken, setBroken] = useState(false);
   const [composer, setComposer] = useState(''), [answer, setAnswer] = useState(''), [comment, setComment] = useState(''), [photos, setPhotos] = useState([]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [local, setLocal] = useState({});
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [noticeLem, setNoticeLem] = useState(false), [local, setLocal] = useState({});
   const [clock, setClock] = useState(Date.now());
   const root = useRef(null), video = useRef(null), input = useRef(null), opener = useRef(document.activeElement), controls = useRef({});
   const composerReturn = useRef(''), viewed = useRef(new Set()), streamRetry = useRef(0), resumeAt = useRef(0);
@@ -138,6 +139,8 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
       }
       const result = await api.submitStory({ story: story.id, kind: composer, answer, comment, photos: ready, revision: currentSubmission?.revision || 0 });
       setLocal(previous => ({ ...previous, [`${story.id}-${composer}`]: result }));
+      // Ответ принят или ушёл учителю — Лем благодарит (v3.9.587); за неверный — нет.
+      setNoticeLem(result.status !== 'incorrect');
       setNotice(result.status === 'correct' ? (story.scoring_mode === 'cumulative'
         ? `Верно! +${Math.max(0, result.points_delta || 0)} баллов.${result.unlocked_artifacts?.length ? ` Получен артефакт: ${result.unlocked_artifacts.map(a => a.title).join(', ')}.` : story.solution_enabled && composer === 'answer' ? ` За принятое решение — ещё ${story.solution_points} баллов.` : ''}`
         : story.award_mode === 'solution' && composer === 'answer' ? 'Ответ верный. Для начисления баллов пришли решение.' : `Верно! +${Math.max(0, result.points_delta || 0)} баллов.`)
@@ -183,7 +186,7 @@ export default function StudentStoryViewer({ stories, studentId, offset = 0, sta
         {closed ? <p role="status">Приём ответов завершён</p> : <div className="ssv-answer-actions">{story.answer_enabled && <button type="button" data-story-compose="answer" onClick={() => openComposer('answer')}><MessageOutlined aria-hidden="true" /> Отправить ответ</button>}{story.solution_enabled && <button type="button" data-story-compose="solution" onClick={() => openComposer('solution')}><CameraOutlined aria-hidden="true" /> Отправить решение</button>}</div>}
       </footer>
     </>
-    {notice && !composer && <div className="ssv-notice" role="status">{notice}</div>}
+    {notice && !composer && <div className={`ssv-notice${noticeLem ? ' ssv-notice--lem' : ''}`} role="status">{noticeLem && <LemMascot pose="gratitude" size={64} className="ssv-notice-lem" animate />}<span>{notice}</span></div>}
     {composer && !closed && <div className="ssv-composer-backdrop"><section className="ssv-composer" data-story-composer aria-label={composer === 'answer' ? 'Отправить ответ' : 'Отправить решение'}>
       <div className="ssv-composer-title"><h2>{composer === 'answer' ? 'Твой ответ' : 'Твоё решение'}</h2><button type="button" disabled={busy} onClick={() => setComposer('')} aria-label="Закрыть отправку"><CloseOutlined aria-hidden="true" /></button></div>
       {currentSubmission && <p>{STORY_STATUS[currentSubmission.status]}{currentSubmission.feedback ? ` · ${currentSubmission.feedback}` : ''}</p>}

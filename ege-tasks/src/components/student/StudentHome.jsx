@@ -109,10 +109,10 @@ function TodoRow({ row }) {
 }
 
 /** Подсказка Лема первой строкой списка: поза слева, заголовок и фраза. */
-function LemHint({ lem }) {
+function LemHint({ lem, once }) {
   return (
     <div className={`sh-lem-hint sh-lem-hint--${lem.pose}`} role="note">
-      <LemMascot pose={lem.pose} size={lem.pose === 'tired' ? 58 : 72} className="sh-lem-hint-img" />
+      <LemMascot pose={lem.pose} size={lem.pose === 'tired' ? 58 : 72} className="sh-lem-hint-img" animate once={once} />
       <div className="sh-lem-hint-main">
         {lem.title && <div className="sh-lem-hint-title">{lem.title}</div>}
         {lem.text && <div className="sh-lem-hint-text">{lem.text}</div>}
@@ -244,6 +244,9 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const lemPlaced = (lemRaw.slot === 'tests' && !assigned.length) || (lemRaw.slot === 'todo' && !hasTodoSection)
     || (lemRaw.slot === 'lesson' && !upcoming);
   const lem = loading ? null : (lemPlaced ? { ...lemRaw, slot: 'head', text: lemRaw.text || lemRaw.title } : lemRaw);
+  // Анимация Лема на главной — не чаще раза в день на позу (v3.9.587): иначе
+  // он махал бы при каждом возвращении из теста.
+  const lemOnce = lem ? `home:${student.id}:${lem.pose}` : undefined;
   useEffect(() => {
     if (!lem?.cheerSession || seenCheer?.session === lem.cheerSession) return;
     try {
@@ -309,7 +312,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             {lem?.slot === 'head' && lem.text && <div className="sh-lem-say">{lem.text}</div>}
           </div>
           {lem?.slot === 'head' && (
-            <LemMascot key={lem.pose} pose={lem.pose} size={112} className="sh-hero-lem" />
+            <LemMascot key={lem.pose} pose={lem.pose} size={112} className="sh-hero-lem" animate once={lemOnce} />
           )}
         </div>
       </header>
@@ -402,7 +405,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
       {assigned.length > 0 && (
         <Section title={`Тесты от учителя · ${assigned.length}`}>
           <div className="sh-card sh-list">
-            {lem?.slot === 'tests' && <LemHint lem={lem} />}
+            {lem?.slot === 'tests' && <LemHint lem={lem} once={lemOnce} />}
             {assigned.map((test) => (
               <div key={test.id} className="sh-todo">
                 <div className="sh-todo-icon"><PlayCircleOutlined /></div>
@@ -427,7 +430,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
             ? <div className="sh-empty">Домашних заданий нет.</div>
             : (
               <div className="sh-card sh-list">
-                {lem?.slot === 'todo' && <LemHint lem={lem} />}
+                {lem?.slot === 'todo' && <LemHint lem={lem} once={lemOnce} />}
                 <StudentDailyTodo rows={dailyRows} go={go} />
                 {shownTodos.map((row) => <TodoRow key={row.key} row={row} />)}
                 {hiddenTodos > 0 && (
@@ -455,7 +458,7 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
               </div>
               <div className="sh-lesson-until">{untilLabel(upcoming, now)}</div>
             </div>
-            {lem?.slot === 'lesson' && <LemMascot pose={lem.pose} size={80} className="sh-lesson-lem" />}
+            {lem?.slot === 'lesson' && <LemMascot pose={lem.pose} size={80} className="sh-lesson-lem" animate once={lemOnce} />}
             <RightOutlined className="sh-lesson-arrow" />
           </button>
         </Section>

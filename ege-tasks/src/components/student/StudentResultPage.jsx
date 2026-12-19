@@ -196,7 +196,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
           <Text className="student-result-meta">{attempt?.student_name}</Text>
         </div>
         <div className="student-result-score-card student-result-hidden">
-          <LemMascot mood="submitted" seed={attempt?.id} size={120} className="student-result-lem" />
+          <LemMascot mood="submitted" seed={attempt?.id} size={120} className="student-result-lem" animate />
           <div className="student-result-score-label">
             Ответы приняты. {HIDDEN_RESULTS_NOTE}
           </div>
@@ -227,7 +227,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
 
       {/* Score card */}
       <div className="student-result-score-card">
-        <LemMascot mood={moodForPercent(percentage)} seed={attempt?.id} size={130} className="student-result-lem" />
+        <LemMascot mood={moodForPercent(percentage)} seed={attempt?.id} size={130} className="student-result-lem" animate />
         <div className={`student-result-score-value ${scoreClass}`}>
           {score} из {total}
         </div>

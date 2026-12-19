@@ -77,7 +77,7 @@ const StudentEntryPage = ({ studentSession }) => {
   return (
     <div className="student-entry">
       <section className="se-card" aria-labelledby="se-title">
-        <LemMascot mood={startMood(session.deadline)} size={128} className="se-lem" />
+        <LemMascot mood={startMood(session.deadline)} size={128} className="se-lem" animate />
         <div className="se-head">
           <span className="se-badge" aria-hidden="true"><FileTextOutlined /></span>
           <span className="se-kind">{kind}</span>

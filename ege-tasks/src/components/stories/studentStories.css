@@ -39,6 +39,8 @@
 .ssv-answer-actions { display:flex; gap:8px; }
 .ssv-answer-actions button { flex:1; min-width:0; border:1px solid #ffffff65; border-radius:26px; background:#121815b3; backdrop-filter:blur(12px); font-size:13px; min-height:44px; padding:8px; }
 .ssv-notice { position:absolute; top:calc(100px + env(safe-area-inset-top)); left:20px; right:20px; z-index:5; border-radius:13px; padding:13px; background:#263d32f5; text-align:center; max-width:600px; margin:auto; }
+.ssv-notice--lem { display:flex; align-items:center; gap:12px; text-align:left; }
+.ssv-notice--lem .ssv-notice-lem { flex:none; margin:0; }
 .ssv-composer-backdrop { position:absolute; inset:0; z-index:6; background:#0007; display:flex; align-items:flex-end; justify-content:center; }
 .ssv-composer { width:100%; max-width:700px; max-height:calc(100dvh - 100px); overflow:auto; background:#24272b; color:#fff; padding:14px 20px calc(20px + env(safe-area-inset-bottom)); border-radius:22px 22px 0 0; }
 .ssv-composer-title { display:flex; justify-content:space-between; align-items:center; gap:10px; }

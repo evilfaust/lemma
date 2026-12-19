@@ -38,7 +38,7 @@ describe('маскот Лем', () => {
     for (const pose of [...LEM_MOODS.low, ...LEM_MOODS.veryLow]) expect(happy.has(pose)).toBe(false);
     expect(LEM_MOODS.perfect).toEqual(['perfect']);
     expect(LEM_MOODS.veryLow).toEqual(expect.arrayContaining(['sad', 'displeased']));
-    expect(LEM_MOODS.submitted).toEqual(['waiting', 'hope']);
+    expect(LEM_MOODS.submitted).toEqual(['waiting', 'hope', 'gratitude']);
     // Хохот и подмигивание — только за хороший результат, не за слабый.
     for (const pose of [...LEM_MOODS.almost, ...LEM_MOODS.low, ...LEM_MOODS.veryLow]) {
       expect(['laughter', 'wink']).not.toContain(pose);
