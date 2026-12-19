@@ -7,7 +7,7 @@ import './lemMascot.css';
 const FILES = import.meta.glob('../../assets/lem/*.webp', { eager: true, import: 'default' });
 const srcOf = (pose) => FILES[`../../assets/lem/${pose}.webp`];
 
-// Анимации (v3.9.587) — 25–300 КБ, поэтому в разметке их нет: здесь только
+// Анимации (v3.9.587) — 50–145 КБ, поэтому в разметке их нет: здесь только
 // адреса, файл качается фоном, когда позе пора ожить.
 const ANIM_FILES = import.meta.glob('../../assets/lem/anim/*.webp', { eager: true, import: 'default' });
 const animSrcOf = (pose) => ANIM_FILES[`../../assets/lem/anim/${pose}.webp`];
