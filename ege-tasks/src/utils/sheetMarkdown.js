@@ -57,6 +57,7 @@ const EXAM_TYPE_BY_GENERATOR = {
   word_problems:           'ege_base',
   grid_area:               'ege_base',
   planimetry:              'ege_base',
+  applied_geometry:        'ege_base',
   probability:             'ege_base',
   base18_matching:         'ege_base',
 };
@@ -95,6 +96,7 @@ const PROMPT_BY_GENERATOR = {
   word_problems:           'plain',
   grid_area:               'plain',
   planimetry:              'plain',
+  applied_geometry:        'plain',
   probability:             'plain',
   base18_matching:         'plain',
 };
