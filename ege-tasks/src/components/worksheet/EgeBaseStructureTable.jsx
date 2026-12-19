@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Radio, Segmented, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { BookOutlined, DeleteOutlined, PushpinFilled, PushpinOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { generatorsForTopic } from '../../utils/egeBaseGeneratedTasks';
+import { generatorsForTopic, pickRandomGenerator } from '../../utils/egeBaseGeneratedTasks';
 import { TOPIC_SELECT } from '../shared/topicSelect';
 import SuccessRateCell from './SuccessRateCell';
 import './egeBaseStructure.css';
@@ -29,6 +29,13 @@ export default function EgeBaseStructureTable({ slots, topics, subtopics, canGen
     const available = generatorsForTopic(topics.find(t => t.id === slot.topicId), subtopics, slot.subtopics);
     if (!available.length) return slot;
     return { ...slot, source, generatorId: available.find(g => g.id === slot.generatorId)?.id || available[0].id };
+  }));
+  // Случайный сюжет каждому номеру с генерацией; фиксация и номера «только банк» не трогаются.
+  const randomizeAll = () => onSetSlots(prev => prev.map(slot => {
+    if (slot.pinnedTask) return slot;
+    const available = generatorsForTopic(topics.find(t => t.id === slot.topicId), subtopics, slot.subtopics);
+    if (!available.length) return slot;
+    return { ...slot, source: 'generated', generatorId: pickRandomGenerator(available, slot.generatorId) };
   }));
   const columns = [
     {
@@ -62,6 +69,7 @@ export default function EgeBaseStructureTable({ slots, topics, subtopics, canGen
               <Radio.Button value="generated" disabled={!canGenerate || !available.length}><ThunderboltOutlined /> Новая задача</Radio.Button>
             </Radio.Group>
             {slot.source === 'generated' ? (
+              <div className="ege-base-generator-pick">
               <Select
                 aria-label={`Тип генерации №${row.topic.ege_number}`} value={slot.generatorId} disabled={loading || !canGenerate}
                 showSearch optionFilterProp="label" size="small" style={{ width: '100%' }} popupMatchSelectWidth={420}
@@ -70,6 +78,11 @@ export default function EgeBaseStructureTable({ slots, topics, subtopics, canGen
                   label: name, options: available.filter(g => g.subtopic === name).map(g => ({ value: g.id, label: g.label })),
                 }))}
               />
+              <Tooltip title={available.length > 1 ? 'Случайный сюжет' : 'Других сюжетов для этих подтем нет'}>
+                <Button aria-label={`Случайный сюжет №${row.topic.ege_number}`} size="small" disabled={loading || !canGenerate || available.length < 2}
+                  onClick={() => onUpdateSlot(index, 'generatorId', pickRandomGenerator(available, slot.generatorId))}>🎲</Button>
+              </Tooltip>
+              </div>
             ) : <Text type="secondary" className="ege-base-row-hint">Подбор по вашим фильтрам</Text>}
             {!available.length && <Text type="secondary" className="ege-base-row-hint">Для выбранных подтем — только банк</Text>}
             {!canGenerate && <Text type="secondary" className="ege-base-row-hint">Создание задач доступно редактору</Text>}
@@ -118,6 +131,9 @@ export default function EgeBaseStructureTable({ slots, topics, subtopics, canGen
         {canGenerate && <Space wrap>
           <Tooltip title="Включить создание новых задач в поддерживаемых подтемах. Зафиксированные задачи сохранятся.">
             <Button aria-label="Генерация где доступна" size="small" icon={<ThunderboltOutlined />} disabled={loading || !rows.some(r => !r.slot.pinnedTask && r.available.length)} onClick={() => bulkSource('generated')}>Генерация где доступна</Button>
+          </Tooltip>
+          <Tooltip title="Включить генерацию и выбрать каждому номеру случайный сюжет. Зафиксированные задачи сохранятся.">
+            <Button aria-label="Случайные сюжеты" size="small" disabled={loading || !rows.some(r => !r.slot.pinnedTask && r.available.length)} onClick={randomizeAll}>🎲 Случайные сюжеты</Button>
           </Tooltip>
           <Button size="small" disabled={loading || !generatedCount} onClick={() => bulkSource('bank')}>Всё из банка</Button>
         </Space>}

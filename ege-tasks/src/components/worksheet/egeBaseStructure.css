@@ -26,6 +26,8 @@
 .ege-base-source { display: flex; flex-direction: column; gap: 8px; }
 .ege-base-source .ant-radio-group { white-space: nowrap; }
 .ege-base-source .ant-radio-button-wrapper { padding-inline: 10px; }
+.ege-base-generator-pick { display: flex; gap: 6px; align-items: center; }
+.ege-base-generator-pick .ant-select { flex: 1; min-width: 0; }
 .ege-base-row-hint { font-size: 11px; line-height: 1.5; }
 .ege-base-structure .ant-table-cell { vertical-align: top; }
 .ege-base-structure .ege-base-row-generated > .ant-table-cell { background: #f0fdfa; }

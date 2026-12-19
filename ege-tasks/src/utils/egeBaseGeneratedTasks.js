@@ -251,3 +251,16 @@ export async function generateEgeBaseTask({ topic, subtopics, generatorId, selec
   }
   throw new Error(`Не удалось получить новую задачу типа «${g.label}». Выберите другой тип.`);
 }
+
+/** Случайный тип генерации номера: сначала подтема, потом тип внутри неё —
+ * подтема с десятком типов не вытесняет соседнюю с одним. Текущий тип
+ * повторяется, только если выбора нет. `rand` — для тестов.
+ */
+export function pickRandomGenerator(available, currentId = null, rand = Math.random) {
+  const pool = available.length > 1 ? available.filter(g => g.id !== currentId) : available;
+  if (!pool.length) return null;
+  const subs = [...new Set(pool.map(g => g.subtopic))];
+  const sub = subs[Math.floor(rand() * subs.length)];
+  const inSub = pool.filter(g => g.subtopic === sub);
+  return inSub[Math.floor(rand() * inSub.length)].id;
+}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import EgeBaseStructureTable from '../components/worksheet/EgeBaseStructureTable';
+import { pickRandomGenerator } from '../utils/egeBaseGeneratedTasks';
 
 vi.mock('../components/worksheet/SuccessRateCell', () => ({ default: () => <span>70%</span> }));
 const topics = [1,3,7,14].map(n => ({ id:`t${n}`,ege_number:n,exam_type:'ege_base',title:`ЕГЭ-База. №${n} Тема ${n}` }));
@@ -63,5 +64,35 @@ describe('доступность генерации в структуре баз
     setup({canGenerate:false});expect(screen.getAllByText('Есть генератор')).toHaveLength(3);
     expect(screen.queryByRole('button',{name:'Генерация где доступна'})).toBeNull();
     screen.getAllByRole('radio',{name:/Новая задача/}).forEach(r=>expect(r).toBeDisabled());
+  });
+  it('«Случайные сюжеты» включает генерацию, не трогая фиксацию и неподдерживаемые подтемы',()=>{
+    const pinned={...slots[1],pinnedTask:{id:'pin',code:'Б3-1'}};
+    const input=[slots[0],pinned,slots[2],{...slots[3],subtopics:['unsupported']}];
+    const props=setup({slots:input});fireEvent.click(screen.getByRole('button',{name:'Случайные сюжеты'}));
+    const result=props.onSetSlots.mock.calls[0][0](input);
+    expect(result[0]).toBe(input[0]);expect(result[1]).toBe(pinned);expect(result[3]).toBe(input[3]);
+    expect(result[2].source).toBe('generated');
+    expect(result[2].generatorId).toMatch(/^graph:/);
+  });
+  it('кнопка 🎲 у номера меняет сюжет на другой',()=>{
+    const input=[{...slots[3],source:'generated',generatorId:'decimal:sumTimes'}];
+    const props=setup({slots:input});
+    fireEvent.click(screen.getByRole('button',{name:'Случайный сюжет №14'}));
+    const [index,field,value]=props.onUpdateSlot.mock.calls[0];
+    expect([index,field]).toEqual([0,'generatorId']);
+    expect(value).toBeTruthy();expect(value).not.toBe('decimal:sumTimes');
+  });
+});
+
+describe('pickRandomGenerator',()=>{
+  const gens=[{id:'a1',subtopic:'A'},{id:'a2',subtopic:'A'},{id:'a3',subtopic:'A'},{id:'b1',subtopic:'B'}];
+  it('сначала выбирает подтему: одиночная подтема не тонет среди многих типов',()=>{
+    expect(pickRandomGenerator(gens,null,()=>0.99)).toBe('b1');
+    expect(pickRandomGenerator(gens,null,()=>0)).toBe('a1');
+  });
+  it('не повторяет текущий, если есть выбор',()=>{
+    for(let i=0;i<20;i++) expect(pickRandomGenerator(gens,'b1')).not.toBe('b1');
+    expect(pickRandomGenerator([gens[0]],'a1')).toBe('a1');
+    expect(pickRandomGenerator([],null)).toBeNull();
   });
 });
