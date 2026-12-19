@@ -318,8 +318,9 @@ const B13 = {
       if (!finiteDecimal(V)) return null;
       return {
         spec: { kind: 'cone', r, h }, ask: ['O', 'A'], labels: [{ ref: ['S', 'O'], g: G.int(h) }],
-        question: `Объём конуса равен $${numTex(V)}\\pi$, а его высота равна $${h}$. Найдите радиус основания конуса.`,
-        answer: r, solution: [`$\\dfrac13\\pi r^2\\cdot ${h} = ${numTex(V)}\\pi$, $r^2 = ${r * r}$, $r = ${r}$.`],
+        // «1π» не пишут — просто «π»
+        question: `Объём конуса равен $${V === 1 ? '' : numTex(V)}\\pi$, а его высота равна $${h}$. Найдите радиус основания конуса.`,
+        answer: r, solution: [`$\\dfrac13\\pi r^2\\cdot ${h} = ${V === 1 ? '' : numTex(V)}\\pi$, $r^2 = ${r * r}$, $r = ${r}$.`],
       };
     },
   },

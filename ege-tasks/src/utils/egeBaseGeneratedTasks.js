@@ -20,6 +20,7 @@ import { EGE_BASE_5_TYPES, generateEgeBase5Task } from './egeBase5Tasks';
 import { EGE_BASE_15_TYPES, generateEgeBase15Task } from './egeBase15Tasks';
 import { EGE_BASE_20_TYPES, generateEgeBase20Task } from './egeBase20Tasks';
 import { EGE_BASE_9_TYPES, generateEgeBase9Task } from './egeBase9Tasks';
+import { STEREO_EXAM_ENTRIES } from './egeBaseStereoEntries';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
 
@@ -131,6 +132,17 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_9_TYPES)) {
   registry.push({
     id: `grid:${type}`, number: 9, subtopic, label,
     make: ({ used, usedModels }) => generateEgeBase9Task(type, usedModels, used),
+  });
+}
+// №11 и №13 — генератор стереометрии (условие + чертёж ```stereo); движок
+// тяжёлый, поэтому сборщик заданий грузится лениво.
+for (const entry of STEREO_EXAM_ENTRIES) {
+  registry.push({
+    id: entry.id, number: entry.number, subtopic: entry.subtopic, label: entry.label,
+    make: async () => {
+      const { makeStereoExamTask } = await import('./egeBaseStereoTasks');
+      return makeStereoExamTask(entry);
+    },
   });
 }
 // №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).

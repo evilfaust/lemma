@@ -7,8 +7,10 @@ import { parseCoordPlot, coordPlotSvg } from '../utils/coordPlot';
 import { buildEgeBaseVariants } from '../utils/buildEgeBaseVariants';
 import { EGE_BASE_6_TYPES } from '../utils/egeBase6Tasks';
 import { evalAlg } from './helpers/algTexEval';
+import { parseStereoBlock } from '../utils/stereo/dsl';
+import { parsePlanimBlock } from '../utils/planim';
 
-const topics = [1, 3, 4, 5, 6, 7, 9, 14, 15, 16, 17, 18, 20].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
+const topics = [1, 3, 4, 5, 6, 7, 9, 11, 13, 14, 15, 16, 17, 18, 20].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
 const subtopics = [...new Map(EGE_BASE_GENERATORS.filter(g => g.number !== 6)
   .map(g => [`${g.number}:${g.subtopic}`, g])).values()]
   .map((g, i) => ({ id: `sub${i}`, topic: `topic${g.number}`, name: g.subtopic }));
@@ -22,7 +24,7 @@ const argsFor = g => ({ topic: topics.find(t => t.ege_number === g.number), subt
 
 describe('прототипы базового ЕГЭ', () => {
   it('не подмешивает профильные производные и непроверенные тригонометрические типы', () => {
-    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,4,5,6,7,9,14,15,16,17,18,20]);
+    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,4,5,6,7,9,11,13,14,15,16,17,18,20]);
     expect(EGE_BASE_GENERATORS.filter(g => g.id.startsWith('graph:')).map(g => g.id)).toEqual([
       'graph:f_tangent_match', 'graph:f_sign_match', 'graph:b_interval_match',
       'graph:b_tangent_graphs', 'graph:b_linear_slope', 'graph:b_char_match',
@@ -47,8 +49,10 @@ describe('прототипы базового ЕГЭ', () => {
       expect(task).not.toHaveProperty('code'); expect(task).not.toHaveProperty('id');
       expect(task.answer).toMatch(/^-?\d+(,\d+)?$/); expect(task.statement_md).not.toMatch(/undefined|NaN/);
       if (g.number === 7 || g.number === 18) { expect(task.answer).toMatch(/^[1-4]{4}$/); expect(new Set(task.answer).size).toBe(4); expect(task.statement_md).toContain('|'); }
-      for (const m of task.statement_md.matchAll(/```(chart|plot)\n([\s\S]*?)\n```/g)) {
+      for (const m of task.statement_md.matchAll(/```(chart|plot|stereo|planim)\n([\s\S]*?)\n```/g)) {
         if(m[1]==='chart') expect(parseChartSpec(m[2]).errors).toEqual([]);
+        else if(m[1]==='stereo') expect(parseStereoBlock(m[2]).errors).toEqual([]);
+        else if(m[1]==='planim') expect(parsePlanimBlock(m[2]).errors).toEqual([]);
         else { const model=parseCoordPlot(m[2]); expect(model.errors).toEqual([]); expect(coordPlotSvg(model)).toContain('<svg'); }
       }
       for (const m of task.statement_md.matchAll(/(?<!\$)\$(?!\$)([^$]+)\$/g)) expect(()=>katex.renderToString(m[1], { throwOnError:true })).not.toThrow();
