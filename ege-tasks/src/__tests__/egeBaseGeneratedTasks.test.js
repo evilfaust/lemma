@@ -10,7 +10,7 @@ import { evalAlg } from './helpers/algTexEval';
 import { parseStereoBlock } from '../utils/stereo/dsl';
 import { parsePlanimBlock } from '../utils/planim';
 
-const topics = [1, 3, 4, 5, 6, 7, 9, 11, 13, 14, 15, 16, 17, 18, 20].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
+const topics = [1, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 20].map(n => ({ id: `topic${n}`, exam_type: 'ege_base', ege_number: n }));
 const subtopics = [...new Map(EGE_BASE_GENERATORS.filter(g => g.number !== 6)
   .map(g => [`${g.number}:${g.subtopic}`, g])).values()]
   .map((g, i) => ({ id: `sub${i}`, topic: `topic${g.number}`, name: g.subtopic }));
@@ -24,7 +24,7 @@ const argsFor = g => ({ topic: topics.find(t => t.ege_number === g.number), subt
 
 describe('прототипы базового ЕГЭ', () => {
   it('не подмешивает профильные производные и непроверенные тригонометрические типы', () => {
-    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,4,5,6,7,9,11,13,14,15,16,17,18,20]);
+    expect([...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a,b)=>a-b)).toEqual([1,3,4,5,6,7,9,11,12,13,14,15,16,17,18,20]);
     expect(EGE_BASE_GENERATORS.filter(g => g.id.startsWith('graph:')).map(g => g.id)).toEqual([
       'graph:f_tangent_match', 'graph:f_sign_match', 'graph:b_interval_match',
       'graph:b_tangent_graphs', 'graph:b_linear_slope', 'graph:b_char_match',

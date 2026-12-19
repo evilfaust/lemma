@@ -50,6 +50,7 @@ export const TASK_GENERATORS = {
   PERCENTS: entry('/app/text-tasks/percents', 'Проценты и доли', 'worksheets', 'Проценты и доли · Б15', 15),
   WORD_PROBLEMS: entry('/app/text-tasks/word-problems', 'Текстовые задачи', 'worksheets', 'Текстовые задачи · Б20', 20),
   GRID_AREA: entry('/app/text-tasks/grid-area', 'Площади на клетчатой бумаге', 'worksheets', 'Клетчатая бумага · Б9', 9),
+  PLANIMETRY: entry('/app/text-tasks/planimetry', 'Планиметрия', 'worksheets', 'Планиметрия · Б12', 12),
   TABLE_CHOICE: entry('/app/text-tasks/table-choice', 'Выбор по таблице', 'worksheets', 'Выбор по таблице · Б6', 6),
   PROBABILITY: entry('/app/text-tasks/probability', 'Вероятность', 'worksheets', 'Вероятность · Б5', 5),
   BASE18: entry('/app/text-tasks/inequalities-match', 'Неравенства и числа на прямой', 'worksheets', 'Неравенства и прямая · Б18', 18),
@@ -96,7 +97,12 @@ export const TASK_GENERATOR_TOPICS = [
   {
     key: 'practical',
     label: 'Прикладные задачи',
-    entries: ['EVERYDAY_MATH', 'FORMULA_CALC', 'PERCENTS', 'WORD_PROBLEMS', 'GRID_AREA'],
+    entries: ['EVERYDAY_MATH', 'FORMULA_CALC', 'PERCENTS', 'WORD_PROBLEMS'],
+  },
+  {
+    key: 'geometry',
+    label: 'Геометрия',
+    entries: ['GRID_AREA', 'PLANIMETRY'],
   },
   {
     key: 'data',

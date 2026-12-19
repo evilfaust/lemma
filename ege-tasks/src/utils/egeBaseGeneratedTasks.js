@@ -21,6 +21,7 @@ import { EGE_BASE_15_TYPES, generateEgeBase15Task } from './egeBase15Tasks';
 import { EGE_BASE_20_TYPES, generateEgeBase20Task } from './egeBase20Tasks';
 import { EGE_BASE_9_TYPES, generateEgeBase9Task } from './egeBase9Tasks';
 import { STEREO_EXAM_ENTRIES } from './egeBaseStereoEntries';
+import { EGE_BASE_12_TYPES, generateEgeBase12Task } from './egeBase12Tasks';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
 
@@ -143,6 +144,13 @@ for (const entry of STEREO_EXAM_ENTRIES) {
       const { makeStereoExamTask } = await import('./egeBaseStereoTasks');
       return makeStereoExamTask(entry);
     },
+  });
+}
+// №12 — планиметрия: треугольники, четырёхугольники, окружность, многоугольники.
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_12_TYPES)) {
+  registry.push({
+    id: `planimetry:${type}`, number: 12, subtopic, label,
+    make: ({ used, usedModels }) => generateEgeBase12Task(type, usedModels, used),
   });
 }
 // №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).
