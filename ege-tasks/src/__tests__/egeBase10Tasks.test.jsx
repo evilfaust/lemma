@@ -11,8 +11,11 @@ import { buildSheetMarkdown } from '../utils/sheetMarkdown';
 import { parseWorkMarkdown } from '../utils/workImportFormat';
 import { buildImportRows } from '../utils/workImportPlan';
 import { sheetGeneratorRoute } from '../utils/sheetRegistry';
+import { parsePlanimBlock, planimSvgFromSpec } from '../utils/planim';
 
-const nums = st => [...st.replace(/\u00a0/g, '').matchAll(/\d+(?:,\d+)?/g)].map(m => Number(m[0].replace(',', '.')));
+/** Текст условия без чертежа: числа берём только из слов задачи. */
+const textOf = st => st.split('\n\n```planim')[0];
+const nums = st => [...textOf(st).replace(/\u00a0/g, '').matchAll(/\d+(?:,\d+)?/g)].map(m => Number(m[0].replace(',', '.')));
 const leg = (h, a) => Math.sqrt(h * h - a * a);
 const WORD_HOURS = { двенадцать: 0, час: 1, два: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, одиннадцать: 11 };
 
@@ -69,6 +72,33 @@ describe('ЕГЭ база №10 · прикладная геометрия', () 
       seen.add(st);
     }
     expect(seen.size).toBeGreaterThanOrEqual(EGE_BASE_10_TYPES[type].maxTasks ? 8 : 24);
+  });
+
+  // Чертежи-схемы: какие типы рисуются и сколько «?» на схеме (у «журавля» искомого на рисунке нет).
+  const FIGURES = {
+    wellSweep: 0, spokesAngle: 1, railing: 1, wireLength: 1, poleHeight: 1,
+    slide: 1, shadowPerson: 1, shadowLamp: 1, shadowDistance: 1, fireLadder: 1,
+  };
+  it.each(Object.keys(FIGURES))('%s: чертёж рисуется, искомое — «?», подписи только из условия', type => {
+    for (let i = 0; i < 40; i++) {
+      const task = makeAppliedGeometryTask(type);
+      const block = task.statement_md.match(/```planim\n([\s\S]*?)\n```/);
+      if (type === 'spokesAngle' && Number(task.answer.replace(',', '.')) < 360 / 16) { expect(block).toBeNull(); continue; }
+      expect(block, task.statement_md).toBeTruthy();
+      const spec = block[1];
+      expect(parsePlanimBlock(spec).errors).toEqual([]);
+      const svg = planimSvgFromSpec(spec, { maxWidth: 300 });
+      expect(svg).not.toContain('stereo-svg-errors');
+      const labels = [...spec.matchAll(/^(?:длина \S+|угол \S+) (.+)$/gm)].map(x => x[1]);
+      expect(labels.filter(l => l === '?')).toHaveLength(FIGURES[type]);
+      const text = textOf(task.statement_md);
+      for (const l of labels.filter(l => l !== '?')) expect(text, `подпись «${l}»`).toContain(l);
+      // буквы точек скрыты: последняя строка — «скрыть» со всеми именами
+      const names = [...spec.matchAll(/^([A-Z]) = |^([A-Z]) на /gm)].map(x => x[1] || x[2]);
+      const hidden = spec.trim().split('\n').at(-1);
+      expect(hidden.startsWith('скрыть ')).toBe(true);
+      for (const nm of names) expect(hidden).toContain(nm);
+    }
   });
 
   it('лист: все варианты одного порядка типов, без повторов', () => {

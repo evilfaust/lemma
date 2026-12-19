@@ -30,10 +30,34 @@ function answerOf(value) {
   if (Math.abs(rounded - value) > 1e-9 || value < 0) return null;
   return String(rounded).replace('.', ',');
 }
-function task(type, params, value, statement_md) {
+function task(type, params, value, text, figure = null) {
   const answer = answerOf(value);
-  return answer === null ? null : { statement_md, answer, modelKey: JSON.stringify([type, params]) };
+  if (answer === null) return null;
+  const statement_md = figure ? `${text}\n\n${figure}` : text;
+  return { statement_md, answer, modelKey: JSON.stringify([type, params]) };
 }
+
+// ── Чертежи-схемы (```planim): как в банке — числа из условия, искомое «?»,
+// буквы точек скрыты. Слишком вытянутая сцена сжимается по горизонтали
+// (подписи несут настоящие числа). 🚨 Ответ на чертеже не печатается.
+const coord = x => String(Math.round(x * 100) / 100).replace('.', ',');
+/**
+ * points: { A: [x, y], … } — имена из одной буквы; cmds — строки planim
+ * (отрезки, пунктир, подписи). maxAspect — наибольшее отношение ширины к высоте.
+ */
+function scheme(points, cmds, { maxAspect = 3 } = {}) {
+  const xs = Object.values(points).map(p => p[0]), ys = Object.values(points).map(p => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys) || 1;
+  const k = w / h > maxAspect ? maxAspect * h / w : 1;
+  return [
+    '```planim',
+    ...Object.entries(points).map(([name, [x, y]]) => `${name} = (${coord(x * k)}; ${coord(y)})`),
+    ...cmds,
+    `скрыть ${Object.keys(points).join('')}`,
+    '```',
+  ].join('\n');
+}
+const label = (seg, value) => `длина ${seg} ${value === null ? '?' : m(value)}`;
 
 // ── Разные задачи ──
 function mapScale() {
@@ -44,15 +68,36 @@ function mapScale() {
 
 function wellSweep() {
   const short = randInt(1, 5), long = short + randInt(1, 5), rise = tenths(randInt(1, 6) * 5);
+  // столб AP, коромысло SL через опору P, короткое плечо вверх-влево
+  const post = Math.max(short, long) * 0.8, c = 0.94, sn = 0.34;
+  const figure = scheme({
+    A: [0, 0], P: [0, post], S: [-short * c, post + short * sn], L: [long * c, post - long * sn],
+  }, ['AP', 'PS', 'PL', `длина PS ${m(short)}`, `длина PL ${m(long)}`], { maxAspect: 4 });
   return task('wellSweep', [short, long, rise], rise * long / short,
-    `Колодец с «журавлём»: короткое плечо имеет длину ${m(short)}, а длинное — ${m(long)}. На сколько метров опустится конец длинного плеча, когда конец короткого поднимется на ${m(rise)}?`);
+    `Колодец с «журавлём»: короткое плечо имеет длину ${m(short)}, а длинное — ${m(long)}. На сколько метров опустится конец длинного плеча, когда конец короткого поднимется на ${m(rise)}?`, figure);
 }
 
 // ── Окружность ──
 function spokesAngle() {
   const count = rand([4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 25, 30, 32, 36, 40, 45, 48, 50, 60, 72, 80]);
-  return task('spokesAngle', [count], 360 / count,
-    `Колесо имеет ${count} ${plural(count, ['спицу', 'спицы', 'спиц'])}. Углы между соседними спицами равны. Найдите величину угла (в градусах), который образуют две соседние спицы.`);
+  return task('spokesAngle', [count], 360 / count, `Колесо имеет ${count} ${plural(count, ['спицу', 'спицы', 'спиц'])}. Углы между соседними спицами равны. Найдите величину угла (в градусах), который образуют две соседние спицы.`, wheel(count));
+}
+
+const SPOKE_NAMES = 'ABCDEFGHKLMNPQRS';
+/** Колесо: окружность и n спиц, угол между двумя соседними — «?». Больше 16 спиц не рисуем. */
+function wheel(count) {
+  if (count > 16) return null;
+  const names = SPOKE_NAMES.slice(0, count);
+  return [
+    '```planim',
+    'O = (0; 0)',
+    'окружность O 3',
+    ...[...names].map((name, i) => `${name} на окр(O) ${Math.round((90 + 360 * i / count) * 100) / 100}`),
+    ...[...names].map(name => `O${name}`),
+    `угол AOB ?`,
+    `скрыть O${names}`,
+    '```',
+  ].join('\n');
 }
 
 function spokesCount() {
@@ -76,29 +121,43 @@ function clockAngle() {
 // ── Трапеция ──
 function railing() {
   const h1 = tenths(randInt(5, 25)), h2 = h1 + tenths(randInt(2, 20));
+  const w = 2.2 * h2;
+  const figure = scheme({ A: [0, 0], B: [w, 0], D: [0, h1], C: [w, h2], M: [w / 2, (h1 + h2) / 2], P: [w / 2, 0] },
+    ['AB', 'AD', 'BC', 'DC', 'MP', label('AD', h1), label('BC', h2), label('MP', null)]);
   return task('railing', [h1, h2], (h1 + h2) / 2,
-    `Перила лестницы дачного дома для надёжности укреплены посередине вертикальным столбом. Найдите высоту этого столба, если наименьшая высота перил относительно земли равна ${m(h1)}, а наибольшая — ${m(h2)}. Ответ дайте в метрах.`);
+    `Перила лестницы дачного дома для надёжности укреплены посередине вертикальным столбом. Найдите высоту этого столба, если наименьшая высота перил относительно земли равна ${m(h1)}, а наибольшая — ${m(h2)}. Ответ дайте в метрах.`, figure);
+}
+
+/** Дом (стена AB), столб CD, провод BD; known — какие длины подписать числом. */
+function wireFigure({ dist, attach, poleHeight, pole, wire }) {
+  return scheme({ A: [0, 0], B: [0, attach], C: [dist, 0], D: [dist, poleHeight] },
+    ['AC', 'AB', 'CD', 'BD', label('AB', attach), label('AC', dist), label('CD', pole), label('BD', wire)]);
 }
 
 function wireLength() {
   const [dist, diff, wire] = triple(1, TRIPLES.slice(0, 4)), attach = randInt(2, 6);
   if (dist > 30) return null;
   return task('wireLength', [dist, diff, attach], wire,
-    `От столба высотой ${m(attach + diff)} к дому натянут провод, который крепится на высоте ${m(attach)} от земли. Расстояние от дома до столба равно ${m(dist)}. Найдите длину провода. Ответ дайте в метрах.`);
+    `От столба высотой ${m(attach + diff)} к дому натянут провод, который крепится на высоте ${m(attach)} от земли. Расстояние от дома до столба равно ${m(dist)}. Найдите длину провода. Ответ дайте в метрах.`,
+    wireFigure({ dist, attach, poleHeight: attach + diff, pole: attach + diff, wire: null }));
 }
 
 function poleHeight() {
   const [dist, diff, wire] = triple(1, TRIPLES.slice(0, 4)), attach = randInt(2, 6);
   if (dist > 30) return null;
   return task('poleHeight', [dist, diff, attach], attach + diff,
-    `От столба к дому натянут провод длиной ${m(wire)}, который закреплён на стене дома на высоте ${m(attach)} от земли. Найдите высоту столба, если расстояние от дома до столба равно ${m(dist)}. Ответ дайте в метрах.`);
+    `От столба к дому натянут провод длиной ${m(wire)}, который закреплён на стене дома на высоте ${m(attach)} от земли. Найдите высоту столба, если расстояние от дома до столба равно ${m(dist)}. Ответ дайте в метрах.`,
+    wireFigure({ dist, attach, poleHeight: attach + diff, pole: null, wire }));
 }
 
 // ── Треугольник ──
 function slide() {
   const h = tenths(randInt(15, 50));
+  const w = 2.2 * h;
+  const figure = scheme({ A: [0, 0], T: [w, h], G: [w, 0], M: [w / 2, h / 2], P: [w / 2, 0] },
+    ['AG', 'TG', 'AT', 'MP', label('TG', h), label('MP', null)]);
   return task('slide', [h], h / 2,
-    `Детская горка укреплена вертикальным столбом, расположенным посередине спуска. Найдите высоту этого столба, если высота горки равна ${m(h)}. Ответ дайте в метрах.`);
+    `Детская горка укреплена вертикальным столбом, расположенным посередине спуска. Найдите высоту этого столба, если высота горки равна ${m(h)}. Ответ дайте в метрах.`, figure);
 }
 
 /** Фонарь высотой H, человек ростом p на расстоянии d, тень s: p/H = s/(d + s). */
@@ -108,28 +167,41 @@ function lamp() {
   const ok = [H, d, s].every(x => Math.abs(x * 10 - Math.round(x * 10)) < 1e-9);
   return ok ? { p, s, H, d } : null;
 }
+/** Фонарь AB, человек CD, конец тени E, луч BE пунктиром; null — искомое «?». */
+function shadowFigure(L, { H, p, d, s }) {
+  return scheme({ A: [0, 0], B: [0, L.H], C: [L.d, 0], D: [L.d, L.p], E: [L.d + L.s, 0] },
+    ['AC', 'CE', 'AB', 'CD', 'BE', 'пунктир BE', label('AB', H), label('CD', p), label('AC', d), label('CE', s)],
+    { maxAspect: 3.5 });
+}
 function shadowPerson() {
   const L = lamp();
   return L && task('shadowPerson', [L.p, L.s, L.H], L.p,
-    `Человек стоит на расстоянии ${m(L.d)} от столба, на котором висит фонарь, расположенный на высоте ${m(L.H)}. Длина тени человека равна ${m(L.s)}. Какого роста человек (в метрах)?`);
+    `Человек стоит на расстоянии ${m(L.d)} от столба, на котором висит фонарь, расположенный на высоте ${m(L.H)}. Длина тени человека равна ${m(L.s)}. Какого роста человек (в метрах)?`,
+    shadowFigure(L, { H: L.H, p: null, d: L.d, s: L.s }));
 }
 function shadowLamp() {
   const L = lamp();
   return L && task('shadowLamp', [L.p, L.s, L.H], L.H,
-    `Человек, рост которого равен ${m(L.p)}, стоит на расстоянии ${m(L.d)} от уличного фонаря. При этом длина тени человека равна ${m(L.s)}. Определите высоту фонаря (в метрах).`);
+    `Человек, рост которого равен ${m(L.p)}, стоит на расстоянии ${m(L.d)} от уличного фонаря. При этом длина тени человека равна ${m(L.s)}. Определите высоту фонаря (в метрах).`,
+    shadowFigure(L, { H: null, p: L.p, d: L.d, s: L.s }));
 }
 function shadowDistance() {
   const L = lamp();
   return L && task('shadowDistance', [L.p, L.s, L.H], L.d,
-    `На каком расстоянии (в метрах) от фонаря стоит человек ростом ${m(L.p)}, если длина его тени равна ${m(L.s)}, а высота фонаря — ${m(L.H)}?`);
+    `На каком расстоянии (в метрах) от фонаря стоит человек ростом ${m(L.p)}, если длина его тени равна ${m(L.s)}, а высота фонаря — ${m(L.H)}?`,
+    shadowFigure(L, { H: L.H, p: L.p, d: null, s: L.s }));
 }
 
 function fireLadder() {
   const [base, height, len] = triple(randInt(1, 2), TRIPLES.slice(0, 3));
   const ask = rand(['height', 'base']);
+  // стена AB, земля CA, лестница CB, прямой угол при A
+  const figure = scheme({ A: [0, 0], B: [0, height], C: [-base, 0] },
+    ['CA', 'AB', 'CB', 'прямой угол BAC', label('CB', len),
+      label('AB', ask === 'height' ? null : height), label('CA', ask === 'base' ? null : base)], { maxAspect: 4 });
   return task('fireLadder', [base, height, ask], ask === 'height' ? height : base, ask === 'height'
     ? `Пожарную лестницу длиной ${m(len)} приставили к окну дома. Нижний конец лестницы отстоит от стены дома на ${m(base)}. На какой высоте расположено окно? Ответ дайте в метрах.`
-    : `Лестница длиной ${m(len)} прислонена к вертикальной стене. Верхний конец лестницы находится на высоте ${m(height)} над землёй. На каком расстоянии от стены находится нижний конец лестницы? Ответ дайте в метрах.`);
+    : `Лестница длиной ${m(len)} прислонена к вертикальной стене. Верхний конец лестницы находится на высоте ${m(height)} над землёй. На каком расстоянии от стены находится нижний конец лестницы? Ответ дайте в метрах.`, figure);
 }
 
 function electrician() {
