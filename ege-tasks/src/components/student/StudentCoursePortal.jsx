@@ -13,6 +13,7 @@ import { lessonsByDay, mergeRange, rangeToLoad } from '../../utils/studentWeek';
 import { itemResult, resultLabel, resultTone, itemRequired } from '../../utils/lessonResults';
 import { groupLessonItems } from '../../utils/studentLessonPresentation';
 import { retakeLabel } from '../../utils/attemptRetake';
+import { resultPagePath } from '../../utils/studentResultLink';
 import { currentLesson } from '../../utils/studentHome';
 import LessonClassmates from './LessonClassmates';
 import StudentWeekView from './StudentWeekView';
@@ -128,7 +129,7 @@ function ItemRow({ item, meta, displayTitle, results = NO_RESULTS }) {
   const res = itemResult(item, results.attempts);
   const label = resultLabel(item, res);
   const openResult = res.state === 'done' && results.onOpenAttempt && res.attempt
-    ? () => results.onOpenAttempt(res.attempt.id) : null;
+    ? () => results.onOpenAttempt(res.attempt.id, resultPagePath(res.attempt)) : null;
   const status = label
     ? (
       <span className={`sc-item-status is-${res.state}`}>

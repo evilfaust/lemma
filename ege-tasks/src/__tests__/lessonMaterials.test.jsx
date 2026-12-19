@@ -287,6 +287,6 @@ describe('ученик: карточка урока с разделами и р�
     expect(screen.getByText('75%')).toBeTruthy();
     expect(screen.getByText(/Результатов пока нет/)).toBeTruthy();
     fireEvent.click(screen.getByText('Подробнее'));
-    expect(onOpenAttempt).toHaveBeenCalledWith('pa');
+    expect(onOpenAttempt).toHaveBeenCalledWith('pa', '/student/paper1');
   });
 });

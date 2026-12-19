@@ -105,7 +105,7 @@ describe('уроки: реальные типы сценариев', () => {
     ] })], undefined, { onOpenAttempt });
     const result = await screen.findByRole('button', { name: /Тест 10.*3 из 5.*Подробнее/ });
     expect(within(result).queryByText('Решать')).not.toBeInTheDocument();
-    fireEvent.click(result); expect(onOpenAttempt).toHaveBeenCalledWith('paper-result');
+    fireEvent.click(result); expect(onOpenAttempt).toHaveBeenCalledWith('paper-result', '/student/closed');
     const file = screen.getByRole('link', { name: /Условия.*Файл к уроку.*Открыть/ });
     expect(file.querySelector('.sc-item-status')).toBeNull();
   });

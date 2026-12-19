@@ -14,6 +14,7 @@ import RemediationAnswerHistory from './RemediationAnswerHistory';
 import { currentAnswer, currentScore, remediationOf } from '../../utils/workRemediation';
 import { useRemediationOffers } from '../../hooks/useRemediationOffers';
 import { remediationLink } from '../../utils/remediationAvailability';
+import { resultPagePath } from '../../utils/studentResultLink';
 import './remediationOffers.css';
 
 const PB_URL = PB_BASE_URL;
@@ -343,6 +344,14 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
     if (a) openAttemptDetail(a);
   }, [initialAttemptId, loading, allAttempts, openAttemptDetail]);
 
+  // Работа из «Истории» открывается тем же экраном результата, что и с
+  // главной; без выдачи (старая попытка) — прежний разбор здесь же.
+  const openResultPage = useCallback((attempt) => {
+    const path = resultPagePath(attempt);
+    if (path) window.location.assign(path);
+    else openAttemptDetail(attempt);
+  }, [openAttemptDetail]);
+
   const closeAttemptDetail = useCallback(() => {
     setSelectedAttemptId(null);
     setAttemptAnswers([]);
@@ -575,7 +584,7 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
       {/* История попыток */}
       <div className="sp-section">
         <h3 className="sp-section-title">История</h3>
-        <p className="sp-history-hint">Нажмите на работу, чтобы увидеть разбор ответов</p>
+        <p className="sp-history-hint">Нажмите на работу, чтобы открыть результат</p>
         <div className="sp-history-list">
           {allAttempts.map((a, idx) => {
             const pct = a.total ? Math.round((a.score / a.total) * 100) : 0;
@@ -584,12 +593,16 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
             const date = new Date(a.submitted_at || a.created);
             const { seconds } = getAttemptTiming(a);
 
+            const open = () => openResultPage(a);
             return (
               <div
                 key={a.id}
                 className="sp-history-item sp-history-item--clickable"
                 style={{ animationDelay: `${Math.min(idx * 0.05, 0.5)}s` }}
-                onClick={() => openAttemptDetail(a)}
+                role="link"
+                tabIndex={0}
+                onClick={open}
+                onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
               >
                 <div className={`sp-history-indicator sp-history-indicator--${scoreClass}`} />
                 <div className="sp-history-content">

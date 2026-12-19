@@ -110,7 +110,8 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
     return ['program', 'progress', 'gallery', 'courses', 'daily-tests'].includes(v) ? v : null;
   });
 
-  // «Подробнее» у результата в уроке (v3.9.358) открывает эту попытку в «Прогрессе».
+  // «Подробнее» у результата в уроке ведёт на экран результата выдачи; попытку
+  // без выдачи открывает разбор в «Прогрессе» (v3.9.358).
   const [progressAttempt, setProgressAttempt] = useState(null);
   const [lessonTarget, setLessonTarget] = useState(null);
   const [solvingDaily, setSolvingDaily] = useState(false);
@@ -183,7 +184,11 @@ function StudentHomeLanding({ isDark, onToggleTheme, student, authChecked, onAut
       <StudentCoursePortal
         student={student}
         initialLesson={lessonTarget}
-        onOpenAttempt={(id) => { setProgressAttempt(id); go('progress'); }}
+        onOpenAttempt={(id, path) => {
+          // Экран результата выдачи — как с главной; без выдачи — разбор в «Прогрессе»
+          if (path) { window.location.assign(path); return; }
+          setProgressAttempt(id); go('progress');
+        }}
       />
     ),
     program: () => <StudentSummerProgram student={student} />,
