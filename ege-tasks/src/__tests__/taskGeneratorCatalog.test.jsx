@@ -90,7 +90,7 @@ describe('дерево генераторов в боковом меню', () =>
       title: 'Выбор по таблице · ЕГЭ база №6',
     });
     expect([...links.values()].map(({ path }) => path)).toEqual([
-      '/app/task-generators', '/app/text-tasks/inequalities-match', '/app/text-tasks/everyday-math', '/app/text-tasks/formulas', '/app/text-tasks/table-choice', '/app/text-tasks/probability',
+      '/app/task-generators', '/app/text-tasks/inequalities-match', '/app/text-tasks/everyday-math', '/app/text-tasks/formulas', '/app/text-tasks/percents', '/app/text-tasks/table-choice', '/app/text-tasks/probability',
     ]);
     expect(buildTaskGeneratorMenu(() => false).items).toEqual([]);
   });

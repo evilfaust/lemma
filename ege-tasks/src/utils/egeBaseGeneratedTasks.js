@@ -17,6 +17,7 @@ import { EGE_BASE_6_TYPES, generateEgeBase6Task } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, generateEgeBase1Task } from './egeBase1Tasks';
 import { EGE_BASE_4_TYPES, generateEgeBase4Task } from './egeBase4Tasks';
 import { EGE_BASE_5_TYPES, generateEgeBase5Task } from './egeBase5Tasks';
+import { EGE_BASE_15_TYPES, generateEgeBase15Task } from './egeBase15Tasks';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
 
@@ -107,6 +108,13 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_5_TYPES)) {
   registry.push({
     id: `probability:${type}`, number: 5, subtopic, label,
     make: ({ used, usedModels }) => generateEgeBase5Task(type, usedModels, used),
+  });
+}
+// №15 — проценты, доли и отношения (подтема банка одна).
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_15_TYPES)) {
+  registry.push({
+    id: `percent:${type}`, number: 15, subtopic, label,
+    make: ({ used, usedModels }) => generateEgeBase15Task(type, usedModels, used),
   });
 }
 // №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).
