@@ -13,6 +13,7 @@ import { EGE_BASE_1_TYPES, EVERYDAY_MATH_GROUPS, EVERYDAY_MATH_LABELS, generateE
 import { EGE_BASE_4_TYPES, FORMULA_CALC_GROUPS, FORMULA_CALC_LABELS, generateFormulaCalcVariants } from './egeBase4Tasks';
 import { EGE_BASE_15_TYPES, PERCENT_GROUPS, PERCENT_LABELS, generatePercentVariants } from './egeBase15Tasks';
 import { EGE_BASE_20_TYPES, WORD_PROBLEM_GROUPS, WORD_PROBLEM_LABELS, generateWordProblemVariants } from './egeBase20Tasks';
+import { EGE_BASE_9_TYPES, GRID_AREA_GROUPS, GRID_AREA_LABELS, generateGridAreaVariants } from './egeBase9Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
 import { BASE18_GROUPS, BASE18_LABELS, EGE_BASE_18_TYPES, generateBase18Variants } from './base18Tasks';
 import {
@@ -306,6 +307,15 @@ export const SHEET_GENERATORS = {
     generate: generateWordProblemVariants,
     workTopic: 'ЕГЭ-База. №20 Текстовые задачи',
     workSubtopic: cat => EGE_BASE_20_TYPES[cat]?.subtopic,
+  },
+  grid_area: {
+    label: 'Площади на клетчатой бумаге · ЕГЭ база №9',
+    route: '/app/text-tasks/grid-area',
+    categoryLabels: GRID_AREA_LABELS,
+    categoryGroups: GRID_AREA_GROUPS,
+    generate: generateGridAreaVariants,
+    workTopic: 'ЕГЭ-База. №9 Задачи на квадратной решетке',
+    workSubtopic: cat => EGE_BASE_9_TYPES[cat]?.subtopic,
   },
   probability: {
     label: 'Вероятность · ЕГЭ база №5',

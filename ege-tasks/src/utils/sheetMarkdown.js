@@ -55,6 +55,7 @@ const EXAM_TYPE_BY_GENERATOR = {
   formula_calc:            'ege_base',
   percent_calc:            'ege_base',
   word_problems:           'ege_base',
+  grid_area:               'ege_base',
   probability:             'ege_base',
   base18_matching:         'ege_base',
 };
@@ -91,6 +92,7 @@ const PROMPT_BY_GENERATOR = {
   formula_calc:            'plain',
   percent_calc:            'plain',
   word_problems:           'plain',
+  grid_area:               'plain',
   probability:             'plain',
   base18_matching:         'plain',
 };
