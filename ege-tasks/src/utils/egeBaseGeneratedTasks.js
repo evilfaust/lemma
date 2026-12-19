@@ -18,6 +18,7 @@ import { EGE_BASE_1_TYPES, generateEgeBase1Task } from './egeBase1Tasks';
 import { EGE_BASE_4_TYPES, generateEgeBase4Task } from './egeBase4Tasks';
 import { EGE_BASE_5_TYPES, generateEgeBase5Task } from './egeBase5Tasks';
 import { EGE_BASE_15_TYPES, generateEgeBase15Task } from './egeBase15Tasks';
+import { EGE_BASE_20_TYPES, generateEgeBase20Task } from './egeBase20Tasks';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
 
@@ -115,6 +116,13 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_15_TYPES)) {
   registry.push({
     id: `percent:${type}`, number: 15, subtopic, label,
     make: ({ used, usedModels }) => generateEgeBase15Task(type, usedModels, used),
+  });
+}
+// №20 — текстовые задачи: движение, работа, смеси, прогрессии (подтемы банка).
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_20_TYPES)) {
+  registry.push({
+    id: `word:${type}`, number: 20, subtopic, label,
+    make: ({ used, usedModels }) => generateEgeBase20Task(type, usedModels, used),
   });
 }
 // №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).

@@ -1093,6 +1093,7 @@ function App() {
                 <Route path={R.EVERYDAY_MATH} element={<TextTaskGenerator key="everyday_math" generator="everyday_math" examNumber={1} />} />
                 <Route path={R.FORMULA_CALC} element={<TextTaskGenerator key="formula_calc" generator="formula_calc" examNumber={4} />} />
                 <Route path={R.PERCENTS} element={<TextTaskGenerator key="percent_calc" generator="percent_calc" examNumber={15} />} />
+                <Route path={R.WORD_PROBLEMS} element={<TextTaskGenerator key="word_problems" generator="word_problems" examNumber={20} />} />
                 <Route path={R.PROBABILITY} element={<TextTaskGenerator key="probability" generator="probability" examNumber={5} />} />
                 <Route path={R.TABLE_CHOICE} element={<TextTaskGenerator key="table_choice" generator="table_choice" examNumber={6} />} />
                 <Route path={R.BASE18} element={<TextTaskGenerator key="base18_matching" generator="base18_matching" examNumber={18} />} />

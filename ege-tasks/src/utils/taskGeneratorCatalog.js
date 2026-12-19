@@ -48,6 +48,7 @@ export const TASK_GENERATORS = {
   EVERYDAY_MATH: entry('/app/text-tasks/everyday-math', 'Бытовые расчёты', 'worksheets', 'Бытовые расчёты · Б1', 1),
   FORMULA_CALC: entry('/app/text-tasks/formulas', 'Расчёт по формулам', 'worksheets', 'Расчёт по формулам · Б4', 4),
   PERCENTS: entry('/app/text-tasks/percents', 'Проценты и доли', 'worksheets', 'Проценты и доли · Б15', 15),
+  WORD_PROBLEMS: entry('/app/text-tasks/word-problems', 'Текстовые задачи', 'worksheets', 'Текстовые задачи · Б20', 20),
   TABLE_CHOICE: entry('/app/text-tasks/table-choice', 'Выбор по таблице', 'worksheets', 'Выбор по таблице · Б6', 6),
   PROBABILITY: entry('/app/text-tasks/probability', 'Вероятность', 'worksheets', 'Вероятность · Б5', 5),
   BASE18: entry('/app/text-tasks/inequalities-match', 'Неравенства и числа на прямой', 'worksheets', 'Неравенства и прямая · Б18', 18),
@@ -94,7 +95,7 @@ export const TASK_GENERATOR_TOPICS = [
   {
     key: 'practical',
     label: 'Прикладные задачи',
-    entries: ['EVERYDAY_MATH', 'FORMULA_CALC', 'PERCENTS'],
+    entries: ['EVERYDAY_MATH', 'FORMULA_CALC', 'PERCENTS', 'WORD_PROBLEMS'],
   },
   {
     key: 'data',

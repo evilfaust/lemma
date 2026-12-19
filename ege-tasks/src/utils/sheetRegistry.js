@@ -12,6 +12,7 @@ import { EGE_BASE_6_TYPES, generateTableChoiceVariants, TABLE_CHOICE_GROUPS, TAB
 import { EGE_BASE_1_TYPES, EVERYDAY_MATH_GROUPS, EVERYDAY_MATH_LABELS, generateEverydayMathVariants } from './egeBase1Tasks';
 import { EGE_BASE_4_TYPES, FORMULA_CALC_GROUPS, FORMULA_CALC_LABELS, generateFormulaCalcVariants } from './egeBase4Tasks';
 import { EGE_BASE_15_TYPES, PERCENT_GROUPS, PERCENT_LABELS, generatePercentVariants } from './egeBase15Tasks';
+import { EGE_BASE_20_TYPES, WORD_PROBLEM_GROUPS, WORD_PROBLEM_LABELS, generateWordProblemVariants } from './egeBase20Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
 import { BASE18_GROUPS, BASE18_LABELS, EGE_BASE_18_TYPES, generateBase18Variants } from './base18Tasks';
 import {
@@ -296,6 +297,15 @@ export const SHEET_GENERATORS = {
     generate: generatePercentVariants,
     workTopic: 'ЕГЭ-База. №15 Простейшие текстовые задачи',
     workSubtopic: cat => EGE_BASE_15_TYPES[cat]?.subtopic,
+  },
+  word_problems: {
+    label: 'Текстовые задачи · ЕГЭ база №20',
+    route: '/app/text-tasks/word-problems',
+    categoryLabels: WORD_PROBLEM_LABELS,
+    categoryGroups: WORD_PROBLEM_GROUPS,
+    generate: generateWordProblemVariants,
+    workTopic: 'ЕГЭ-База. №20 Текстовые задачи',
+    workSubtopic: cat => EGE_BASE_20_TYPES[cat]?.subtopic,
   },
   probability: {
     label: 'Вероятность · ЕГЭ база №5',
