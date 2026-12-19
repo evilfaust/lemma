@@ -13,10 +13,13 @@ import { buildSheetMarkdown } from '../utils/sheetMarkdown';
 import { parseWorkMarkdown } from '../utils/workImportFormat';
 import { buildImportRows } from '../utils/workImportPlan';
 import { sheetGeneratorRoute } from '../utils/sheetRegistry';
+import { parsePlanimBlock, planimSvgFromSpec } from '../utils/planim';
 
+/** Текст условия без чертежа: числа и буквы берём только из слов задачи. */
+const textOf = st => st.split('\n\n```planim')[0];
 /** Числа условия по порядку; «3\sqrt{41}» — одним числом. */
 function nums(st) {
-  const text = st.replace(/\{,\}/g, ',')
+  const text = textOf(st).replace(/\{,\}/g, ',')
     .replace(/(\d*)\\sqrt\{(\d+)\}/g, (_, k, n) => String((Number(k || 1) * Math.sqrt(Number(n))).toFixed(12)).replace('.', ','));
   return [...text.matchAll(/\d+(?:,\d+)?/g)].map(m => Number(m[0].replace(',', '.')));
 }
@@ -106,13 +109,52 @@ describe('ЕГЭ база №12 · планиметрия', () => {
       const { statement_md: st, answer } = task;
       expect(answer).toMatch(/^\d+(,\d{1,2})?$/);
       expect(st).not.toMatch(/undefined|NaN|\$\$/);
-      expect(eq(Number(answer.replace(',', '.')), SOLVE[type](nums(st), st)), `${st} → ${answer}`).toBe(true);
+      expect(eq(Number(answer.replace(',', '.')), SOLVE[type](nums(st), textOf(st))), `${st} → ${answer}`).toBe(true);
       for (const m of st.matchAll(/\$([^$]+)\$/g)) {
         expect(() => katex.renderToString(m[1], { throwOnError: true, strict: 'error' }), m[1]).not.toThrow();
       }
       seen.add(st);
     }
     expect(seen.size).toBeGreaterThanOrEqual(EGE_BASE_12_TYPES[type].maxTasks ? 10 : 18);
+  });
+
+  // Сколько «?» на чертеже: искомый отрезок или угол (у тригонометрии, площадей — ни одного).
+  const MARKS = {
+    rightTrig: 0, rightByTrig: 1, heightSegment: 1, exterior30: 1, isoscelesMedianArea: 1, cosineLaw: 1,
+    bisectorAngles: 1, heightBisector: 1, midline: 1, areaRatioMedian: 0, rightAreaRoot: 0, isoscelesHeight30: 1,
+    trapezoid150: 0, parallelogramThird: 1, rectangleTan: 0, rhombusTan: 0, rhombus60: 1, rhombusArea30: 0,
+    isoTrapezoidDiagonal: 1, isoTrapezoidTan: 0, rightTrapezoidMidline: 1, parallelogramHeights: 1,
+    rhombusDiagonal: 1, isoTrapezoidAngles: 1, squareRhombus: 0, inscribedQuad: 1, diameters: 1,
+    diameterCos: 0, diameter120: 1, diameterOppositeSides: 1, chordDiameter: 1, kiteAngle: 1, regularPolygonAngle: 1,
+    isoscelesArea: st => (st.includes('медианы') ? 1 : 0),
+  };
+  it.each(TYPES)('%s: чертёж — буквы из условия, данные из условия, искомое «?»', type => {
+    expect(Object.keys(MARKS)).toContain(type);
+    for (let i = 0; i < 40; i++) {
+      const { statement_md: st } = makePlanimetryTask(type);
+      const block = st.match(/```planim\n([\s\S]*?)\n```/);
+      expect(block, st).toBeTruthy();
+      const spec = block[1];
+      expect(parsePlanimBlock(spec).errors).toEqual([]);
+      expect(planimSvgFromSpec(spec, { maxWidth: 300 })).not.toContain('stereo-svg-errors');
+      const text = textOf(st);
+      const labels = [];
+      for (const line of spec.split('\n')) {
+        const m = /^(длина|угол) \S+(?: (.*))?$/.exec(line);
+        if (!m) continue;
+        const words = (m[2] || '').replace(/@\(.*\)\s*$/, '').trim().split(/\s+/).filter(Boolean);
+        if (m[1] === 'угол' && /^[123]$/.test(words[0])) words.shift();
+        if (words.length) labels.push(words.join(' '));
+      }
+      const marks = typeof MARKS[type] === 'function' ? MARKS[type](text) : MARKS[type];
+      expect(labels.filter(l => l === '?'), spec).toHaveLength(marks);
+      for (const l of labels.filter(l => l !== '?')) expect(text, `подпись «${l}»`).toContain(l);
+      // видимые буквы — только те, что есть в условии
+      const defined = [...spec.matchAll(/^([A-Z]) (?:=|на) /gm)].map(x => x[1]);
+      const hidden = new Set([...spec.matchAll(/^скрыть ([A-Z]+)$/gm)].flatMap(x => [...x[1]]));
+      const inText = new Set([...text.matchAll(/\$([^$]+)\$/g)].flatMap(x => x[1].match(/[A-Z]/g) || []));
+      for (const name of defined.filter(n => !hidden.has(n))) expect(inText.has(name), `буква ${name}: ${text}`).toBe(true);
+    }
   });
 
   it('лист: все варианты одного порядка типов, без повторов', () => {
