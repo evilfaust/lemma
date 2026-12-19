@@ -50,3 +50,65 @@
 .task-generator-results {
   margin-top: 16px;
 }
+
+.ege-base-tasks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ege-base-task {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) 1fr;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.ege-base-task:first-child {
+  border-top: 0;
+}
+
+.ege-base-task-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.ege-base-task-number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.ege-base-task-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ege-base-task-links .task-generator-card {
+  min-height: 0;
+  padding: 6px 12px;
+}
+
+.ege-base-uncovered {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 700px) {
+  .ege-base-task {
+    grid-template-columns: 1fr;
+  }
+}

@@ -117,6 +117,14 @@ describe('генератор сечений — страница', () => {
     expect(mockApi.createGeometryWork.mock.calls[0][0].title).toMatch(/^Стереометрия, первая часть \(Б11\)/);
   });
 
+  it('ссылка из каталога ?exam=b11 открывает первую часть с типами база №11', async () => {
+    render(<AntApp><MemoryRouter initialEntries={['/app/geometry/sections?exam=b11']}><SectionGenerator /></MemoryRouter></AntApp>);
+    expect(screen.queryByLabelText('Тела')).toBeNull();
+    fireEvent.click(screen.getByText('Сгенерировать'));
+    expect(await screen.findByText('Вариант 2')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Б11 · /).length).toBe(8);
+  });
+
   it('«В мои»: удачная задача сохраняется своей, в работу идёт она же — без второй копии', async () => {
     mockApi.createMineGeometryTasks.mockImplementation((recs, opts) => Promise.resolve(recs.map((r, i) => ({
       ...r, ...opts, origin: 'manual', id: `m${i + 1}`, code: `GEO-${500 + i}`,

@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Menu } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import TaskGeneratorCatalog from '../components/TaskGeneratorCatalog';
 import { useAuth } from '../contexts/AuthContext';
-import { buildTaskGeneratorMenu } from '../utils/taskGeneratorCatalog';
+import { buildTaskGeneratorMenu, EGE_BASE_EXAM } from '../utils/taskGeneratorCatalog';
+import { EGE_BASE_GENERATORS } from '../utils/egeBaseGeneratedTasks';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 
@@ -47,6 +48,42 @@ describe('каталог генераторов задач', () => {
       .toBe('/app/text-tasks/table-choice');
     expect(screen.queryByRole('link', { name: 'Чтение графиков и диаграмм' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Устный счёт' })).toBeNull();
+  });
+});
+
+describe('каталог: ЕГЭ база по номерам', () => {
+  const ALL = ['arith', 'equations', 'trig', 'functions', 'worksheets', 'geometry'];
+
+  it('номер, который генерируется в полный вариант, есть в каталоге', () => {
+    const covered = new Set(EGE_BASE_EXAM.tasks.filter(t => t.entries.length).map(t => t.number));
+    const generated = [...new Set(EGE_BASE_GENERATORS.map(g => g.number))].sort((a, b) => a - b);
+    expect(generated.filter(n => !covered.has(n))).toEqual([]);
+    expect(EGE_BASE_EXAM.tasks.map(t => t.number)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1));
+  });
+
+  it('открывается первой: номера, генераторы и номера без генератора', () => {
+    mount(ALL);
+    expect(screen.getByText('ЕГЭ базового уровня: задания по номерам')).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Задания ЕГЭ базового уровня' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(18);
+    const row17 = rows.find(row => within(row).queryByText('Простейшие уравнения'));
+    expect(within(row17).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
+      '/app/arith/log-exp', '/app/equations/irrational', '/app/equations/linear',
+    ]);
+    const row13 = rows.find(row => within(row).queryByText('Задачи по стереометрии'));
+    expect(within(row13).getByRole('link').getAttribute('href')).toBe('/app/geometry/sections?exam=b13');
+    expect(screen.getByText(/Пока без генератора: №8, №19, №21/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'полный вариант ЕГЭ базового уровня' }).getAttribute('href'))
+      .toBe('/app/worksheets/ege-variant');
+  });
+
+  it('показывает только номера с доступными генераторами', () => {
+    mount(['arith'], '?topic=ege-base');
+    const rows = within(screen.getByRole('list', { name: 'Задания ЕГЭ базового уровня' })).getAllByRole('listitem');
+    expect(rows.map(row => row.querySelector('.ege-base-task-number').textContent)).toEqual(['14', '16', '17']);
+    expect(screen.queryByRole('link', { name: 'полный вариант ЕГЭ базового уровня' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Линейные уравнения' })).toBeNull();
   });
 });
 

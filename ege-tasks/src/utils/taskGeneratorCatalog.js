@@ -115,6 +115,59 @@ export const TASK_GENERATOR_TOPICS = [
 
 export const ORAL_GENERATOR_TOPIC = { key: 'oral', label: 'Устный счёт', entries: oral };
 
+// Стереометрия первой части живёт в разделе «Геометрия»; `?exam=` открывает её
+// сразу в режиме «Первая часть ЕГЭ» с типами нужного номера.
+const stereoPart1 = (exam, label) => ({ path: `/app/geometry/sections?exam=${exam}`, label, section: 'geometry' });
+
+/**
+ * ЕГЭ база: номер задания → генераторы, которые дают задания этого номера.
+ * Названия номеров — как у тем банка («ЕГЭ-База. №N …»). Номера сверяет тест
+ * с `EGE_BASE_GENERATORS` (utils/egeBaseGeneratedTasks.js): номер, который
+ * собирается в полный вариант, обязан быть и здесь.
+ */
+export const EGE_BASE_EXAM = {
+  key: 'ege-base',
+  label: 'ЕГЭ база',
+  title: 'ЕГЭ базового уровня: задания по номерам',
+  variantPath: '/app/worksheets/ege-variant',
+  tasks: [
+    { number: 1, title: 'Простейшие текстовые задачи', entries: ['EVERYDAY_MATH'] },
+    { number: 2, title: 'Размеры и единицы измерения', entries: ['UNITS_MATCH'] },
+    { number: 3, title: 'Чтение графиков и диаграмм', entries: ['CHART_READING'] },
+    { number: 4, title: 'Преобразования выражений', entries: ['FORMULA_CALC'] },
+    { number: 5, title: 'Начала теории вероятностей', entries: ['PROBABILITY'] },
+    { number: 6, title: 'Выбор оптимального варианта', entries: ['TABLE_CHOICE'] },
+    { number: 7, title: 'Анализ графиков и диаграмм', entries: ['GRAPH_DERIVATIVE', 'CHART_READING'] },
+    { number: 8, title: 'Анализ утверждений', entries: [] },
+    { number: 9, title: 'Задачи на квадратной решётке', entries: ['GRID_AREA'] },
+    { number: 10, title: 'Прикладная геометрия', entries: ['APPLIED_GEOMETRY'] },
+    { number: 11, title: 'Прикладная стереометрия', entries: [stereoPart1('b11', 'Стереометрия: сосуды, аквариумы, детали')] },
+    { number: 12, title: 'Планиметрия', entries: ['PLANIMETRY'] },
+    { number: 13, title: 'Задачи по стереометрии', entries: [stereoPart1('b13', 'Стереометрия: многогранники и тела вращения')] },
+    { number: 14, title: 'Вычисления', entries: ['EGE_BASE_ORAL', 'FRACTIONS_ORAL'] },
+    { number: 15, title: 'Простейшие текстовые задачи', entries: ['PERCENTS'] },
+    { number: 16, title: 'Вычисления и преобразования', entries: ['POWERS_ROOTS', 'LOGARITHMS', 'TRIG_BY_VALUE', 'TRIG_EXPRESSIONS'] },
+    { number: 17, title: 'Простейшие уравнения', entries: ['LOG_EXP_EQUATIONS', 'IRRATIONAL_EQUATIONS', 'LINEAR_EQUATIONS'] },
+    { number: 18, title: 'Неравенства', entries: ['BASE18'] },
+    { number: 19, title: 'Числа и их свойства', entries: [] },
+    { number: 20, title: 'Текстовые задачи', entries: ['WORD_PROBLEMS'] },
+    { number: 21, title: 'Задачи на смекалку', entries: [] },
+  ],
+};
+
+/** Номера базы с доступными генераторами + номера, которые пока только из банка. */
+export function getVisibleEgeBaseTasks(hasSection) {
+  const resolve = item => (typeof item === 'string' ? TASK_GENERATORS[item] : item);
+  const tasks = EGE_BASE_EXAM.tasks.map(task => ({
+    ...task,
+    entries: task.entries.map(resolve).filter(entry => hasSection(entry.section)),
+  }));
+  const covered = tasks.filter(task => task.entries.length > 0);
+  if (!covered.length) return { tasks: [], uncovered: [] };
+  const uncovered = EGE_BASE_EXAM.tasks.filter(task => task.entries.length === 0).map(task => task.number);
+  return { tasks: covered, uncovered };
+}
+
 export function getVisibleTaskGeneratorTopics(hasSection) {
   const visibleEntries = (keys) => keys.map(key => TASK_GENERATORS[key])
     .filter(entry => hasSection(entry.section));

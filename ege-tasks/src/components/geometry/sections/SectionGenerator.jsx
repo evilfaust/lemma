@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Space, Tag, Tooltip, Typography,
 } from 'antd';
@@ -131,9 +131,14 @@ export default function SectionGenerator() {
   const { message } = App.useApp();
   const { canEdit } = useAuth();
   const basket = useGeometryBasket();
-  const [cfg, setCfg] = useState({
-    mode: 'part2', bodies: ['cube'], types: ['build'], level: 2, count: 4, variants: 2,
-    examTypes: Object.keys(EXAM_SECTIONS.find((sec) => sec.key === 'b13').types),
+  // `?exam=b11|b13|p3` (ссылка из каталога «ЕГЭ база») — сразу первая часть с типами номера
+  const [searchParams] = useSearchParams();
+  const [cfg, setCfg] = useState(() => {
+    const exam = EXAM_SECTIONS.find((sec) => sec.key === searchParams.get('exam'));
+    return {
+      mode: exam ? MODE_PART1 : 'part2', bodies: ['cube'], types: ['build'], level: 2, count: 4, variants: 2,
+      examTypes: Object.keys((exam ?? EXAM_SECTIONS.find((sec) => sec.key === 'b13')).types),
+    };
   });
   const [sheet, setSheet] = useState(null);
   const [steps, setSteps] = useState(null);

@@ -2,7 +2,8 @@ import { Card, Result, Tabs, Tag, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  getVisibleTaskGeneratorTopics, ORAL_GENERATOR_TOPIC, TASK_GENERATOR_CATALOG, TASK_GENERATORS,
+  EGE_BASE_EXAM, getVisibleEgeBaseTasks, getVisibleTaskGeneratorTopics, ORAL_GENERATOR_TOPIC,
+  TASK_GENERATOR_CATALOG, TASK_GENERATORS,
 } from '../utils/taskGeneratorCatalog';
 import './TaskGeneratorCatalog.css';
 
@@ -30,10 +31,45 @@ function GeneratorLinks({ entries }) {
   );
 }
 
+/** ЕГЭ база по номерам: номер, название задания и генераторы, которые его дают. */
+function EgeBaseTasks({ exam, showVariant }) {
+  return (
+    <>
+      {showVariant && (
+        <Paragraph>
+          Все номера сразу — <Link to={EGE_BASE_EXAM.variantPath}>полный вариант ЕГЭ базового уровня</Link>.
+        </Paragraph>
+      )}
+      <ol className="ege-base-tasks" aria-label="Задания ЕГЭ базового уровня">
+        {exam.tasks.map(task => (
+          <li className="ege-base-task" key={task.number}>
+            <div className="ege-base-task-head">
+              <span className="ege-base-task-number">{task.number}</span>
+              <span>{task.title}</span>
+            </div>
+            <div className="ege-base-task-links">
+              {task.entries.map(entry => (
+                <Link className="task-generator-card" key={entry.path} to={entry.path}>{entry.label}</Link>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {exam.uncovered.length > 0 && (
+        <Paragraph type="secondary" className="ege-base-uncovered">
+          Пока без генератора: {exam.uncovered.map(n => `№${n}`).join(', ')} — задания этих номеров берутся из банка.
+        </Paragraph>
+      )}
+    </>
+  );
+}
+
 export default function TaskGeneratorCatalog() {
   const { hasSection } = useAuth();
   const [params, setParams] = useSearchParams();
-  const topics = getVisibleTaskGeneratorTopics(hasSection);
+  const egeBase = getVisibleEgeBaseTasks(hasSection);
+  const examTopic = egeBase.tasks.length ? { key: EGE_BASE_EXAM.key, label: EGE_BASE_EXAM.label } : null;
+  const topics = [...(examTopic ? [examTopic] : []), ...getVisibleTaskGeneratorTopics(hasSection)];
   const active = topics.find(topic => topic.key === params.get('topic')) ?? topics[0];
 
   if (!active) return <Result status="403" title="Генератор задач недоступен" />;
@@ -69,8 +105,10 @@ export default function TaskGeneratorCatalog() {
         ))}
       </nav>
 
-      <Card className="task-generator-results" title={active.label}>
-        {activeTab ? (
+      <Card className="task-generator-results" title={active === examTopic ? EGE_BASE_EXAM.title : active.label}>
+        {active === examTopic ? (
+          <EgeBaseTasks exam={egeBase} showVariant={hasSection('worksheets')} />
+        ) : activeTab ? (
           <Tabs
             activeKey={activeTab.key}
             onChange={type => setParams({ topic: active.key, type })}
