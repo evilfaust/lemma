@@ -739,3 +739,11 @@
   border-radius: 8px;
   background: #fafafa;
 }
+
+/* Вкладки карточки ученика (v3.9.582) */
+.sdp-tabs > .ant-tabs-nav {
+  margin-bottom: 16px;
+}
+.sdp-tabs .sdp-period-bar {
+  margin-top: 0;
+}

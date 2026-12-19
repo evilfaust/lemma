@@ -36,6 +36,7 @@ import { groupsByStudent } from '../../utils/studentGroups';
 import { currentAcademicYear } from '../../utils/academicYear';
 import CopyGroupButton from './CopyGroupButton';
 import GroupTestsSection from './GroupTestsSection';
+import GroupPerformanceSection from './GroupPerformanceSection';
 
 const { Text } = Typography;
 
@@ -341,6 +342,9 @@ export default function GroupDetail() {
         )}
       </SectionCard>
       )}
+
+      {/* Результаты состава и тепловая карта класса (до 3.9.582 — раздел «Ученики») */}
+      {group.kind !== 'course' && <GroupPerformanceSection group={group} students={students} />}
 
       <Modal
         open={addOpen}

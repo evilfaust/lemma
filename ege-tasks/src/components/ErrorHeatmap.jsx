@@ -1,14 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Empty, Select, Typography } from 'antd';
 import { HeatMapOutlined } from '@ant-design/icons';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import HeatmapReport from './heatmap/HeatmapReport';
 
-export default function ErrorHeatmap() {
+// Тепловая карта ошибок по темам для выбранных работ.
+// Страница «Мои работы → Тепловая карта ошибок» (/app/works/compare) и вкладка
+// «Успеваемость» в карточке класса (embedded + studentIds — только ученики класса).
+//   initialWorkIds — работы, выбранные заранее; autoBuild — построить сразу;
+//   studentIds     — оставить попытки только этих учеников;
+//   embedded       — без заголовка страницы.
+export default function ErrorHeatmap({ initialWorkIds = [], autoBuild = false, studentIds = null, embedded = false }) {
   const { topics } = useReferenceData();
   const [works, setWorks] = useState([]);
-  const [selected, setSelected] = useState([]);
+  const [selected, setSelected] = useState(initialWorkIds);
   const [worksLoading, setWorksLoading] = useState(true);
   const [worksError, setWorksError] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -27,13 +33,15 @@ export default function ErrorHeatmap() {
     return () => { active = false; };
   }, []);
 
-  const loadHeatmap = async () => {
-    if (!selected.length || loading) return;
+  const loadHeatmap = useCallback(async (ids = selected) => {
+    if (!ids.length || loading) return;
     setLoading(true);
     setError(false);
     try {
-      const sessions = await api.getSessionsByWorks(selected, { strict: true });
-      const attempts = await api.getAttemptsForHeatmap(sessions.map(session => session.id));
+      const sessions = await api.getSessionsByWorks(ids, { strict: true });
+      const allAttempts = await api.getAttemptsForHeatmap(sessions.map(session => session.id));
+      const only = studentIds ? new Set(studentIds) : null;
+      const attempts = only ? allAttempts.filter(attempt => only.has(attempt.student)) : allAttempts;
       const answers = await api.getAnswersForHeatmap(attempts.map(attempt => attempt.id), { byTopic: true });
       const titles = new Map(works.map(work => [work.id, work.title]));
       setData({
@@ -49,22 +57,36 @@ export default function ErrorHeatmap() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selected, loading, studentIds, works]);
+
+  // Работы выбраны заранее — строим, как только загрузился список работ
+  // (названия столбцов берутся из него). Один раз.
+  const autoBuilt = useRef(false);
+  useEffect(() => {
+    if (!autoBuild || autoBuilt.current || worksLoading || !initialWorkIds.length) return;
+    autoBuilt.current = true;
+    loadHeatmap(initialWorkIds);
+  }, [autoBuild, worksLoading, initialWorkIds, loadHeatmap]);
 
   return (
     <section className="eh-page">
-      <Typography.Title level={4} className="eh-page-title">Тепловая карта ошибок</Typography.Title>
+      {!embedded && <Typography.Title level={4} className="eh-page-title">Тепловая карта ошибок</Typography.Title>}
       <div className="eh-page-controls">
         <label className="eh-filter eh-work-picker">
           <span>Работы для анализа</span>
           <Select mode="multiple" aria-label="Работы для анализа" placeholder="Выберите одну или несколько работ"
             loading={worksLoading} disabled={loading || worksError} allowClear showSearch
             optionFilterProp="label" maxTagCount="responsive" value={selected}
-            options={works.map(work => ({ label: work.title || 'Работа без названия', value: work.id }))}
+            options={[
+              ...works.map(work => ({ label: work.title || 'Работа без названия', value: work.id })),
+              // Работу класса мог выдать коллега — в «Моих работах» её нет, но выбор держим.
+              ...selected.filter(id => !works.some(work => work.id === id))
+                .map(id => ({ label: 'Работа коллеги', value: id })),
+            ]}
             onChange={ids => { setSelected(ids); setData(null); setError(false); }}
           />
         </label>
-        <Button type="primary" icon={<HeatMapOutlined />} loading={loading} disabled={!selected.length} onClick={loadHeatmap}>
+        <Button type="primary" icon={<HeatMapOutlined />} loading={loading} disabled={!selected.length} onClick={() => loadHeatmap()}>
           {data ? 'Обновить' : 'Построить карту'}
         </Button>
       </div>

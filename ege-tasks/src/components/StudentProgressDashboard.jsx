@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Alert, Button, Checkbox, Collapse, Empty, Modal, Popover, Progress, Select, Space, Spin, Switch, Table, Tag, Typography } from 'antd';
+import { App, Alert, Button, Checkbox, Collapse, Empty, Input, Modal, Popover, Progress, Select, Space, Spin, Switch, Table, Tag, Typography } from 'antd';
 import {
-  MergeCellsOutlined, ReloadOutlined, UserOutlined, TeamOutlined, EditOutlined,
+  MergeCellsOutlined, ReloadOutlined, UserOutlined, TeamOutlined, EditOutlined, HeatMapOutlined,
 } from '@ant-design/icons';
 import DailyMergeChoices from './students/DailyMergeChoices';
 import StudentEditModal from './students/StudentEditModal';
 import { BULK_ACTIONS, bulkSummary } from '../utils/studentModeration';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
 import { currentAcademicYear } from '../utils/academicYear';
 import { groupsByStudent } from '../utils/studentGroups';
+import {
+  ALL_YEARS, averageOf, defaultRosterYear, matchesStudentSearch, rosterGroupsForYear,
+  rosterYears, visibleRoster,
+} from '../utils/studentRoster';
 import { PageHeader, StatRow, Stat } from '../ui';
 
 const { Text } = Typography;
@@ -103,11 +108,14 @@ const nameKey = (name) => (name || '')
   .sort()
   .join(' ');
 
-const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
+// Список «Ученики» (до 3.9.582 — «Ученики → Прогресс»): все ученики учителя
+// по классам выбранного учебного года, их попытки и достижения, правка,
+// массовые действия и объединение дублей.
+const StudentProgressDashboard = ({ onOpenWork, onOpenStudent, onOpenHeatmap }) => {
   const { message, modal } = App.useApp();
   const { canEdit } = useAuth();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [students, setStudents] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [works, setWorks] = useState([]);
   const [achievements, setAchievements] = useState([]);
@@ -129,7 +137,12 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
   // Выпускники и выбывшие остаются в базе со всей историей, но в рабочем
   // списке только мешают — показываем их по требованию.
   const [showInactive, setShowInactive] = useState(false);
+  // Все ученики, в том числе вписанные вручную «без аккаунта».
   const [allStudents, setAllStudents] = useState([]);
+  // Учебный год списка: null — ещё не выбран (выберется по группам).
+  const [year, setYear] = useState(null);
+  const [yearMemberships, setYearMemberships] = useState([]);
+  const [search, setSearch] = useState('');
   // Панель модерации: правка одного ученика и массовые операции над выбранными.
   const [editingStudent, setEditingStudent] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -152,11 +165,12 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
         api.getMembershipsByYear(currentAcademicYear(), { includeClosed: false }).catch(() => []),
       ]);
       setGroups(groupsData);
+      setYear((prev) => (prev === null ? defaultRosterYear(groupsData) : prev));
       setStudentGroupIds(groupsByStudent(membershipsData, studentsData));
       setTeachersList(teachersData);
-      // Внешних (вписанных вручную, без тестов) в дашборде прогресса не показываем.
-      setStudents(studentsData.filter((s) => !s.external));
-      setAllStudents(studentsData.filter((s) => !s.external));
+      // Вписанные вручную «без аккаунта» тоже ученики класса (журнал,
+      // посещаемость) — видны с меткой и фильтром; в объединение не идут.
+      setAllStudents(studentsData);
       setAttempts(attemptsData);
       setWorks(worksData);
       setAchievements(achievementsData);
@@ -171,11 +185,23 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
     loadData();
   }, [loadData]);
 
+  // Членства выбранного года (с закрытыми: переведённые и выбывшие тоже
+  // учились в этом классе в этом году).
   useEffect(() => {
-    setStudents(showInactive
-      ? allStudents
-      : allStudents.filter((s) => !s.status || s.status === 'active'));
-  }, [allStudents, showInactive]);
+    if (year === null || year === ALL_YEARS) { setYearMemberships([]); return undefined; }
+    let cancelled = false;
+    api.getMembershipsByYear(year, { includeClosed: true })
+      .catch(() => [])
+      .then((rows) => { if (!cancelled) setYearMemberships(rows); });
+    return () => { cancelled = true; };
+  }, [year, allStudents]);
+
+  // Аккаунты для объединения дублей — как до 3.9.582: все годы, без «без
+  // аккаунта», выпускники — по переключателю.
+  const students = useMemo(() => allStudents
+    .filter((s) => !s.external)
+    .filter((s) => showInactive || !s.status || s.status === 'active'),
+  [allStudents, showInactive]);
 
   // Предпросмотр берём с сервера (dryRun): он один знает про все связи ученика —
   // не только попытки, но и учебные программы, курсы, посещаемость.
@@ -327,6 +353,27 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
     });
   }, [allStudents, selectedIds, groupNames, teacherNames, message, modal, loadData]);
 
+  const groupsById = useMemo(
+    () => Object.fromEntries(groups.map((g) => [g.id, g])),
+    [groups],
+  );
+  const yearOptions = useMemo(() => rosterYears(groups), [groups]);
+  const rosterYear = year ?? ALL_YEARS;
+  const allYearsMode = rosterYear === ALL_YEARS;
+
+  // Классы ученика в выбранном году и кто вообще виден в списке.
+  const groupsFor = useMemo(() => rosterGroupsForYear({
+    students: allStudents,
+    memberships: yearMemberships,
+    groupsById,
+    year: rosterYear,
+    fallback: studentGroupIds,
+  }), [allStudents, yearMemberships, groupsById, rosterYear, studentGroupIds]);
+  const rosterStudents = useMemo(() => visibleRoster({
+    students: allStudents, groupsFor, year: rosterYear, showInactive,
+  }).filter((s) => matchesStudentSearch(s, search)),
+  [allStudents, groupsFor, rosterYear, showInactive, search]);
+
   const worksById = useMemo(() => {
     const map = new Map();
     works.forEach((work) => map.set(work.id, work));
@@ -352,7 +399,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
   }, [attempts]);
 
   const tableData = useMemo(() => {
-    return students.map((student) => {
+    return rosterStudents.map((student) => {
       const studentAttempts = attemptsByStudentId.get(student.id) || [];
       const finishedAttempts = studentAttempts.filter((a) => a.status !== 'started');
       const totalScore = finishedAttempts.reduce((sum, a) => sum + (a.score || 0), 0);
@@ -388,9 +435,8 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
         username: student.username || '—',
         studentClass: student.student_class || '',
         groupId: student.teaching_group || '',
-        // Все группы ученика, основная первой; без членств — по указателю.
-        groupIds: studentGroupIds[student.id]
-          || (student.teaching_group ? [student.teaching_group] : []),
+        // Группы ученика в выбранном году, основная первой.
+        groupIds: groupsFor[student.id] || [],
         status: student.status || 'active',
         telegramId: student.telegram_id || '',
         external: !!student.external,
@@ -408,16 +454,30 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
         latestTestTitle: getAttemptTestTitle(latestAttempt, worksById),
       };
     });
-  }, [students, attemptsByStudentId, worksById, studentGroupIds]);
+  }, [rosterStudents, attemptsByStudentId, worksById, groupsFor]);
 
   // Группировка для Collapse: по учебной группе (сущность), а класс-строка —
   // фолбэк для тех, кто к группе ещё не привязан.
+  // Во «Всех годах» одноимённые классы разных лет различаются годом.
+  const groupLabel = useCallback((id) => {
+    const g = groupsById[id];
+    if (!g) return '';
+    return allYearsMode && g.year ? `${g.name} · ${g.year}` : g.name;
+  }, [groupsById, allYearsMode]);
+
   const groupedByClass = useMemo(() => {
     const groups = new Map();
+    const groupIdByLabel = new Map();
 
     // Ученик нескольких групп показывается в каждой из них.
     tableData.forEach((student) => {
-      const named = student.groupIds.map((id) => groupNames[id]).filter(Boolean);
+      const named = student.groupIds
+        .map((id) => {
+          const label = groupLabel(id);
+          if (label && !groupIdByLabel.has(label)) groupIdByLabel.set(label, id);
+          return label;
+        })
+        .filter(Boolean);
       const keys = named.length ? named : [student.studentClass || '__none__'];
       [...new Set(keys)].forEach((cls) => {
         if (!groups.has(cls)) groups.set(cls, []);
@@ -434,32 +494,32 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
 
     return sortedKeys.map((key) => {
       const students = groups.get(key);
-      const avgPercent = students.length > 0
-        ? Math.round(students.reduce((sum, s) => sum + s.avgPercent, 0) / students.length)
-        : 0;
+      const avgPercent = averageOf(students);
       const totalAttempts = students.reduce((sum, s) => sum + s.attemptsCount, 0);
       return {
         key,
         label: key === '__none__' ? 'Без группы' : key,
+        groupId: groupIdByLabel.get(key) || null,
         students,
         avgPercent,
         totalAttempts,
+        externalCount: students.filter((s) => s.external).length,
       };
     });
-  }, [tableData, groupNames]);
+  }, [tableData, groupLabel]);
 
   const dashboardStats = useMemo(() => {
     const totalStudents = tableData.length;
     const classCount = groupedByClass.filter((group) => group.key !== '__none__').length;
     const finishedAttempts = tableData.reduce((sum, row) => sum + row.finishedCount, 0);
     const totalAttempts = tableData.reduce((sum, row) => sum + row.attemptsCount, 0);
-    const avgResult = totalStudents > 0
-      ? Math.round(tableData.reduce((sum, row) => sum + row.avgPercent, 0) / totalStudents)
-      : 0;
+    const avgResult = averageOf(tableData);
     const achievements = tableData.reduce((sum, row) => sum + row.achievementsCount, 0);
+    const externalCount = tableData.filter((row) => row.external).length;
 
     return {
       totalStudents,
+      externalCount,
       classCount,
       finishedAttempts,
       totalAttempts,
@@ -475,8 +535,10 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
       width: 240,
       render: (_, record) => (
         <Space direction="vertical" size={0}>
-          <Text strong>{record.name}</Text>
-          <Text type="secondary">@{record.username}</Text>
+          <Button type="link" style={{ padding: 0, height: 'auto', fontWeight: 600 }} onClick={() => onOpenStudent?.(record.id)}>
+            {record.name}
+          </Button>
+          <Text type="secondary">{record.external ? 'без аккаунта' : `@${record.username}`}</Text>
         </Space>
       ),
       sorter: (a, b) => a.name.localeCompare(b.name),
@@ -614,7 +676,7 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
             />
           )}
           <Button size="small" onClick={() => onOpenStudent?.(record.id)}>
-            Детали
+            Карточка
           </Button>
         </Space>
       ),
@@ -646,10 +708,28 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
   return (
     <div style={{ padding: '4px 0' }}>
       <PageHeader
-        title="Прогресс учеников"
-        lede="Зарегистрированные ученики, их попытки и достижения"
+        title="Ученики"
+        lede="Ученики ваших классов: результаты, достижения, профиль и доступ"
         actions={
-          <Space>
+          <Space wrap>
+            <Select
+              aria-label="Учебный год"
+              style={{ width: 132 }}
+              value={rosterYear}
+              onChange={setYear}
+              options={[
+                ...yearOptions.map((y) => ({ value: y, label: y })),
+                { value: ALL_YEARS, label: 'Все годы' },
+              ]}
+            />
+            <Input.Search
+              allowClear
+              aria-label="Поиск ученика"
+              placeholder="Имя, логин, класс"
+              style={{ width: 200 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
             <Button
               icon={<MergeCellsOutlined />}
               onClick={() => setMergeOpen(true)}
@@ -657,8 +737,13 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
             >
               Объединить аккаунты
             </Button>
+            {onOpenHeatmap && (
+              <Button icon={<HeatMapOutlined />} onClick={onOpenHeatmap} title="Ошибки по темам в выбранных работах">
+                Тепловая карта
+              </Button>
+            )}
             <Space size={4}>
-              <Switch checked={showInactive} onChange={setShowInactive} size="small" />
+              <Switch checked={showInactive} onChange={setShowInactive} size="small" aria-label="Показывать выпускников и выбывших" />
               <Text type="secondary">выпускники</Text>
             </Space>
             <Button icon={<ReloadOutlined />} onClick={loadData} loading={loading}>
@@ -855,7 +940,11 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
       )}
 
       <StatRow cols={4} style={{ marginBottom: 16 }}>
-        <Stat label="Ученики" value={dashboardStats.totalStudents} sub={`${dashboardStats.classCount} классов`} />
+        <Stat
+          label="Ученики"
+          value={dashboardStats.totalStudents}
+          sub={`${dashboardStats.classCount} классов${dashboardStats.externalCount ? ` · без аккаунта ${dashboardStats.externalCount}` : ''}`}
+        />
         <Stat label="Завершено попыток" value={dashboardStats.finishedAttempts} sub={`из ${dashboardStats.totalAttempts}`} />
         <Stat
           label="Средний результат"
@@ -867,7 +956,14 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
       </StatRow>
 
       {tableData.length === 0 ? (
-        <Empty description="Нет зарегистрированных учеников" style={{ padding: '48px 0' }} />
+        <Empty
+          description={search
+            ? 'Никого не нашлось'
+            : allYearsMode ? 'Учеников пока нет' : `В ${rosterYear} учебном году учеников нет`}
+          style={{ padding: '48px 0' }}
+        >
+          {!search && !allYearsMode && <Button onClick={() => setYear(ALL_YEARS)}>Показать все годы</Button>}
+        </Empty>
       ) : (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
@@ -875,7 +971,9 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
             <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)' }}>Классы и ученики</span>
           </div>
           <Collapse
-            defaultActiveKey={groupedByClass.length <= 4 ? groupedByClass.map((g) => g.key) : []}
+            // Смена года или поиск — заново раскрываем: при поиске видно всех найденных.
+            key={`${rosterYear}|${search ? 'q' : ''}`}
+            defaultActiveKey={search || groupedByClass.length <= 4 ? groupedByClass.map((g) => g.key) : []}
             className="spd-collapse"
             items={groupedByClass.map((group) => ({
               key: group.key,
@@ -884,12 +982,23 @@ const StudentProgressDashboard = ({ onOpenWork, onOpenStudent }) => {
                   <TeamOutlined />
                   <Text strong>{group.label}</Text>
                   <Tag>{group.students.length} уч.</Tag>
+                  {group.externalCount > 0 && <Tag color="orange">без аккаунта: {group.externalCount}</Tag>}
                   <Tag color={group.avgPercent >= 70 ? 'green' : group.avgPercent >= 40 ? 'blue' : 'default'}>
                     Средний: {group.avgPercent}%
                   </Tag>
                   <Text type="secondary">
                     Попыток: {group.totalAttempts}
                   </Text>
+                  {group.groupId && (
+                    <Button
+                      size="small"
+                      type="link"
+                      style={{ padding: 0 }}
+                      onClick={(e) => { e.stopPropagation(); navigate(`/app/groups/${group.groupId}`); }}
+                    >
+                      Открыть класс
+                    </Button>
+                  )}
                 </Space>
               ),
               children: (

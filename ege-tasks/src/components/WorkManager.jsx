@@ -6,7 +6,7 @@ import {
   ClockCircleOutlined, SearchOutlined, SortAscendingOutlined, FormOutlined,
   PushpinOutlined, PushpinFilled, FolderOutlined, FolderAddOutlined, DownOutlined, FileDoneOutlined,
   ShareAltOutlined, CopyOutlined, UserOutlined, SwapOutlined, ImportOutlined,
-  ExperimentOutlined, TrophyOutlined, ReadOutlined, CameraOutlined, MoreOutlined, TagsOutlined, NodeIndexOutlined,
+  ExperimentOutlined, TrophyOutlined, ReadOutlined, CameraOutlined, MoreOutlined, TagsOutlined, NodeIndexOutlined, HeatMapOutlined,
 } from '@ant-design/icons';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
@@ -897,6 +897,12 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
             </Button>
           </Tooltip>
         )}
+        {/* До 3.9.582 — пункт меню «Ученики → Тепловая карта»; на телефоне тоже. */}
+        <Tooltip title="Ошибки по темам в нескольких работах сразу">
+          <Button icon={<HeatMapOutlined />} onClick={() => navigate('/app/works/compare')}>
+            Тепловая карта ошибок
+          </Button>
+        </Tooltip>
         {canEdit && !isMobile && (
           <Tooltip title="Загрузить готовую работу текстом: задачи разойдутся по темам">
             <Button icon={<ImportOutlined />} onClick={() => navigate('/app/works/import')}>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 import ErrorHeatmap from '../components/ErrorHeatmap';
 import HeatmapReport from '../components/heatmap/HeatmapReport';
@@ -127,5 +127,22 @@ describe('общая тепловая карта', () => {
     } finally {
       width.mockRestore();
     }
+  });
+  it('карта класса: работы выбраны заранее, строится сама и только по ученикам класса (v3.9.582)', async () => {
+    vi.clearAllMocks();
+    api.getWorks.mockResolvedValue([{ id: 'work1', title: 'Контрольная по дробям' }]);
+    api.getSessionsByWorks.mockResolvedValue([{ id: 'session1', work: 'work1' }]);
+    api.getAttemptsForHeatmap.mockResolvedValue([
+      { id: 'a1', session: 'session1', student: 'mine', student_name: 'Свой Ученик', status: 'submitted' },
+      { id: 'a2', session: 'session1', student: 'other', student_name: 'Чужой Ученик', status: 'submitted' },
+    ]);
+    api.getAnswersForHeatmap.mockResolvedValue([
+      { id: 'x1', attempt: 'a1', task: 't1', answer_raw: '1', is_correct: false, expand: { task: { topic: 'topic1' } } },
+    ]);
+    render(<ErrorHeatmap embedded autoBuild initialWorkIds={['work1']} studentIds={['mine']} />);
+    await waitFor(() => expect(api.getAnswersForHeatmap).toHaveBeenCalledWith(['a1'], { byTopic: true }));
+    expect(api.getSessionsByWorks).toHaveBeenCalledWith(['work1'], { strict: true });
+    expect(screen.queryByRole('heading', { name: 'Тепловая карта ошибок' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Сводка по столбцу «Дроби»/ })).toHaveAccessibleName(/Учеников с данными: 1/);
   });
 });

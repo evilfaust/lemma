@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Button, Table, Tag, Progress, Space, Spin, Typography, Popover, Segmented, Modal, Input, Checkbox, Select, message } from 'antd';
+import { Button, Table, Tag, Progress, Space, Spin, Typography, Popover, Segmented, Modal, Input, Checkbox, Select, Tabs, message } from 'antd';
+import { useSearchParams } from 'react-router-dom';
 import { CheckCircleOutlined, CopyOutlined, FileAddOutlined } from '@ant-design/icons';
 import {
   ArrowLeftOutlined, LineChartOutlined, BookOutlined,
@@ -64,6 +65,18 @@ const MEMBERSHIP_STATUS = {
   left: { label: 'выбыл', color: 'default' },
 };
 
+// Вкладки карточки — в адресе ?tab= (ссылку можно дать на нужную вкладку).
+export const STUDENT_TABS = ['overview', 'errors', 'works', 'lessons', 'awards', 'history'];
+
+function TabLabel({ text, count }) {
+  return (
+    <span>
+      {text}
+      {count > 0 && <Text type="secondary" style={{ marginLeft: 6, fontSize: 12 }}>{count}</Text>}
+    </span>
+  );
+}
+
 // ============================================
 // MAIN COMPONENT
 // ============================================
@@ -86,7 +99,18 @@ function StudentDetailPage({ studentId, onBack, onOpenWork, onOpenNote }) {
   const [allAnswers, setAllAnswers] = useState(null);
   const [answersLoading, setAnswersLoading] = useState(false);
   const [expandedWeakTasks, setExpandedWeakTasks] = useState(() => new Set());
-  const [isWeakTasksOpen, setIsWeakTasksOpen] = useState(false);
+  // На вкладке «Ошибки» список открыт сразу (раньше прятался под «Показать»).
+  const [isWeakTasksOpen, setIsWeakTasksOpen] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = STUDENT_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'overview';
+  const setTab = (next) => {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (next === 'overview') params.delete('tab');
+      else params.set('tab', next);
+      return params;
+    }, { replace: true });
+  };
   const [periodFilter, setPeriodFilter] = useState('all');
   const [highlightedAttemptId, setHighlightedAttemptId] = useState(null);
 
@@ -421,12 +445,22 @@ function StudentDetailPage({ studentId, onBack, onOpenWork, onOpenNote }) {
     });
   };
 
+  // Точка графика → вкладка «Работы» с подсвеченной попыткой.
   const handleChartPointClick = (point) => {
     setHighlightedAttemptId(point.id);
     clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = setTimeout(() => setHighlightedAttemptId(null), 3000);
-    historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTab('works');
   };
+
+  // Вкладка монтируется после переключения — прокручиваем, когда она есть.
+  useEffect(() => {
+    if (tab !== 'works' || !highlightedAttemptId) return undefined;
+    const frame = requestAnimationFrame(() => {
+      historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, highlightedAttemptId]);
 
   // ============ COLUMNS ============
 
@@ -665,358 +699,437 @@ function StudentDetailPage({ studentId, onBack, onOpenWork, onOpenNote }) {
         />
       </Modal>
 
-      {/* Period Filter */}
-      <div className="sdp-period-bar">
-        <Text type="secondary" className="sdp-period-label">Период анализа:</Text>
-        <Segmented
-          value={periodFilter}
-          onChange={setPeriodFilter}
-          options={PERIOD_OPTIONS}
-          size="small"
-        />
-      </div>
+      {/* Вкладки карточки (v3.9.582): раньше — лента из 10 секций. */}
+      <Tabs
+        className="sdp-tabs"
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: 'overview',
+            label: 'Обзор',
+            children: (
+              <>
+                {/* Period Filter */}
+                <div className="sdp-period-bar">
+                  <Text type="secondary" className="sdp-period-label">Период анализа:</Text>
+                  <Segmented
+                    value={periodFilter}
+                    onChange={setPeriodFilter}
+                    options={PERIOD_OPTIONS}
+                    size="small"
+                  />
+                </div>
 
-      {noDataInPeriod && (
-        <div className="sdp-empty-period">
-          Нет попыток за выбранный период.{' '}
-          <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setPeriodFilter('all')}>
-            Показать всё время
-          </Button>
-        </div>
-      )}
-
-      {/* S2: Hero Stats */}
-      {stats && (
-        <div className="sdp-stats-grid">
-          <div className="sdp-hero-card sdp-hero-card--works">
-            <div className="sdp-hero-label">Работ выполнено</div>
-            <div className="sdp-hero-value">{stats.totalWorks}</div>
-            <div className="sdp-hero-suffix">{stats.totalAttempts} попыток</div>
-          </div>
-          <div className="sdp-hero-card sdp-hero-card--avg">
-            <div className="sdp-hero-label">Средний балл</div>
-            <div className="sdp-hero-value">{stats.avgPercent}%</div>
-            <div className="sdp-hero-suffix">по всем работам</div>
-            {stats.trend !== null && (
-              <div className={`sdp-hero-trend ${
-                stats.trend > 0 ? 'sdp-hero-trend--up'
-                : stats.trend < 0 ? 'sdp-hero-trend--down'
-                : 'sdp-hero-trend--flat'
-              }`}>
-                {stats.trend > 0 ? '▲' : stats.trend < 0 ? '▼' : '—'}
-                {' '}{Math.abs(stats.trend)}%
-                <span className="sdp-hero-trend-sub"> vs пред. 3</span>
-              </div>
-            )}
-          </div>
-          <div className="sdp-hero-card sdp-hero-card--best">
-            <div className="sdp-hero-label">Лучший результат</div>
-            <div className="sdp-hero-value">{stats.bestPercent}%</div>
-            <div className="sdp-hero-suffix">рекордный результат</div>
-          </div>
-          <div className="sdp-hero-card sdp-hero-card--time">
-            <div className="sdp-hero-label">Среднее время</div>
-            <div className="sdp-hero-value">{formatAttemptDuration(stats.avgTime)}</div>
-            <div className="sdp-hero-suffix">от начала до сдачи</div>
-          </div>
-        </div>
-      )}
-
-      {/* S3: Score Chart */}
-      {chartData.length >= 2 && (
-        <div className="sdp-section sdp-section--chart">
-          <Title level={4} className="sdp-section-title">
-            <LineChartOutlined /> Динамика результатов
-          </Title>
-          <ScoreChart data={chartData} onPointClick={handleChartPointClick} />
-        </div>
-      )}
-
-      {/* S4: Topic Breakdown */}
-      <div className="sdp-section">
-        <Title level={4} className="sdp-section-title">
-          <BookOutlined /> Результаты по темам
-        </Title>
-        {answersLoading && <div className="sdp-answers-loading"><Spin size="small" /> Загрузка...</div>}
-        {topicsBySection && sectionKeys.length > 0 && (
-          <div className="sdp-topic-list">
-            {sectionKeys.map(section => (
-              <div key={section} className="sdp-topic-section">
-                {sectionKeys.length > 1 && (
-                  <div className="sdp-topic-section-header">{section}</div>
+                {noDataInPeriod && (
+                  <div className="sdp-empty-period">
+                    Нет попыток за выбранный период.{' '}
+                    <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setPeriodFilter('all')}>
+                      Показать всё время
+                    </Button>
+                  </div>
                 )}
-                {topicsBySection[section].map(topic => {
-                  const level = topic.percent >= 70 ? 'good' : topic.percent >= 40 ? 'ok' : 'bad';
-                  return (
-                    <div key={topic.id} className="sdp-topic-row">
-                      <div className="sdp-topic-name" title={topic.title}>{topic.title}</div>
-                      <div className="sdp-topic-bar-wrap">
-                        <div className={`sdp-topic-bar sdp-topic-bar--${level}`} style={{ width: `${topic.percent}%` }} />
-                      </div>
-                      <div className="sdp-topic-info">
-                        <span className={`sdp-topic-pct sdp-topic-pct--${level}`}>{topic.percent}%</span>
-                        <span className="sdp-topic-count">{topic.correct}/{topic.total}</span>
-                      </div>
+                {/* S2: Hero Stats */}
+                {stats && (
+                  <div className="sdp-stats-grid">
+                    <div className="sdp-hero-card sdp-hero-card--works">
+                      <div className="sdp-hero-label">Работ выполнено</div>
+                      <div className="sdp-hero-value">{stats.totalWorks}</div>
+                      <div className="sdp-hero-suffix">{stats.totalAttempts} попыток</div>
                     </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        )}
-        {topicStats && topicStats.length === 0 && (
-          <div className="sdp-empty-section">Нет данных по темам</div>
-        )}
-      </div>
+                    <div className="sdp-hero-card sdp-hero-card--avg">
+                      <div className="sdp-hero-label">Средний балл</div>
+                      <div className="sdp-hero-value">{stats.avgPercent}%</div>
+                      <div className="sdp-hero-suffix">по всем работам</div>
+                      {stats.trend !== null && (
+                        <div className={`sdp-hero-trend ${
+                          stats.trend > 0 ? 'sdp-hero-trend--up'
+                          : stats.trend < 0 ? 'sdp-hero-trend--down'
+                          : 'sdp-hero-trend--flat'
+                        }`}>
+                          {stats.trend > 0 ? '▲' : stats.trend < 0 ? '▼' : '—'}
+                          {' '}{Math.abs(stats.trend)}%
+                          <span className="sdp-hero-trend-sub"> vs пред. 3</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="sdp-hero-card sdp-hero-card--best">
+                      <div className="sdp-hero-label">Лучший результат</div>
+                      <div className="sdp-hero-value">{stats.bestPercent}%</div>
+                      <div className="sdp-hero-suffix">рекордный результат</div>
+                    </div>
+                    <div className="sdp-hero-card sdp-hero-card--time">
+                      <div className="sdp-hero-label">Среднее время</div>
+                      <div className="sdp-hero-value">{formatAttemptDuration(stats.avgTime)}</div>
+                      <div className="sdp-hero-suffix">от начала до сдачи</div>
+                    </div>
+                  </div>
+                )}
 
-      {/* S5: Weak Tasks */}
-      <div className="sdp-section sdp-weak-tasks">
-        <Title level={4} className="sdp-section-title">
-          <WarningOutlined style={{ color: '#ff4d4f' }} /> Проблемные задачи
-          {weakTasks && weakTasks.length > 0 && (
-            <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
-              ({weakTasks.length})
-            </Text>
-          )}
-          <Space style={{ marginLeft: 'auto' }}>
-            {isWeakTasksOpen && weakTasks && weakTasks.length > 0 && (
-              <Button
-                size="small"
-                icon={<FileAddOutlined />}
-                onClick={openErrorWorkModal}
-              >
-                Создать работу над ошибками
-              </Button>
-            )}
-            <Button
-              size="small"
-              type={isWeakTasksOpen ? 'default' : 'link'}
-              onClick={() => setIsWeakTasksOpen(v => !v)}
-            >
-              {isWeakTasksOpen ? 'Скрыть' : 'Показать'}
-            </Button>
-          </Space>
-        </Title>
-        {isWeakTasksOpen && answersLoading && <div className="sdp-answers-loading"><Spin size="small" /> Загрузка...</div>}
-        {isWeakTasksOpen && weakTasks && weakTasks.length > 0 && (
-          <div className="sdp-weak-list">
-            {weakTasks.map((record) => {
-              const d = record.task.difficulty;
-              const errorColor = record.errorRate >= 70 ? '#ff4d4f' : record.errorRate >= 40 ? '#faad14' : '#52c41a';
-              const isExpanded = expandedWeakTasks.has(record.key);
-              const uniqueWrongAnswers = [...new Set(record.studentAnswers)].slice(0, 4);
-              const taskStatement = record.task.statement_md || record.task.statement || record.task.condition || 'Нет условия';
-              const taskImageUrl = api.getTaskImageUrl(record.task);
-              return (
-                <div key={record.key} className="sdp-weak-card">
-                  <div className="sdp-weak-card-header">
-                    <div className="sdp-weak-card-meta">
-                      <Text strong style={{ fontFamily: 'monospace', fontSize: 15 }}>{record.task.code || '—'}</Text>
-                      {record.topic && <Tag>{record.topic.title}</Tag>}
-                      {d && (
-                        <span style={{ color: difficultyColors[d], fontWeight: 600, fontSize: 12 }}>
-                          {difficultyLabels[d]}
-                        </span>
-                      )}
-                    </div>
-                    <div className="sdp-weak-card-stats">
-                      <span className="sdp-weak-card-error-count">
-                        <Text type="danger" strong>{record.wrongAttempts}</Text>
-                        <Text type="secondary"> / {record.totalAttempts}</Text>
-                      </span>
-                      <Progress
-                        percent={record.errorRate}
-                        size="small"
-                        strokeColor={errorColor}
-                        style={{ width: 100 }}
-                        format={(pct) => `${pct}%`}
-                      />
-                      <Button size="small" type={isExpanded ? 'default' : 'link'} onClick={() => toggleWeakTaskExpanded(record.key)}>
-                        {isExpanded ? 'Скрыть условие' : 'Условие'}
-                      </Button>
-                    </div>
+                {/* S3: Score Chart */}
+                {chartData.length >= 2 && (
+                  <div className="sdp-section sdp-section--chart">
+                    <Title level={4} className="sdp-section-title">
+                      <LineChartOutlined /> Динамика результатов
+                    </Title>
+                    <ScoreChart data={chartData} onPointClick={handleChartPointClick} />
                   </div>
-                  <div className="sdp-weak-card-footer">
-                    {uniqueWrongAnswers.length > 0 && (
-                      <span className="sdp-weak-task-wrong">
-                        <Text type="secondary">Ошибки: </Text>
-                        {uniqueWrongAnswers.map((a, i) => (
-                          <Tag key={i} color="red">{a}</Tag>
-                        ))}
-                        {record.studentAnswers.length > uniqueWrongAnswers.length && (
-                          <Text type="secondary">+{record.studentAnswers.length - uniqueWrongAnswers.length}</Text>
-                        )}
-                      </span>
-                    )}
-                    {record.task.answer && (
-                      <span className="sdp-weak-task-answer">
-                        <Text type="secondary">Правильный ответ: </Text>
-                        <Tag color="green">{record.task.answer}</Tag>
-                      </span>
-                    )}
-                  </div>
-                  {isExpanded && (
-                    <div className="sdp-weak-card-body">
-                      <MathRenderer text={taskStatement} />
-                      {taskImageUrl && (
-                        <img
-                          src={taskImageUrl}
-                          alt={`Иллюстрация к задаче ${record.task.code || ''}`}
-                          className="sdp-weak-task-image"
-                        />
-                      )}
+                )}
+
+                {/* S4: Topic Breakdown */}
+                <div className="sdp-section">
+                  <Title level={4} className="sdp-section-title">
+                    <BookOutlined /> Результаты по темам
+                  </Title>
+                  {answersLoading && <div className="sdp-answers-loading"><Spin size="small" /> Загрузка...</div>}
+                  {topicsBySection && sectionKeys.length > 0 && (
+                    <div className="sdp-topic-list">
+                      {sectionKeys.map(section => (
+                        <div key={section} className="sdp-topic-section">
+                          {sectionKeys.length > 1 && (
+                            <div className="sdp-topic-section-header">{section}</div>
+                          )}
+                          {topicsBySection[section].map(topic => {
+                            const level = topic.percent >= 70 ? 'good' : topic.percent >= 40 ? 'ok' : 'bad';
+                            return (
+                              <div key={topic.id} className="sdp-topic-row">
+                                <div className="sdp-topic-name" title={topic.title}>{topic.title}</div>
+                                <div className="sdp-topic-bar-wrap">
+                                  <div className={`sdp-topic-bar sdp-topic-bar--${level}`} style={{ width: `${topic.percent}%` }} />
+                                </div>
+                                <div className="sdp-topic-info">
+                                  <span className={`sdp-topic-pct sdp-topic-pct--${level}`}>{topic.percent}%</span>
+                                  <span className="sdp-topic-count">{topic.correct}/{topic.total}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
                     </div>
                   )}
+                  {topicStats && topicStats.length === 0 && (
+                    <div className="sdp-empty-section">Нет данных по темам</div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        )}
-        {isWeakTasksOpen && weakTasks && weakTasks.length === 0 && (
-          <div className="sdp-empty-section">Нет ошибок — ученик отвечает на все задачи правильно!</div>
-        )}
-      </div>
-
-      {/* S5a2: История обучения по годам (group_memberships) */}
-      {memberships.length > 0 && (
-        <div className="sdp-section">
-          <Title level={4} className="sdp-section-title">
-            <HistoryOutlined /> История обучения
-            <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
-              ({memberships.length})
-            </Text>
-          </Title>
-          <div className="sdp-attendance-list">
-            {memberships.map(m => {
-              const cfg = MEMBERSHIP_STATUS[m.status] || MEMBERSHIP_STATUS.active;
-              const group = m.expand?.group;
-              return (
-                <div key={m.id} className="sdp-attendance-row">
-                  <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
-                    {m.year || '—'}
-                  </Text>
-                  <Text style={{ flex: 1, minWidth: 0 }} ellipsis>
-                    {group?.name || 'группа удалена'}
-                    {group?.grade ? ` · ${group.grade} кл.` : ''}
-                  </Text>
-                  <Tag color={cfg.color} style={{ marginInlineEnd: 0 }}>{cfg.label}</Tag>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* S5b: Attendance */}
-      {attendanceList.length > 0 && (
-        <div className="sdp-section">
-          <Title level={4} className="sdp-section-title">
-            <CalendarOutlined /> Посещаемость
-            <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
-              был {attendanceStats.present + attendanceStats.late} из {attendanceStats.total}
-            </Text>
-            <Space style={{ marginLeft: 'auto' }} size={4}>
-              {ATT_STATUSES.map(s => (
-                attendanceStats[s.value] > 0 && (
-                  <Tag key={s.value} color={s.color} style={{ marginInlineEnd: 0 }}>
-                    {s.label}: {attendanceStats[s.value]}
-                  </Tag>
-                )
-              ))}
-            </Space>
-          </Title>
-          <div className="sdp-attendance-list">
-            {attendanceList.map(r => {
-              const cfg = ATT_BY_VALUE[r.status];
-              return (
-                <div key={r.id} className="sdp-attendance-row">
-                  <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
-                    {r.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </Text>
-                  <Text style={{ flex: 1, minWidth: 0 }} ellipsis>{r.title}</Text>
-                  <Tag color={cfg?.color} style={{ marginInlineEnd: 0 }}>{cfg?.label || r.status}</Tag>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* S5c: Lesson notes mentioning this student */}
-      {lessonNotesList.length > 0 && (
-        <div className="sdp-section">
-          <Title level={4} className="sdp-section-title">
-            <FileTextOutlined /> Заметки уроков
-            <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
-              ({lessonNotesList.length})
-            </Text>
-          </Title>
-          <div className="sdp-attendance-list">
-            {lessonNotesList.map(n => (
-              <div key={n.id} className="sdp-attendance-row">
-                <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
-                  {n.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
-                </Text>
-                <Text style={{ flex: 1, minWidth: 0 }} ellipsis>{n.title}</Text>
-                {n.groupName && <Tag style={{ marginInlineEnd: 0 }}>{n.groupName}</Tag>}
-                {onOpenNote && (
-                  <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onOpenNote(n.id)}>
-                    Открыть
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* S6: Attempt History */}
-      <div className="sdp-section sdp-history" ref={historySectionRef}>
-        <Title level={4} className="sdp-section-title">
-          <HistoryOutlined /> История попыток ({attempts.length})
-        </Title>
-        <Table
-          dataSource={attempts}
-          columns={historyColumns}
-          rowKey="id"
-          pagination={attempts.length > 15 ? { pageSize: 15 } : false}
-          size="small"
-          rowClassName={(record) => record.id === highlightedAttemptId ? 'sdp-row-highlighted' : ''}
-          expandable={{
-            expandedRowRender: (record) => (
-              answersLoading ? (
-                <div style={{ padding: '12px 16px', textAlign: 'center' }}>
-                  <Spin size="small" />
-                  <Text type="secondary" style={{ marginLeft: 8 }}>Загрузка ответов...</Text>
-                </div>
-              ) : (
-                <AttemptDetails answers={allAnswersByAttempt.get(record.id) || []} />
-              )
+              </>
             ),
-            rowExpandable: () => true,
-          }}
-        />
-      </div>
+          },
+          {
+            key: 'errors',
+            label: <TabLabel text="Ошибки" count={weakTasks?.length} />,
+            children: (
+              <>
+                {/* Period Filter */}
+                <div className="sdp-period-bar">
+                  <Text type="secondary" className="sdp-period-label">Период анализа:</Text>
+                  <Segmented
+                    value={periodFilter}
+                    onChange={setPeriodFilter}
+                    options={PERIOD_OPTIONS}
+                    size="small"
+                  />
+                </div>
 
-      {/* S7: Achievements */}
-      {earnedAchievementIds.size > 0 && (
-        <div className="sdp-section">
-          <Title level={4} className="sdp-section-title">
-            <TrophyOutlined style={{ color: '#f5a623' }} /> Достижения ({earnedAchievementIds.size})
-          </Title>
-          <div className="sdp-achievements-wrap">
-            {[...earnedAchievementIds].map(id => {
-              const ach = achievementsById.get(id);
-              if (!ach) return null;
-              return (
-                <Tag key={id} color="gold">
-                  {ach.icon} {ach.title}
-                </Tag>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                {noDataInPeriod && (
+                  <div className="sdp-empty-period">
+                    Нет попыток за выбранный период.{' '}
+                    <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setPeriodFilter('all')}>
+                      Показать всё время
+                    </Button>
+                  </div>
+                )}
+                {/* S5: Weak Tasks */}
+                <div className="sdp-section sdp-weak-tasks">
+                  <Title level={4} className="sdp-section-title">
+                    <WarningOutlined style={{ color: '#ff4d4f' }} /> Проблемные задачи
+                    {weakTasks && weakTasks.length > 0 && (
+                      <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
+                        ({weakTasks.length})
+                      </Text>
+                    )}
+                    <Space style={{ marginLeft: 'auto' }}>
+                      {isWeakTasksOpen && weakTasks && weakTasks.length > 0 && (
+                        <Button
+                          size="small"
+                          icon={<FileAddOutlined />}
+                          onClick={openErrorWorkModal}
+                        >
+                          Создать работу над ошибками
+                        </Button>
+                      )}
+                      <Button
+                        size="small"
+                        type={isWeakTasksOpen ? 'default' : 'link'}
+                        onClick={() => setIsWeakTasksOpen(v => !v)}
+                      >
+                        {isWeakTasksOpen ? 'Скрыть' : 'Показать'}
+                      </Button>
+                    </Space>
+                  </Title>
+                  {isWeakTasksOpen && answersLoading && <div className="sdp-answers-loading"><Spin size="small" /> Загрузка...</div>}
+                  {isWeakTasksOpen && weakTasks && weakTasks.length > 0 && (
+                    <div className="sdp-weak-list">
+                      {weakTasks.map((record) => {
+                        const d = record.task.difficulty;
+                        const errorColor = record.errorRate >= 70 ? '#ff4d4f' : record.errorRate >= 40 ? '#faad14' : '#52c41a';
+                        const isExpanded = expandedWeakTasks.has(record.key);
+                        const uniqueWrongAnswers = [...new Set(record.studentAnswers)].slice(0, 4);
+                        const taskStatement = record.task.statement_md || record.task.statement || record.task.condition || 'Нет условия';
+                        const taskImageUrl = api.getTaskImageUrl(record.task);
+                        return (
+                          <div key={record.key} className="sdp-weak-card">
+                            <div className="sdp-weak-card-header">
+                              <div className="sdp-weak-card-meta">
+                                <Text strong style={{ fontFamily: 'monospace', fontSize: 15 }}>{record.task.code || '—'}</Text>
+                                {record.topic && <Tag>{record.topic.title}</Tag>}
+                                {d && (
+                                  <span style={{ color: difficultyColors[d], fontWeight: 600, fontSize: 12 }}>
+                                    {difficultyLabels[d]}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="sdp-weak-card-stats">
+                                <span className="sdp-weak-card-error-count">
+                                  <Text type="danger" strong>{record.wrongAttempts}</Text>
+                                  <Text type="secondary"> / {record.totalAttempts}</Text>
+                                </span>
+                                <Progress
+                                  percent={record.errorRate}
+                                  size="small"
+                                  strokeColor={errorColor}
+                                  style={{ width: 100 }}
+                                  format={(pct) => `${pct}%`}
+                                />
+                                <Button size="small" type={isExpanded ? 'default' : 'link'} onClick={() => toggleWeakTaskExpanded(record.key)}>
+                                  {isExpanded ? 'Скрыть условие' : 'Условие'}
+                                </Button>
+                              </div>
+                            </div>
+                            <div className="sdp-weak-card-footer">
+                              {uniqueWrongAnswers.length > 0 && (
+                                <span className="sdp-weak-task-wrong">
+                                  <Text type="secondary">Ошибки: </Text>
+                                  {uniqueWrongAnswers.map((a, i) => (
+                                    <Tag key={i} color="red">{a}</Tag>
+                                  ))}
+                                  {record.studentAnswers.length > uniqueWrongAnswers.length && (
+                                    <Text type="secondary">+{record.studentAnswers.length - uniqueWrongAnswers.length}</Text>
+                                  )}
+                                </span>
+                              )}
+                              {record.task.answer && (
+                                <span className="sdp-weak-task-answer">
+                                  <Text type="secondary">Правильный ответ: </Text>
+                                  <Tag color="green">{record.task.answer}</Tag>
+                                </span>
+                              )}
+                            </div>
+                            {isExpanded && (
+                              <div className="sdp-weak-card-body">
+                                <MathRenderer text={taskStatement} />
+                                {taskImageUrl && (
+                                  <img
+                                    src={taskImageUrl}
+                                    alt={`Иллюстрация к задаче ${record.task.code || ''}`}
+                                    className="sdp-weak-task-image"
+                                  />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {isWeakTasksOpen && weakTasks && weakTasks.length === 0 && (
+                    <div className="sdp-empty-section">Нет ошибок — ученик отвечает на все задачи правильно!</div>
+                  )}
+                </div>
+              </>
+            ),
+          },
+          {
+            key: 'works',
+            label: <TabLabel text="Работы" count={attempts.length} />,
+            children: (
+              <>
+                {/* S6: Attempt History */}
+                <div className="sdp-section sdp-history" ref={historySectionRef}>
+                  <Title level={4} className="sdp-section-title">
+                    <HistoryOutlined /> История попыток ({attempts.length})
+                  </Title>
+                  <Table
+                    dataSource={attempts}
+                    columns={historyColumns}
+                    rowKey="id"
+                    pagination={attempts.length > 15 ? { pageSize: 15 } : false}
+                    size="small"
+                    rowClassName={(record) => record.id === highlightedAttemptId ? 'sdp-row-highlighted' : ''}
+                    expandable={{
+                      expandedRowRender: (record) => (
+                        answersLoading ? (
+                          <div style={{ padding: '12px 16px', textAlign: 'center' }}>
+                            <Spin size="small" />
+                            <Text type="secondary" style={{ marginLeft: 8 }}>Загрузка ответов...</Text>
+                          </div>
+                        ) : (
+                          <AttemptDetails answers={allAnswersByAttempt.get(record.id) || []} />
+                        )
+                      ),
+                      rowExpandable: () => true,
+                    }}
+                  />
+                </div>
+              </>
+            ),
+          },
+          {
+            key: 'lessons',
+            label: <TabLabel text="Уроки" count={attendanceList.length + lessonNotesList.length} />,
+            children: (
+              <>
+                {/* S5b: Attendance */}
+                {attendanceList.length > 0 && (
+                  <div className="sdp-section">
+                    <Title level={4} className="sdp-section-title">
+                      <CalendarOutlined /> Посещаемость
+                      <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
+                        был {attendanceStats.present + attendanceStats.late} из {attendanceStats.total}
+                      </Text>
+                      <Space style={{ marginLeft: 'auto' }} size={4}>
+                        {ATT_STATUSES.map(s => (
+                          attendanceStats[s.value] > 0 && (
+                            <Tag key={s.value} color={s.color} style={{ marginInlineEnd: 0 }}>
+                              {s.label}: {attendanceStats[s.value]}
+                            </Tag>
+                          )
+                        ))}
+                      </Space>
+                    </Title>
+                    <div className="sdp-attendance-list">
+                      {attendanceList.map(r => {
+                        const cfg = ATT_BY_VALUE[r.status];
+                        return (
+                          <div key={r.id} className="sdp-attendance-row">
+                            <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
+                              {r.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            </Text>
+                            <Text style={{ flex: 1, minWidth: 0 }} ellipsis>{r.title}</Text>
+                            <Tag color={cfg?.color} style={{ marginInlineEnd: 0 }}>{cfg?.label || r.status}</Tag>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* S5c: Lesson notes mentioning this student */}
+                {lessonNotesList.length > 0 && (
+                  <div className="sdp-section">
+                    <Title level={4} className="sdp-section-title">
+                      <FileTextOutlined /> Заметки уроков
+                      <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
+                        ({lessonNotesList.length})
+                      </Text>
+                    </Title>
+                    <div className="sdp-attendance-list">
+                      {lessonNotesList.map(n => (
+                        <div key={n.id} className="sdp-attendance-row">
+                          <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
+                            {n.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </Text>
+                          <Text style={{ flex: 1, minWidth: 0 }} ellipsis>{n.title}</Text>
+                          {n.groupName && <Tag style={{ marginInlineEnd: 0 }}>{n.groupName}</Tag>}
+                          {onOpenNote && (
+                            <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onOpenNote(n.id)}>
+                              Открыть
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {attendanceList.length === 0 && lessonNotesList.length === 0 && (
+                  <div className="sdp-empty-section">Отметок посещаемости и заметок уроков пока нет</div>
+                )}
+              </>
+            ),
+          },
+          {
+            key: 'awards',
+            label: <TabLabel text="Награды" count={earnedAchievementIds.size} />,
+            children: (
+              <>
+                {/* S7: Achievements */}
+                {earnedAchievementIds.size > 0 && (
+                  <div className="sdp-section">
+                    <Title level={4} className="sdp-section-title">
+                      <TrophyOutlined style={{ color: '#f5a623' }} /> Достижения ({earnedAchievementIds.size})
+                    </Title>
+                    <div className="sdp-achievements-wrap">
+                      {[...earnedAchievementIds].map(id => {
+                        const ach = achievementsById.get(id);
+                        if (!ach) return null;
+                        return (
+                          <Tag key={id} color="gold">
+                            {ach.icon} {ach.title}
+                          </Tag>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {earnedAchievementIds.size === 0 && (
+                  <div className="sdp-empty-section">Достижений пока нет</div>
+                )}
+              </>
+            ),
+          },
+          {
+            key: 'history',
+            label: 'История обучения',
+            children: (
+              <>
+                {/* S5a2: История обучения по годам (group_memberships) */}
+                {memberships.length > 0 && (
+                  <div className="sdp-section">
+                    <Title level={4} className="sdp-section-title">
+                      <HistoryOutlined /> История обучения
+                      <Text type="secondary" style={{ fontSize: 14, fontWeight: 400, marginLeft: 8 }}>
+                        ({memberships.length})
+                      </Text>
+                    </Title>
+                    <div className="sdp-attendance-list">
+                      {memberships.map(m => {
+                        const cfg = MEMBERSHIP_STATUS[m.status] || MEMBERSHIP_STATUS.active;
+                        const group = m.expand?.group;
+                        return (
+                          <div key={m.id} className="sdp-attendance-row">
+                            <Text type="secondary" style={{ width: 110, flexShrink: 0 }}>
+                              {m.year || '—'}
+                            </Text>
+                            <Text style={{ flex: 1, minWidth: 0 }} ellipsis>
+                              {group?.name || 'группа удалена'}
+                              {group?.grade ? ` · ${group.grade} кл.` : ''}
+                            </Text>
+                            <Tag color={cfg.color} style={{ marginInlineEnd: 0 }}>{cfg.label}</Tag>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {memberships.length === 0 && (
+                  <div className="sdp-empty-section">Ученик ещё не числился ни в одном классе</div>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
+
       {/* Error Work Modal */}
       <Modal
         open={isErrorWorkModalOpen}

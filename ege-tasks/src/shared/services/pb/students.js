@@ -2,6 +2,7 @@ import { pb, _logAudit, withOwner, andOwnerOrFree, andRelOwnerOrFree, authHeader
 import { PB_BASE_URL } from '../pocketbaseUrl';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
+import { getFullListByOr } from './chunked.js';
 import { loginCandidates, simplePassword } from '../../../utils/studentLogins';
 
 export const studentsApi = {
@@ -220,6 +221,20 @@ export const studentsApi = {
       console.error('Error fetching all attempts with works by student:', error);
       return [];
     }
+  },
+
+  // Успеваемость класса (v3.9.582): попытки учеников состава с работой/тестом.
+  // Состав бывает за сотню — идём кусками (getFullListByOr).
+  async getAttemptsByStudents(studentIds = [], { since = '', until = '' } = {}) {
+    const ids = [...new Set(studentIds.filter(Boolean))];
+    if (!ids.length) return [];
+    const parts = ['student != ""'];
+    if (since) parts.push(`created >= "${escapeFilter(since)}"`);
+    if (until) parts.push(`created < "${escapeFilter(until)}"`);
+    return getFullListByOr('attempts', 'student', ids, {
+      expand: 'session,session.work,session.mc_test',
+      sort: '-created',
+    }, { extraFilter: `(${parts.join(' && ')})` });
   },
 
   // Главная ученика (v3.9.316): последние попытки с названием выдачи —

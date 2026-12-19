@@ -11,7 +11,7 @@ import {
   UploadOutlined, ImportOutlined, DatabaseOutlined, SolutionOutlined, EditOutlined,
   TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined, PlayCircleOutlined,
   SnippetsOutlined, FolderOutlined, CompassOutlined, UnorderedListOutlined, CheckSquareOutlined,
-  FormOutlined, QrcodeOutlined, PictureOutlined, HeatMapOutlined,
+  FormOutlined, QrcodeOutlined, PictureOutlined, UserOutlined,
   BranchesOutlined, KeyOutlined,
   FunctionOutlined, AppstoreOutlined, BulbOutlined, MenuOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
@@ -138,6 +138,7 @@ const UserManager = lazy(() => import('./components/auth/UserManager'));
 const AuditLogPage = lazy(() => import('./components/auth/AuditLogPage'));
 import { useVersionSync } from './shared/version/useVersionSync';
 import { filtersToSearch, parseFiltersFromSearch } from './utils/taskListLink';
+import { filterMenuItems } from './utils/menuAccess';
 import {
   buildTaskGeneratorMenu, TASK_GENERATOR_CATALOG, TASK_GENERATOR_MENU_GROUP, TASK_GENERATORS,
 } from './utils/taskGeneratorCatalog';
@@ -201,15 +202,18 @@ export const R = {
   CLASSIFY:            '/app/gamification/classify',
   CROSSWORD:           '/app/gamification/crossword',
   NONOGRAM:            '/app/gamification/nonogram',
+  ACHIEVEMENTS:        '/app/gamification/achievements',
   // Работы
   WORKS:               '/app/works',
+  WORKS_COMPARE:       '/app/works/compare',
   WORK_IMPORT:         '/app/works/import',
   WORK_EDITOR:         '/app/works/:workId/edit',
-  // Ученики
+  // Ученики (пункт «Моего пространства», v3.9.582)
   STUDENTS:            '/app/students',
-  STUDENTS_HEATMAP:    '/app/students/heatmap',
-  ACHIEVEMENTS:        '/app/students/achievements',
   STUDENT_DETAIL:      '/app/students/:studentId',
+  // Прежние адреса (до 3.9.582) — переадресуются
+  OLD_STUDENTS_HEATMAP: '/app/students/heatmap',
+  OLD_ACHIEVEMENTS:     '/app/students/achievements',
   // Прочее
   IMPORT:              '/app/import',
   GEOMETRY_TASKS:      '/app/geometry/tasks',
@@ -279,12 +283,14 @@ const ROUTE_META = [
   { re: /^\/app\/summer\/individual$/,     menuKey: 'summer', menuGroup: 'workspace-group', title: 'Индивидуальные программы' },
   { re: /^\/app\/summer\/[^/]+$/,          menuKey: 'summer', menuGroup: 'workspace-group', title: 'Программа ученика' },
   { re: /^\/app\/summer$/,                 menuKey: 'summer', menuGroup: 'workspace-group', title: 'Каникулярные задания' },
+  // Ученики — в «Моём пространстве» рядом с классами (v3.9.582)
+  { re: /^\/app\/students\/[^/]+$/,        menuKey: 'students', menuGroup: 'workspace-group', title: 'Карточка ученика',
+    parent: { label: 'Ученики', path: '/app/students' } },
+  { re: /^\/app\/students$/,               menuKey: 'students', menuGroup: 'workspace-group', title: 'Ученики' },
   // Работы (detail)
+  { re: /^\/app\/works\/compare$/,       menuKey: 'work-manager', title: 'Тепловая карта ошибок',
+    parent: { label: 'Мои работы', path: '/app/works' } },
   { re: /^\/app\/works\/[^/]+\/edit/, menuKey: 'work-editor',        title: 'Редактор работ' },
-  // Ученики (detail + sub-pages)
-  { re: /^\/app\/students\/heatmap$/,     menuKey: 'heatmap',       menuGroup: 'students-group', title: 'Тепловая карта ошибок' },
-  { re: /^\/app\/students\/achievements$/, menuKey: 'achievements', menuGroup: 'students-group', title: 'Управление достижениями' },
-  { re: /^\/app\/students\/[^/]+$/,        menuKey: 'students',     menuGroup: 'students-group', title: 'Детали ученика' },
   // ТДФ (detail)
   { re: /^\/app\/tdf\/sets\/[^/]+\/edit/,      menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Редактор конспекта' },
   { re: /^\/app\/tdf\/sets\/[^/]+\/variants/,  menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Варианты' },
@@ -314,8 +320,8 @@ const ROUTE_META = [
   { re: /^\/app\/gamification\/crossword/, menuKey: 'crossword',         menuGroup: 'gamification-group', title: 'Генератор кроссвордов' },
   { re: /^\/app\/gamification\/nonogram/,  menuKey: 'nonogram',          menuGroup: 'gamification-group', title: 'Японский кроссворд' },
   { re: /^\/app\/gamification\/classify/,  menuKey: 'classify',          menuGroup: 'gamification-group', title: 'Сортировщик — лист на классификацию' },
+  { re: /^\/app\/gamification\/achievements/, menuKey: 'achievements', menuGroup: 'gamification-group', title: 'Достижения учеников' },
   { re: /^\/app\/works$/,                  menuKey: 'work-manager',              title: 'Мои работы' },
-  { re: /^\/app\/students$/,               menuKey: 'students', menuGroup: 'students-group', title: 'Прогресс учеников' },
   { re: /^\/app\/import/,                  menuKey: 'import',                    title: 'Импорт задач' },
   { re: /^\/app\/geometry\/tasks/,         menuKey: 'geometry-tasks',   menuGroup: 'geometry', title: 'Геометрические задачи' },
   { re: /^\/app\/geometry\/topics/,        menuKey: 'geometry-topics',  menuGroup: 'geometry', title: 'Геометрия — Темы и подтемы' },
@@ -396,7 +402,6 @@ const MENU_KEY_PATH = {
   'work-manager':           R.WORKS,
   'work-import':            R.WORK_IMPORT,
   students:                 R.STUDENTS,
-  heatmap:                  R.STUDENTS_HEATMAP,
   achievements:             R.ACHIEVEMENTS,
   import:                   R.IMPORT,
   'geometry-tasks':         R.GEOMETRY_TASKS,
@@ -424,7 +429,6 @@ const GROUP_META = {
   'workspace-group':    { label: 'Моё пространство', path: R.GROUPS },
   'worksheets-group':   { label: 'Рабочие листы' },
   'gamification-group': { label: 'Геймификация' },
-  'students-group':     { label: 'Ученики',      path: R.STUDENTS },
   geometry:             { label: 'Геометрия',    path: R.GEOMETRY_TASKS },
   'tdf-group':          { label: 'ТДФ',          path: R.TDF },
   theory:               { label: 'Теория',        path: R.THEORY },
@@ -509,8 +513,17 @@ function StudentsPage() {
     <StudentProgressDashboard
       onOpenWork={(workId) => navigate(route(R.WORK_EDITOR, { workId }))}
       onOpenStudent={(studentId) => navigate(route(R.STUDENT_DETAIL, { studentId }))}
+      onOpenHeatmap={() => navigate(R.WORKS_COMPARE)}
     />
   );
+}
+
+// Тепловая карта ошибок по выбранным работам (до 3.9.582 — «Ученики → Тепловая
+// карта»). ?works=id1,id2 — работы выбраны заранее, карта строится сразу.
+function WorksComparePage() {
+  const [searchParams] = useSearchParams();
+  const initialWorkIds = (searchParams.get('works') || '').split(',').map((id) => id.trim()).filter(Boolean);
+  return <ErrorHeatmap key={initialWorkIds.join(',')} initialWorkIds={initialWorkIds} autoBuild={initialWorkIds.length > 0} />;
 }
 
 function StudentDetailRoute() {
@@ -519,7 +532,8 @@ function StudentDetailRoute() {
   return (
     <StudentDetailPage
       studentId={studentId}
-      onBack={() => navigate(R.STUDENTS)}
+      // В карточку приходят из класса, журнала, дел — «Назад» ведёт туда же.
+      onBack={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate(R.STUDENTS))}
       onOpenWork={(workId) => navigate(route(R.WORK_EDITOR, { workId }))}
       onOpenNote={(noteId) => navigate(`${R.NOTES}?note=${noteId}`)}
     />
@@ -682,6 +696,8 @@ function AppLayout() {
       children: [
         { key: 'today', icon: <HomeOutlined />, label: 'Сегодня' },
         { key: 'groups', icon: <TeamOutlined />, label: 'Классы и группы' },
+        // Своя секция: доступ к ученикам выдаётся отдельно от «Моего пространства».
+        { key: 'students', icon: <UserOutlined />, label: 'Ученики', section: 'students' },
         { key: 'calendar', icon: <CalendarOutlined />, label: 'Календарь' },
         { key: 'ktp', icon: <SnippetsOutlined />, label: 'КТП' },
         { key: 'journal', icon: <SolutionOutlined />, label: 'Журнал' },
@@ -727,17 +743,11 @@ function AppLayout() {
         { key: 'crossword',       icon: <AppstoreOutlined />,  label: 'Кроссворды' },
         { key: 'nonogram',        icon: <BorderOutlined />,    label: 'Японский кроссворд' },
         { key: 'classify',        icon: <FilterOutlined />,    label: 'Сортировщик', editOnly: true },
+        // До 3.9.582 жил в «Учениках» — права те же: секция students + редактор.
+        { key: 'achievements',    icon: <TrophyOutlined />,    label: 'Достижения', section: 'students', editOnly: true },
       ],
     },
     { key: 'work-manager', icon: <SolutionOutlined />, label: 'Мои работы', section: 'works' },
-    {
-      key: 'students-group', icon: <TeamOutlined />, label: 'Ученики', section: 'students',
-      children: [
-        { key: 'students',      icon: <BarChartOutlined />,  label: 'Прогресс' },
-        { key: 'heatmap',       icon: <HeatMapOutlined />,   label: 'Тепловая карта' },
-        { key: 'achievements',  icon: <TrophyOutlined />,    label: 'Достижения', editOnly: true },
-      ],
-    },
     { key: 'import', icon: <UploadOutlined />, label: 'Импорт задач', section: 'import', editOnly: true },
     { key: 'work-import', icon: <ImportOutlined />, label: 'Импорт работы', section: 'import', editOnly: true },
     {
@@ -789,18 +799,7 @@ function AppLayout() {
   // editOnly: true → пункт виден только editor/superadmin (не viewer).
   // Свойства `section`/`editOnly` удаляем из объекта, чтобы они не попали
   // в DOM (Ant Design ругается на неизвестные пропсы).
-  const filterMenuItem = (item) => {
-    if (item.section && !hasSection(item.section)) return null;
-    if (item.editOnly && !canEdit) return null;
-    const { section: _s, editOnly: _e, children, ...rest } = item;
-    if (children) {
-      const filteredChildren = children.map(filterMenuItem).filter(Boolean);
-      if (filteredChildren.length === 0) return null;
-      return { ...rest, children: filteredChildren };
-    }
-    return rest;
-  };
-  const menuItems = allMenuItems.map(filterMenuItem).filter(Boolean);
+  const menuItems = filterMenuItems(allMenuItems, { hasSection, canEdit });
 
   const menuCollapsed = isDesktop && siderCollapsed;
 
@@ -1023,12 +1022,14 @@ function App() {
               <Route path={R.CROSSWORD}     element={<CrosswordGenerator />} />
               <Route path={R.NONOGRAM}      element={<NonogramGenerator />} />
 
-              {/* Работы — список */}
-              <Route path={R.WORKS}       element={<WorksPage />} />
+              {/* Работы — список и сравнение работ (тепловая карта ошибок) */}
+              <Route path={R.WORKS}         element={<WorksPage />} />
+              <Route path={R.WORKS_COMPARE} element={<WorksComparePage />} />
 
               {/* Ученики (viewer тоже видит) */}
               <Route path={R.STUDENTS}         element={<StudentsPage />} />
-              <Route path={R.STUDENTS_HEATMAP} element={<ErrorHeatmap />} />
+              <Route path={R.OLD_STUDENTS_HEATMAP} element={<Navigate to={R.WORKS_COMPARE} replace />} />
+              <Route path={R.OLD_ACHIEVEMENTS} element={<Navigate to={R.ACHIEVEMENTS} replace />} />
               <Route path={R.STUDENT_DETAIL}   element={<StudentDetailRoute />} />
 
               {/* Геометрия — список (viewer тоже видит) */}
