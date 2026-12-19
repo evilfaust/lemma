@@ -123,6 +123,16 @@ describe('генератор сечений — страница', () => {
     fireEvent.click(screen.getByText('Сгенерировать'));
     expect(await screen.findByText('Вариант 2')).toBeInTheDocument();
     expect(screen.getAllByText(/^Б11 · /).length).toBe(8);
+    // Первая часть выдаётся ученикам тестом (v3.9.598)
+    expect(screen.getByRole('button', { name: /Тест A\/B\/C\/D/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Вписать ответ/ })).toBeInTheDocument();
+  });
+
+  it('у второй части (построения) теста для учеников нет', async () => {
+    render(<AntApp><MemoryRouter><SectionGenerator /></MemoryRouter></AntApp>);
+    fireEvent.click(screen.getByText('Сгенерировать'));
+    expect(await screen.findByText('Вариант 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Вписать ответ/ })).toBeNull();
   });
 
   it('«В мои»: удачная задача сохраняется своей, в работу идёт она же — без второй копии', async () => {

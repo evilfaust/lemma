@@ -698,7 +698,8 @@ const TeacherResultsDashboard = ({ sessionId, sessionLabels = null, sessionsVers
       },
       {
         title: 'Задание', key: 'question',
-        render: (_, r) => (r.question ? <MathRenderer text={`$${r.question}$`} /> : '—'),
+        render: (_, r) => (r.statement ? <MathRenderer text={r.statement} />
+          : r.question ? <MathRenderer text={`$${r.question}$`} /> : '—'),
       },
       {
         title: 'Ответ ученика', key: 'given', width: 160,

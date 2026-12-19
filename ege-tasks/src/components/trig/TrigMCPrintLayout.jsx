@@ -1,4 +1,5 @@
 import katex from 'katex';
+import MathRenderer from '../MathRenderer';
 import { shuffleOptionsWithSeed, hashStringToSeed } from '../../utils/distractorGenerator';
 import '../mc-test/MCTestPrintLayout.css';
 import './TrigMCPrintLayout.css';
@@ -26,9 +27,16 @@ function TaskBlock({ task, taskIndex, shuffleMode, seedBase }) {
     <div className="mct-task">
       <div className="mct-task-head">
         <span className="mct-task-num">{taskIndex + 1}.</span>
-        <div className="mct-task-stmt">
-          <MathInline latex={task.question} />
-        </div>
+        {task.statement ? (
+          // Задача ЕГЭ базы: текст с чертежом (```planim, ```chart…), v3.9.598
+          <div className="mct-task-stmt mct-task-stmt--md">
+            <MathRenderer text={task.statement} />
+          </div>
+        ) : (
+          <div className="mct-task-stmt">
+            <MathInline latex={task.question} />
+          </div>
+        )}
       </div>
       <div className="mct-options">
         {ordered.map((opt, idx) => (

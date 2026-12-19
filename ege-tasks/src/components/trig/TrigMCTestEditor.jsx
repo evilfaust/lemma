@@ -11,7 +11,7 @@ import MCOptionsEditor from '../mc-test/MCOptionsEditor';
 import SessionPanel from '../worksheet/SessionPanel';
 import WorkLessonLinks from '../worksheet/WorkLessonLinks';
 import { GENERATOR_LABELS } from './TrigMCSaveModal';
-import { answerModeOf } from '../../utils/drillTest';
+import { answerModeOf, drillStatementMd } from '../../utils/drillTest';
 
 const { Option } = Select;
 
@@ -194,7 +194,7 @@ export default function TrigMCTestEditor({ testId, open, onClose, onSaved }) {
         {(variant.tasks || []).map((task, ti) => {
           // Тренировка (v3.9.296) задач в банке не имеет — условие в самом тесте
           const stmt = task._taskRecord?.statement_md
-            || (task.question ? `${task.instruction || ''}\n\n$$${task.question}$$` : '');
+            || (task.question || task.statement ? drillStatementMd(task) : '');
           return (
             <div
               key={ti}

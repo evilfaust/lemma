@@ -127,3 +127,22 @@ it('показывает типы №5 и выгружает вероятнос�
   expect(md).toContain('```planim');
   expect(md).toMatch(/ответ: 0,\d{1,3}\n/);
 });
+
+it('выдаёт лист ученикам тестом «Вписать ответ»: условие с таблицей и ответ в снимке', async () => {
+  const create = vi.spyOn(api, 'createMCTest').mockResolvedValue(undefined);
+  vi.spyOn(api, 'getMCTestsByGeneratorType').mockResolvedValue([]);
+  mount();
+  expect(screen.getByRole('button', { name: /Вписать ответ/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /Сформировать/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Вписать ответ/ }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(/Выбор по таблице · Б6/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Сохранить тест/ }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  const [payload] = create.mock.calls[0];
+  expect(payload).toMatchObject({ generator_type: 'table_choice', answer_mode: 'input', source_type: 'generator' });
+  const item = payload.variants[0].tasks[0];
+  expect(item.statement).toContain('| Магазин |');
+  expect(item.answer).toMatch(/^\d+(\{,\}\d+)?$/);
+  expect(item.task_id).toBeUndefined();
+});

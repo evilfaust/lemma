@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { App, Button, Checkbox, Form, InputNumber } from 'antd';
-import { PrinterOutlined, ProfileOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import {
+  CheckSquareOutlined, FormOutlined, PrinterOutlined, ProfileOutlined, ThunderboltOutlined,
+} from '@ant-design/icons';
 import { useSheetStorage } from '../../hooks/useSheetStorage';
+import { useTrigMCModal } from '../../hooks/useTrigMCModal';
 import { getSheetGenerator } from '../../utils/sheetRegistry';
 import { plannedTotal } from '../../utils/questionPlan';
 import { printPaged } from '../../utils/printPage';
 import PrintSheet from '../print-sheet/PrintSheet';
 import { CategoryChecklist } from '../trig/CategoryChecklist';
 import { SheetStorageActions } from '../trig/SheetStorageActions';
+import { TrigMCSection } from '../trig/TrigMCSection';
 import {
   TrigActions, TrigGeneratorLayout, TrigPreviewPane, TrigSettingsSection, TrigStatBadge,
 } from '../trig/TrigGeneratorLayout';
@@ -28,6 +32,10 @@ export default function TextTaskGenerator({ generator, examNumber }) {
   const [title, setTitle] = useState(label);
   const [settings, setSettings] = useState(defaults);
   const [tasksData, setTasksData] = useState(null);
+  // Тест для учеников: выбор из вариантов или ответ вписать (v3.9.598)
+  const { modalOpen, setModalOpen, printTest, handlePrint: handleMCPrint } = useTrigMCModal();
+  const [mcFillMode, setMcFillMode] = useState(false);
+  const openTest = (fill) => { setMcFillMode(fill); setModalOpen(true); };
   const storage = useSheetStorage({
     generator, title, settings, tasksData,
     onLoad: sheet => {
@@ -55,6 +63,7 @@ export default function TextTaskGenerator({ generator, examNumber }) {
   }
 
   return (
+    <>
     <TrigGeneratorLayout
       icon={<ProfileOutlined />}
       title={title}
@@ -94,6 +103,14 @@ export default function TextTaskGenerator({ generator, examNumber }) {
             </Button>
             <Button icon={<PrinterOutlined />} onClick={() => printPaged()} disabled={!variants}>Печать</Button>
             <SheetStorageActions storage={storage} hasData={Boolean(variants)} generator={generator} exportMdFormat="work" />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Button block icon={<CheckSquareOutlined />} onClick={() => openTest(false)} disabled={!variants}>
+                Тест A/B/C/D
+              </Button>
+              <Button block icon={<FormOutlined />} onClick={() => openTest(true)} disabled={!variants}>
+                Вписать ответ
+              </Button>
+            </div>
           </TrigActions>
         </div>
       }
@@ -107,12 +124,25 @@ export default function TextTaskGenerator({ generator, examNumber }) {
             <TrigStatBadge key="variants" tone="success">{tasksData?.length ?? variantsCount} вар.</TrigStatBadge>,
           ]}
         >
-          {variants && <PrintSheet
+          {/* Пока печатается тест, лист не печатаем вместе с ним */}
+          {variants && !printTest && <PrintSheet
             variants={variants} meta={{ title: title.trim() || label, showStudentFields: true }}
             showAnswersPage={showAnswers}
           />}
         </TrigPreviewPane>
       }
     />
+    <TrigMCSection
+      open={modalOpen}
+      onClose={() => setModalOpen(false)}
+      printTest={printTest}
+      onPrint={handleMCPrint}
+      tasksData={tasksData}
+      generatorType={generator}
+      generatorTitle={title}
+      settings={settings}
+      fillMode={mcFillMode}
+    />
+    </>
   );
 }

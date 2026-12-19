@@ -26,6 +26,10 @@ export const INPUT_GENERATORS = new Set([
   'trig_by_value',        // ответ — число в бланк (ЕГЭ, первая часть)
   'trig_expressions',     // ответы с корнями — точное сравнение (utils/exactValue)
   'inverse_trig',         // углы: π/6, 5π/6, 30°
+  // ЕГЭ база: задания текстом с чертежом, ответ «как в бланке» (v3.9.598)
+  'everyday_math', 'units_match', 'formula_calc', 'probability', 'table_choice', 'grid_area',
+  'applied_geometry', 'planimetry', 'percent_calc', 'base18_matching', 'word_problems',
+  'chart_reading', 'graph_derivative', 'stereo_part1',
 ]);
 
 export const ANSWER_MODES = { choice: 'choice', input: 'input' };
@@ -43,6 +47,27 @@ function questionOf(task) {
 
 export const drillKey = (variantIdx, taskIdx) => `v${variantIdx + 1}-q${taskIdx + 1}`;
 
+/** Ответ «как в бланке» строкой LaTeX: десятичная запятая без пробела (0{,}96). */
+export const plainAnswerLatex = (answer) => String(answer ?? '').trim().replace(/(\d),(?=\d)/g, '$1{,}');
+
+/**
+ * Задание генератора бывает формулой (`exprLatex` → `resultLatex`) или текстом
+ * с чертежом (`statement_md` → `answer`: задачи ЕГЭ базы, v3.9.598). Ответ — LaTeX.
+ */
+export const drillAnswerOf = (task) => (task?.statement_md != null
+  ? plainAnswerLatex(task.answer ?? task.resultLatex)
+  : task?.resultLatex);
+
+/**
+ * Условие задания тренировки разметкой Markdown: текстовое (`statement`, с
+ * чертежами ```planim/```chart…) — как есть, формула — блоком под строкой задания.
+ */
+export function drillStatementMd(item) {
+  if (item?.statement) return item.statement;
+  const question = String(item?.question ?? '').trim();
+  return `${item?.instruction || ''}${question ? `\n\n$$${question}$$` : ''}`.trim();
+}
+
 /** Тест-тренировка: задания без ссылок на банк. */
 export function isDrillTest(mcTest) {
   const items = (mcTest?.variants || []).flatMap(v => v.tasks || []);
@@ -56,12 +81,14 @@ export function isDrillTest(mcTest) {
 export function drillVariants(tasksData, defaultInstruction = 'Вычислите:') {
   return (tasksData || []).map((variantTasks, vi) => ({
     number: vi + 1,
-    tasks: (variantTasks || []).map((task, ti) => ({
-      key: drillKey(vi, ti),
-      instruction: task.instruction || defaultInstruction,
-      question: questionOf(task),
-      answer: task.resultLatex,
-    })),
+    tasks: (variantTasks || []).map((task, ti) => (task.statement_md != null
+      ? { key: drillKey(vi, ti), statement: task.statement_md, answer: drillAnswerOf(task) }
+      : {
+        key: drillKey(vi, ti),
+        instruction: task.instruction || defaultInstruction,
+        question: questionOf(task),
+        answer: task.resultLatex,
+      })),
   }));
 }
 
@@ -70,8 +97,9 @@ export function uncheckableItems(tasksData) {
   const bad = [];
   (tasksData || []).forEach((variantTasks, vi) => {
     (variantTasks || []).forEach((task, ti) => {
-      if (!canCheckByValue(task.resultLatex)) {
-        bad.push({ variant: vi + 1, position: ti + 1, answer: task.resultLatex });
+      const answer = drillAnswerOf(task);
+      if (!canCheckByValue(answer)) {
+        bad.push({ variant: vi + 1, position: ti + 1, answer });
       }
     });
   });
@@ -90,7 +118,7 @@ export function drillStudentTasks(variantData, { shuffleMode = 'fixed', seedBase
     return {
       id: t.key,
       key: t.key,
-      statement_md: `${t.instruction || ''}\n\n$$${t.question}$$`.trim(),
+      statement_md: drillStatementMd(t),
       answer: t.answer,
       mc_options: shuffleMode === 'per_student' ? shuffleOptionsWithSeed(opts, seed) : opts,
     };
@@ -184,6 +212,7 @@ export function drillAnswerRows(attempt, mcTest) {
       position: item.position,
       question: item.question || '',
       instruction: item.instruction || '',
+      statement: item.statement || '',
       answer: item.answer || '',
       given: opt ? opt.text : a.given,
       givenIsLatex: !!opt,

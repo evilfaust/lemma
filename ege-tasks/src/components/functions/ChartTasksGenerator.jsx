@@ -2,7 +2,7 @@ import {
   Button, Slider, Space, Switch, Divider, Segmented, Checkbox,
 } from 'antd';
 import {
-  PrinterOutlined, ThunderboltOutlined, BarChartOutlined,
+  CheckSquareOutlined, FormOutlined, PrinterOutlined, ThunderboltOutlined, BarChartOutlined,
 } from '@ant-design/icons';
 import { useChartTasks } from '../../hooks/useChartTasks';
 import {
@@ -20,6 +20,10 @@ import {
 } from '../trig/TrigGeneratorLayout';
 import { SheetLayoutOptions } from '../trig/sheetOptions';
 import GraphSheetPrintLayout from './GraphSheetPrintLayout';
+import { useMemo, useState } from 'react';
+import { useTrigMCModal } from '../../hooks/useTrigMCModal';
+import { TrigMCSection } from '../trig/TrigMCSection';
+import { statementTasks } from '../../utils/generatedStatement';
 
 // Генератор «Графики и диаграммы» — база №3 (определить величину по графику
 // или диаграмме) и №7 (соответствие «интервал ↔ характер изменения»). Задачи
@@ -47,6 +51,11 @@ export default function ChartTasksGenerator() {
   } = useChartTasks();
 
   const order = useSheetLayout(tasksData);
+  // Тест для учеников (v3.9.598): условие с чертежом текстом, ответ — число
+  const { modalOpen, setModalOpen, printTest, handlePrint: handleMCPrint } = useTrigMCModal();
+  const [mcFillMode, setMcFillMode] = useState(false);
+  const testTasks = useMemo(() => statementTasks(tasksData), [tasksData]);
+  const openTest = (fill) => { setMcFillMode(fill); setModalOpen(true); };
   // Правки «по месту» нет, как и у «Производной и графика»: задание — чертёж.
   const storage = useSheetStorage({
     generator: 'chart_reading',
@@ -216,6 +225,10 @@ export default function ChartTasksGenerator() {
                     instruction={INSTRUCTION}
                     exportMd={false}
                   />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <Button block icon={<CheckSquareOutlined />} onClick={() => openTest(false)}>Тест A/B/C/D</Button>
+                    <Button block icon={<FormOutlined />} onClick={() => openTest(true)}>Вписать ответ</Button>
+                  </div>
                   <Button block onClick={reset}>Сбросить</Button>
                 </>
               )}
@@ -240,7 +253,20 @@ export default function ChartTasksGenerator() {
       />
 
       {/* Печатная вёрстка */}
-      {tasksData && <GraphSheetPrintLayout {...sheetProps} />}
+      {/* Пока печатается тест, лист не печатаем вместе с ним */}
+      {tasksData && !printTest && <GraphSheetPrintLayout {...sheetProps} />}
+
+      <TrigMCSection
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        printTest={printTest}
+        onPrint={handleMCPrint}
+        tasksData={testTasks}
+        generatorType="chart_reading"
+        generatorTitle={title}
+        settings={settings}
+        fillMode={mcFillMode}
+      />
     </>
   );
 }

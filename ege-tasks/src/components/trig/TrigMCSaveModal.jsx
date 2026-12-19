@@ -6,7 +6,9 @@ import {
 import { SaveOutlined, PrinterOutlined, DeleteOutlined, ReloadOutlined, ShareAltOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import { buildOptionsWithAI } from '../../utils/aiDistractorGenerator';
-import { drillVariants, uncheckableItems } from '../../utils/drillTest';
+import { drillAnswerOf, drillVariants, uncheckableItems } from '../../utils/drillTest';
+import { blankAnswerOptions } from '../../utils/drillOptions';
+import { hashStringToSeed, shuffleOptionsWithSeed } from '../../utils/distractorGenerator';
 import SessionPanel from '../worksheet/SessionPanel';
 import WorkLessonLinks from '../worksheet/WorkLessonLinks';
 
@@ -41,6 +43,21 @@ export const GENERATOR_LABELS = {
   trig_equations_ege:      'Уравнения ЕГЭ (часть 2)',
   trig_inequalities:       'Тригонометрические неравенства',
   trig_basics:             'Основы тригонометрии',
+  // ЕГЭ база: задания текстом с чертежом (v3.9.598)
+  everyday_math:           'Бытовые расчёты · Б1',
+  units_match:             'Единицы измерения · Б2',
+  chart_reading:           'Графики и диаграммы · Б3, Б7',
+  formula_calc:            'Расчёт по формулам · Б4',
+  probability:             'Вероятность · Б5',
+  table_choice:            'Выбор по таблице · Б6',
+  graph_derivative:        'Производная и график · Б7',
+  grid_area:               'Клетчатая бумага · Б9',
+  applied_geometry:        'Прикладная геометрия · Б10',
+  stereo_part1:            'Стереометрия · Б11, Б13',
+  planimetry:              'Планиметрия · Б12',
+  percent_calc:            'Проценты и доли · Б15',
+  base18_matching:         'Неравенства и прямая · Б18',
+  word_problems:           'Текстовые задачи · Б20',
 };
 
 // Инструкция-префикс, записываемая в statement_md задачи
@@ -76,6 +93,8 @@ const GENERATOR_INSTRUCTIONS = {
  * обычным путём.
  */
 async function optionsFor(task, generatorType, count) {
+  // Задача «как в бланке» (текст с чертежом): ответ — число или «2413»
+  if (task.statement_md != null) return blankAnswerOptions(drillAnswerOf(task), count, task.statement_md);
   const own = (task.mistakes || []).filter(t => t && t !== task.resultLatex);
   if (own.length >= count - 1) {
     return [
@@ -105,7 +124,11 @@ async function buildVariants(tasksData, optionsCount, generatorType, answerMode,
   let done = 0;
   for (let vi = 0; vi < variants.length; vi++) {
     for (let ti = 0; ti < variants[vi].tasks.length; ti++) {
-      variants[vi].tasks[ti].options = await optionsFor(tasksData[vi][ti], generatorType, optionsCount);
+      const item = variants[vi].tasks[ti];
+      const options = await optionsFor(tasksData[vi][ti], generatorType, optionsCount);
+      // Порядок «фиксированный» = один перемешанный для всех. Без этого верный
+      // ответ всегда стоял под буквой A (до v3.9.598)
+      item.options = shuffleOptionsWithSeed(options, hashStringToSeed(`${item.key}|${item.question ?? item.statement}`));
       done++;
       onProgress?.(5 + Math.round((done / total) * 85));
     }

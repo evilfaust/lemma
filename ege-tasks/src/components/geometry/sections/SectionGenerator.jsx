@@ -4,7 +4,8 @@ import {
   Alert, App, Button, Card, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Space, Tag, Tooltip, Typography,
 } from 'antd';
 import {
-  CheckOutlined, EyeOutlined, FileAddOutlined, PlusOutlined, ReloadOutlined, StarOutlined, ThunderboltOutlined,
+  CheckOutlined, CheckSquareOutlined, EyeOutlined, FileAddOutlined, FormOutlined, PlusOutlined, ReloadOutlined,
+  StarOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -14,7 +15,10 @@ import {
   GEN_TYPES, GEN_TYPE_GROUPS, GEN_LEVELS, familyOf, generateGenTask, genTaskToRecord, genCodePrefix, slotPlan,
   GEN_BODIES, genBodyDef, EXAM_TYPES, EXAM_SECTIONS,
 } from '../../../utils/stereo/genTasks';
-import { stereoDrawingSvg } from '../../../utils/stereo/dsl';
+import { stereoBlockMarkdown, stereoDrawingSvg } from '../../../utils/stereo/dsl';
+import { plainAnswer } from '../../../utils/egeBaseStereoTasks';
+import { useTrigMCModal } from '../../../hooks/useTrigMCModal';
+import { TrigMCSection } from '../../trig/TrigMCSection';
 import { DEFAULT_CAMERA } from '../../../utils/stereo/camera';
 import { variantLabel } from '../../../utils/geometryWork';
 import MathRenderer from '../../MathRenderer';
@@ -107,6 +111,17 @@ function TaskCell({
   );
 }
 
+/**
+ * Лист первой части → задания теста для учеников (v3.9.598): условие + чертёж
+ * блоком ```stereo, ответ — число «как в бланке». Задачи в банк не пишутся.
+ */
+function testTasks(sheet) {
+  return sheet.rows.map((variant) => variant.filter(Boolean).map((t) => ({
+    statement_md: `${t.statement}\n\n${stereoBlockMarkdown(t.scene, DEFAULT_CAMERA).trim()}`,
+    answer: plainAnswer(t.answer) ?? String(t.answer ?? '').replace(/\$/g, ''),
+  })));
+}
+
 /** Название работы по составу листа. */
 function workTitle(cfg) {
   if (cfg.mode === MODE_PART1) {
@@ -147,6 +162,11 @@ export default function SectionGenerator() {
   // «В мои»: какие ячейки сохранить (ключи cellKey) — окно выбора темы
   const [toMine, setToMine] = useState(null);
   const [form] = Form.useForm();
+  // Тест для учеников из первой части ЕГЭ: выбор ответа или ответ вписать
+  const { modalOpen, setModalOpen, printTest, handlePrint: handleMCPrint } = useTrigMCModal();
+  const [mcFillMode, setMcFillMode] = useState(false);
+  const openTest = (fill) => { setMcFillMode(fill); setModalOpen(true); };
+  const testData = useMemo(() => (sheet?.cfg.mode === MODE_PART1 ? testTasks(sheet) : null), [sheet]);
 
   const set = (patch) => setCfg((c) => ({ ...c, ...patch }));
   const part1 = cfg.mode === MODE_PART1;
@@ -420,6 +440,12 @@ export default function SectionGenerator() {
                     </Button>
                   </Tooltip>
                 )}
+                {sheet.cfg.mode === MODE_PART1 && (
+                  <>
+                    <Button icon={<CheckSquareOutlined />} onClick={() => openTest(false)}>Тест A/B/C/D</Button>
+                    <Button icon={<FormOutlined />} onClick={() => openTest(true)}>Вписать ответ</Button>
+                  </>
+                )}
                 <Button icon={<PlusOutlined />} loading={saving} onClick={toBasket}>В подборку</Button>
                 <Button type="primary" icon={<FileAddOutlined />} loading={saving} onClick={openWork}>Создать работу</Button>
               </Space>
@@ -429,6 +455,20 @@ export default function SectionGenerator() {
       )}
 
       <SectionStepsModal task={steps} open={!!steps} onClose={() => setSteps(null)} />
+
+      {sheet?.cfg.mode === MODE_PART1 && (
+        <TrigMCSection
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          printTest={printTest}
+          onPrint={handleMCPrint}
+          tasksData={testData}
+          generatorType="stereo_part1"
+          generatorTitle={workTitle(sheet.cfg)}
+          settings={sheet.cfg}
+          fillMode={mcFillMode}
+        />
+      )}
 
       <ToMineModal
         open={!!toMine}

@@ -113,7 +113,8 @@ export function buildHeatmap({ attempts, answers, mode = 'best', byTopic = false
         if (!columns.has(answer.position)) continue;
         addEntry(row, answer.position, detail(attempt, {
           id: answer.id, correct: answer.is_correct, given: answer.given, givenIsLatex: answer.givenIsLatex,
-          statement: answer.question, instruction: answer.instruction, expected: answer.answer, expectedIsLatex: true,
+          statement: answer.question, statementMd: answer.statement, instruction: answer.instruction,
+          expected: answer.answer, expectedIsLatex: true,
         }));
       }
       continue;

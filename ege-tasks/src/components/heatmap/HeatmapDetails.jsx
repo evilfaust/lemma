@@ -56,7 +56,7 @@ function TaskDetails({ id }) {
 
 function TaskToggle({ entry }) {
   const [expanded, setExpanded] = useState(false);
-  if (!entry.taskId && !entry.statement && !entry.instruction) return null;
+  if (!entry.taskId && !entry.statement && !entry.statementMd && !entry.instruction) return null;
   return (
     <>
       <Button size="small" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
@@ -65,6 +65,7 @@ function TaskToggle({ entry }) {
       {expanded && (entry.taskId ? <TaskDetails id={entry.taskId} /> : (
         <>
           {entry.instruction && <Text type="secondary">{entry.instruction}</Text>}
+          {entry.statementMd && <MathRenderer text={entry.statementMd} />}
           {entry.statement && <MathRenderer text={`$${entry.statement}$`} />}
         </>
       ))}

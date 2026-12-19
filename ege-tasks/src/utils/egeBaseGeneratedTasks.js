@@ -9,9 +9,9 @@ import { LOG_GENERATORS, LOG_LABELS } from './oral/logarithms';
 import { LOGEXP_GENERATORS, LOGEXP_LABELS } from './oral/logexp';
 import { IRRATIONAL_GENERATORS, IRRATIONAL_LABELS } from './oral/irrationalEquations';
 import { BY_VALUE_GENERATORS, BY_VALUE_LABELS, NUMERIC_TRIG_GENERATORS } from './trig/byValue';
-import { CATEGORY_LABELS_GRAPH, makeGraphTask, MATCH_LETTERS } from './derivativeGraphTasks';
+import { CATEGORY_LABELS_GRAPH, makeGraphTask } from './derivativeGraphTasks';
 import { CATEGORY_LABELS_CHART, CATEGORY_GROUPS_CHART, makeChartTask } from './chartReadingTasks';
-import { chartToSpec, emptyChartDoc } from './chartSpec';
+import { generatedChartSpec, generatedTaskStatement } from './generatedStatement';
 import { examAnswerLatex } from './oralAnswerFilter';
 import { EGE_BASE_6_TYPES, generateEgeBase6Task } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, generateEgeBase1Task } from './egeBase1Tasks';
@@ -177,6 +177,7 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_18_TYPES)) {
   });
 }
 export const EGE_BASE_GENERATORS = registry;
+export { generatedChartSpec };
 const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 export function generatorsForTopic(topic, subtopics, selected = []) {
   if (topic?.exam_type !== 'ege_base') return [];
@@ -190,47 +191,6 @@ export function generatorsForTopic(topic, subtopics, selected = []) {
   });
 }
 
-/** Модель существующего генератора → редактируемый chart DSL, без файлов и URL. */
-export function generatedChartSpec(chart) {
-  const doc = emptyChartDoc();
-  doc.type = chart.type;
-  for (const key of ['x', 'y']) {
-    const axis = chart[key];
-    doc[key] = { min: axis.min, max: axis.max, step: axis.grid || 1, label: axis.labelEvery || null, decimals: axis.decimals };
-    doc[`${key}title`] = axis.title || '';
-    doc[`${key}unit`] = axis.unit || '';
-  }
-  doc.series = (chart.series || []).map(s => ({ ...s, color: 'ink' }));
-  doc.bars = (chart.bars || []).map((b, i) => ({ v: b.v, label: chart.x.ticks[i]?.label || String(i + 1) }));
-  doc.xlabels = chart.x.ticks?.[0]?.v === chart.x.min
-    ? chart.x.ticks.map(t => t.label).join(' | ') : '';
-  if (chart.type !== 'bar' && chart.x.ticks?.length > 1) {
-    doc.x.label = chart.x.ticks[1].v - chart.x.ticks[0].v;
-  }
-  doc.groups = (chart.x.groups || []).map(g => `(${g.from}; ${g.to}) ${g.label}`).join(' | ');
-  doc.size = { w: 600, h: 340 };
-  return chartToSpec(doc);
-}
-function graphStatement(task) {
-  const parts = [task.question];
-  if (task.plots?.length) {
-    parts.push('{галерея}', `| ${task.plots.map((p, i) => `${MATCH_LETTERS[i]}) \`plot: ${p.replace(/\n/g, '; ')}\``).join(' | ')} |`);
-  }
-  if (task.plot) parts.push('```plot\n' + task.plot + '\n```');
-  if (task.chart) parts.push('```chart\n' + generatedChartSpec(task.chart) + '\n```');
-  const m = task.matching;
-  if (m) {
-    const val = s => m.plain ? s : `$${s}$`;
-    if (m.kind === 'graphs') {
-      parts.push(`| ${m.valuesTitle || 'ХАРАКТЕРИСТИКИ'} |\n| --- |\n` + m.values.map((v, i) => `| ${i + 1}) ${val(v)} |`).join('\n'));
-    } else {
-      parts.push(`| ${m.leftTitle || 'ТОЧКИ'} | ${m.valuesTitle || 'ЗНАЧЕНИЯ ПРОИЗВОДНОЙ'} |\n| --- | --- |\n` + m.points.map((p, i) => `| ${MATCH_LETTERS[i]}) ${p} | ${i + 1}) ${val(m.values[i])} |`).join('\n'));
-    }
-  }
-  if (task.note) parts.push(task.note);
-  if (m) parts.push('| А | Б | В | Г |\n| --- | --- | --- | --- |\n|  |  |  |  |');
-  return parts.filter(Boolean).join('\n\n');
-}
 export async function generateEgeBaseTask({ topic, subtopics, generatorId, selectedSubtopics = [], used = new Set(), usedModels = new Set() }) {
   const g = generatorsForTopic(topic, subtopics, selectedSubtopics).find(g => g.id === generatorId);
   if (!g) throw new Error('Для выбранной темы и подтемы нет подходящего генератора');
@@ -239,7 +199,7 @@ export async function generateEgeBaseTask({ topic, subtopics, generatorId, selec
     if (!task) continue;
     const answer = examAnswerLatex(String(task.answer ?? task.resultLatex));
     if (answer === null || ((g.number === 2 || g.number === 7 || g.number === 18) && (!/^[1-4]{4}$/.test(answer) || new Set(answer).size !== 4))) continue;
-    const statement_md = task.statement_md ?? (task.question ? graphStatement(task) : `${g.instruction}:\n\n$${task.exprLatex}$.`);
+    const statement_md = task.statement_md ?? (task.question ? generatedTaskStatement(task) : `${g.instruction}:\n\n$${task.exprLatex}$.`);
     if (!statement_md || used.has(statement_md)) continue;
     used.add(statement_md);
     return {

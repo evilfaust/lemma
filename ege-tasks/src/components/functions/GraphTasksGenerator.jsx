@@ -2,7 +2,7 @@ import {
   Button, Slider, Space, Switch, Divider, Segmented, Checkbox,
 } from 'antd';
 import {
-  PrinterOutlined, ThunderboltOutlined, LineChartOutlined,
+  CheckSquareOutlined, FormOutlined, PrinterOutlined, ThunderboltOutlined, LineChartOutlined,
 } from '@ant-design/icons';
 import { useGraphTasks } from '../../hooks/useGraphTasks';
 import {
@@ -21,6 +21,10 @@ import {
 } from '../trig/TrigGeneratorLayout';
 import { SheetLayoutOptions } from '../trig/sheetOptions';
 import GraphSheetPrintLayout from './GraphSheetPrintLayout';
+import { useMemo, useState } from 'react';
+import { useTrigMCModal } from '../../hooks/useTrigMCModal';
+import { TrigMCSection } from '../trig/TrigMCSection';
+import { statementTasks } from '../../utils/generatedStatement';
 
 // Генератор заданий «производная и график»: варианты бесконечные, потому что
 // график рисуется по случайным целым точкам, а ответ считается по той же
@@ -46,6 +50,11 @@ export default function GraphTasksGenerator() {
   } = useGraphTasks();
 
   const order = useSheetLayout(tasksData);
+  // Тест для учеников (v3.9.598): условие с чертежом текстом, ответ — число
+  const { modalOpen, setModalOpen, printTest, handlePrint: handleMCPrint } = useTrigMCModal();
+  const [mcFillMode, setMcFillMode] = useState(false);
+  const testTasks = useMemo(() => statementTasks(tasksData), [tasksData]);
+  const openTest = (fill) => { setMcFillMode(fill); setModalOpen(true); };
   // Правки задания «по месту» у этого листа нет намеренно: задание — чертёж,
   // а общая модалка правки умеет только формулу. Не понравилось задание —
   // «Сформировать» ещё раз, варианты бесконечные.
@@ -215,6 +224,10 @@ export default function GraphTasksGenerator() {
                     generator="graph_derivative"
                     instruction={INSTRUCTION}
                   />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <Button block icon={<CheckSquareOutlined />} onClick={() => openTest(false)}>Тест A/B/C/D</Button>
+                    <Button block icon={<FormOutlined />} onClick={() => openTest(true)}>Вписать ответ</Button>
+                  </div>
                   <Button block onClick={reset}>Сбросить</Button>
                 </>
               )}
@@ -239,7 +252,20 @@ export default function GraphTasksGenerator() {
       />
 
       {/* Печатная вёрстка */}
-      {tasksData && <GraphSheetPrintLayout {...sheetProps} />}
+      {/* Пока печатается тест, лист не печатаем вместе с ним */}
+      {tasksData && !printTest && <GraphSheetPrintLayout {...sheetProps} />}
+
+      <TrigMCSection
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        printTest={printTest}
+        onPrint={handleMCPrint}
+        tasksData={testTasks}
+        generatorType="graph_derivative"
+        generatorTitle={title}
+        settings={settings}
+        fillMode={mcFillMode}
+      />
     </>
   );
 }
