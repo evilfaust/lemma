@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import dayjs from 'dayjs';
 import {
-  homeLemState, dayPart, quoteTitle, cheerResult, vacationPose, openTasks, GREETINGS, inVacationRange,
+  homeLemState, dayPart, quoteTitle, cheerResult, vacationPose, openTasks, GREETINGS, inVacationRange, CHEER_POSES,
 } from '../utils/lemHome';
 import { LEM_POSES } from '../utils/lemMascot';
 
@@ -18,7 +18,7 @@ const result = (pct, hoursAgo, extra = {}) => ({
 describe('Лем на главной: позы и мелочи', () => {
   it('каждая поза из правил существует', () => {
     for (const pose of ['greeting', 'curiosity', 'idea', 'pi', 'reading', 'evening', 'night',
-      'winter', 'discovery', 'hurry', 'success', 'perfect', 'question', 'tired']) {
+      'winter', 'discovery', 'hurry', 'success', 'perfect', 'question', 'tired', 'laughter', 'wink']) {
       expect(LEM_POSES[pose], pose).toBeTruthy();
     }
   });
@@ -111,7 +111,10 @@ describe('Лем на главной: приоритеты', () => {
 
   it('свежий результат от 90 % — радость в шапке; 100 % — торжество', () => {
     const s = homeLemState({ now: NOW, results: [result(90, 3)] });
-    expect(s).toMatchObject({ slot: 'head', pose: 'success', cheerSession: 's1' });
+    expect(s).toMatchObject({ slot: 'head', cheerSession: 's1' });
+    expect(CHEER_POSES).toContain(s.pose);
+    // Поза радости устойчива для выдачи: перерисовка её не меняет.
+    expect(homeLemState({ now: NOW, results: [result(95, 3)] }).pose).toBe(s.pose);
     expect(s.text).toBe('9/10 за «Тригонометрия» — отлично!');
     expect(homeLemState({ now: NOW, results: [result(100, 3)] }).pose).toBe('perfect');
   });

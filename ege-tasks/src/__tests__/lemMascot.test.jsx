@@ -33,12 +33,16 @@ describe('маскот Лем', () => {
   });
 
   it('хороший результат — только радостные позы, слабый — не радостные', () => {
-    const happy = new Set(['joy', 'success', 'relief', 'discovery', 'perfect']);
+    const happy = new Set(['joy', 'success', 'relief', 'discovery', 'perfect', 'laughter', 'wink']);
     for (const pose of [...LEM_MOODS.perfect, ...LEM_MOODS.excellent, ...LEM_MOODS.good]) expect(happy.has(pose)).toBe(true);
     for (const pose of [...LEM_MOODS.low, ...LEM_MOODS.veryLow]) expect(happy.has(pose)).toBe(false);
     expect(LEM_MOODS.perfect).toEqual(['perfect']);
     expect(LEM_MOODS.veryLow).toEqual(expect.arrayContaining(['sad', 'displeased']));
-    expect(LEM_MOODS.submitted).toEqual(['waiting']);
+    expect(LEM_MOODS.submitted).toEqual(['waiting', 'hope']);
+    // Хохот и подмигивание — только за хороший результат, не за слабый.
+    for (const pose of [...LEM_MOODS.almost, ...LEM_MOODS.low, ...LEM_MOODS.veryLow]) {
+      expect(['laughter', 'wink']).not.toContain(pose);
+    }
   });
 
   it('экран «Начать работу»: спешка, если срок в ближайшие сутки или прошёл', () => {

@@ -9,6 +9,8 @@
  * торжество, приветствие, спешка.
  * Позы 24–26 (v3.9.566, главная ученика): зимние каникулы, вечер, ночь —
  * правила главной — `utils/lemHome.js`.
+ * Позы 27–32 (v3.9.583): хохот, скепсис, «хоть бы получилось», «ой»,
+ * «обнимаю», подмигивание — разнообразят старт, итоги и ожидание.
  */
 
 /** Позы: ключ = имя файла в `src/assets/lem/<ключ>.webp`, размер — для разметки без скачка. */
@@ -39,28 +41,34 @@ export const LEM_POSES = {
   winter: { title: 'Зимние каникулы', w: 295, h: 360 },
   evening: { title: 'Вечер', w: 282, h: 360 },
   night: { title: 'Ночь', w: 360, h: 329 },
+  laughter: { title: 'Хохот', w: 360, h: 301 },
+  skepticism: { title: 'Скепсис', w: 288, h: 360 },
+  hope: { title: 'Хоть бы получилось!', w: 302, h: 360 },
+  oops: { title: 'Ой!', w: 331, h: 360 },
+  hug: { title: 'Обнимаю', w: 360, h: 291 },
+  wink: { title: 'Подмигивание', w: 275, h: 360 },
 };
 
 /** Настроения → подходящие позы. */
 export const LEM_MOODS = {
   // Перед началом работы — приветствие или любая «рабочая» поза.
-  start: ['greeting', 'greeting', 'determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery'],
+  start: ['greeting', 'greeting', 'determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery', 'hope', 'wink'],
   // Срок сдачи — в ближайшие сутки или уже прошёл (а приём открыт).
   hurry: ['hurry'],
   // 100 %.
   perfect: ['perfect'],
   // 90–99 %.
-  excellent: ['joy', 'success'],
+  excellent: ['joy', 'success', 'laughter'],
   // 70–89 %.
-  good: ['relief', 'discovery', 'success'],
-  // 40–69 %: «почти», не сдаёмся.
-  almost: ['almost', 'determination', 'encouragement'],
-  // 20–39 %: огорчён, но подбадривает.
-  low: ['sad', 'encouragement'],
-  // Ниже 20 %: огорчение или недовольство.
-  veryLow: ['sad', 'displeased'],
-  // Работа сдана, результаты закрыты учителем.
-  submitted: ['waiting'],
+  good: ['relief', 'discovery', 'success', 'wink'],
+  // 40–69 %: «почти», «ой, ошибся», не сдаёмся.
+  almost: ['almost', 'determination', 'encouragement', 'oops'],
+  // 20–39 %: огорчён, но подбадривает и обнимает.
+  low: ['sad', 'encouragement', 'hug'],
+  // Ниже 20 %: огорчение, недовольство, скепсис — и объятие.
+  veryLow: ['sad', 'displeased', 'skepticism', 'hug'],
+  // Работа сдана, результаты закрыты учителем: ждёт и надеется.
+  submitted: ['waiting', 'hope'],
 };
 
 /** Настроение по проценту верных: пороги цвета балла (70 / 40) + 100, 90 и 20. */
