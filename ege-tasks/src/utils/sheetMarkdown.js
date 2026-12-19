@@ -52,6 +52,7 @@ const EXAM_TYPE_BY_GENERATOR = {
   chart_reading:           'ege_base',
   table_choice:            'ege_base',
   everyday_math:           'ege_base',
+  formula_calc:            'ege_base',
   probability:             'ege_base',
   base18_matching:         'ege_base',
 };
@@ -85,6 +86,7 @@ const PROMPT_BY_GENERATOR = {
   chart_reading:           'plain',
   table_choice:            'plain',
   everyday_math:           'plain',
+  formula_calc:            'plain',
   probability:             'plain',
   base18_matching:         'plain',
 };

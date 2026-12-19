@@ -15,6 +15,7 @@ import { chartToSpec, emptyChartDoc } from './chartSpec';
 import { examAnswerLatex } from './oralAnswerFilter';
 import { EGE_BASE_6_TYPES, generateEgeBase6Task } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, generateEgeBase1Task } from './egeBase1Tasks';
+import { EGE_BASE_4_TYPES, generateEgeBase4Task } from './egeBase4Tasks';
 import { EGE_BASE_5_TYPES, generateEgeBase5Task } from './egeBase5Tasks';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
@@ -93,6 +94,13 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_1_TYPES)) {
   registry.push({
     id: `everyday:${type}`, number: 1, subtopic, label,
     make: ({ used, usedModels }) => generateEgeBase1Task(type, usedModels, used),
+  });
+}
+// №4 — расчёт по формуле; подтемы банка: одна-две / три / больше переменных.
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_4_TYPES)) {
+  registry.push({
+    id: `formula:${type}`, number: 4, subtopic, label,
+    make: ({ used, usedModels }) => generateEgeBase4Task(type, usedModels, used),
   });
 }
 for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_5_TYPES)) {

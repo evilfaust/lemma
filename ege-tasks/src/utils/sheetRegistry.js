@@ -10,6 +10,7 @@
 
 import { EGE_BASE_6_TYPES, generateTableChoiceVariants, TABLE_CHOICE_GROUPS, TABLE_CHOICE_LABELS } from './egeBase6Tasks';
 import { EGE_BASE_1_TYPES, EVERYDAY_MATH_GROUPS, EVERYDAY_MATH_LABELS, generateEverydayMathVariants } from './egeBase1Tasks';
+import { EGE_BASE_4_TYPES, FORMULA_CALC_GROUPS, FORMULA_CALC_LABELS, generateFormulaCalcVariants } from './egeBase4Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
 import { BASE18_GROUPS, BASE18_LABELS, EGE_BASE_18_TYPES, generateBase18Variants } from './base18Tasks';
 import {
@@ -276,6 +277,15 @@ export const SHEET_GENERATORS = {
     generate: generateEverydayMathVariants,
     workTopic: 'ЕГЭ-База. №1 Простейшие текстовые задачи',
     workSubtopic: cat => EGE_BASE_1_TYPES[cat]?.subtopic,
+  },
+  formula_calc: {
+    label: 'Расчёт по формулам · ЕГЭ база №4',
+    route: '/app/text-tasks/formulas',
+    categoryLabels: FORMULA_CALC_LABELS,
+    categoryGroups: FORMULA_CALC_GROUPS,
+    generate: generateFormulaCalcVariants,
+    workTopic: 'ЕГЭ-База. №4 Преобразования выражений',
+    workSubtopic: cat => EGE_BASE_4_TYPES[cat]?.subtopic,
   },
   probability: {
     label: 'Вероятность · ЕГЭ база №5',
