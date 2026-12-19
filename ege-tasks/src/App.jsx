@@ -1097,6 +1097,7 @@ function App() {
                 <Route path={R.GRID_AREA} element={<TextTaskGenerator key="grid_area" generator="grid_area" examNumber={9} />} />
                 <Route path={R.PLANIMETRY} element={<TextTaskGenerator key="planimetry" generator="planimetry" examNumber={12} />} />
                 <Route path={R.APPLIED_GEOMETRY} element={<TextTaskGenerator key="applied_geometry" generator="applied_geometry" examNumber={10} />} />
+                <Route path={R.UNITS_MATCH} element={<TextTaskGenerator key="units_match" generator="units_match" examNumber={2} />} />
                 <Route path={R.PROBABILITY} element={<TextTaskGenerator key="probability" generator="probability" examNumber={5} />} />
                 <Route path={R.TABLE_CHOICE} element={<TextTaskGenerator key="table_choice" generator="table_choice" examNumber={6} />} />
                 <Route path={R.BASE18} element={<TextTaskGenerator key="base18_matching" generator="base18_matching" examNumber={18} />} />

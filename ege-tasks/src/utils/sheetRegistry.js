@@ -16,6 +16,7 @@ import { EGE_BASE_20_TYPES, WORD_PROBLEM_GROUPS, WORD_PROBLEM_LABELS, generateWo
 import { EGE_BASE_9_TYPES, GRID_AREA_GROUPS, GRID_AREA_LABELS, generateGridAreaVariants } from './egeBase9Tasks';
 import { EGE_BASE_12_TYPES, PLANIMETRY_GROUPS, PLANIMETRY_LABELS, generatePlanimetryVariants } from './egeBase12Tasks';
 import { EGE_BASE_10_TYPES, APPLIED_GEOMETRY_GROUPS, APPLIED_GEOMETRY_LABELS, generateAppliedGeometryVariants } from './egeBase10Tasks';
+import { EGE_BASE_2_TYPES, UNITS_MATCH_GROUPS, UNITS_MATCH_LABELS, generateUnitsMatchVariants } from './egeBase2Tasks';
 import { EGE_BASE_5_TYPES, PROBABILITY_GROUPS, PROBABILITY_LABELS, generateProbabilityVariants } from './egeBase5Tasks';
 import { BASE18_GROUPS, BASE18_LABELS, EGE_BASE_18_TYPES, generateBase18Variants } from './base18Tasks';
 import {
@@ -336,6 +337,15 @@ export const SHEET_GENERATORS = {
     generate: generateAppliedGeometryVariants,
     workTopic: 'ЕГЭ-База. №10 Прикладная геометрия',
     workSubtopic: cat => EGE_BASE_10_TYPES[cat]?.subtopic,
+  },
+  units_match: {
+    label: 'Единицы измерения · ЕГЭ база №2',
+    route: '/app/text-tasks/units',
+    categoryLabels: UNITS_MATCH_LABELS,
+    categoryGroups: UNITS_MATCH_GROUPS,
+    generate: generateUnitsMatchVariants,
+    workTopic: 'ЕГЭ-База. №2 Размеры и единицы измерения',
+    workSubtopic: cat => EGE_BASE_2_TYPES[cat]?.subtopic,
   },
   probability: {
     label: 'Вероятность · ЕГЭ база №5',

@@ -23,6 +23,7 @@ import { EGE_BASE_9_TYPES, generateEgeBase9Task } from './egeBase9Tasks';
 import { STEREO_EXAM_ENTRIES } from './egeBaseStereoEntries';
 import { EGE_BASE_12_TYPES, generateEgeBase12Task } from './egeBase12Tasks';
 import { EGE_BASE_10_TYPES, generateEgeBase10Task } from './egeBase10Tasks';
+import { EGE_BASE_2_TYPES, generateEgeBase2Task } from './egeBase2Tasks';
 import { EGE_BASE_18_TYPES, generateBase18Task } from './base18Tasks';
 import { generateUniqueTextTask } from './textTaskGeneration';
 
@@ -161,6 +162,13 @@ for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_10_TYPES)) {
     make: ({ used, usedModels }) => generateEgeBase10Task(type, usedModels, used),
   });
 }
+// №2 — соответствие «величина ↔ возможное значение» (А–Г → 1–4).
+for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_2_TYPES)) {
+  registry.push({
+    id: `units:${type}`, number: 2, subtopic, label,
+    make: ({ used, usedModels }) => generateEgeBase2Task(type, usedModels, used),
+  });
+}
 // №18 — соответствие А–Г ↔ 1–4 (ядро общее с генератором листов и тренажёром).
 for (const [type, { label, subtopic }] of Object.entries(EGE_BASE_18_TYPES)) {
   registry.push({
@@ -230,7 +238,7 @@ export async function generateEgeBaseTask({ topic, subtopics, generatorId, selec
     const task = await g.make({ used, usedModels });
     if (!task) continue;
     const answer = examAnswerLatex(String(task.answer ?? task.resultLatex));
-    if (answer === null || ((g.number === 7 || g.number === 18) && (!/^[1-4]{4}$/.test(answer) || new Set(answer).size !== 4))) continue;
+    if (answer === null || ((g.number === 2 || g.number === 7 || g.number === 18) && (!/^[1-4]{4}$/.test(answer) || new Set(answer).size !== 4))) continue;
     const statement_md = task.statement_md ?? (task.question ? graphStatement(task) : `${g.instruction}:\n\n$${task.exprLatex}$.`);
     if (!statement_md || used.has(statement_md)) continue;
     used.add(statement_md);
