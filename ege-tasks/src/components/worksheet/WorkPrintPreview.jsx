@@ -10,12 +10,22 @@ import WorkSideBySidePrint from './WorkSideBySidePrint';
 import WorkCopiesPrint from './WorkCopiesPrint';
 import { COPIES_FONT_OPTIONS, COPIES_PER_PAGE_OPTIONS, normalizePerPage, normalizeVariantMode } from '../../utils/workCopies';
 import { SheetLineSpacingControl, sheetOptions } from '../trig/sheetOptions';
+import { SIDE_PAIRINGS, normalizePairing, sidePagesHint } from '../../utils/workSideLayout';
+import { KIM_IMAGE_SIZE_OPTIONS } from '../../utils/kimImageSize';
 
 const { Text } = Typography;
 
 // Оформление учитель выбирает один раз — живёт в браузере. Тексты шапки
 // (заголовок, подзаголовок, класс) — свои у каждой работы и сюда не пишутся.
 const LS_KEY = 'workPrint.v2';
+// Чертёж в полосе: «По месту» — вписан в долю высоты полосы (по умолчанию),
+// S–XL — общая шкала листа.
+const SIDE_FIGURE_OPTIONS = [{ value: 'fit', label: 'По месту' }, ...KIM_IMAGE_SIZE_OPTIONS];
+const SIDE_ALIGN_OPTIONS = [
+  { value: 'left', label: 'слева' },
+  { value: 'center', label: 'по центру' },
+  { value: 'right', label: 'справа' },
+];
 const PER_WORK_META = ['title', 'subtitle', 'classLabel'];
 
 // Умолчания хранят лицо прежнего режима печати работы: компактная шапка с
@@ -31,6 +41,13 @@ export const WORK_PRINT_DEFAULTS = {
   sideShowName: true,
   sideShowDate: true,
   sideShowClass: true,
+  // «Вертикальные полосы»: слева и справа — два разных варианта или один
+  // дважды; чертёж «по месту» — доля высоты полосы на задачу;
+  // «по высоте» раздаёт свободное место между задачами.
+  sidePairing: 'pairs',
+  sideFigureSize: 'fit',
+  sideSpread: false,
+  sideFigureAlign: 'left',
   // «Копии на листе»: один вариант несколько раз на A4 с линией отреза.
   copiesPerPage: 'auto',
   copiesVariant: 'each',
@@ -95,6 +112,10 @@ function loadSettings() {
       sideShowDate: raw.sideShowDate ?? raw.showStudentInfo ?? true,
       sideShowClass: raw.sideShowClass ?? raw.showStudentInfo ?? true,
       copiesPerPage: normalizePerPage(raw.copiesPerPage),
+      sidePairing: normalizePairing(raw.sidePairing),
+      sideFigureAlign: SIDE_ALIGN_OPTIONS.some(o => o.value === raw.sideFigureAlign) ? raw.sideFigureAlign : 'left',
+      sideFigureSize: SIDE_FIGURE_OPTIONS.some(o => o.value === raw.sideFigureSize)
+        ? raw.sideFigureSize : WORK_PRINT_DEFAULTS.sideFigureSize,
     };
   } catch {
     return WORK_PRINT_DEFAULTS;
@@ -245,7 +266,7 @@ export default function WorkPrintPreview({
             onChange={setter('printLayout')}
             options={[
               { value: 'sheet', label: 'Обычный лист' },
-              { value: 'side', label: '2 варианта рядом' },
+              { value: 'side', label: 'Вертикальные полосы' },
               { value: 'copies', label: 'Копии на листе' },
             ]}
           />
@@ -360,7 +381,9 @@ export default function WorkPrintPreview({
           </div>
         ) : cfg.printLayout === 'side' ? (
           <div style={{ marginBottom: 16 }}>
-            <Text type="secondary">Две вертикальные половины А4, по одному варианту на каждой. Размер подгоняется по содержимому.</Text>
+            <Text type="secondary">
+              Лист А4 режется вдоль на две полосы, в каждой — вариант целиком. Если вариант не помещается в полосу, он уменьшается целиком.
+            </Text>
             <Space wrap style={{ display: 'flex', marginTop: 10 }}>
               <Input
                 aria-label="Заголовок работы"
@@ -368,6 +391,41 @@ export default function WorkPrintPreview({
                 onChange={(e) => patchMeta({ title: e.target.value })}
                 style={{ width: 340, maxWidth: '100%' }}
               />
+              {variants.length > 1 && (
+                <Space size={6}>
+                  <Text>Слева и справа:</Text>
+                  <Segmented
+                    aria-label="Слева и справа"
+                    value={cfg.sidePairing}
+                    onChange={setter('sidePairing')}
+                    options={SIDE_PAIRINGS}
+                  />
+                </Space>
+              )}
+              <Space size={6}>
+                <Text>Чертёж:</Text>
+                <Segmented
+                  aria-label="Размер чертежа в полосе"
+                  value={cfg.sideFigureSize}
+                  onChange={setter('sideFigureSize')}
+                  options={SIDE_FIGURE_OPTIONS}
+                />
+                <Segmented
+                  aria-label="Выравнивание чертежа"
+                  value={cfg.sideFigureAlign}
+                  onChange={setter('sideFigureAlign')}
+                  options={SIDE_ALIGN_OPTIONS}
+                />
+              </Space>
+              <Space size={6}>
+                <Switch size="small" aria-label="Растянуть по высоте" checked={cfg.sideSpread} onChange={setter('sideSpread')} />
+                <Text>Задачи по всей высоте</Text>
+              </Space>
+            </Space>
+            <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
+              {sidePagesHint(variants.length, cfg.sidePairing)}
+            </Text>
+            <Space wrap style={{ display: 'flex', marginTop: 10 }}>
               <Space size={6}>
                 <Text>Кегль:</Text>
                 <InputNumber aria-label="Кегль компактного листа" min={8} max={14} value={cfg.sideFontSize} onChange={(v) => { if (v != null) patch({ sideFontSize: v }); }} addonAfter="пт" />
@@ -502,9 +560,12 @@ export default function WorkPrintPreview({
           showClass={cfg.sideShowClass}
           showDate={cfg.sideShowDate}
           showAnswersPage={cfg.showAnswersPage}
-          onEditTask={onEditTask
-            ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }
-            : undefined}
+          pairing={cfg.sidePairing}
+          figureSize={cfg.sideFigureSize}
+          spread={cfg.sideSpread}
+          figureAlign={cfg.sideFigureAlign}
+          showVariantLabel={cfg.showVariantLabel}
+          onEditTask={editFromSheet}
         />
       ) : (
         <PrintSheet

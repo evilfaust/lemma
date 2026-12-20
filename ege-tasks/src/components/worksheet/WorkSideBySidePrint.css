@@ -55,6 +55,27 @@
 }
 .work-side-root .ps-task:last-child { margin-bottom: 0; }
 .work-side-root--separators .ps-task:not(:last-child) { border-bottom: 0.2pt dotted #bbb; }
+
+/* «По высоте»: колонка во всю полосу (высота inline), задачи своей высоты,
+   свободное место — распоркам после каждой задачи (там пишут ответ рядом с
+   чертежом). Разделитель — посередине распорки, после последней — нет. */
+.work-side-content--spread {
+  display: flex;
+  flex-direction: column;
+}
+.work-side-content--spread > * { flex: 0 0 auto; }
+.work-side-content--spread > .work-side-spacer {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+}
+.work-side-root .work-side-content--spread .ps-task { border-bottom: 0; margin-bottom: 0; }
+.work-side-root--separators .work-side-content--spread > .work-side-spacer:not(:last-child)::after {
+  content: '';
+  flex: 1 1 auto;
+  border-top: 0.2pt dotted #bbb;
+}
 .work-side-root .ps-task-num {
   flex: 0 0 6mm;
   height: auto;
@@ -65,6 +86,24 @@
   line-height: 1.3;
 }
 .work-side-root .ps-task-num::after { content: ')'; }
+/* У задачи-чертежа номер — сверху слева, а не у нижнего края рисунка
+   (baseline блока с SVG — его низ). */
+.work-side-root .ps-task:has(.drawing-print) { align-items: flex-start; }
+/* Вертикальный отступ обёртки чертежа (inline 8px) в узкой полосе — лишние
+   ~4 мм на задачу. */
+.work-side-root .ps-task-text .mr-figure { margin: 0.5mm 0 !important; }
+/* Выравнивание чертежа в полосе (sideFigureAlign). У SVG inline
+   margin:0 auto, у обёртки text-align:center — поэтому !important. */
+.work-side-root--fig-left .ps-task-text .mr-figure,
+.work-side-root--fig-left .ps-task-image { text-align: left !important; }
+.work-side-root--fig-right .ps-task-text .mr-figure,
+.work-side-root--fig-right .ps-task-image { text-align: right !important; }
+.work-side-root--fig-left .ps-task-text .mr-figure .stereo-figure,
+.work-side-root--fig-left .ps-task-text .mr-figure svg,
+.work-side-root--fig-left .ps-task-image { margin-left: 0 !important; margin-right: auto !important; }
+.work-side-root--fig-right .ps-task-text .mr-figure .stereo-figure,
+.work-side-root--fig-right .ps-task-text .mr-figure svg,
+.work-side-root--fig-right .ps-task-image { margin-left: auto !important; margin-right: 0 !important; }
 .work-side-root .ps-task-text { font-size: var(--work-side-font-size); line-height: 1.35; }
 .work-side-root .ps-task-text p { margin-bottom: 0.5mm; }
 .work-side-root .ps-task-text .katex-display { margin: 0.5mm 0; }

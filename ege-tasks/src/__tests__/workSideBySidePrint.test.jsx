@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from 'antd';
 import WorkSideBySidePrint from '../components/worksheet/WorkSideBySidePrint';
 import WorkPrintPreview from '../components/worksheet/WorkPrintPreview';
+import { sidePages, sidePagesHint, stripDrawingHeights, planimOfStatement } from '../utils/workSideLayout';
 
 const tasks = [
   { id: 'a', statement_md: 'Вычислите:\n\n$125^{\\tfrac23}$.', answer: '25' },
@@ -164,7 +165,7 @@ describe('Работы: два варианта рядом на A4', () => {
     localStorage.setItem('workPrint.v2', JSON.stringify({ columns: 2, fontScale: 1.2, tasksPerPage: 5 }));
     const props = { work: { title: 'Показательная функция', class: 10 }, variants, onClose: () => {}, loadStatementImages: false };
     const { container, unmount } = render(<App><WorkPrintPreview {...props} /></App>);
-    fireEvent.click(screen.getByText('2 варианта рядом'));
+    fireEvent.click(screen.getByText('Вертикальные полосы'));
     expect(container.querySelectorAll('.work-side-page')).toHaveLength(3);
     expect(screen.queryByText('Оформление')).toBeNull();
     const saved = JSON.parse(localStorage.getItem('workPrint.v2'));
@@ -175,5 +176,155 @@ describe('Работы: два варианта рядом на A4', () => {
     fireEvent.click(screen.getByText('Обычный лист'));
     expect(next.container.querySelector('.work-side-page')).toBeNull();
     expect(next.container.querySelector('.ps-root')).not.toBeNull();
+  });
+
+  it('«один вариант дважды» кладёт каждый вариант на свой лист слева и справа', () => {
+    const { container } = open({ pairing: 'same' });
+    const pages = [...container.querySelectorAll('.work-side-page')];
+    expect(pages.map(p => [...p.querySelectorAll('[data-variant]')].map(e => e.dataset.variant)))
+      .toEqual([['2', '2'], ['4', '4'], ['7', '7']]);
+    // Ответы — по разу на вариант.
+    expect(container.querySelectorAll('.ps-key-block')).toHaveLength(3);
+  });
+
+  it('подписывает вариант только при нескольких вариантах (или по явной настройке)', () => {
+    const { container, rerender } = open({ showAnswersPage: false });
+    expect(container.querySelector('[data-variant="2"]').textContent).toContain('Вариант 2');
+    rerender(<WorkSideBySidePrint variants={[{ number: 1, tasks }]} title="Окружности" showAnswersPage={false} />);
+    expect(container.querySelector('[data-variant="1"]').textContent).not.toContain('Вариант');
+    rerender(<WorkSideBySidePrint variants={[{ number: 1, tasks }]} title="Окружности" showVariantLabel showAnswersPage={false} />);
+    expect(container.querySelector('[data-variant="1"]').textContent).toContain('Вариант 1');
+  });
+
+  it('«по высоте» ставит распорку после каждой задачи и растягивает колонку на всю полосу', () => {
+    const { container } = open({ spread: true, showAnswersPage: false });
+    const content = container.querySelector('[data-variant="2"] .work-side-content');
+    expect(content.classList.contains('work-side-content--spread')).toBe(true);
+    expect(content.style.height).toBe('279mm');
+    expect(content.querySelectorAll('.work-side-spacer')).toHaveLength(tasks.length);
+    expect(content.lastElementChild.classList.contains('work-side-spacer')).toBe(true);
+  });
+
+  it('в растянутой колонке подгоняет масштаб по задачам, а не по высоте полосы', () => {
+    // Колонка растянута до 1054 px, но сами задачи и шапка — 300 px: уменьшать нечего.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function () { return this.classList.contains('work-side-area') ? 1058 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () {
+      if (this.classList.contains('work-side-content')) return 1054;
+      if (this.classList.contains('work-side-spacer')) return 300;
+      return 100;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(344);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(344);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(344);
+    const { container, rerender } = open({ spread: true, showAnswersPage: false });
+    expect([...container.querySelectorAll('[data-fit-scale]')].every(e => e.dataset.fitScale === '1')).toBe(true);
+    // 20 задач по 100 px не помещаются — колонка уменьшается целиком.
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}`, statement_md: `$${i}+1$`, answer: '1' }));
+    rerender(<WorkSideBySidePrint variants={[{ number: 1, tasks: many }]} title="Т" spread showAnswersPage={false} />);
+    const scale = Number(container.querySelector('[data-fit-scale]').dataset.fitScale);
+    expect(scale).toBeLessThan(0.6);
+    expect(scale).toBeGreaterThan(0.4);
+  });
+
+  it('передаёт размер чертежа полосы задачам', () => {
+    const t = { id: 'g', statement_md: '```planim\nразмер 370 235\nтреугольник ABC 5 6 7\n```', answer: '1' };
+    const { container } = open({ variants: [{ number: 1, tasks: [t] }], figureSize: 'l', showAnswersPage: false });
+    expect(container.querySelector('.ps-task').style.getPropertyValue('--ps-fig-w')).toBe('70%');
+  });
+
+  it('выравнивает чертёж слева, по центру или справа', () => {
+    const { container, rerender } = open({ showAnswersPage: false });
+    const root = () => container.querySelector('.work-side-root');
+    expect(root().classList.contains('work-side-root--fig-left')).toBe(true);
+    rerender(<WorkSideBySidePrint variants={variants} title="Т" figureAlign="right" showAnswersPage={false} />);
+    expect(root().classList.contains('work-side-root--fig-right')).toBe(true);
+    rerender(<WorkSideBySidePrint variants={variants} title="Т" figureAlign="center" showAnswersPage={false} />);
+    expect(root().className).not.toMatch(/--fig-/);
+  });
+
+  it('«по месту» строит чертёж в мм под долю полосы, шире половины полосы', () => {
+    const t = (id) => ({ id, statement_md: '```planim\nразмер 370 235\nтреугольник ABC 5 6 7\n```', answer: '1' });
+    const { container } = open({ variants: [{ number: 1, tasks: [t('a'), t('b')] }], figureSize: 'fit', showAnswersPage: false });
+    const svgs = [...container.querySelectorAll('.drawing-print svg')];
+    expect(svgs).toHaveLength(4); // один вариант — слева и справа
+    // XL в CSS: рамка во всю полосу, размер — от места.
+    expect(container.querySelector('.ps-task').style.getPropertyValue('--ps-fig-w')).toBe('100%');
+    expect(parseFloat(svgs[0].getAttribute('width'))).toBeGreaterThan(45);
+  });
+
+  it('настройки полос запоминаются в печати работы', () => {
+    const props = { work: { title: 'Окружности' }, variants, onClose: () => {}, loadStatementImages: false };
+    localStorage.setItem('workPrint.v2', JSON.stringify({ printLayout: 'side' }));
+    const { container, unmount } = render(<App><WorkPrintPreview {...props} /></App>);
+    expect(screen.getByText(/Комплект — 3 листа, по 2 полосы на вариант/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Один вариант дважды'));
+    fireEvent.click(screen.getByText('справа'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Растянуть по высоте' }));
+    expect(container.querySelector('.work-side-content--spread')).not.toBeNull();
+    unmount();
+    expect(JSON.parse(localStorage.getItem('workPrint.v2'))).toMatchObject({ sidePairing: 'same', sideSpread: true, sideFigureSize: 'fit', sideFigureAlign: 'right' });
+    const next = render(<App><WorkPrintPreview {...props} /></App>);
+    expect([...next.container.querySelector('.work-side-page').querySelectorAll('[data-variant]')].map(e => e.dataset.variant))
+      .toEqual(['2', '2']);
+  });
+});
+
+describe('Полосы: раскладка вариантов по листам', () => {
+  it('всегда целое число листов и одинаковый тираж каждого варианта', () => {
+    for (let n = 1; n <= 7; n += 1) {
+      for (const pairing of ['pairs', 'same']) {
+        const pages = sidePages(n, pairing);
+        expect(pages.every(p => p.length === 2)).toBe(true);
+        const counts = Array(n).fill(0);
+        pages.flat().forEach(i => { counts[i] += 1; });
+        expect(new Set(counts).size).toBe(1);
+      }
+    }
+  });
+
+  it('разные варианты: чётные — по одному разу, нечётные — набор дважды по кругу', () => {
+    expect(sidePages(2)).toEqual([[0, 1]]);
+    expect(sidePages(4)).toEqual([[0, 1], [2, 3]]);
+    expect(sidePages(3)).toEqual([[0, 1], [2, 0], [1, 2]]);
+    expect(sidePages(1)).toEqual([[0, 0]]);
+    expect(sidePages(0)).toEqual([]);
+  });
+
+  it('один вариант дважды — лист на вариант, неизвестный режим — разные', () => {
+    expect(sidePages(3, 'same')).toEqual([[0, 0], [1, 1], [2, 2]]);
+    expect(sidePages(2, 'что-то')).toEqual([[0, 1]]);
+  });
+
+  it('подпись говорит число листов и полос на вариант', () => {
+    expect(sidePagesHint(3, 'pairs')).toBe('Комплект — 3 листа, по 2 полосы на вариант.');
+    expect(sidePagesHint(4, 'pairs')).toBe('Комплект — 2 листа, по 1 полосе на вариант.');
+    expect(sidePagesHint(5, 'same')).toBe('Комплект — 5 листов, по 2 полосы на вариант.');
+    expect(sidePagesHint(1)).toBe('1 лист: вариант слева и справа.');
+  });
+});
+
+describe('Полосы: высота чертежей «по месту»', () => {
+  const draw = (h) => ({ statement_md: `\`\`\`planim\n${h}\n\`\`\`` });
+  const naturalMm = spec => Number(spec);
+
+  it('всё помещается — каждый чертёж своей высоты', () => {
+    expect(stripDrawingHeights([draw(30), draw(40)], { availMm: 200, naturalMm, padMm: 0 })).toEqual([30, 40]);
+  });
+
+  it('не помещается — низкие своей высоты, высоким поровну остаток', () => {
+    // 20 + 30 = 50, остаток 70 на два высоких по 35.
+    expect(stripDrawingHeights([draw(20), draw(80), draw(30), draw(60)], { availMm: 120, naturalMm, padMm: 0 }))
+      .toEqual([20, 35, 30, 35]);
+  });
+
+  it('задача без одного блока planim — без места, но её текст в расчёте', () => {
+    const tasks = [draw(50), { statement_md: 'Найдите x' }, draw(50)];
+    expect(stripDrawingHeights(tasks, { availMm: 69, naturalMm, padMm: 0, textMm: 9 })).toEqual([30, null, 30]);
+    expect(planimOfStatement('```planim\nA\n```\n```planim\nB\n```')).toBeNull();
+    expect(planimOfStatement('Текст\n```planim\nA = (0; 0)\n```')).toEqual({ spec: 'A = (0; 0)', withText: true });
+  });
+
+  it('не мельче минимума', () => {
+    expect(stripDrawingHeights([draw(40), draw(40)], { availMm: 10, naturalMm, padMm: 0 })).toEqual([14, 14]);
   });
 });

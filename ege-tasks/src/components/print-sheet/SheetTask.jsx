@@ -115,6 +115,8 @@ export const hasFigure = (task) => {
  * @param {Object} editing — правка на экране: { dragDropHandlers, onEditTask,
  *   onReplaceTask, variantIndex }. В зоне измерения не передаётся — кнопки
  *   позиционированы абсолютно и высоту не меняют, но лишний рендер ни к чему.
+ * @param {Object} [drawingPlace] — { widthMm, heightMm }: место построенного
+ *   под лист чертежа (```planim / ```stereo) под условием вместо шкалы S/M/L/XL.
  *
  * `task.numberLabel` подменяет порядковый номер меткой: у шифровки в квадрате
  * стоят не «1, 2, 3», а номера клеток ответа, куда пойдёт найденная буква.
@@ -123,7 +125,7 @@ export const hasFigure = (task) => {
  */
 export default function SheetTask({
   task, number, taskIndex, options, solutionMm = 0, sheetSolutionMm = solutionMm, editing, contentWidthMm = BODY_W_MM,
-  figureScale = 1,
+  figureScale = 1, drawingPlace = null,
 }) {
   const {
     answerStyle = 'line',
@@ -172,7 +174,9 @@ export default function SheetTask({
     const box = drawingBoxMm(figSize, textWidthMm, { side, letterMm: psLetterMm(options.fontScale) });
     return { widthMm: box.widthMm * figureScale, heightMm: box.heightMm * figureScale, letterMm };
   };
-  const belowPlace = printPlace(false);
+  // Своё место под условием (`drawingPlace`, мм) — у вертикальных полос
+  // чертёж вписывается в долю высоты полосы, а не в шкалу S/M/L/XL.
+  const belowPlace = drawingPlace ? { ...drawingPlace, letterMm } : printPlace(false);
   const sidePlace = printPlace(true);
   const asideFits = aside?.kind === 'drawing' && FIT_FENCE.test(aside.md);
 
