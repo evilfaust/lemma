@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import StudentProgressPage from '../components/student/StudentProgressPage';
-import { resultPagePath } from '../utils/studentResultLink';
+import StudentResultPage from '../components/student/StudentResultPage';
+import { backFromResult, resultPagePath } from '../utils/studentResultLink';
 
 // «История» в «Прогрессе» открывает тот же экран результата, что и
 // «Последние результаты» на главной: /student/<выдача>.
 const api = vi.hoisted(() => ({ getAuthStudent: vi.fn(), getAttemptsByStudentAllWithWorks: vi.fn(),
-  getAttemptAnswers: vi.fn(), getVariant: vi.fn() }));
+  getAttemptAnswers: vi.fn(), getVariant: vi.fn(), getAchievementsByIds: vi.fn() }));
 vi.mock('../services/pocketbase', () => ({ api }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
 
@@ -45,5 +46,30 @@ describe('resultPagePath — адрес экрана результата', () =
     expect(resultPagePath({ session: '', expand: { session: { id: 's2' } } })).toBe('/student/s2');
     expect(resultPagePath({ id: 'a1' })).toBeNull();
     expect(resultPagePath(null)).toBeNull();
+  });
+});
+
+describe('«Назад» на экране результата', () => {
+  const fakeWin = (referrer, length = 3) => ({
+    document: { referrer }, location: { origin: 'https://student.oipav.ru', assign: vi.fn() },
+    history: { length, back: vi.fn() },
+  });
+  it('пришли из кабинета — шаг назад по истории', () => {
+    const w = fakeWin('https://student.oipav.ru/student/?v=progress');
+    backFromResult(w);
+    expect(w.history.back).toHaveBeenCalled();
+    expect(w.location.assign).not.toHaveBeenCalled();
+  });
+  it('внешняя ссылка или прямой вход — на главную кабинета', () => {
+    for (const w of [fakeWin('https://t.me/x'), fakeWin(''), fakeWin('https://student.oipav.ru/', 1)]) {
+      backFromResult(w);
+      expect(w.history.back).not.toHaveBeenCalled();
+      expect(w.location.assign).toHaveBeenCalledWith('/student/');
+    }
+  });
+  it('кнопка есть на экране результата', async () => {
+    api.getAttemptAnswers.mockResolvedValue([]);
+    render(<StudentResultPage studentSession={{ attempt: { ...attempt, expand: {} }, tasks: [], session }} />);
+    expect(await screen.findByRole('button', { name: /Назад/ })).toBeInTheDocument();
   });
 });

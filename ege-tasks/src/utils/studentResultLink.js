@@ -13,3 +13,18 @@ export function resultPagePath(attempt) {
   const id = attemptSessionId(attempt);
   return id ? `/student/${id}` : null;
 }
+
+/**
+ * «Назад» с экрана результата: пришли из кабинета (главная, «Прогресс»,
+ * урок — тот же сайт) — шаг назад по истории; открыли по внешней ссылке или
+ * напрямую — на главную кабинета.
+ */
+export function backFromResult(win = window) {
+  let sameSite = false;
+  try {
+    sameSite = !!win.document.referrer
+      && new URL(win.document.referrer).origin === win.location.origin;
+  } catch { sameSite = false; }
+  if (sameSite && win.history.length > 1) win.history.back();
+  else win.location.assign('/student/');
+}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Typography, Spin, Button } from 'antd';
-import { CheckCircleOutlined, TrophyOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckCircleOutlined, TrophyOutlined } from '@ant-design/icons';
 import MathRenderer from '../MathRenderer';
 import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
@@ -14,6 +14,16 @@ import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { studentAnswersInTaskOrder } from '../../utils/studentAnswerOrder';
 import { moodForPercent } from '../../utils/lemMascot';
 import LemMascot from './LemMascot';
+import { backFromResult } from '../../utils/studentResultLink';
+
+// «Назад» — как в прежнем разборе «Прогресса» (тот же вид, класс sp-back-btn)
+const ResultBackButton = () => (
+  <div className="student-result-back">
+    <button type="button" className="sp-back-btn" onClick={() => backFromResult()}>
+      <ArrowLeftOutlined /> Назад
+    </button>
+  </div>
+);
 
 const { Title, Text } = Typography;
 
@@ -190,6 +200,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
   if (sessionResultsHidden(session)) {
     return (
       <div className="student-result">
+        <ResultBackButton />
         <div className="student-result-header">
           <Title level={4} className="student-result-title">Работа сдана</Title>
           <Text className="student-result-test-title">{testTitle}</Text>
@@ -216,6 +227,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
 
   return (
     <div className="student-result">
+      <ResultBackButton />
       <div className="student-result-header">
         <Title level={4} className="student-result-title">Результат</Title>
         <Text className="student-result-test-title">{testTitle}</Text>
