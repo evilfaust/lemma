@@ -29,6 +29,11 @@ export const TRAINERS = [
     about: 'Серии корней и отрезок: точки серий, дуга отрезка и точки на ней — на окружности, потом каждый корень с нужным оборотом.',
     levelCount: 8, tasksPerLevel: 5,
   },
+  {
+    key: 'lognum', title: 'Логарифм числа', exam: 'ЕГЭ база №16, профиль №7',
+    about: 'Основание и аргумент — степени одного числа: запиши их степенями и подели показатели. От log₂ 8 до log_√3 (1/27).',
+    levelCount: 8, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

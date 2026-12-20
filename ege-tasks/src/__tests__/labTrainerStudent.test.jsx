@@ -191,6 +191,44 @@ describe('тренажёр «Отбор корней на окружности»
   });
 });
 
+describe('тренажёр «Логарифм числа» у ученика', () => {
+  it('уровень «Основание — степень»: выбор числа t, подсказка, проверка без выбора', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="lognum" />);
+    expect(await screen.findByRole('heading', { name: 'Логарифм числа' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Основание — степень').closest('button'));
+    expect(await screen.findByText('Уровень 4 · Основание — степень')).toBeInTheDocument();
+    expect(screen.getByText('Вычисли:')).toBeInTheDocument();
+    expect(within(screen.getByRole('radiogroup', { name: 'Число t' })).getAllByRole('radio')).toHaveLength(6);
+    expect(screen.getByRole('note')).toHaveTextContent('и основание, и аргумент');
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Выбери число');
+    expect(screen.getByLabelText('Жизни: 3 из 3')).toBeInTheDocument();
+  });
+  it('шаги с показателем: подсказки, клавиатура, найденное сверху', async () => {
+    const { default: mod } = await import('../components/lab/lognum/lognumModule');
+    const { generateTask } = await import('../utils/lab/lognumTrainer');
+    const { newRound } = await import('../utils/lab/lognumGame');
+    const one = newRound(generateTask(1, { taskNo: 0 }), 1);
+    const r1 = render(<mod.Board s={one} dispatch={() => {}} />);
+    expect(r1.getByRole('note')).toHaveTextContent('показатель степени, в которую возводят');
+    expect(r1.getByRole('button', { name: 'Стереть' })).toBeInTheDocument();
+    r1.unmount();
+    const four = newRound(generateTask(4, { taskNo: 0 }), 4);
+    const r2 = render(<mod.Board s={{ ...four, si: 2 }} dispatch={() => {}} />);
+    expect(r2.getByRole('note')).toHaveTextContent('Корень — дробный показатель');
+    expect(r2.container.querySelectorAll('.lgn-fact')).toHaveLength(2); // t и основание
+    r2.unmount();
+    const r3 = render(<mod.Board s={{ ...four, si: 3 }} dispatch={() => {}} />);
+    expect(r3.getByRole('note')).toHaveTextContent('Показатель аргумента делим на показатель основания');
+    r3.unmount();
+    const eight = newRound(generateTask(8, { taskNo: 0 }), 8);
+    const r4 = render(<mod.Board s={eight} dispatch={() => {}} />);
+    expect(r4.container.querySelectorAll('.lgn-fact')).toHaveLength(0);
+    expect(r4.getByRole('note')).toHaveTextContent('в уме');
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');

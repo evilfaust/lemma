@@ -5,6 +5,7 @@ const LOADERS = {
   extremum: () => import('../extremum/extremumModule'),
   base18: () => import('../base18/base18Module'),
   roots: () => import('../roots/rootsModule'),
+  lognum: () => import('../lognum/lognumModule'),
 };
 
 export const loadTrainer = (key) => LOADERS[key]().then(m => m.default);
