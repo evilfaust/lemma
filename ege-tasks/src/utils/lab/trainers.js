@@ -49,6 +49,11 @@ export const TRAINERS = [
     about: 'ОДЗ, знак по основанию, неравенство без логарифма и ответ с учётом ОДЗ — от log₂(x − 3) < 4 до суммы логарифмов.',
     levelCount: 7, tasksPerLevel: 5,
   },
+  {
+    key: 'logeq13', title: 'Логарифмические уравнения: №13 а', exam: 'ЕГЭ профиль №13 а',
+    about: 'Продвинутый: замена t = log x, разные основания, logₓ a и logₐ x, квадратное под логарифмом с отбором корней.',
+    levelCount: 7, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

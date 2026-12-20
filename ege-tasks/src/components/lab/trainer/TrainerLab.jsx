@@ -15,11 +15,12 @@ import lognumModule from '../lognum/lognumModule';
 import logpropModule from '../logprop/logpropModule';
 import logeqModule from '../logeq/logeqModule';
 import logineqModule from '../logineq/logineqModule';
+import logeq13Module from '../logeq13/logeq13Module';
 import TrainerShell from './TrainerShell';
 import { Tex } from './Tex';
 import './trainerLab.css';
 
-const MODULES = { interval: intervalModule, extremum: extremumModule, base18: base18Module, roots: rootsModule, lognum: lognumModule, logprop: logpropModule, logeq: logeqModule, logineq: logineqModule };
+const MODULES = { interval: intervalModule, extremum: extremumModule, base18: base18Module, roots: rootsModule, lognum: lognumModule, logprop: logpropModule, logeq: logeqModule, logineq: logineqModule, logeq13: logeq13Module };
 
 const { Text } = Typography;
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');

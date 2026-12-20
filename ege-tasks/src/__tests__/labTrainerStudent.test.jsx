@@ -316,6 +316,25 @@ describe('тренажёр «Логарифмические неравенств
   });
 });
 
+describe('тренажёр «Логарифмические уравнения: №13 а» у ученика', () => {
+  it('замена: варианты уравнения относительно t; корни x — с подсказкой x = aᵗ', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="logeq13" />);
+    expect(await screen.findByRole('heading', { name: 'Логарифмические уравнения: №13 а' })).toBeInTheDocument();
+    const { default: mod } = await import('../components/lab/logeq13/logeq13Module');
+    const { generateTask } = await import('../utils/lab/logeq13Trainer');
+    const { newRound } = await import('../utils/lab/stageGame');
+    const s = newRound(generateTask(2, { taskNo: 0 }), 2);
+    const r1 = render(<mod.Board s={{ ...s, si: 1 }} dispatch={() => {}} />);
+    expect(within(r1.container).getAllByRole('radio')).toHaveLength(3);
+    expect(within(r1.container).getByRole('note')).toHaveTextContent('квадрат логарифма');
+    r1.unmount();
+    const r2 = render(<mod.Board s={{ ...s, si: 3 }} dispatch={() => {}} />);
+    expect(within(r2.container).getByRole('note')).toHaveTextContent('Из каждого значения');
+    expect(within(r2.container).getByRole('button', { name: 'Добавить корень' })).toBeInTheDocument();
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');
