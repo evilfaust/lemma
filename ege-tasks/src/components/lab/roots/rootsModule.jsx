@@ -6,12 +6,13 @@ import {
 import { newRound, roundReducer, currentStep, ROOTS_CONFIG } from '../../../utils/lab/rootsGame';
 import { piTex } from '../../../utils/trig/angles';
 import { Tex } from '../trainer/Tex';
+import StepHint from '../trainer/StepHint';
 import RootsCircle from './RootsCircle';
 import './roots.css';
 
 const INSTRUCTIONS = {
   series: ['Отметь на окружности точки, которые дают серии корней.', 'Подставь n = 0, 1, 2… — точки начнут повторяться через полный оборот.'],
-  arc: ['Отметь дугу отрезка: нажми на его начало, потом на конец.', 'Дуга идёт от начала против часовой стрелки. Конец отрезка вроде 5π/2 — это та же точка, что π/2.'],
+  arc: ['Отметь дугу отрезка: нажми на его начало, потом на конец.', 'Сначала найди на окружности точку начала отрезка, потом — точку конца.'],
   pick: ['Выбери точки серий, которые лежат на дуге.', 'Концы отрезка ему принадлежат.'],
   values: ['Назови корень каждой точки на дуге.', 'Считай от начала отрезка против часовой стрелки: точка та же, но корень — с нужным оборотом.'],
 };
@@ -40,6 +41,28 @@ function Statement({ s }) {
   );
 }
 
+/** Отрезок на окружности: дуга от начала против часовой стрелки до конца. */
+function ArcHint() {
+  return (
+    <StepHint figure={(
+      <svg width="96" height="80" viewBox="0 0 96 80" aria-hidden="true">
+        <line x1="14" y1="40" x2="82" y2="40" stroke="currentColor" strokeWidth="1" opacity="0.4" />
+        <line x1="48" y1="6" x2="48" y2="74" stroke="currentColor" strokeWidth="1" opacity="0.4" />
+        <circle cx="48" cy="40" r="28" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M48 68 A28 28 0 0 0 48 12" fill="none" className="rc-arc" style={{ strokeWidth: 6 }} />
+        <path d="M54 8 L47 12 L54 16" fill="none" className="ivt-ink" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="48" cy="68" r="4.5" className="ivt-ink-fill" />
+        <circle cx="48" cy="12" r="4.5" className="ivt-ink-fill" />
+        <text x="58" y="78" fontSize="11" className="ivt-muted-fill">начало</text>
+        <text x="58" y="9" fontSize="11" className="ivt-muted-fill">конец</text>
+      </svg>
+    )}>
+      Отрезок на окружности — <b>дуга от начала против часовой стрелки</b> до конца: угол растёт. Целые обороты не видны:
+      {' '}<Tex tex="\tfrac{5\pi}{2} = \tfrac{\pi}{2} + 2\pi" /> — та же точка, что <Tex tex="\tfrac{\pi}{2}" />.
+    </StepHint>
+  );
+}
+
 function Board({ s, dispatch }) {
   const t = s.task, step = currentStep(s), live = !s.done && !s.revealed;
   if (s.done) return null;
@@ -60,6 +83,7 @@ function Board({ s, dispatch }) {
         tappable={(k) => (step === 'pick' ? t.pts.includes(k) : true)}
       />
     </div>
+    {step === 'arc' && live && <ArcHint />}
     {step === 'arc' && (
       <p className="rc-hint">{arc.length === 0 ? 'Нажми на начало отрезка.' : arc.length === 1 ? 'Теперь — на конец отрезка.' : 'Дуга отмечена. Новое нажатие начнёт её заново.'}</p>
     )}

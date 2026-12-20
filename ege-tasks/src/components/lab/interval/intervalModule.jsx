@@ -9,6 +9,7 @@ import {
 } from '../../../utils/lab/intervalGame';
 import NumberLine from './NumberLine';
 import RootPad from '../trainer/RootPad';
+import StepHint from '../trainer/StepHint';
 import { Tex, speak } from '../trainer/Tex';
 
 const INSTRUCTIONS = {
@@ -68,7 +69,7 @@ function AnswerInput({ s, dispatch }) {
 
 function CupHint() {
   return (
-    <div className="ivt-cup-hint">
+    <StepHint figure={(
       <svg width="150" height="58" viewBox="0 0 150 58" aria-hidden="true">
         <rect x="2" y="6" width="34" height="20" rx="3" className="ivt-bg-minus" /><text x="19" y="21" textAnchor="middle" fontWeight="700" fontSize="16" className="ivt-fg-minus">−</text>
         <rect x="42" y="6" width="34" height="20" rx="3" className="ivt-bg-plus" /><text x="59" y="21" textAnchor="middle" fontWeight="700" fontSize="16" className="ivt-fg-plus">+</text>
@@ -81,8 +82,9 @@ function CupHint() {
         <text x="39" y="52" textAnchor="middle" fontSize="11" className="ivt-muted-fill">нечётная</text>
         <text x="115" y="57" textAnchor="middle" fontSize="11" className="ivt-muted-fill">чётная</text>
       </svg>
-      <span><b>Знак «!»</b> — пометка корня чётной кратности. Через такую точку знак выражения <b>не меняется</b>, через точку без «!» — меняется. Это пригодится на шаге «Знаки».</span>
-    </div>
+    )}>
+      <b>Знак «!»</b> — пометка корня чётной кратности. Через такую точку знак выражения <b>не меняется</b>, через точку без «!» — меняется. Это пригодится на шаге «Знаки».
+    </StepHint>
   );
 }
 

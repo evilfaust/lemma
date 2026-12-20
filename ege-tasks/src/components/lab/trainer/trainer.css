@@ -121,8 +121,10 @@ button.ivt-gap:hover { outline: 2px solid var(--sh-accent); outline-offset: -2px
 .ivt-bg-plus { fill: color-mix(in srgb, var(--sh-accent) 13%, transparent); } .ivt-fg-plus { fill: var(--sh-accent); }
 .ivt-bg-minus { fill: color-mix(in srgb, var(--sh-mid) 16%, transparent); } .ivt-fg-minus { fill: var(--sh-mid); }
 .ivt-muted-fill { fill: var(--sh-ink-3); }
-.ivt-cup-hint { display: flex; gap: 14px; align-items: center; margin: 8px 0 2px; padding: 10px 12px; border: 1px dashed var(--sh-line); border-radius: 14px; font-size: 13.5px; line-height: 1.45; color: var(--sh-ink-2); }
-.ivt-cup-hint svg:not(.katex svg) { flex: none; color: var(--sh-ink); }
+/* блок-подсказка шага (StepHint): схема + пояснение */
+.ivt-hint { display: flex; gap: 14px; align-items: center; margin: 8px 0 2px; padding: 10px 12px; border: 1px dashed var(--sh-line); border-radius: 14px; font-size: 13.5px; line-height: 1.45; color: var(--sh-ink-2); }
+.ivt-hint svg:not(.katex svg) { flex: none; color: var(--sh-ink); }
+@media (max-width: 480px) { .ivt-hint { flex-direction: column; align-items: flex-start; } }
 
 /* точки для расстановки, корни, ответ */
 .ivt-tray { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; margin: 4px 0 6px; }

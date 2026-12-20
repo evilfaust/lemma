@@ -7,6 +7,7 @@ import {
 import { newRound, roundReducer, currentStep, answerCells, BASE18_CONFIG } from '../../../utils/lab/base18Game';
 import { LETTERS } from '../../../utils/base18Tasks';
 import RootPad from '../trainer/RootPad';
+import StepHint from '../trainer/StepHint';
 import { Tex } from '../trainer/Tex';
 import { RulerLine, ShadeLine } from './Base18Lines';
 import './base18.css';
@@ -31,7 +32,7 @@ const INSTRUCTIONS = {
       : 'Корень — между соседними квадратами, логарифм — между степенями основания, дробь — сколько целых в ней помещается.',
   ],
   bounds: ['Запиши особые точки: где обе части равны и где выражение теряет смысл.', 'У логарифма — граница области определения, у дроби — нуль знаменателя.'],
-  shade: ['Отметь решение: какие промежутки входят и какие точки закрашены.', 'Сомневаешься — подставь число из промежутка. Нажатие на точку закрашивает или выкалывает её.'],
+  shade: ['Отметь решение: какие промежутки входят и какие точки закрашены.', 'Сомневаешься — подставь число из промежутка.'],
   match: (s) => (s.task.kind === 'ineq'
     ? ['Найди это решение в правом столбце.', 'Сравни границы, направления и закрашенные точки.']
     : ['Какая точка на прямой соответствует числу? Нажми на её букву.', 'Сравни с соседними точками того же отрезка.']),
@@ -89,6 +90,25 @@ function Statement({ s }) {
   );
 }
 
+/** Закрашенная и выколотая точка. */
+function ShadeHint() {
+  return (
+    <StepHint figure={(
+      <svg width="140" height="48" viewBox="0 0 140 48" aria-hidden="true">
+        <rect x="2" y="6" width="34" height="16" rx="3" className="ivt-bg-plus" />
+        <rect x="104" y="6" width="34" height="16" rx="3" className="ivt-bg-plus" />
+        <line x1="0" y1="24" x2="140" y2="24" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="36" cy="24" r="5" className="ivt-ink-fill" />
+        <circle cx="104" cy="24" r="5" className="ivt-hollow" />
+        <text x="36" y="44" textAnchor="middle" fontSize="12" className="ivt-muted-fill">⩽, ⩾</text>
+        <text x="104" y="44" textAnchor="middle" fontSize="12" className="ivt-muted-fill">&lt;, &gt;</text>
+      </svg>
+    )}>
+      <b>Закрашенная</b> точка входит в решение — знак нестрогий. <b>Выколотая</b> — не входит: знак строгий, или в ней выражение теряет смысл (нуль знаменателя, граница логарифма). Нажатие на точку переключает её.
+    </StepHint>
+  );
+}
+
 function Board({ s, dispatch }) {
   const t = s.task, step = currentStep(s), D = s.done, live = !D && !s.revealed;
   if (D) return null;
@@ -127,6 +147,7 @@ function Board({ s, dispatch }) {
       <RootPad roots={s.roots} input={s.rootInput} revealed={s.revealed} dispatch={dispatch}
         addLabel="Добавить точку" emptyHint="Здесь появятся особые точки" />
     )}
+    {step === 'shade' && live && item.crit && <ShadeHint />}
     {(step === 'shade' || (step === 'match' && t.kind === 'ineq')) && item.crit && (
       <ShadeLine crit={item.crit} shade={s.shade} live={step === 'shade' && live}
         onGap={(i) => dispatch({ type: 'gap', i })} onPoint={(i) => dispatch({ type: 'point', i })} />

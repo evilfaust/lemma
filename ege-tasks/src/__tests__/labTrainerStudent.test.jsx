@@ -214,3 +214,45 @@ describe('«Метод интервалов»: пометка корня чёт�
     expect(after.container.querySelector('.ivt-legend').textContent).toContain('«!» под точкой — корень чётной кратности');
   });
 });
+
+describe('блоки-подсказки шагов во всех тренажёрах', () => {
+  it('«Исследование функции»: знаки, экстремумы, точка на отрезке', async () => {
+    const { default: mod } = await import('../components/lab/extremum/extremumModule');
+    const { generateTask } = await import('../utils/lab/extremumTrainer');
+    const { newRound } = await import('../utils/lab/extremumGame');
+    const point = newRound(generateTask(1, { taskNo: 0 }), 1);
+    const at = (s, key) => ({ ...s, si: s.steps.indexOf(key) });
+    const r1 = render(<mod.Board s={at(point, 'signs')} dispatch={() => {}} />);
+    expect(r1.getByRole('note')).toHaveTextContent('возрастает');
+    r1.unmount();
+    const r2 = render(<mod.Board s={at(point, 'extrema')} dispatch={() => {}} />);
+    expect(r2.getByRole('note')).toHaveTextContent('Максимум — знак f′ меняется с «+» на «−»');
+    r2.unmount();
+    const seg = newRound(generateTask(4, { taskNo: 0 }), 4);
+    const r3 = render(<mod.Board s={at(seg, 'pick')} dispatch={() => {}} />);
+    expect(r3.getByRole('note')).toHaveTextContent('на конце отрезка');
+    r3.unmount();
+    const r4 = render(<mod.Board s={{ ...at(point, 'extrema'), done: true }} dispatch={() => {}} />);
+    expect(r4.queryByRole('note')).toBeNull();
+  });
+  it('«Отбор корней»: дуга отрезка; «Числа и неравенства»: закрашенные точки', async () => {
+    const roots = await import('../components/lab/roots/rootsModule');
+    const { generateTask } = await import('../utils/lab/rootsTrainer');
+    const rg = await import('../utils/lab/rootsGame');
+    const s = rg.newRound(generateTask(2), 2);
+    const r1 = render(<roots.default.Board s={{ ...s, si: s.steps.indexOf('arc') }} dispatch={() => {}} />);
+    expect(r1.getByRole('note')).toHaveTextContent('против часовой стрелки');
+    r1.unmount();
+    const b18 = await import('../components/lab/base18/base18Module');
+    const { buildMatchTask } = await import('../utils/base18Tasks');
+    const bg = await import('../utils/lab/base18Game');
+    let st;
+    for (let i = 0; i < 40 && !st; i++) {
+      const x = bg.newRound(buildMatchTask('ineq'), 8);
+      if (x.steps.includes('shade') && x.task.items[x.row]?.crit) st = { ...x, si: x.steps.indexOf('shade') };
+    }
+    expect(st).toBeTruthy();
+    const r2 = render(<b18.default.Board s={st} dispatch={() => {}} />);
+    expect(r2.getByRole('note')).toHaveTextContent('Закрашенная точка входит в решение');
+  });
+});
