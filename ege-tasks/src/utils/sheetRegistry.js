@@ -445,7 +445,7 @@ export const SHEET_GENERATORS = {
   // Снимок другой формы: kind='sections', перегенерация одного задания
   // недоступна (задание принадлежит разделу, а не плоскому списку).
   oral_mixed: {
-    label: 'Смешанная работа: устный счёт',
+    label: 'Смешанная работа',
     route: '/app/arith/mixed',
     kind: 'sections',
   },

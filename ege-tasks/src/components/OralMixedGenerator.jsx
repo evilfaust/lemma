@@ -1,15 +1,15 @@
 import { useState, useCallback, useMemo } from 'react';
 import {
-  Button, Slider, Checkbox, Space, Switch, Divider, Segmented,
-  Select, Input, InputNumber, Dropdown, Typography, Tooltip,
+  App, Button, Slider, Checkbox, Space, Switch, Divider, Segmented,
+  Input, InputNumber, Dropdown, Typography, Tooltip,
 } from 'antd';
 import {
   PrinterOutlined, ThunderboltOutlined, AppstoreAddOutlined,
-  PlusOutlined, DeleteOutlined, HolderOutlined, FunctionOutlined,
+  PlusOutlined, DeleteOutlined, HolderOutlined,
 } from '@ant-design/icons';
 import { SplitLayout, ConfigLabel } from '../ui';
 import OralMixedPrintLayout from './trig/OralMixedPrintLayout';
-import { ORAL_TYPES, getOralType } from '../hooks/oralMixedRegistry';
+import { ORAL_TYPES, ORAL_TYPE_GROUPS, getOralType } from '../hooks/oralMixedRegistry';
 import { ORAL_LEVELS, DEFAULT_LEVEL } from '../utils/oral/levels';
 import { examAnswerNote } from '../utils/oralAnswerFilter';
 import { SheetLayoutOptions, SHEET_DEFAULTS } from './trig/sheetOptions';
@@ -29,11 +29,23 @@ function makeSection(type) {
   return {
     id: nextSectionId(),
     type,
-    questionsCount: 5,
+    questionsCount: meta.defaultCount ?? 5,
     categories: { ...meta.defaultCategories },
     decimalOnly: false,
     level: DEFAULT_LEVEL,
   };
+}
+
+// Категории раздела блоками, как в его генераторе; ключи вне групп — в конце
+function categoryBlocks(meta) {
+  const all = Object.keys(meta.categoryLabels);
+  const groups = (meta.categoryGroups || [])
+    .map(g => ({ label: g.label || g.title || '', keys: (g.keys || g.categories || []).filter(k => k in meta.categoryLabels) }))
+    .filter(g => g.keys.length);
+  if (!groups.length) return [{ label: '', keys: all }];
+  const seen = new Set(groups.flatMap(g => g.keys));
+  const rest = all.filter(k => !seen.has(k));
+  return rest.length ? [...groups, { label: 'Другие', keys: rest }] : groups;
 }
 
 // ─── Компонент настроек одной секции ──────────────────────────────────────────
@@ -97,7 +109,7 @@ function SectionPanel({ section, onUpdate, onRemove, onDragStart, onDragOver, on
                 <span style={{ fontSize: 11 }}>Как в бланке</span>
               </Checkbox>
             </Tooltip>
-          ) : (
+          ) : meta.answerFilter !== false && (
             <Checkbox
               checked={!!section.decimalOnly}
               onChange={e => setField('decimalOnly', e.target.checked)}
@@ -117,22 +129,37 @@ function SectionPanel({ section, onUpdate, onRemove, onDragStart, onDragOver, on
           />
         )}
 
-        <details style={{ fontSize: 11 }}>
-          <summary style={{ cursor: 'pointer', color: 'var(--ink-3)', fontSize: 11, userSelect: 'none' }}>
-            Категории: {enabledCount} из {Object.keys(meta.categoryLabels).length}
-          </summary>
-          <Space direction="vertical" size={2} style={{ marginTop: 6, paddingLeft: 4 }}>
-            {Object.entries(meta.categoryLabels).map(([catKey, label]) => (
-              <Checkbox
-                key={catKey}
-                checked={!!section.categories[catKey]}
-                onChange={e => toggleCat(catKey, e.target.checked)}
-              >
-                <span style={{ fontSize: 11 }}>{label}</span>
-              </Checkbox>
+        {meta.categoryLabels ? (
+          <details style={{ fontSize: 11 }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--ink-3)', fontSize: 11, userSelect: 'none' }}>
+              Категории: {enabledCount} из {Object.keys(meta.categoryLabels).length}
+            </summary>
+            {categoryBlocks(meta).map(block => (
+              <div key={block.label || 'all'} style={{ marginTop: 6 }}>
+                {block.label && (
+                  <div style={{ fontSize: 10.5, color: 'var(--ink-4)', fontWeight: 600, marginBottom: 2 }}>
+                    {block.label}
+                  </div>
+                )}
+                <Space direction="vertical" size={2} style={{ paddingLeft: 4 }}>
+                  {block.keys.map(catKey => (
+                    <Checkbox
+                      key={catKey}
+                      checked={!!section.categories[catKey]}
+                      onChange={e => toggleCat(catKey, e.target.checked)}
+                    >
+                      <span style={{ fontSize: 11 }}>{meta.categoryLabels[catKey]}</span>
+                    </Checkbox>
+                  ))}
+                </Space>
+              </div>
             ))}
-          </Space>
-        </details>
+          </details>
+        ) : (
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            Типы заданий — как по умолчанию в генераторе раздела
+          </Text>
+        )}
       </div>
     </div>
   );
@@ -140,7 +167,8 @@ function SectionPanel({ section, onUpdate, onRemove, onDragStart, onDragOver, on
 
 // ─── Главный компонент ────────────────────────────────────────────────────────
 export default function OralMixedGenerator() {
-  const [workTitle, setWorkTitle] = useState('Смешанная работа: устный счёт');
+  const { message } = App.useApp();
+  const [workTitle, setWorkTitle] = useState('Смешанная работа');
   const [variantsCount, setVariantsCount] = useState(4);
   const [sections, setSections] = useState(() => [
     makeSection('oral_counting'),
@@ -197,11 +225,12 @@ export default function OralMixedGenerator() {
     },
   });
 
-  // Добавление новой секции через dropdown
-  const addMenuItems = ORAL_TYPES.map(t => ({
-    key: t.type,
-    label: t.label,
-  }));
+  // Добавление новой секции через dropdown — подменю по рубрикам
+  const addMenuItems = ORAL_TYPE_GROUPS.map(g => ({
+    key: `group:${g.key}`,
+    label: g.label,
+    children: ORAL_TYPES.filter(t => t.group === g.key).map(t => ({ key: t.type, label: t.label })),
+  })).filter(g => g.children.length);
 
   const addSection = (type) => {
     const s = makeSection(type);
@@ -254,19 +283,33 @@ export default function OralMixedGenerator() {
 
   // ─── Генерация ──────────────────────────────────────────────────────────────
   const handleGenerate = useCallback(() => {
-    // Для каждой секции — массив variantsCount наборов
+    // Для каждой секции — массив variantsCount наборов. Генератор раздела может
+    // отказаться (текстовые задачи базы: «не хватит разных задач на весь лист»)
+    // — тогда раздел пропускаем и говорим, какой и почему.
+    const failed = [];
     const perSection = sections.map(sec => {
       const meta = getOralType(sec.type);
       if (!meta) return null;
-      const variants = meta.generator({
-        variantsCount,
-        questionsCount: sec.questionsCount,
-        categories: sec.categories,
-        decimalOnly: sec.decimalOnly,
-        level: sec.level,
-      });
+      let variants = [];
+      try {
+        variants = meta.generator({
+          variantsCount,
+          questionsCount: sec.questionsCount,
+          categories: sec.categories,
+          decimalOnly: sec.decimalOnly,
+          level: sec.level,
+        }) || [];
+      } catch (error) {
+        failed.push(`${meta.label}: ${error.message}`);
+        return null;
+      }
+      if (!variants.some(v => v?.length)) {
+        failed.push(`${meta.label}: не удалось собрать задания — проверьте выбранные типы`);
+        return null;
+      }
       return { sec, meta, variants };
     }).filter(Boolean);
+    if (failed.length) message.warning(failed.join('\n'), 6);
 
     // Собираем variants × sections
     const mixed = Array.from({ length: variantsCount }, (_, vi) => ({
@@ -279,13 +322,14 @@ export default function OralMixedGenerator() {
         instruction: meta.instructionFor ? meta.instructionFor(sec.categories) : meta.instruction,
         equationMode: meta.equationMode,
         promptMode: meta.promptMode,
+        kind: meta.kind || 'formula',
         answerNote: meta.examAnswer ? examAnswerNote(sec) : null,
         tasks: variants[vi] || [],
       })),
     }));
 
     setGenerated(mixed);
-  }, [sections, variantsCount]);
+  }, [sections, variantsCount, message]);
 
   const handleReset = () => {
     setGenerated(null);

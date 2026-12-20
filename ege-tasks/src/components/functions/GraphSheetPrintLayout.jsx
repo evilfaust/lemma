@@ -107,42 +107,56 @@ function FigureGrid({ plots, figureSize }) {
   );
 }
 
+/**
+ * Тело задания: чертёж(и), списки соответствия, примечание. Вынесено отдельно —
+ * его же печатает «Смешанная работа» (OralMixedPrintLayout) в своей строке.
+ */
+export function GraphTaskBody({ task, figureSize }) {
+  const box = figureBox(figureSize);
+  return (
+    // Задание на соответствие читается сверху вниз (чертёж → списки →
+    // «Запишите…»), поэтому его не центрируем: зазоры рвали бы текст
+    <div className={`gsp-task-body${task.matching ? ' gsp-task-body--top' : ''}`}>
+      {task.plots
+        ? <FigureGrid plots={task.plots} figureSize={figureSize} />
+        : null}
+      {/* Чертёж — перед списками, как в КИМ: сначала смотрят на рисунок */}
+      {task.plot && (
+        <div className="gsp-figure">
+          <CoordPlotSVG spec={task.plot} width={box.width} maxHeight={box.height} />
+        </div>
+      )}
+      {/* График или диаграмма «из жизни» (лист «Графики и диаграммы»):
+          у него свои шкалы, поэтому холст — ровно коробка, без подгонки клетки */}
+      {task.chart && (
+        <div className="gsp-figure">
+          <ChartSVG chart={task.chart} width={box.width} height={box.height} />
+        </div>
+      )}
+      {task.matching && <MatchLists matching={task.matching} />}
+      {task.note && <div className="gsp-note"><MathText text={task.note} /></div>}
+    </div>
+  );
+}
+
+/** Строка ответа: линия под число или клетки под буквами А–Г у соответствия. */
+export function GraphTaskAnswer({ task }) {
+  return task.matching
+    ? <MatchAnswer matching={task.matching} />
+    : <div className="gsp-answer">Ответ: <span className="gsp-answer-line" /></div>;
+}
+
 // Карточка растянута на высоту ряда: чертёж стоит по центру свободного места,
 // строка ответа прижата к низу — в соседних колонках ответы на одной линии.
 function TaskCard({ task, no, opts, figureSize }) {
-  const box = figureBox(figureSize);
   return (
     <div className="gsp-task">
       <div className="gsp-task-head">
         <span className="gsp-num">{no}</span>
         <span className="gsp-question"><MathText text={task.question} /></span>
       </div>
-      {/* Задание на соответствие читается сверху вниз (чертёж → списки →
-          «Запишите…»), поэтому его не центрируем: зазоры рвали бы текст */}
-      <div className={`gsp-task-body${task.matching ? ' gsp-task-body--top' : ''}`}>
-        {task.plots
-          ? <FigureGrid plots={task.plots} figureSize={figureSize} />
-          : null}
-        {/* Чертёж — перед списками, как в КИМ: сначала смотрят на рисунок */}
-        {task.plot && (
-          <div className="gsp-figure">
-            <CoordPlotSVG spec={task.plot} width={box.width} maxHeight={box.height} />
-          </div>
-        )}
-        {/* График или диаграмма «из жизни» (лист «Графики и диаграммы»):
-            у него свои шкалы, поэтому холст — ровно коробка, без подгонки клетки */}
-        {task.chart && (
-          <div className="gsp-figure">
-            <ChartSVG chart={task.chart} width={box.width} height={box.height} />
-          </div>
-        )}
-        {task.matching && <MatchLists matching={task.matching} />}
-        {task.note && <div className="gsp-note"><MathText text={task.note} /></div>}
-      </div>
-      {opts.showAnswerSpace && (task.matching
-        ? <MatchAnswer matching={task.matching} />
-        : <div className="gsp-answer">Ответ: <span className="gsp-answer-line" /></div>
-      )}
+      <GraphTaskBody task={task} figureSize={figureSize} />
+      {opts.showAnswerSpace && <GraphTaskAnswer task={task} />}
     </div>
   );
 }

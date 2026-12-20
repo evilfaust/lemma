@@ -93,11 +93,75 @@ import {
   DEFAULT_SETTINGS_DBL,
 } from './useDoubleInequalities';
 
+import { CATEGORY_GROUPS_LINSYS, DEFAULT_SETTINGS_LINSYS, linsysInstruction } from './useLinearSystems';
+import { CATEGORY_GROUPS_QSYS, DEFAULT_SETTINGS_QSYS, qsysInstruction } from './useQuadraticSystems';
+import { CATEGORY_GROUPS_TRIG_BASICS, DEFAULT_SETTINGS_TRIG_BASICS, BASICS_INSTRUCTION } from './useTrigBasics';
+import { CATEGORY_GROUPS_BY_VALUE, DEFAULT_SETTINGS_BY_VALUE, BY_VALUE_INSTRUCTION } from './useTrigByValue';
+import {
+  CATEGORY_GROUPS_TRIG_ADV, DEFAULT_SETTINGS as DEFAULT_SETTINGS_TRIG_ADV, trigAdvInstruction,
+} from './useTrigEquationsAdvanced';
+import { CATEGORY_GROUPS_TRIG_EGE, DEFAULT_SETTINGS_TRIG_EGE, trigEgeInstruction } from './useTrigEquationsEge';
+import { CATEGORY_GROUPS_TRIG_INEQ, DEFAULT_SETTINGS_TRIG_INEQ } from './useTrigInequalities';
+import { CATEGORY_GROUPS_GRAPH, DEFAULT_SETTINGS_GRAPH } from '../utils/derivativeGraphTasks';
+import { CATEGORY_GROUPS_CHART, DEFAULT_SETTINGS_CHART } from '../utils/chartReadingTasks';
+import { getSheetGenerator } from '../utils/sheetRegistry';
+
 // Дефолтный набор включённых категорий (все true) — для разделов, у которых
 // своих дефолтов по категориям нет. Там, где раздел сам решает, что включено
 // (новые блоки вроде ФСУ выключены), берём `DEFAULT_SETTINGS_*.categories`:
 // иначе смешанная работа включала бы то, чего в самом разделе нет по умолчанию.
 const allTrue = (labels) => Object.fromEntries(Object.keys(labels).map(k => [k, true]));
+
+// Группы меню «Добавить раздел» — по рубрикам каталога генераторов
+export const ORAL_TYPE_GROUPS = [
+  { key: 'numbers', label: 'Числа и выражения' },
+  { key: 'equations', label: 'Уравнения' },
+  { key: 'inequalities', label: 'Неравенства' },
+  { key: 'trig', label: 'Тригонометрия' },
+  { key: 'functions', label: 'Функции и графики' },
+  { key: 'ege_base', label: 'ЕГЭ база: текстовые задачи' },
+];
+
+/**
+ * Раздел из реестра листов: генерация — та же чистая функция, что в листе,
+ * поверх умолчаний генератора (иначе раздел получил бы свои «пустые» флаги).
+ *
+ * `kind` — вид задания на листе: 'formula' (exprLatex → resultLatex),
+ * 'text' (условие statement_md + answer), 'graph' (question + чертёж).
+ * `answerFilter: false` — переключателя «Только целые/дес.» у раздела нет.
+ */
+function fromSheet(sheetType, extra = {}) {
+  const meta = getSheetGenerator(sheetType);
+  const { defaultSettings = {}, ...rest } = extra;
+  const categoryLabels = meta.categoryLabels || null;
+  return {
+    type:          sheetType,
+    sheetType,
+    kind:          'formula',
+    answerFilter:  false,
+    label:         meta.label,
+    instruction:   meta.instruction || null,
+    equationMode:  false,
+    categoryLabels,
+    categoryGroups: meta.categoryGroups || null,
+    defaultCategories: defaultSettings.categories
+      || (categoryLabels ? allTrue(categoryLabels) : {}),
+    defaultSettings,
+    // Количество: у части генераторов ключ `tasksPerVariant`, передаём оба.
+    // Пустые категории не передаём — у старой тригонометрии их нет вовсе;
+    // уровень — только разделам с переключателем, «как в бланке» — никому.
+    generator: ({ variantsCount, categories, questionsCount, level }) => meta.generate({
+      ...defaultSettings,
+      variantsCount,
+      questionsCount,
+      tasksPerVariant: questionsCount,
+      categoryCounts: {},
+      ...(categoryLabels ? { categories } : {}),
+      ...(rest.levels && level ? { level } : {}),
+    }),
+    ...rest,
+  };
+}
 
 // `levels: true` — раздел понимает уровень (Разминка / Как на экзамене / Сложнее)
 // `examAnswer: true` — у раздела есть ответ «как в бланке» (`decimalOnly`:
@@ -105,6 +169,8 @@ const allTrue = (labels) => Object.fromEntries(Object.keys(labels).map(k => [k, 
 export const ORAL_TYPES = [
   {
     type:         'oral_counting',
+    group:        'numbers',
+    sheetType:    'oral_counting',
     examAnswer:   true,
     label:        'Арифметика',
     instruction:  'Вычислите:',
@@ -116,6 +182,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'ege_base',
+    group:        'numbers',
+    sheetType:    'oral_ege_base',
     examAnswer:   true,
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Действия с десятичными',
@@ -128,6 +196,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'fractions',
+    group:        'numbers',
+    sheetType:    'oral_fractions',
     examAnswer:   true,
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Действия с обыкновенными дробями',
@@ -140,6 +210,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'powers_roots',
+    group:        'numbers',
+    sheetType:    'oral_powers_roots',
     examAnswer:   true,
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Степени и корни',
@@ -152,6 +224,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'fsu',
+    group:        'numbers',
+    sheetType:    'oral_fsu',
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Формулы сокращённого умножения',
     instruction:  'Выполните преобразования:',
@@ -164,6 +238,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'logarithms',
+    group:        'numbers',
+    sheetType:    'oral_logarithms',
     examAnswer:   true,
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Логарифмы',
@@ -176,6 +252,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'log_exp',
+    group:        'equations',
+    sheetType:    'log_exp_equations',
     examAnswer:   true,
     levels:       true,   // переключатель уровня (utils/oral/levels)
     label:        'Показательные и логарифмические уравнения',
@@ -188,6 +266,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'linear_equations',
+    group:        'equations',
+    sheetType:    'linear_equations',
     label:        'Линейные уравнения',
     instruction:  'Решите уравнения:',
     equationMode: true,
@@ -198,6 +278,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'quadratic_equations',
+    group:        'equations',
+    sheetType:    'quadratic_equations',
     label:        'Квадратные уравнения',
     instruction:  'Решите уравнения:',
     equationMode: true,
@@ -209,6 +291,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'quadratic_inequalities',
+    group:        'inequalities',
+    sheetType:    'quadratic_inequalities',
     label:        'Квадратные неравенства',
     instruction:  'Решите неравенства:',
     equationMode: true,
@@ -220,6 +304,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         IRRATIONAL_GENERATOR,
+    group:        'equations',
+    sheetType:    IRRATIONAL_GENERATOR,
     label:        IRRATIONAL_TITLE,
     instruction:  IRRATIONAL_INSTRUCTION,
     equationMode: true,
@@ -231,6 +317,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'linear_inequalities',
+    group:        'inequalities',
+    sheetType:    'linear_inequalities',
     label:        'Линейные неравенства',
     instruction:  'Решите неравенства:',
     equationMode: true,
@@ -242,6 +330,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'interval_method',
+    group:        'inequalities',
+    sheetType:    'interval_method',
     label:        'Метод интервалов',
     instruction:  'Решите неравенства методом интервалов:',
     equationMode: true,
@@ -253,6 +343,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'derivatives',
+    group:        'functions',
+    sheetType:    'derivatives',
     label:        'Вычисление производных',
     instruction:  'Найдите производные функций:',
     equationMode: true,
@@ -264,6 +356,8 @@ export const ORAL_TYPES = [
   },
   {
     type:         'double_inequalities',
+    group:        'inequalities',
+    sheetType:    'double_inequalities',
     label:        'Двойные неравенства',
     instruction:  'Решите двойные неравенства:',
     equationMode: true,
@@ -273,6 +367,72 @@ export const ORAL_TYPES = [
     defaultCategories: DEFAULT_SETTINGS_DBL.categories,
     defaultSettings: DEFAULT_SETTINGS_DBL,
   },
+
+  // ── Разделы из остальных генераторов (v3.9.600) ──────────────────────────
+  // Берутся из реестра листов (utils/sheetRegistry) — той же чистой функцией,
+  // что и в самом генераторе. Свои умолчания раздела подмешиваются в
+  // `fromSheet`, поэтому смешанная работа даёт те же задания, что и лист.
+  fromSheet('linear_systems', {
+    group: 'inequalities', levels: true,
+    instructionFor: linsysInstruction, equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_LINSYS, defaultSettings: DEFAULT_SETTINGS_LINSYS,
+  }),
+  fromSheet('quadratic_systems', {
+    group: 'inequalities', levels: true,
+    instructionFor: qsysInstruction, equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_QSYS, defaultSettings: DEFAULT_SETTINGS_QSYS,
+  }),
+
+  // Тригонометрия на ядре utils/trig/ — с типами заданий
+  fromSheet('trig_basics', {
+    group: 'trig', label: 'Основы тригонометрии', instruction: BASICS_INSTRUCTION,
+    equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_TRIG_BASICS, defaultSettings: DEFAULT_SETTINGS_TRIG_BASICS,
+  }),
+  fromSheet('trig_by_value', {
+    group: 'trig', instruction: BY_VALUE_INSTRUCTION, equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_BY_VALUE, defaultSettings: DEFAULT_SETTINGS_BY_VALUE,
+  }),
+  // Старые тригонометрические генераторы: типов-категорий у них нет (своих
+  // переключателей sin/cos/tg и т. п.), берутся их умолчания.
+  fromSheet('trig_expressions', { group: 'trig', label: 'Тригонометрические выражения' }),
+  fromSheet('reduction_formulas', { group: 'trig' }),
+  fromSheet('addition_formulas', { group: 'trig' }),
+  fromSheet('double_angle', { group: 'trig', label: 'Формулы двойного аргумента' }),
+  fromSheet('inverse_trig', { group: 'trig', label: 'Обратные тригонометрические функции' }),
+  fromSheet('trig_equations', {
+    group: 'trig', label: 'Простейшие тригонометрические уравнения',
+    equationMode: true, promptMode: 'answer',
+  }),
+  fromSheet('trig_equations_advanced', {
+    group: 'trig', label: 'Тригонометрические уравнения f(kx + b) = a',
+    instructionFor: trigAdvInstruction, equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_TRIG_ADV, defaultSettings: DEFAULT_SETTINGS_TRIG_ADV,
+  }),
+  fromSheet('trig_equations_ege', {
+    group: 'trig', label: 'Тригонометрические уравнения ЕГЭ (часть 2)',
+    instruction: trigEgeInstruction(true), equationMode: true, promptMode: 'answer', defaultCount: 2,
+    categoryGroups: CATEGORY_GROUPS_TRIG_EGE, defaultSettings: DEFAULT_SETTINGS_TRIG_EGE,
+  }),
+  fromSheet('trig_inequalities', {
+    group: 'trig', equationMode: true, promptMode: 'answer',
+    categoryGroups: CATEGORY_GROUPS_TRIG_INEQ, defaultSettings: DEFAULT_SETTINGS_TRIG_INEQ,
+  }),
+
+  // Задания по чертежу: условие словами + график / диаграмма
+  fromSheet('graph_derivative', {
+    group: 'functions', kind: 'graph', label: 'Производная и график функции', defaultCount: 2,
+    categoryGroups: CATEGORY_GROUPS_GRAPH, defaultSettings: DEFAULT_SETTINGS_GRAPH,
+  }),
+  fromSheet('chart_reading', {
+    group: 'functions', kind: 'graph', label: 'Чтение графиков и диаграмм', defaultCount: 2,
+    categoryGroups: CATEGORY_GROUPS_CHART, defaultSettings: DEFAULT_SETTINGS_CHART,
+  }),
+
+  // ЕГЭ база: текстовые задачи (условие — markdown, бывает с чертежом/таблицей)
+  ...['everyday_math', 'units_match', 'formula_calc', 'probability', 'table_choice', 'grid_area',
+    'applied_geometry', 'planimetry', 'percent_calc', 'base18_matching', 'word_problems']
+    .map(sheetType => fromSheet(sheetType, { group: 'ege_base', kind: 'text', defaultCount: 2 })),
 ];
 
 export function getOralType(type) {

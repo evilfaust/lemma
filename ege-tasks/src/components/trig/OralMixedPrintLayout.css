@@ -68,3 +68,48 @@
   margin-top: 0.5mm;
   margin-bottom: 0.8mm;
 }
+
+/* ─── Текстовые задачи и задания по чертежу (v3.9.600) ─────────────────────
+   Условие — абзац(ы) с таблицей или рисунком, поэтому строка растёт вниз,
+   а «Ответ:» стоит под условием. Задача не рвётся между листами. */
+.oral-task--rich {
+  align-items: flex-start;
+  padding: 1.5mm 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.oral-rich-body {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.oral-rich-body p { margin: 0 0 1.2mm; }
+.oral-rich-body p:last-child { margin-bottom: 0; }
+.oral-rich-body table { border-collapse: collapse; margin: 1mm 0; }
+.oral-rich-body th,
+.oral-rich-body td { border: 0.25mm solid #000; padding: 0.6mm 1.5mm; }
+/* Только чертежи: радикал KaTeX — тоже svg, и `height: auto` его схлопывает
+   (сторож katexSvgCss.test.js) */
+.oral-rich-body svg:not(.katex svg),
+.oral-rich-body img { max-width: 100%; height: auto; }
+.oral-rich-question { margin-bottom: 1mm; }
+.oral-rich-body .gsp-task-body { gap: 1mm; }
+.oral-rich-answer {
+  display: flex;
+  align-items: baseline;
+  gap: 2mm;
+  margin-top: 1.5mm;
+}
+.oral-rich-answer-line {
+  flex: 0 1 45mm;
+  border-bottom: 0.35mm solid #000;
+  height: 4mm;
+}
+.oral-task--rich .oral-rich-body .gsp-answer { margin-top: 1.5mm; padding-left: 0; }
+
+@media print {
+  .oral-print-root .oral-rich-body { font-size: 10pt; }
+  .oral-print-root[data-fs="m"] .oral-rich-body { font-size: 12pt; }
+  .oral-print-root[data-fs="l"] .oral-rich-body { font-size: 14pt; }
+  .oral-print-root .oral-page--quad .oral-rich-body { font-size: 8.5pt; }
+}

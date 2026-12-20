@@ -1,5 +1,8 @@
 import React from 'react';
 import { MathInline } from '../shared/MathInline';
+import MathRenderer from '../MathRenderer';
+import MathText from '../shared/MathText';
+import { GraphTaskBody, GraphTaskAnswer } from '../functions/GraphSheetPrintLayout';
 import { sheetOptions, sheetSpacingStyle, keyAnswerLatex } from './sheetOptions';
 import { GRID_MODES, variantsPerPage, taskPrompt } from './OralCountingPrintLayout';
 import './OralCountingPrintLayout.css';
@@ -13,6 +16,46 @@ const sectionPrompt = (sec, showAnswerSpace = true) => {
   if (!showAnswerSpace) return 'none';
   return sec.promptMode || (sec.equationMode ? 'var' : 'eq');
 };
+
+// Вид задания: формула, текстовая задача базы или задание по чертежу. Вид
+// берётся у раздела, а у старых снимков (до v3.9.600) — по полям задания.
+const taskKind = (sec, q) => {
+  if (sec.kind && sec.kind !== 'formula') return sec.kind;
+  if (q?.statement_md) return 'text';
+  if (q?.question && (q.plot || q.plots || q.chart || q.matching)) return 'graph';
+  return 'formula';
+};
+const isRichSection = (sec) => sec.tasks.some(q => taskKind(sec, q) !== 'formula');
+
+// Текстовая задача (ЕГЭ база): условие markdown — с таблицей или чертежом
+// ```planim — и строка ответа под ним.
+function TextTaskRow({ q, qi, showAnswerSpace }) {
+  return (
+    <div className="oral-task oral-task--rich">
+      <span className="oral-task-num">{LABELS[qi]})</span>
+      <div className="oral-rich-body">
+        <MathRenderer text={q.statement_md} />
+        {showAnswerSpace && (
+          <div className="oral-rich-answer">Ответ: <span className="oral-rich-answer-line" /></div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Задание по графику: тело и строка ответа — те же, что на листе генератора
+function GraphTaskRow({ q, qi, showAnswerSpace, figureSize }) {
+  return (
+    <div className="oral-task oral-task--rich">
+      <span className="oral-task-num">{LABELS[qi]})</span>
+      <div className="oral-rich-body gsp-embed">
+        <div className="oral-rich-question"><MathText text={q.question} /></div>
+        <GraphTaskBody task={q} figureSize={figureSize} />
+        {showAnswerSpace && <GraphTaskAnswer task={q} />}
+      </div>
+    </div>
+  );
+}
 
 // Одно задание — поддерживает вычисления, уравнения и неравенства
 function TaskRow({ q, qi, prompt: sectionMode }) {
@@ -69,11 +112,22 @@ function VariantPage({ variant, title, mode, showSectionHeaders, columnsCount, o
           {sec.answerNote && (
             <div className="oral-answer-note">{sec.answerNote}</div>
           )}
-          <div className={columnsCount === 2 ? 'oral-grid oral-grid--2col' : 'oral-grid oral-grid--1col'}>
+          {/* Текстовые задачи и задания по чертежу — в одну колонку: условие
+              с рисунком в половине колонки не читается */}
+          <div className={columnsCount === 2 && !isRichSection(sec) ? 'oral-grid oral-grid--2col' : 'oral-grid oral-grid--1col'}>
             {sec.tasks.map((q, qi) => {
-              const row = <TaskRow key={qi} q={q} qi={globalIdx} prompt={sectionPrompt(sec, opts.showAnswerSpace)} />;
-              globalIdx++;
-              return row;
+              const kind = taskKind(sec, q);
+              const idx = globalIdx++;
+              if (kind === 'text') {
+                return <TextTaskRow key={qi} q={q} qi={idx} showAnswerSpace={opts.showAnswerSpace} />;
+              }
+              if (kind === 'graph') {
+                return (
+                  <GraphTaskRow key={qi} q={q} qi={idx} showAnswerSpace={opts.showAnswerSpace}
+                    figureSize={mode === 'full' || mode === 'half' ? 'm' : 's'} />
+                );
+              }
+              return <TaskRow key={qi} q={q} qi={idx} prompt={sectionPrompt(sec, opts.showAnswerSpace)} />;
             })}
           </div>
         </div>
@@ -96,6 +150,21 @@ function TeacherKeyPage({ variants, title, opts }) {
                 {v.sections.flatMap((sec) =>
                   sec.tasks.map((q, qi) => {
                     const idx = globalIdx++;
+                    const kind = taskKind(sec, q);
+                    if (kind !== 'formula') {
+                      // Условие длинное — в ключе только номер, раздел и ответ
+                      return (
+                        <div key={`${sec.id}-${qi}`} className="oral-key-row">
+                          <span className="oral-key-num">{LABELS[idx]})</span>
+                          <span className="oral-key-expr">{sec.label}</span>
+                          <span className="oral-key-ans">
+                            {q.resultLatex != null
+                              ? <MathInline latex={keyAnswerLatex(q.resultLatex, opts)} />
+                              : <MathRenderer text={String(q.answer ?? '')} />}
+                          </span>
+                        </div>
+                      );
+                    }
                     return (
                       <div key={`${sec.id}-${qi}`} className="oral-key-row">
                         <span className="oral-key-num">{LABELS[idx]})</span>
