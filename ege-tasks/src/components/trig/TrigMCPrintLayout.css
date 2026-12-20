@@ -22,7 +22,8 @@
 
 /* Задача ЕГЭ базы в тесте: текст с чертежом (v3.9.598) */
 .mct-task-stmt--md p { margin: 0 0 1mm; }
-.mct-task-stmt--md svg,
+/* Радикал KaTeX — тоже svg: его не ужимать, иначе корень пропадёт (katexSvgCss.test) */
+.mct-task-stmt--md svg:not(.katex svg),
 .mct-task-stmt--md img { max-width: 70mm; max-height: 60mm; height: auto; }
 .mct-task-stmt--md table { border-collapse: collapse; margin: 1mm 0; }
 .mct-task-stmt--md td,
