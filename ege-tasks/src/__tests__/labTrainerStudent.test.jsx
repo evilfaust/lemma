@@ -297,6 +297,25 @@ describe('тренажёр «Логарифмические уравнения»
   });
 });
 
+describe('тренажёр «Логарифмические неравенства» у ученика', () => {
+  it('уровень «Основание меньше 1»: ОДЗ, затем знак — два варианта и подсказка', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="logineq" />);
+    expect(await screen.findByRole('heading', { name: 'Логарифмические неравенства' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Основание меньше 1').closest('button'));
+    expect(await screen.findByText('Уровень 2 · Основание меньше 1')).toBeInTheDocument();
+    expect(screen.getByText('Решите неравенство.')).toBeInTheDocument();
+    expect(within(screen.getByRole('radiogroup', { name: 'Варианты ОДЗ' })).getAllByRole('radio')).toHaveLength(3);
+    const { default: mod } = await import('../components/lab/logineq/logineqModule');
+    const { generateTask } = await import('../utils/lab/logineqTrainer');
+    const { newRound } = await import('../utils/lab/stageGame');
+    const s = newRound(generateTask(2, { taskNo: 0 }), 2);
+    const r = render(<mod.Board s={{ ...s, si: 1 }} dispatch={() => {}} />);
+    expect(within(r.getByRole('radiogroup', { name: 'Знак неравенства' })).getAllByRole('radio')).toHaveLength(2);
+    expect(within(r.container).getByRole('note')).toHaveTextContent('меньше 1');
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');

@@ -17,6 +17,7 @@ const TRAINERS = {
   lognum: { title: 'Логарифм числа', steps: ['common', 'bpow', 'npow', 'value'], levels: 8, tasks: 5 },
   logprop: { title: 'Свойства логарифмов', steps: ['sum', 'power', 'base', 'spot', 'value'], levels: 9, tasks: 5 },
   logeq: { title: 'Логарифмические уравнения', steps: ['odz', 'reduce', 'roots', 'check', 'answer'], levels: 9, tasks: 5 },
+  logineq: { title: 'Логарифмические неравенства', steps: ['odz', 'sign', 'reduce', 'answer'], levels: 7, tasks: 5 },
 };
 const LIVES = 3;
 const LOG_LIMIT = 40;

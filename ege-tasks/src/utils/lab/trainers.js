@@ -44,6 +44,11 @@ export const TRAINERS = [
     about: 'ОДЗ, уравнение без логарифма, корни и отбор посторонних — от log₂(3x + 1) = 4 до неизвестного в основании.',
     levelCount: 9, tasksPerLevel: 5,
   },
+  {
+    key: 'logineq', title: 'Логарифмические неравенства', exam: 'Основа №15 профильного ЕГЭ',
+    about: 'ОДЗ, знак по основанию, неравенство без логарифма и ответ с учётом ОДЗ — от log₂(x − 3) < 4 до суммы логарифмов.',
+    levelCount: 7, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

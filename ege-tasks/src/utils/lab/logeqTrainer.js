@@ -57,7 +57,7 @@ const ratOk = (r) => r && Math.abs(toNum(r)) <= 60 && (r.d === 1 || (decTex(r) &
 
 // ─── ОДЗ ─────────────────────────────────────────────────────────────────────
 /** Условие: линейное p·x + q > 0 (base — ещё и ≠ 1) или квадратное (только для отбора). */
-const linCond = (p, q, base = false) => ({ kind: 'lin', p, q, base, tex: linTex(p, q) });
+export const linCond = (p, q, base = false) => ({ kind: 'lin', p, q, base, tex: linTex(p, q) });
 
 const condValue = (c, x) => (c.kind === 'lin' ? c.p * x + c.q : x * x + c.p * x + c.q);
 
@@ -72,7 +72,7 @@ export function verdictOf(conds, x) {
 }
 
 /** ОДЗ по линейным условиям: { lo, hi, ne } (null — нет границы). */
-function odzOf(conds, { flip = null, only = null } = {}) {
+export function odzOf(conds, { flip = null, only = null } = {}) {
   let lo = null, hi = null;
   const ne = [];
   for (const c of conds) {
@@ -92,7 +92,7 @@ function odzTex({ lo, hi, ne }, { weak = false, dropNe = false } = {}) {
   return s;
 }
 
-function odzStage(conds, R) {
+export function odzStage(conds, R) {
   const lin = conds.filter(c => c.kind === 'lin');
   const right = odzOf(lin);
   const okTex = odzTex(right);
@@ -103,8 +103,9 @@ function odzStage(conds, R) {
     if (alone !== okTex) wrongs.push({ tex: alone, why: 'Положительным должен быть **каждый** аргумент (и основание): ОДЗ — пересечение всех условий.' });
   }
   const neg = lin.find(c => c.p < 0);
-  const flipTex = odzTex(odzOf(lin, { flip: neg || lin[0] }));
-  wrongs.push({ tex: flipTex, why: neg ? 'Реши условие $' + neg.tex + ' > 0$ внимательно: при делении на отрицательное число знак неравенства меняется.' : `Аргумент положителен: $${lin[0].tex} > 0$ — реши это неравенство.` });
+  const flipped = odzOf(lin, { flip: neg || lin[0] });
+  const empty = flipped.lo && flipped.hi && toNum(flipped.lo) >= toNum(flipped.hi);
+  if (!empty) wrongs.push({ tex: odzTex(flipped), why: neg ? 'Реши условие $' + neg.tex + ' > 0$ внимательно: при делении на отрицательное число знак неравенства меняется.' : `Аргумент положителен: $${lin[0].tex} > 0$ — реши это неравенство.` });
   return choiceStage('odz', { tex: okTex }, R.shuffle(wrongs), R, {
     fact: okTex, factLabel: 'ОДЗ', ariaLabel: 'Варианты ОДЗ', empty: 'Выбери ОДЗ уравнения.',
   });
