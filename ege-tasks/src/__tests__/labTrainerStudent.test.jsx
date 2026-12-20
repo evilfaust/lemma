@@ -267,6 +267,36 @@ describe('тренажёр «Свойства логарифмов» у учен
   });
 });
 
+describe('тренажёр «Логарифмические уравнения» у ученика', () => {
+  it('уровень «Сумма логарифмов»: ОДЗ из вариантов, подсказка, проверка без выбора', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="logeq" />);
+    expect(await screen.findByRole('heading', { name: 'Логарифмические уравнения' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Сумма логарифмов').closest('button'));
+    expect(await screen.findByText('Уровень 5 · Сумма логарифмов')).toBeInTheDocument();
+    expect(screen.getByText('Решите уравнение.')).toBeInTheDocument();
+    expect(within(screen.getByRole('radiogroup', { name: 'Варианты ОДЗ' })).getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getByRole('note')).toHaveTextContent('аргументы положительны');
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Выбери ОДЗ');
+  });
+  it('корни с клавиатуры и «Корней нет», отбор «подходит / посторонний», факты сверху', async () => {
+    const { default: mod } = await import('../components/lab/logeq/logeqModule');
+    const { generateTask } = await import('../utils/lab/logeqTrainer');
+    const { newRound } = await import('../utils/lab/stageGame');
+    const s = newRound(generateTask(5, { taskNo: 0 }), 5);
+    const r1 = render(<mod.Board s={{ ...s, si: 2 }} dispatch={() => {}} />);
+    expect(r1.getByRole('button', { name: 'Корней нет' })).toBeInTheDocument();
+    expect(r1.getByRole('button', { name: 'Добавить корень' })).toBeInTheDocument();
+    expect(r1.container.querySelectorAll('.stg-fact')).toHaveLength(2);
+    r1.unmount();
+    const r2 = render(<mod.Board s={{ ...s, si: 3 }} dispatch={() => {}} />);
+    expect(r2.getAllByRole('button', { name: /подходит$/ })).toHaveLength(2);
+    expect(r2.getAllByRole('button', { name: /посторонний$/ })).toHaveLength(2);
+    expect(r2.getByRole('note')).toHaveTextContent('посторонний');
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');

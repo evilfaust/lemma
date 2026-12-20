@@ -39,6 +39,11 @@ export const TRAINERS = [
     about: 'Сумма и разность, множитель перед логарифмом, частное и произведение, основное тождество: выбери верный шаг — неверные это частые ошибки.',
     levelCount: 9, tasksPerLevel: 5,
   },
+  {
+    key: 'logeq', title: 'Логарифмические уравнения', exam: 'ЕГЭ профиль №6, база №17',
+    about: 'ОДЗ, уравнение без логарифма, корни и отбор посторонних — от log₂(3x + 1) = 4 до неизвестного в основании.',
+    levelCount: 9, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;
