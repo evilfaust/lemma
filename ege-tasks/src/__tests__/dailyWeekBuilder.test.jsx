@@ -14,8 +14,10 @@ vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => ref
 const auth = vi.hoisted(() => ({ value: null }));
 vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => auth.value }));
 const generators = vi.hoisted(() => ({
-  generatorsForTopic: vi.fn(topic => Number(topic.ege_number) === 7 ? [{ id: 'gen7', label: 'Прогрессии' }] : []),
+  defaultGenerators: topic => Number(topic.ege_number) === 7 ? [{ id: 'gen7', label: 'Прогрессии' }] : [],
+  generatorsForTopic: vi.fn(),
   generateEgeBaseTask: vi.fn(),
+  pickRandomGenerator: vi.fn((available, current) => (available.find(g => g.id !== current) || available[0])?.id ?? null),
 }));
 vi.mock('../utils/egeBaseGeneratedTasks', () => generators);
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <div>{text}</div> }));
@@ -39,7 +41,7 @@ const pick = async (label, option) => {
   });
   fireEvent.click(within(dropdown).getByText(option, { selector: '.ant-select-item-option-content' }));
 };
-beforeEach(() => { vi.clearAllMocks(); auth.value = null; });
+beforeEach(() => { vi.clearAllMocks(); auth.value = null; generators.generatorsForTopic.mockImplementation(generators.defaultGenerators); });
 
 describe('DailyWeekBuilder', () => {
   it('план с подтемами и генератором: задачи генератора по одной на тест, сервер получает план', async () => {
@@ -49,7 +51,7 @@ describe('DailyWeekBuilder', () => {
     render(<App><DailyWeekBuilder series={series} students={students} onBuilt={onBuilt} onCancel={vi.fn()} /></App>);
     expect(screen.getByText(/весь номер — 21/, { selector: '.dwb-footer span' })).toBeInTheDocument();
     await pick('Подтемы задания 7', 'Арифметическая прогрессия');
-    await pick('Источник задания 7', 'Генератор: Прогрессии');
+    await pick('Источник задания 7', 'Прогрессии');
     expect(screen.getByRole('combobox', { name: 'Источник задания 1' }).closest('.ant-select')).toHaveClass('ant-select-disabled');
     expect(screen.getByText(/весь номер — 20, генератор — 1/, { selector: '.dwb-footer span' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Закрыть приём по сроку' }));
@@ -69,12 +71,25 @@ describe('DailyWeekBuilder', () => {
 
   it('смена подтем сбрасывает генератор; «Весь номер у всех» очищает план', async () => {
     render(<App><DailyWeekBuilder series={series} students={students} onBuilt={vi.fn()} onCancel={vi.fn()} /></App>);
-    await pick('Источник задания 7', 'Генератор: Прогрессии');
+    await pick('Источник задания 7', 'Прогрессии');
     expect(screen.getByText(/генератор — 1/, { selector: '.dwb-footer span' })).toBeInTheDocument();
     await pick('Подтемы задания 7', 'Геометрическая прогрессия');
     expect(screen.getByText(/весь номер — 20, подтемы — 1\./, { selector: '.dwb-footer span' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Весь номер у всех' }));
     expect(screen.getByText(/весь номер — 21\./, { selector: '.dwb-footer span' })).toBeInTheDocument();
+  });
+
+  it('🎲 у номера и «Случайно всем» выбирают генератор; полное название видно под строкой', async () => {
+    generators.generatorsForTopic.mockImplementation(topic => Number(topic.ege_number) === 7
+      ? [{ id: 'gen7', label: 'Прогрессии: найти член по формуле', subtopic: 'Арифметическая прогрессия' }, { id: 'gen7b', label: 'Сумма членов', subtopic: 'Арифметическая прогрессия' }] : []);
+    render(<App><DailyWeekBuilder series={series} students={students} onBuilt={vi.fn()} onCancel={vi.fn()} /></App>);
+    expect(screen.getByRole('button', { name: 'Случайный сюжет задания 1' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Случайный сюжет задания 7' }));
+    expect(screen.getByText(/Новая задача: Прогрессии: найти член по формуле/, { selector: '.dwb-number-gen' })).toBeInTheDocument();
+    expect(screen.getByText(/генератор — 1/, { selector: '.dwb-footer span' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Случайно всем/ }));
+    expect(screen.getByText(/Новая задача: Сумма членов/, { selector: '.dwb-number-gen' })).toBeInTheDocument();
+    expect(screen.getByText(/весь номер — 20, генератор — 1/, { selector: '.dwb-footer span' })).toBeInTheDocument();
   });
 
   it('пустой список учеников и сервер с ошибкой не закрывают окно', async () => {

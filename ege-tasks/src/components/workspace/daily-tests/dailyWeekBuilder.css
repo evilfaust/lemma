@@ -18,7 +18,14 @@
 .dwb-day-tile small { font-size: 10px; color: var(--ant-color-text-tertiary, #8c8c8c); }
 
 .dwb-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
-.dwb-number { display: grid; grid-template-columns: 26px minmax(90px, 1fr) minmax(150px, 1.3fr) 150px; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 8px; }
+.dwb-number { display: grid; grid-template-columns: 26px minmax(80px, 1fr) minmax(120px, 1.1fr) minmax(150px, 1.1fr) 32px; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 8px; }
+.dwb-number > .ant-btn { padding: 0; width: 32px; }
+.dwb-number-gen { grid-column: 2 / -1; font-size: 12px; line-height: 1.35; color: var(--ant-color-primary, #1677ff); }
+.dwb-number-gen-sub { color: var(--ant-color-text-tertiary, #8c8c8c); }
+.dwb-source-label { overflow: hidden; text-overflow: ellipsis; }
+/* В выпадающих списках названия генераторов и подтем — целиком, с переносом. */
+.dwb-wide-popup .ant-select-item-option-content { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+.dwb-wide-popup .ant-select-item-group { white-space: normal; }
 .dwb-number.is-narrowed { background: var(--ant-color-primary-bg, #e6f4ff); }
 .dwb-number-no { text-align: center; font-variant-numeric: tabular-nums; }
 .dwb-number-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }

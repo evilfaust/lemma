@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Alert, App, Button, Checkbox, Collapse, ConfigProvider, DatePicker, Input, InputNumber, Modal, Select, Space, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, ConfigProvider, DatePicker, Input, InputNumber, Modal, Select, Space, Tag, Tooltip } from 'antd';
 import { DeleteOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
-import { generatorsForTopic } from '../../../utils/egeBaseGeneratedTasks';
+import { generatorsForTopic, pickRandomGenerator } from '../../../utils/egeBaseGeneratedTasks';
 import { dailyError, dailyMoscow } from '../../../utils/dailyTests';
 import {
   DEFAULT_AVOID_DAYS, WEEK_MAX_TESTS, addWeekDay, nextMonday, planSummary, shiftWeek, weekDrafts, weekProblem, weekRequest,
@@ -44,21 +44,45 @@ function DayRow({ item, onChange, onRemove, removable }) {
   </div>;
 }
 
+const generatorsOf = (row, selected) => row.topic ? generatorsForTopic({ ...row.topic, exam_type: 'ege_base' }, row.subtopics, selected) : [];
+/** «ЕГЭ-База. №7 Анализ графиков» → «Анализ графиков»: номер и так стоит слева. */
+const shortTopicTitle = title => String(title || '').replace(/^ЕГЭ[-\s]?База[.\s]*№\s*\d+\s*/i, '') || title;
+
+/** Список источников: банк + генераторы, сгруппированные по подтеме (в списке названия целиком). */
+function sourceOptions(generators) {
+  const groups = [...new Set(generators.map(item => item.subtopic || ''))];
+  return [{ value: '', label: 'Банк задач' }, ...groups.map(name => ({
+    label: name ? `Новая задача · ${name}` : 'Новая задача',
+    options: generators.filter(item => (item.subtopic || '') === name).map(item => ({ value: item.id, label: item.label })),
+  }))];
+}
+
 function NumberRow({ row, entry, onChange }) {
   const { topic, subtopics, number } = row;
   const selected = entry?.subtopics || [];
-  const generators = topic ? generatorsForTopic({ ...topic, exam_type: 'ege_base' }, subtopics, selected) : [];
-  const generator = generators.some(item => item.id === entry?.generator) ? entry.generator : '';
+  const generators = generatorsOf(row, selected);
+  const current = generators.find(item => item.id === entry?.generator) || null;
+  const generator = current?.id || '';
+  const roll = () => onChange({ subtopics: selected, generator: pickRandomGenerator(generators, generator || null) });
   return <div className={`dwb-number${selected.length || generator ? ' is-narrowed' : ''}`}>
     <b className="dwb-number-no">{number}</b>
-    <span className="dwb-number-title" title={topic?.title}>{topic?.title || 'Нет темы в банке'}</span>
+    <span className="dwb-number-title" title={topic?.title}>{topic ? shortTopicTitle(topic.title) : 'Нет темы в банке'}</span>
     <Select aria-label={`Подтемы задания ${number}`} mode="multiple" allowClear placeholder="Весь номер" maxTagCount="responsive"
-      disabled={!topic} value={selected} optionFilterProp="label"
+      disabled={!topic} value={selected} optionFilterProp="label" popupMatchSelectWidth={360}
+      classNames={{ popup: { root: 'dwb-wide-popup' } }}
       options={subtopics.map(item => ({ value: item.id, label: item.name }))}
       onChange={value => onChange({ subtopics: value, generator: '' })} />
     <Select aria-label={`Источник задания ${number}`} disabled={!generators.length} value={generator}
-      options={[{ value: '', label: 'Банк задач' }, ...generators.map(item => ({ value: item.id, label: `Генератор: ${item.label}` }))]}
+      popupMatchSelectWidth={420} classNames={{ popup: { root: 'dwb-wide-popup' } }}
+      labelRender={({ value, label }) => value ? <span className="dwb-source-label"><ThunderboltOutlined aria-hidden="true" /> {label}</span> : label}
+      options={sourceOptions(generators)}
       onChange={value => onChange({ subtopics: selected, generator: value })} />
+    <Tooltip title={generators.length ? 'Случайный сюжет генератора' : 'Для этого номера генератора нет'}>
+      <Button aria-label={`Случайный сюжет задания ${number}`} disabled={!generators.length || (generators.length < 2 && !!generator)}
+        onClick={roll}>🎲</Button>
+    </Tooltip>
+    {current && <span className="dwb-number-gen"><ThunderboltOutlined aria-hidden="true" /> Новая задача: {current.label}
+      {current.subtopic ? <span className="dwb-number-gen-sub"> · {current.subtopic}</span> : null}</span>}
   </div>;
 }
 
@@ -87,6 +111,17 @@ export default function DailyWeekBuilder({ series, students, onBuilt, onCancel }
     setDrafts(prev => shiftWeek(prev, monday, value));
     setMonday(value);
   };
+  // Случайный сюжет каждому номеру, где есть генератор; подтемы учителя сохраняются.
+  const randomizeAll = () => setPlan(prev => {
+    const next = { ...prev };
+    for (const row of numbers) {
+      const selected = prev[row.number]?.subtopics || [];
+      const available = generatorsOf(row, selected);
+      if (available.length) next[row.number] = { subtopics: selected, generator: pickRandomGenerator(available, prev[row.number]?.generator || null) };
+    }
+    return next;
+  });
+  const anyGenerators = numbers.some(row => generatorsOf(row, []).length);
   const build = async () => {
     if (problem || busy) return;
     setBusy(true); setError('');
@@ -134,10 +169,13 @@ export default function DailyWeekBuilder({ series, students, onBuilt, onCancel }
       <section className="dwb-section" aria-label="Номера варианта">
         <div className="dwb-heading"><h3>2. Что отрабатываем</h3>
           <Space size={4}><Tag>{planSummary(plan)}</Tag>
+            <Tooltip title="Каждому номеру с генератором — случайный сюжет (подтемы сохраняются)">
+              <Button size="small" disabled={!anyGenerators} onClick={randomizeAll}>🎲 Случайно всем</Button>
+            </Tooltip>
             <Button size="small" type="link" disabled={!Object.keys(plan).length} onClick={() => setPlan({})}>Весь номер у всех</Button></Space>
         </div>
         <p className="dwb-hint">У каждого номера — весь номер или выбранные подтемы. Lemma подберёт по одной задаче на тест без повторов.
-          Генератор даёт новые задачи вместо банка.</p>
+          Генератор даёт новые задачи вместо банка, 🎲 — случайный сюжет.</p>
         <div className="dwb-numbers">
           {numbers.map(row => <NumberRow key={row.number} row={row} entry={plan[row.number]}
             onChange={entry => setPlan(prev => ({ ...prev, [row.number]: entry }))} />)}
