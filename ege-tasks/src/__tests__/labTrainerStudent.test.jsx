@@ -190,3 +190,27 @@ describe('тренажёр «Отбор корней на окружности»
     expect(screen.getAllByRole('radio').length).toBeGreaterThanOrEqual(3 * task.roots.length);
   });
 });
+
+describe('«Метод интервалов»: пометка корня чётной кратности', () => {
+  it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
+    const { default: mod } = await import('../components/lab/interval/intervalModule');
+    const { generateTask } = await import('../utils/lab/intervalTrainer');
+    const { newRound, roundReducer } = await import('../utils/lab/intervalGame');
+    let task;
+    for (let i = 0; i < 50 && !task; i++) { const t = generateTask(4, { taskNo: i % 5 }); if (t.points.some(p => p.even)) task = t; }
+    const s0 = newRound(task, 4);
+    const at = s0.steps.indexOf('mult');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const i = task.points.findIndex(p => p.even);
+    const s = roundReducer({ ...s0, si: at }, { type: 'cup', i });
+    const { container } = render(<mod.Board s={s} dispatch={() => {}} />);
+    expect(screen.getByText(/Знак «!»/)).toBeInTheDocument();
+    expect(container.querySelectorAll('.ivt-even')).toHaveLength(1);
+    expect(container.querySelector('.ivt-even').textContent).toBe('!');
+    expect(screen.getAllByRole('button', { name: /^Знак «!» под точкой/ })).toHaveLength(task.K);
+    expect(container.textContent).not.toMatch(/чашеч/i);
+    // После шага — легенда под прямой
+    const after = render(<mod.Board s={{ ...s, si: at + 1 }} dispatch={() => {}} />);
+    expect(after.container.querySelector('.ivt-legend').textContent).toContain('«!» под точкой — корень чётной кратности');
+  });
+});

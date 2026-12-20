@@ -97,8 +97,8 @@
 span.ivt-pt { cursor: default; }
 button.ivt-pt:hover { box-shadow: 0 0 0 5px var(--sh-accent-soft); }
 .ivt-lab { position: absolute; top: calc(var(--ay) + 14px); transform: translateX(-50%); font-size: 15px; white-space: nowrap; z-index: 2; }
-.ivt-lab.is-low { top: calc(var(--ay) + 30px); }
-.ivt-cup { position: absolute; top: var(--ay); width: 44px; height: 22px; transform: translateX(-50%); z-index: 4; pointer-events: none; overflow: visible; color: var(--sh-accent); }
+.ivt-lab.is-low { top: calc(var(--ay) + 32px); }
+.ivt-even { position: absolute; top: calc(var(--ay) + 9px); transform: translateX(-50%); z-index: 4; pointer-events: none; font-size: 19px; font-weight: 800; line-height: 1; color: var(--sh-accent); }
 .ivt-gap { position: absolute; top: calc(var(--ay) - 44px); height: 44px; margin-inline: 3px; padding: 0; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: inherit; font: inherit; z-index: 1; }
 button.ivt-gap { cursor: pointer; }
 .ivt-gap.is-plus { background: color-mix(in srgb, var(--plus) 13%, transparent); }

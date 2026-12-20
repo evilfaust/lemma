@@ -4,11 +4,12 @@ import { currentStep, roofMembers, runsOf } from '../../../utils/lab/intervalGam
 const W = 94;               // доля ширины под точки; справа — стрелка оси
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
-const CUP = <path d="M4 0 A18 18 0 0 0 40 0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />;
+/** Пометка корня чётной кратности — восклицательный знак под точкой. */
+const MARK = '!';
 
 /**
  * Числовая прямая задания. Что на ней можно нажимать, решает текущий шаг:
- * порядок — точки снимаются; кратность — чашечки; точки — закраска;
+ * порядок — точки снимаются; кратность — знак «!»; точки — закраска;
  * знаки и крыши — промежутки; крыши — ещё и «домик» над закрашенной точкой.
  */
 export default function NumberLine({ s, dispatch }) {
@@ -76,11 +77,11 @@ export default function NumberLine({ s, dispatch }) {
     const f = s.fills[i];
     const cls = step === 'mult' && !D ? 'is-new' : f === null ? 'is-unset' : f ? 'is-filled' : '';
     if (showCups && s.cups[i]) {
-      items.push(<svg key={`cup${i}`} className="ivt-cup" style={{ left: `${xs[i]}%` }} viewBox="0 0 44 22" aria-hidden="true">{CUP}</svg>);
+      items.push(<span key={`cup${i}`} className="ivt-even" style={{ left: `${xs[i]}%` }} aria-hidden="true">{MARK}</span>);
     }
     const kind = !live ? null : step === 'mult' ? 'cup' : step === 'fill' ? 'fill' : step === 'roofs' && f ? 'pointRoof' : null;
     const name = speak(t.points[i].tex);
-    const aria = kind === 'cup' ? `Чашечка под точкой ${name}: ${s.cups[i] ? 'есть' : 'нет'}`
+    const aria = kind === 'cup' ? `Знак «!» под точкой ${name}: ${s.cups[i] ? 'есть' : 'нет'}`
       : kind === 'fill' ? `Точка ${name}: ${f === null ? 'не отмечена' : f ? 'закрашена' : 'выколота'}`
         : `Домик над точкой ${name}`;
     items.push(kind
@@ -92,12 +93,12 @@ export default function NumberLine({ s, dispatch }) {
     <Line items={items} />
     {showCups && step !== 'mult' && s.cups.some(Boolean) && (
       <p className="ivt-legend">
-        <svg width="44" height="24" viewBox="0 -3 44 24" aria-hidden="true">
+        <svg width="44" height="30" viewBox="0 -6 44 30" aria-hidden="true">
           <line x1="0" y1="0" x2="44" y2="0" stroke="currentColor" strokeWidth="1.5" />
-          <g className="ivt-ink">{CUP}</g>
           <circle cx="22" cy="0" r="5" className="ivt-ink-fill" />
+          <text x="22" y="22" textAnchor="middle" fontWeight="800" fontSize="17" className="ivt-ink-fill">{MARK}</text>
         </svg>
-        чашечка под точкой — корень чётной кратности: знак через него не меняется
+        «!» под точкой — корень чётной кратности: знак через него не меняется
       </p>
     )}
   </>;
