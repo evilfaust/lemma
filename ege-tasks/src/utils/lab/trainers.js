@@ -54,6 +54,11 @@ export const TRAINERS = [
     about: 'Продвинутый: замена t = log x, разные основания, logₓ a и logₐ x, квадратное под логарифмом с отбором корней.',
     levelCount: 7, tasksPerLevel: 5,
   },
+  {
+    key: 'logineq15', title: 'Логарифмические неравенства: №15', exam: 'ЕГЭ профиль №15',
+    about: 'Продвинутый: квадрат под логарифмом, замена t = log x, переменное основание и метод рационализации.',
+    levelCount: 6, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

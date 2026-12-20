@@ -19,6 +19,7 @@ const TRAINERS = {
   logeq: { title: 'Логарифмические уравнения', steps: ['odz', 'reduce', 'roots', 'check', 'answer'], levels: 9, tasks: 5 },
   logineq: { title: 'Логарифмические неравенства', steps: ['odz', 'sign', 'reduce', 'answer'], levels: 7, tasks: 5 },
   logeq13: { title: 'Логарифмические уравнения: №13 а', steps: ['odz', 'subst', 'troots', 'back', 'roots', 'check', 'answer'], levels: 7, tasks: 5 },
+  logineq15: { title: 'Логарифмические неравенства: №15', steps: ['odz', 'reduce', 'subst', 'tsol', 'method', 'answer'], levels: 6, tasks: 5 },
 };
 const LIVES = 3;
 const LOG_LIMIT = 40;

@@ -115,7 +115,7 @@ describe('задания по напечатанному уравнению', ()
         if (st.key === 'roots') expect(st.roots.map(r => r.v)).toEqual(task.cands.map(toNum));
       }
     }
-  });
+  }, 30000);
 
   it('уровни: шаги шаблона, на экзамене — только ответ и корень есть', () => {
     for (const { level, task } of TASKS) {

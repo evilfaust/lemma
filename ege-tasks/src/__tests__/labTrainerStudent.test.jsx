@@ -335,6 +335,22 @@ describe('тренажёр «Логарифмические уравнения: 
   });
 });
 
+describe('тренажёр «Логарифмические неравенства: №15» у ученика', () => {
+  it('рационализация: варианты и подсказка про (h − 1)(f − g)', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="logineq15" />);
+    expect(await screen.findByRole('heading', { name: 'Логарифмические неравенства: №15' })).toBeInTheDocument();
+    const { default: mod } = await import('../components/lab/logineq15/logineq15Module');
+    const { generateTask } = await import('../utils/lab/logineq15Trainer');
+    const { newRound } = await import('../utils/lab/stageGame');
+    const s = newRound(generateTask(4, { taskNo: 0 }), 4);
+    const r = render(<mod.Board s={{ ...s, si: 1 }} dispatch={() => {}} />);
+    expect(within(r.container).getAllByRole('radio').length).toBeGreaterThanOrEqual(2);
+    expect(within(r.container).getByRole('note')).toHaveTextContent('Метод рационализации');
+    expect(r.container.querySelectorAll('.stg-fact')).toHaveLength(1);
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');

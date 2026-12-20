@@ -10,6 +10,7 @@ const LOADERS = {
   logeq: () => import('../logeq/logeqModule'),
   logineq: () => import('../logineq/logineqModule'),
   logeq13: () => import('../logeq13/logeq13Module'),
+  logineq15: () => import('../logineq15/logineq15Module'),
 };
 
 export const loadTrainer = (key) => LOADERS[key]().then(m => m.default);
