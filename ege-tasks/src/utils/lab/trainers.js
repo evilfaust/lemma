@@ -34,6 +34,11 @@ export const TRAINERS = [
     about: 'Основание и аргумент — степени одного числа: запиши их степенями и подели показатели. От log₂ 8 до log_√3 (1/27).',
     levelCount: 8, tasksPerLevel: 5,
   },
+  {
+    key: 'logprop', title: 'Свойства логарифмов', exam: 'ЕГЭ база №16, профиль №7',
+    about: 'Сумма и разность, множитель перед логарифмом, частное и произведение, основное тождество: выбери верный шаг — неверные это частые ошибки.',
+    levelCount: 9, tasksPerLevel: 5,
+  },
 ];
 
 export const trainerByKey = (key) => TRAINERS.find(t => t.key === key) || null;

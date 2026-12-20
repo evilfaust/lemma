@@ -229,6 +229,44 @@ describe('тренажёр «Логарифм числа» у ученика', (
   });
 });
 
+describe('тренажёр «Свойства логарифмов» у ученика', () => {
+  it('уровень 1: варианты продолжения, подсказка, проверка без выбора', async () => {
+    api.getMyLabTrainer.mockResolvedValue({ enabled: true, progress: emptyProgress() });
+    render(<StudentTrainerLab trainer="logprop" />);
+    expect(await screen.findByRole('heading', { name: 'Свойства логарифмов' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Сумма логарифмов').closest('button'));
+    expect(await screen.findByText('Уровень 1 · Сумма логарифмов')).toBeInTheDocument();
+    expect(within(screen.getByRole('radiogroup', { name: 'Варианты продолжения' })).getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getByRole('note')).toHaveTextContent('аргументы умножаются');
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Выбери верное продолжение');
+  });
+  it('шаги: цепочка над вариантами, ответ с клавиатуры, «Найди ошибку»', async () => {
+    const { default: mod } = await import('../components/lab/logprop/logpropModule');
+    const { generateTask } = await import('../utils/lab/logpropTrainer');
+    const { newRound } = await import('../utils/lab/logpropGame');
+    const coef = newRound(generateTask(3, { taskNo: 0 }), 3);
+    const r1 = render(<mod.Board s={{ ...coef, si: 1 }} dispatch={() => {}} />);
+    expect(r1.container.querySelectorAll('.lgp-chain li')).toHaveLength(2);
+    expect(r1.getByRole('note')).toHaveTextContent('аргументы умножаются');
+    r1.unmount();
+    const r2 = render(<mod.Board s={{ ...coef, si: 2 }} dispatch={() => {}} />);
+    expect(r2.getByRole('button', { name: 'Стереть' })).toBeInTheDocument();
+    r2.unmount();
+    const ident = newRound(generateTask(6, { taskNo: 1 }), 6);
+    const r3 = render(<mod.Board s={{ ...ident, si: ident.steps.length - 1 }} dispatch={() => {}} />);
+    expect(r3.getByRole('note')).toHaveTextContent('Основное тождество');
+    r3.unmount();
+    const spot = newRound(generateTask(9), 9);
+    const r4 = render(<mod.Board s={spot} dispatch={() => {}} />);
+    expect(within(r4.getByRole('radiogroup', { name: 'Равенства' })).getAllByRole('radio')).toHaveLength(4);
+    r4.unmount();
+    const r5 = render(<mod.Board s={{ ...spot, si: 1 }} dispatch={() => {}} />);
+    expect(r5.container.querySelector('.lgp-line.is-wrong')).not.toBeNull();
+    expect(within(r5.getByRole('radiogroup', { name: 'Варианты продолжения' })).getAllByRole('radio')).toHaveLength(3);
+  });
+});
+
 describe('«Метод интервалов»: пометка корня чётной кратности', () => {
   it('на шаге «Кратность» под точкой ставится «!», подсказка и легенда — про «!»', async () => {
     const { default: mod } = await import('../components/lab/interval/intervalModule');

@@ -1,0 +1,21 @@
+/* Тренажёр «Свойства логарифмов». Основа — общий вид тренажёров
+   (trainer/trainer.css: .ivt-ineq, .ivt-hint, клавиатура RootPad).
+   Здесь только новое: цепочка преобразований, варианты продолжения,
+   равенства «Найди ошибку», формулы в схеме подсказки. */
+.lgp-q { margin: 4px 0 0; font-size: 15px; color: var(--sh-ink-2); text-align: center; }
+
+.lgp-chain { margin: 6px 0; padding: 8px 12px; list-style: none; display: grid; gap: 4px; border-radius: 10px; background: var(--sh-accent-soft); font-size: 17px; overflow-x: auto; }
+.lgp-chain li + li { padding-left: 14px; }
+
+.lgp-lead { margin: 10px 0 0; font-size: 17px; overflow-x: auto; }
+.lgp-options { display: grid; gap: 8px; margin: 8px 0 4px; }
+.lgp-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; text-align: left; font: inherit; font-size: 17px; color: inherit; cursor: pointer; overflow-x: auto; }
+.lgp-option:hover:not(:disabled) { border-color: var(--sh-accent); }
+.lgp-option:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.lgp-option.is-on { border-color: var(--sh-accent); box-shadow: 0 0 0 1px var(--sh-accent); background: var(--sh-accent-soft); }
+.lgp-option.is-right { border-color: var(--sh-good); box-shadow: 0 0 0 1px var(--sh-good); }
+.lgp-option.is-wrong { border-color: var(--sh-low); box-shadow: 0 0 0 1px var(--sh-low); }
+.lgp-option:disabled { cursor: default; }
+.lgp-line b { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sh-accent-soft); color: var(--sh-accent); font-size: 13px; }
+
+.lgp-fig { flex: none; display: grid; gap: 4px; justify-items: start; min-width: 150px; font-size: 14px; color: var(--sh-ink); }

@@ -10,10 +10,11 @@ import * as extremum from '../utils/lab/extremumTrainer';
 import * as base18 from '../utils/lab/base18Trainer';
 import * as roots from '../utils/lab/rootsTrainer';
 import * as lognum from '../utils/lab/lognumTrainer';
+import * as logprop from '../utils/lab/logpropTrainer';
 import { applyTaskResult as intervalApply, INTERVAL_CONFIG } from '../utils/lab/intervalGame';
 
 const lib = createRequire(import.meta.url)('../../../pocketbase/pb_hooks/lab_trainer_lib.js');
-const CORES = { interval, extremum, base18, roots, lognum };
+const CORES = { interval, extremum, base18, roots, lognum, logprop };
 
 function seeded(seed) {
   let s = seed >>> 0;
