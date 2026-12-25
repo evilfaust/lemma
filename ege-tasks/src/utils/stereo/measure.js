@@ -12,8 +12,10 @@
 
 import { sub, dot, cross, len, norm } from './vec3';
 import { prettyName, findFace } from './bodies';
-import { refName, planeName, isPairRef, isPlaneRefId } from './scene';
-import { planeFromPoints } from './geometry';
+import {
+  refName, planeName, isPairRef, isPlaneRefId, bodySectionPieces,
+} from './scene';
+import { planeFromPoints, orderPolygon } from './geometry';
 import { circlePlane } from './revolution';
 import {
   sqrtQ, surdLatex, surdComplexity, formatAngle, recognizeRational,
@@ -32,8 +34,20 @@ export function makeVertexAngle(names) {
   return { id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, vertex: [...names] };
 }
 
+/**
+ * Площадь. По этим точкам построены сечение или плоскость (или просят именно
+ * сечение) — площадь сечения тела; иначе — многоугольника с такими вершинами
+ * («площадь ABC» — треугольник, а не вся грань).
+ */
+export function makeAreaMeasure(model, ref, { section = false } = {}) {
+  const key = (n) => [...n].sort().join(' ');
+  const built = Array.isArray(ref) && model.steps.some((st) => st.ok && ['section', 'plane'].includes(st.op.type) && key(st.op.pts) === key(ref));
+  return { ...makeVertexAngle([]), vertex: undefined, area: { ref, section: section || built || !Array.isArray(ref) } };
+}
+
 /** Ключ для поиска одинаковых измерений. */
 export function measureKey(m) {
+  if (m.area) return `a:${m.area.section}:${Array.isArray(m.area.ref) ? [...m.area.ref].sort().join('-') : m.area.ref}`;
   if (m.vertex) return `v:${m.vertex.join('')}`;
   const k = (o) => {
     if (o.kind === 'point') return `p:${o.name}`;
@@ -48,6 +62,7 @@ export function measurePoints(m, model) {
   const out = new Set();
   const add = (n) => { if (n && model?.points?.[n]) out.add(n); };
   if (m.vertex) m.vertex.forEach(add);
+  if (Array.isArray(m.area?.ref)) m.area.ref.forEach(add);
   for (const o of [m.a, m.b].filter(Boolean)) {
     if (o.kind === 'point') add(o.name);
     else if (Array.isArray(o.ref)) o.ref.forEach(add);
@@ -103,8 +118,8 @@ function planeOf(model, ref) {
 const comma = (x, k = 2) => (Math.round(x * 10 ** k) / 10 ** k).toFixed(k).replace(/\.?0+$/, '').replace('.', ',');
 
 /** Длина: точная форма (если узнаётся и не громоздкая) + приближение. */
-function lengthValue(v) {
-  const r = recognizeRational(v * v, 400);
+function lengthValue(v, maxDen = 400) {
+  const r = recognizeRational(v * v, maxDen);
   const s = r ? sqrtQ(r) : null;
   const exact = s && surdComplexity(s) <= 7 ? surdLatex(s) : null;
   const approx = comma(v);
@@ -130,6 +145,43 @@ function angleValue(cos, { acute = true } = {}) {
   return { latex, approx: plain ? null : approx, value: deg };
 }
 
+/** Площадь и периметр многоугольника (вершины по порядку). */
+function polygonSize(pts) {
+  let s = { x: 0, y: 0, z: 0 };
+  let p = 0;
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    const c = cross(sub(a, pts[0]), sub(b, pts[0]));
+    s = { x: s.x + c.x, y: s.y + c.y, z: s.z + c.z };
+    p += len(sub(b, a));
+  });
+  return { area: len(s) / 2, perimeter: p };
+}
+
+function evaluateArea(model, { ref, section }) {
+  const label = `S${Array.isArray(ref) ? `(${ref.map(prettyName).join('')})` : planeName(ref, model.opsById || {})}`;
+  const plane = planeOf(model, ref);
+  if (!section) {
+    const pts = ref.map((n) => pointOf(model, n));
+    if (pts.some((P) => Math.abs(dot(plane.n, P) - plane.d) > 1e-6 * model.body.size)) {
+      return { label, rows: [], error: 'Точки не лежат в одной плоскости' };
+    }
+    const { area, perimeter } = polygonSize(orderPolygon(pts, plane.n));
+    return { label, rows: [{ what: 'площадь', ...lengthValue(area, 2000) }, { what: 'периметр', ...lengthValue(perimeter) }] };
+  }
+  const parts = model.body.parts ? model.body.parts.map((p) => p.body) : [model.body];
+  if (parts.some((b) => b.faces.some((f) => f.surface))) {
+    return { label, rows: [], error: 'Площадь сечения считаю только у многогранников' };
+  }
+  const pieces = bodySectionPieces(model.body, plane);
+  if (!pieces.length) return { label, rows: [], error: 'Плоскость не пересекает тело' };
+  const sizes = pieces.map((pc) => polygonSize(pc.pts));
+  const rows = [{ what: 'площадь', ...lengthValue(sizes.reduce((k, x) => k + x.area, 0), 2000) }];
+  // У ступенчатого тела сечение собрано из кусков — их общие стороны не периметр.
+  if (sizes.length === 1) rows.push({ what: 'периметр', ...lengthValue(sizes[0].perimeter) });
+  return { label, rows };
+}
+
 // ─── сами измерения ───────────────────────────────────────────────────────
 
 const lineLabel = (ref, opsById) => refName(ref, opsById);
@@ -146,6 +198,7 @@ export function evaluateMeasure(model, m) {
   const nameOf = (o) => (o.kind === 'point' ? prettyName(o.name) : o.kind === 'line' ? lineLabel(o.ref, ob) : planeLabel(o.ref, ob));
   let label = '';
   try {
+    if (m.area) return evaluateArea(model, m.area);
     if (m.vertex) {
       const [A, B, C] = m.vertex;
       label = `∠${m.vertex.map(prettyName).join('')}`;

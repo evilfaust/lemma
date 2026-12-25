@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Checkbox, Form, Input, Modal, Segmented, Space, Tooltip,
 } from 'antd';
 import {
-  CodeSandboxOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined, UndoOutlined,
+  CodeSandboxOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined, RedoOutlined, UndoOutlined,
   EditOutlined, LeftOutlined, RightOutlined, PlayCircleOutlined, FileTextOutlined, BookOutlined,
   QuestionOutlined, CodeOutlined,
 } from '@ant-design/icons';
@@ -122,10 +122,12 @@ export default function StereoEditor({
   const [scene, setSceneRaw] = useState(() => draft?.scene || { body: DEFAULT_BODY, ops: [] });
   // Отмена — по истории сцен: откатывает и шаги, и перемещения точек.
   const historyRef = useRef([]);
+  const futureRef = useRef([]); // отменённое — для «Повторить»; новое действие его стирает
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const pushHistory = useCallback((prev) => {
     historyRef.current = [...historyRef.current.slice(-99), prev];
+    futureRef.current = [];
   }, []);
   const setScene = useCallback((next) => {
     const prev = sceneRef.current;
@@ -279,10 +281,23 @@ export default function StereoEditor({
 
   const undo = useCallback(() => {
     setPending([]);
-    const prev = historyRef.current.pop();
-    if (prev) { sceneRef.current = prev; setSceneRaw(prev); return; }
+    const current = sceneRef.current;
     // Черновик после перезагрузки истории не имеет — снимаем последний шаг.
-    setSceneRaw((s) => (s.ops.length ? { ...s, ops: s.ops.slice(0, -1) } : s));
+    const prev = historyRef.current.pop()
+      || (current.ops.length ? { ...current, ops: current.ops.slice(0, -1) } : null);
+    if (!prev) return;
+    futureRef.current.push(current);
+    sceneRef.current = prev;
+    setSceneRaw(prev);
+  }, []);
+
+  const redo = useCallback(() => {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    setPending([]);
+    historyRef.current.push(sceneRef.current);
+    sceneRef.current = next;
+    setSceneRaw(next);
   }, []);
 
   // --- перемещение точек ------------------------------------------------------
@@ -360,7 +375,7 @@ export default function StereoEditor({
     const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, { circleMode, circleRadius });
     if (r.error) showNotice('error', r.error);
     setPending(r.pending);
-    if (r.op?.type === 'angleMark') {
+    if (['angleMark', 'angle', 'dihedral'].includes(r.op?.type)) {
       const op = { ...r.op };
       if (angleLabel.trim()) op.label = angleLabel.trim().slice(0, 12);
       if (angleArcs > 1) op.arcs = angleArcs;
@@ -413,6 +428,8 @@ export default function StereoEditor({
     setPending([]);
     if (n > 0) setFlashStep(n - 1);
   }, [stepsTotal]);
+  // Отменили шаг во время показа — показ не может стоять дальше последнего.
+  useEffect(() => { setViewStep((v) => (v > stepsTotal ? stepsTotal : v)); }, [stepsTotal]);
   const exitReplay = useCallback(() => setViewStep(null), []);
 
   const saveNote = () => {
@@ -477,7 +494,12 @@ export default function StereoEditor({
       const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) {
         e.preventDefault();
-        undo();
+        if (e.shiftKey) redo(); else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) {
+        e.preventDefault();
+        redo();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
@@ -504,12 +526,12 @@ export default function StereoEditor({
         if (completePending()) e.preventDefault();
         return;
       }
-      const t = TOOLS.find((x) => e.code === `Key${x.hot}`);
+      const t = TOOLS.find((x) => e.code === `Key${x.hot}` || e.code === `Digit${x.hot}`);
       if (t) selectTool(t.key);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, selectTool, replay, exitReplay, goStep, viewStep, completePending]);
+  }, [undo, redo, selectTool, replay, exitReplay, goStep, viewStep, completePending]);
 
   // --- строка команд ----------------------------------------------------------
   const runCommand = () => {
@@ -847,7 +869,7 @@ export default function StereoEditor({
             </div>
           )}
 
-          {tool === 'angle' && (
+          {(tool === 'angle' || tool === 'dihedral') && (
             <div className="stereo-angle-style" aria-label="Оформление угла">
               <span>Подпись:</span>
               {['', 'α', 'β', 'γ', 'φ'].map((l) => (
@@ -944,7 +966,10 @@ export default function StereoEditor({
               <strong>Шаги построения</strong>
               <Space size={4}>
                 <Tooltip title="Отменить последний шаг (Ctrl+Z)">
-                  <Button size="small" icon={<UndoOutlined />} onClick={undo} disabled={!scene.ops.length} />
+                  <Button size="small" icon={<UndoOutlined />} onClick={undo} disabled={!scene.ops.length && !historyRef.current.length} aria-label="Отменить" />
+                </Tooltip>
+                <Tooltip title="Повторить отменённое (Ctrl+Shift+Z или Ctrl+Y)">
+                  <Button size="small" icon={<RedoOutlined />} onClick={redo} disabled={!futureRef.current.length} aria-label="Повторить" />
                 </Tooltip>
                 <Tooltip title="Очистить построения">
                   <Button size="small" icon={<DeleteOutlined />} onClick={clearAll} disabled={!scene.ops.length} />

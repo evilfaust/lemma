@@ -18,6 +18,13 @@
 //   сечение M ⊥ BD1     сечение плоскостью через M перпендикулярно BD1
 //   плоскость AB ⊥ (SCD) плоскость через AB перпендикулярно (SCD);
 //                        дальше на неё ссылаются «(M⊥BD1)», «(AB⊥SCD)»
+//   сечение K || (ABC)  плоскость через K параллельно (ABC); «(K||ABC)»
+//   сечение BD || AC1   плоскость через BD параллельно AC1; «(BD||AC1)»
+//   (BC1D) ∩ (AB1C)     линия пересечения плоскостей; дальше «(BC1D∩AB1C)»
+//   двугранный угол AB  линейный угол при ребре AB; «двугранный угол SABC»
+//   угол (SAB) (ABC) φ  угол между плоскостями
+//   общий перпендикуляр AB1 BC1   к скрещивающимся; «EF = …» — свои имена
+//   вектор AB, оси A    стрелка от A к B; оси координат из вершины A
 //   угол SA (ABC)       угол между прямой и плоскостью: проекция, дуга
 //   угол ABC α          отметить ∠ABC (вершина B): дуга, подпись, «2 дуги»
 //   угол AB CD          отметить угол между пересекающимися прямыми
@@ -30,11 +37,12 @@
 
 import { prettyName } from './bodies';
 import {
-  newOpId, refName, planeName, pointInPlane, pointOnLineRef, makeAngleOp, evaluateScene,
+  newOpId, refName, planeName, pointInPlane, pointOnLineRef, makeAngleOp, makeDihedralOp, makeCommonPerpOp,
+  axesFromVertex, evaluateScene,
 } from './scene';
 import { colorKeyFromWord, COLOR_WORDS } from './render';
 import { nextFreeName, nextFootName } from './naming';
-import { makeMeasure, makeVertexAngle } from './measure';
+import { makeMeasure, makeVertexAngle, makeAreaMeasure } from './measure';
 import { circlePlane } from './revolution';
 
 const CYR_TO_LAT = {
@@ -46,7 +54,7 @@ const LATIN_WORDS = new Set([
   'seg', 'segment', 'line', 'par', 'perp', 'angle', 'section', 'plane', 'face', 'fill', 'rename',
   'undo', 'on', 'in', 'mid', 'midpoint', 't', 'x', 'measure', 'hide', 'show', 'all',
   'color', 'red', 'blue', 'green', 'orange', 'violet', 'purple', 'black',
-  'cyan', 'pink', 'yellow', 'brown', 'gray', 'grey', 'level', 'water',
+  'cyan', 'pink', 'yellow', 'brown', 'gray', 'grey', 'level', 'water', 'vector', 'axes',
 ]);
 
 /**
@@ -54,7 +62,7 @@ const LATIN_WORDS = new Set([
  * имена точек, набранные строчными, — заглавными («mn» → «MN»).
  */
 export function normalizeCommand(text) {
-  return String(text || '')
+  return tightMeet(String(text || '')
     .replace(/[АВСЕНКМОРТХУ]/g, (c) => CYR_TO_LAT[c])
     .replace(/[₀-₉]/g, (c) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(c)))
     .replace(/\b[a-z][a-z0-9]*\b/g, (w) => (LATIN_WORDS.has(w) ? w : w.toUpperCase()))
@@ -66,7 +74,39 @@ export function normalizeCommand(text) {
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim());
+}
+
+/** Ссылка «(BC1D ∩ AB1C)» — одним словом; знак ∩ вне скобок (сама команда) не трогаем. */
+function tightMeet(text) {
+  if (!text.includes('∩')) return text;
+  let depth = 0;
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (depth > 0 && c === ' ' && (text[i + 1] === '∩' || text[i - 1] === '∩')) continue;
+    out += c;
+  }
+  return out;
+}
+
+/** «(BC1D∩AB1C)» → две плоскости текстом (в скобках); null — не такая запись. */
+function splitMeet(tok) {
+  const t = String(tok || '');
+  if (!/^\(.*\)$/.test(t)) return null;
+  const inner = t.slice(1, -1);
+  let depth = 0;
+  let at = -1;
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === '(') depth += 1;
+    if (inner[i] === ')') depth -= 1;
+    if (depth < 0) return null;
+    if (inner[i] === '∩' && depth === 0) at = i;
+  }
+  if (at <= 0 || at >= inner.length - 1) return null;
+  return [inner.slice(0, at), inner.slice(at + 1)].map((x) => (x.startsWith('(') ? x : `(${x})`));
 }
 
 // --- ссылка на прямую текстом -------------------------------------------------
@@ -82,9 +122,12 @@ export function normalizeCommand(text) {
 // плоскость, построенная шагом: «(M⊥BD1)» — через M перпендикулярно BD1,
 // «(AB⊥SCD)» — через AB перпендикулярно (SCD). Что за «⊥» — прямая или
 // плоскость, — видно по сторонам: точка ⊥ плоскость = прямая, точка ⊥
-// прямая = плоскость, прямая ⊥ плоскость = плоскость (refKind).
+// прямая = плоскость, прямая ⊥ плоскость = плоскость (refKind). Так же с
+// параллельностью: «(P||AB)» — прямая, «(K||ABC)» и «(BD||AC1)» — плоскости.
+// Линия пересечения плоскостей — «(BC1D∩AB1C)».
 
 /** «(X⊥Y)» с этим ⊥ в начале; null — не такая запись. */
+const PAR_TOK = /^\(((?:[A-Z][0-9]*)+)\|\|(.+)\)$/;
 const PERP_TOK = /^\(((?:[A-Z][0-9]*)+)⊥(.+)\)$/;
 
 /**
@@ -93,7 +136,13 @@ const PERP_TOK = /^\(((?:[A-Z][0-9]*)+)⊥(.+)\)$/;
  */
 export function refKind(tok) {
   const t = String(tok || '');
-  if (/^\([A-Z][0-9]*\|\|/.test(t)) return 'line';
+  if (splitMeet(t)) return 'line';
+  const mp = PAR_TOK.exec(t);
+  if (mp) {
+    const head = splitNames(mp[1])?.length || 0;
+    if (head === 2) return 'plane';
+    return head === 1 && kindOf(mp[2]) !== 'plane' ? 'line' : head === 1 ? 'plane' : null;
+  }
   const m = PERP_TOK.exec(t);
   if (m) {
     const head = splitNames(m[1])?.length || 0;
@@ -101,7 +150,7 @@ export function refKind(tok) {
     if (head !== 1) return null;
     // «(M⊥AC в ABC)» — прямая в плоскости.
     if (/^(?:(?:[A-Z][0-9]*){2}|\([^()]*\))в/.test(m[2])) return 'line';
-    return refKind(m[2]) === 'plane' ? 'line' : 'plane';
+    return kindOf(m[2]) === 'plane' ? 'line' : 'plane';
   }
   const n = splitNames(t)?.length || 0;
   if (n === 2) return 'line';
@@ -110,8 +159,14 @@ export function refKind(tok) {
 
 /** Ссылка на плоскость → текст (имена — без скобок); null — не выражается. */
 export function planeRefText(ref, opsById = {}) {
-  if (Array.isArray(ref)) return ref.join('');
+  // Основание тела вращения — по центру, всегда в скобках: «(O)».
+  if (Array.isArray(ref)) return ref.length === 1 ? `(${ref[0]})` : ref.join('');
   const op = opsById[ref];
+  if (op?.type === 'parPlane') {
+    const base = op.from ? planeRefText(op.plane, opsById) : lineRefText(op.ref, opsById);
+    const head = op.from || (Array.isArray(op.line) ? op.line.join('') : '');
+    return base && head ? `(${head}||${base})` : null;
+  }
   if (op?.type === 'sheet') return op.label ? `(${op.label})` : null;
   if (op?.type !== 'perpPlane') return null;
   if (op.from) {
@@ -126,7 +181,7 @@ export function planeRefText(ref, opsById = {}) {
 const planeTokText = (ref, opsById) => {
   const t = planeRefText(ref, opsById);
   if (!t) return null;
-  return Array.isArray(ref) ? `(${t})` : t;
+  return t.startsWith('(') ? t : `(${t})`;
 };
 
 /** Ссылка на прямую → текст; null — не выражается. */
@@ -141,6 +196,11 @@ export function lineRefText(ref, opsById = {}) {
     const base = lineRefText(op.ref, opsById);
     const pl = planeRefText(op.within, opsById);
     return base && pl ? `(${op.from}⊥${base} в ${pl})` : null;
+  }
+  if (op?.type === 'planeLine') {
+    const a = planeRefText(op.plane, opsById);
+    const b = planeRefText(op.plane2, opsById);
+    return a && b ? `(${a}∩${b})` : null;
   }
   if (op?.type !== 'parallel') return null;
   const base = lineRefText(op.ref, opsById);
@@ -167,6 +227,21 @@ export function parsePlaneRef(tok, model, what = 'Плоскость — три 
     if (!op) throw new Error(`Нет плоскости ${letter} — сначала «лист ${letter} …»`);
     return op.id;
   }
+  const mk = PAR_TOK.exec(t);
+  if (mk && refKind(t) === 'plane') {
+    const head = splitNames(mk[1]);
+    const ops = Object.values(model?.opsById || {}).filter((o) => o.type === 'parPlane' && model.planes?.[o.id]);
+    let op;
+    if (head.length === 1) {
+      const pl = parsePlaneRef(mk[2], model, what);
+      op = ops.find((o) => o.from === head[0] && samePlaneRef(o.plane, pl));
+    } else {
+      const ref = parseLineRef(mk[2], model);
+      op = ops.find((o) => sameLineRef(o.line, head) && sameLineRef(o.ref, ref));
+    }
+    if (!op) throw new Error(`Нет плоскости через ${head.map(prettyName).join('')} ∥ ${mk[2]} — сначала «сечение ${head.join('')} || ${mk[2]}»`);
+    return op.id;
+  }
   const m = PERP_TOK.exec(t);
   if (m && refKind(t) === 'plane') {
     const head = splitNames(m[1]);
@@ -183,7 +258,7 @@ export function parsePlaneRef(tok, model, what = 'Плоскость — три 
     }
     return op.id;
   }
-  const n = PERP_TOK.test(t) ? null : splitNames(t);
+  const n = PERP_TOK.test(t) || mk || splitMeet(t) ? null : splitNames(t);
   // «(O)» — плоскость основания тела вращения (окружности с центром O)
   if (n?.length === 1 && /^\(.+\)$/.test(t) && circlePlane(model?.body, n[0])) return n;
   if (!n || n.length < 3) throw new Error(what);
@@ -193,6 +268,14 @@ export function parsePlaneRef(tok, model, what = 'Плоскость — три 
 /** Текст ссылки на прямую → пара имён или id шага («параллельная», «перпендикуляр к плоскости»). */
 export function parseLineRef(tok, model, what = 'Прямая — две точки: «AB» или параллельная «(P||AB)»') {
   const t = String(tok || '');
+  const meet = splitMeet(t);
+  if (meet) {
+    const [a, b] = meet.map((x) => parsePlaneRef(x, model));
+    const op = Object.values(model?.opsById || {}).find((o) => o.type === 'planeLine' && model.lines.some((l) => l.id === o.id)
+      && ((samePlaneRef(o.plane, a) && samePlaneRef(o.plane2, b)) || (samePlaneRef(o.plane, b) && samePlaneRef(o.plane2, a))));
+    if (!op) throw new Error(`Нет линии пересечения ${t} — сначала «прямая ${meet[0]} ∩ ${meet[1]}»`);
+    return op.id;
+  }
   const mw = /^\(([A-Z][0-9]*)⊥(.+)в\(?((?:[A-Z][0-9]*){3,})\)?\)$/.exec(t);
   if (mw) {
     const base = parseLineRef(mw[2], model, what);
@@ -218,7 +301,7 @@ export function parseLineRef(tok, model, what = 'Прямая — две точ�
     }
     return op.id;
   }
-  if (mp && refKind(t) === 'plane') throw new Error(`${t} — это плоскость, а нужна прямая`);
+  if ((mp || PAR_TOK.test(t)) && refKind(t) === 'plane') throw new Error(`${t} — это плоскость, а нужна прямая`);
   if (!t.includes('||')) {
     const n = splitNames(t);
     if (!n || n.length !== 2) throw new Error(what);
@@ -237,6 +320,11 @@ export function parseLineRef(tok, model, what = 'Прямая — две точ�
 
 /** Плоскость в команде: «(ABC)», три и больше точек или «(M⊥BD1)» (но не «(P||AB)»). */
 const isPlaneTok = (t) => refKind(t) === 'plane' || /^\((?:[A-Z][0-9]*)+\)$/.test(String(t)) || GREEK_PLANE_RE.test(String(t));
+
+/** Прямая или плоскость — с учётом «(α)» и «(O)», которых refKind не различает. */
+function kindOf(t) {
+  return refKind(t) || (isPlaneTok(t) ? 'plane' : null);
+}
 
 /** «α», «(α)» — плоскость-лист по подписи. */
 const GREEK_PLANE_RE = /^\(?[α-ωΑ-Ω]\)?$/;
@@ -291,6 +379,22 @@ export function angleLabelText(raw) {
     .map((w) => GREEK[w.replace(/^\\/, '').toLowerCase()] || w).join(' ');
 }
 
+/** Ссылки в скобках — одним словом: «(M ⊥ AC в ABC)» → «(M⊥ACвABC)»; остальной текст как есть. */
+function tightGroups(text) {
+  let depth = 0;
+  let from = 0;
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '(' && depth++ === 0) { out += text.slice(from, i); from = i; }
+    if (text[i] === ')' && depth > 0 && --depth === 0) {
+      const g = text.slice(from, i + 1);
+      out += /[|⊥∥∩]/.test(g) ? normalizeCommand(g) : g;
+      from = i + 1;
+    }
+  }
+  return out + text.slice(from);
+}
+
 /**
  * «угол ABC α», «∠ABC 2 дуги», «угол между AB и CD φ» — отметка угла
  * (шаг angleMark). Разбирается по исходному тексту: подпись («alpha»,
@@ -298,23 +402,55 @@ export function angleLabelText(raw) {
  * (например, угол между прямой и плоскостью «угол SA (ABC)»).
  */
 function parseAngleMark(text, model) {
-  const m = /^\s*(?:угол|∠|angle)\s*(.*)$/i.exec(String(text || ''));
+  const m = /^\s*(двугранный\s+)?(?:угол|∠|angle)\s*(.*)$/i.exec(String(text || ''));
   if (!m) return null;
-  let rest = ` ${m[1]} `;
+  let rest = ` ${tightGroups(m[2])} `;
+  // Имена новых точек — в конце: «… основание O след X», «… вершина H начало M конец K».
+  const given = {};
+  for (;;) {
+    const nm = /\s(основание|след|вершина|начало|конец)\s+(\S+)\s*$/i.exec(rest);
+    const one = nm && splitNames(normalizeCommand(nm[2]));
+    if (one?.length !== 1) break;
+    given[nm[1].toLowerCase()] = one[0];
+    rest = `${rest.slice(0, nm.index)} `;
+  }
   let arcs = 1;
   const am = /\s([1-3])\s*(?:дуг[а-яё]*|arcs?)(?=\s)/i.exec(rest);
   if (am) { arcs = Number(am[1]); rest = rest.replace(am[0], ' '); }
-  const words = rest.trim().split(/\s+/).filter((w) => w && !/^(между|прям[а-яё]*|и|and|between)$/i.test(w));
+  const words = rest.trim().split(/\s+/).filter((w) => w && !/^(между|при|прям[а-яё]*|плоскост[а-яё]*|ребр[а-яё]*|и|and|between)$/i.test(w));
   const refs = [];
   const label = [];
   for (const w of words) {
     const isWord = GREEK[w.replace(/^\\/, '').toLowerCase()] || /^\\/.test(w);
     const t = normalizeCommand(w);
-    if (!isWord && /^[A-Za-zА-Яа-яЁё0-9₀-₉()|⊥]+$/.test(w) && (splitNames(t) || /^\(.*\)$/.test(t))) refs.push(t);
+    if (!isWord && (/^[A-Za-zА-Яа-яЁё0-9₀-₉()|⊥∩]+$/.test(w) || /^\(.*[|⊥∩].*\)$|^\([α-ωΑ-Ω]\)$/.test(t))
+      && (splitNames(t) || /^\(.*\)$/.test(t))) refs.push(t);
     else label.push(w);
   }
   let op = null;
-  if (refs.length === 1 && !/[()]/.test(refs[0]) && splitNames(refs[0])?.length === 3) {
+  const kinds = refs.map(kindOf);
+  const dihedral = (spec) => {
+    const d = makeDihedralOp(model, spec, newOpId());
+    if (given.вершина) d.at = given.вершина;
+    if (given.начало) d.name = given.начало;
+    if (given.конец) d.foot = given.конец;
+    return d;
+  };
+  if (m[1] && refs.length === 1) {
+    const n = splitNames(refs[0]);
+    if (n?.length === 2) op = dihedral({ edge: n });
+    else if (n?.length === 4) op = dihedral({ pts: n });
+    else throw new Error('Двугранный угол: «двугранный угол AB» (при ребре), «двугранный угол SABC» (ребро AB) или «двугранный угол (SAB) (ABC)»');
+  } else if (refs.length === 2 && kinds.every((k) => k === 'plane')) {
+    op = dihedral({ plane: parsePlaneRef(refs[0], model), plane2: parsePlaneRef(refs[1], model) });
+  } else if (m[1]) {
+    throw new Error('Двугранный угол: «двугранный угол AB» (при ребре), «двугранный угол SABC» (ребро AB) или «двугранный угол (SAB) (ABC)»');
+  } else if (refs.length === 2 && kinds.includes('line') && kinds.includes('plane')) {
+    const [l, p] = kinds[0] === 'line' ? refs : [refs[1], refs[0]];
+    op = makeAngleOp(model, parseLineRef(l, model, 'Угол между прямой и плоскостью: «угол SA (ABC)»'), parsePlaneRef(p, model), newOpId());
+    if (given.основание) op.foot = given.основание;
+    if (given.след) op.at = given.след;
+  } else if (refs.length === 1 && !/[()]/.test(refs[0]) && splitNames(refs[0])?.length === 3) {
     op = { id: newOpId(), type: 'angleMark', pts: splitNames(refs[0]) };
   } else if (refs.length === 2 && refKind(refs[0]) === 'line' && refKind(refs[1]) === 'line') {
     const what = 'Угол между прямыми: «угол AB CD»';
@@ -365,7 +501,7 @@ function parseLengthMark(text) {
     dim = /^(размер|стрелка|dim)$/i.test(m[1]);
   } else {
     m = /^\s*\|?([A-Za-zА-Яа-яЁё][0-9₀-₉]*[A-Za-zА-Яа-яЁё][0-9₀-₉]*)\|?\s*=\s*(.+)$/.exec(src);
-    if (!m || /[∩×⊥]|\|\||середин|mid|пересеч/i.test(m[2])) return null;
+    if (!m || /[∩×⊥]|\|\||середин|mid|пересеч|перпенд/i.test(m[2])) return null;
     ref = splitNames(normalizeCommand(m[1]));
     if (!ref || ref.length !== 2) return null;
     label = m[2];
@@ -555,8 +691,9 @@ export function parseCommand(text, model) {
     // контур сечения/плоскости через эти точки.
     m = /^(?:цвет|color)\s+(?:сечен|плоск|закраск|гран|plane|section|face)[а-яёa-z]*\s+(.+?)\s+(\S+)$/i.exec(src);
     if (m) {
-      const groups = m[1].split(/[\s,;]+/).filter(Boolean).map(splitNames);
-      if (!groups.length || groups.some((n) => !n || n.length < 3)) {
+      const groups = m[1].split(/[\s,;]+/).filter(Boolean)
+        .map((t) => (/[|⊥]/.test(t) ? parsePlaneRef(t, model) : splitNames(t)));
+      if (!groups.length || groups.some((n) => !n || (Array.isArray(n) && n.length < 3))) {
         throw new Error('Сечение — тремя точками: «цвет сечения MNB зелёный»');
       }
       const color = colorKeyFromWord(m[2]);
@@ -603,9 +740,77 @@ export function parseCommand(text, model) {
       return { op: { id: newOpId(), type: 'segment', ref: n } };
     }
 
+    m = /^(?:вектор|vector)\s+(\S+)$/i.exec(src);
+    if (m) {
+      const n = need(splitNames(m[1]), 2, 'Вектор — начало и конец: «вектор AB»');
+      return { op: { id: newOpId(), type: 'vector', ref: n } };
+    }
+
+    // «оси A» — по рёбрам прямого угла при вершине A; «оси A B D A1» — начало и
+    // точки на осях x, y, z; «оси O» — вправо, вглубь и вверх.
+    m = /^(?:[оo]си|axes)(?:\s+координат)?(?:\s+(?:из|в)(?:\s+точк[а-яё]*)?)?(?:\s+(.+))?$/i.exec(src);
+    if (m) {
+      const n = splitNames((m[1] || '').replace(/[\s,;]+/g, ''));
+      if (n?.length !== 1 && n?.length !== 4) {
+        throw new Error('Оси: «оси A» (из вершины прямого угла или любой точки) или «оси A B D A1» — начало и точки на осях x, y, z');
+      }
+      const pts = n.length === 4 ? n.slice(1) : axesFromVertex(model, n[0]);
+      return { op: { id: newOpId(), type: 'axes', center: n[0], ...(pts ? { pts } : {}) } };
+    }
+
+    // «общий перпендикуляр AB1 BC1», «EF = общий перпендикуляр к AB1 и BC1».
+    m = /^(?:(\S+)\s*=\s*)?[оo]бщий\s+перпендикуляр\s+(.+)$/i.exec(src);
+    if (m) {
+      const what = 'Общий перпендикуляр: «общий перпендикуляр AB1 BC1» или «EF = общий перпендикуляр AB1 BC1»';
+      const names = m[1] ? need(splitNames(m[1]), 2, what) : [];
+      const rest = m[2].replace(/\s(первое|второе)\s+([A-Z][0-9]*)/gi, (_, key, nm) => {
+        names[/^п/i.test(key) ? 0 : 1] = nm;
+        return '';
+      });
+      const toks = rest.split(/\s+/).filter((w) => w && !/^(к|и|между|прям[а-яё]*|скрещ[а-яё]*)$/i.test(w));
+      need(toks, 2, what);
+      const [l1, l2] = toks.map((t) => parseLineRef(t, model, what));
+      return { op: makeCommonPerpOp(model, l1, l2, newOpId(), names) };
+    }
+
+    // «сечение K || (ABC)» — через точку ∥ плоскости; «сечение BD || AC1» —
+    // через прямую ∥ прямой.
+    const PAR_WORD = '(?:\\|\\||\\s+(?:параллельн[а-яё]*|par)\\s+)';
+    m = new RegExp(`^(сечение|плоскость|section|plane)\\s+(?:через\\s+)?(?:(?:прям|точк)[а-яё]*\\s+)?((?:[A-Z][0-9]*)+)${PAR_WORD}(?:(?:прям|плоскост)[а-яё]*\\s+)?(\\S+)$`, 'i').exec(src);
+    if (m) {
+      const style = /^(сечение|section)$/i.test(m[1]) ? 'section' : 'plane';
+      const head = splitNames(m[2]);
+      const kind = kindOf(m[3]);
+      if (head?.length === 1) {
+        if (kind !== 'plane') {
+          throw new Error(`Через точку параллельно прямой проходит много плоскостей — задайте плоскость «сечение ${head[0]} || (ABC)» или прямую «сечение ${head[0]}${head[0] === 'M' ? 'N' : 'M'} || ${m[3]}»`);
+        }
+        return { op: { id: newOpId(), type: 'parPlane', from: head[0], plane: parsePlaneRef(m[3], model), style } };
+      }
+      if (head?.length === 2) {
+        if (kind !== 'line') {
+          throw new Error(`Плоскость через прямую ${head.join('')} параллельно плоскости бывает, только если они параллельны — возьмите точку: «сечение ${head[0]} || ${m[3]}»`);
+        }
+        return { op: { id: newOpId(), type: 'parPlane', line: head, ref: parseLineRef(m[3], model), style } };
+      }
+      throw new Error('Параллельная плоскость — через точку «сечение K || (ABC)» или через прямую «сечение BD || AC1»');
+    }
+
+    // «прямая (BC1D) ∩ (AB1C)», «линия пересечения (BC1D) и (AB1C)».
+    m = new RegExp(`^(?:(?:линия|прямая|line)\\s+(?:пересечения\\s+)?(?:плоскост[а-яё]*\\s+)?)(\\S+?)\\s*(?:${OP_RE}|\\s(?:и\\s+)?)\\s*(\\S+)$`, 'i').exec(src);
+    if (m && kindOf(m[1]) === 'plane' && kindOf(m[2]) === 'plane') {
+      return { op: { id: newOpId(), type: 'planeLine', plane: parsePlaneRef(m[1], model), plane2: parsePlaneRef(m[2], model) } };
+    }
+
     m = /^(?:прямая|line)\s+(?:через\s+)?([A-Z][0-9]*)\s*(?:\|\||∥|параллельно|par)\s*(\S+)$/i.exec(src)
       || /^(?:через\s+)?([A-Z][0-9]*)\s*(?:\|\||∥|параллельно)\s*(\S+)$/i.exec(src);
     if (m) {
+      if (kindOf(m[2]) === 'plane') {
+        if (/^(?:прямая|line)/i.test(src)) {
+          throw new Error(`Через ${prettyName(m[1])} параллельно плоскости проходит много прямых — постройте плоскость: «сечение ${m[1]} || ${m[2]}»`);
+        }
+        return { op: { id: newOpId(), type: 'parPlane', from: m[1], plane: parsePlaneRef(m[2], model), style: 'section' } };
+      }
       const n = parseLineRef(m[2], model, 'Параллельно прямой из двух точек: «прямая K || AB»');
       return { op: { id: newOpId(), type: 'parallel', through: m[1], ref: n } };
     }
@@ -740,7 +945,7 @@ export function parseCommand(text, model) {
       return { op: { id: newOpId(), type: 'trace', name: auto(null), ref: l, plane: pl } };
     }
 
-    const OPERAND = '(\\([A-Z0-9|⊥в()]+\\)|\\([α-ωΑ-Ω]\\)|[α-ωΑ-Ω]|[A-Z0-9]+)';
+    const OPERAND = '(\\([A-Z0-9α-ωΑ-Ω|⊥∩в()]+\\)|\\([α-ωΑ-Ω]\\)|[α-ωΑ-Ω]|[A-Z0-9]+)';
     const CIRCLE = '[оO]кр\\(([A-Z][0-9]*|#[1-9][0-9]*)\\)';
     const LINE_CIRCLE = `(?:${OPERAND}\\s*${OP_RE}\\s*${CIRCLE}|${CIRCLE}\\s*${OP_RE}\\s*${OPERAND})`;
     m = new RegExp(`^(?:([A-Z][0-9]*)\\s*=\\s*)?${LINE_CIRCLE}(?:\\s+([12]))?$`).exec(src);
@@ -755,6 +960,10 @@ export function parseCommand(text, model) {
     if (m) {
       const rightPlane = isPlaneTok(m[3]);
       const leftPlane = isPlaneTok(m[2]);
+      if (leftPlane && rightPlane) {
+        if (m[1]) throw new Error('Плоскости пересекаются по прямой, а не в точке — пишите без имени: «(BC1D) ∩ (AB1C)»');
+        return { op: { id: newOpId(), type: 'planeLine', plane: parsePlaneRef(m[2], model), plane2: parsePlaneRef(m[3], model) } };
+      }
       if (leftPlane && !rightPlane) {
         const left = parsePlaneRef(m[2], model, 'Плоскость — три точки: «(ABC) ∩ MN»');
         const ref = parseLineRef(m[3], model, 'Прямая — две точки');
@@ -851,7 +1060,23 @@ export function describeOp(op, opsById = {}) {
       if (op.name) return `${P(op.from)}${P(op.name)} ⊥ ${to}`;
       return `Прямая через ${P(op.from)} ⊥ ${to}${op.within ? ` в ${planeName(op.within, opsById)}` : ''}`;
     }
-    case 'angle': return `Угол между ${refName(op.ref, opsById)} и ${planeName(op.plane, opsById)}`;
+    case 'angle': return `Угол между ${refName(op.ref, opsById)} и ${planeName(op.plane, opsById)}${op.label ? ` = ${op.label}` : ''}`;
+    case 'parPlane': {
+      const what = op.style === 'plane' ? 'Плоскость' : 'Сечение';
+      return op.from
+        ? `${what} через ${P(op.from)} ∥ ${planeName(op.plane, opsById)}`
+        : `${what} через ${refName(op.line, opsById)} ∥ ${refName(op.ref, opsById)}`;
+    }
+    case 'planeLine': return `Прямая ${planeName(op.plane, opsById)} ∩ ${planeName(op.plane2, opsById)}`;
+    case 'dihedral': {
+      const tail = `${op.label ? ` = ${op.label}` : ''}${op.arcs > 1 ? ` (${op.arcs} дуги)` : ''}`;
+      if (op.edge) return `Двугранный угол при ребре ${names(op.edge)}${tail}`;
+      if (op.pts) return `Двугранный угол ${names(op.pts)}${tail}`;
+      return `Угол между плоскостями ${planeName(op.plane, opsById)} и ${planeName(op.plane2, opsById)}${tail}`;
+    }
+    case 'commonPerp': return `Общий перпендикуляр к ${refName(op.l1, opsById)} и ${refName(op.l2, opsById)}`;
+    case 'vector': return `Вектор ${names(op.ref)}`;
+    case 'axes': return `Оси координат из ${P(op.center)}${op.pts ? `: ${op.pts.map((q, i) => `${'xyz'[i]} — ${P(op.center)}${P(q)}`).join(', ')}` : ''}`;
     case 'angleMark': {
       const tail = `${op.label ? ` = ${op.label}` : ''}${op.arcs > 1 ? ` (${op.arcs} дуги)` : ''}`;
       if (Array.isArray(op.pts)) return `Угол ∠${names(op.pts)}${tail}`;
@@ -885,6 +1110,9 @@ export function describeOp(op, opsById = {}) {
 
 const fmtDot = (x) => String(Math.round(Number(x) * 1000) / 1000);
 
+/** Подпись и дуги угла для команды: « φ 2 дуги». */
+const angleTail = (op) => `${op.label ? ` ${op.label}` : ''}${op.arcs > 1 ? ` ${op.arcs} дуги` : ''}`;
+
 /** Операция обратно в строку команды (для правки шага и будущего DSL). */
 export function opToCommand(op, opsById = {}) {
   // Ссылка на прямую — пара имён или параллельная «(P||AB)»; что текстом не
@@ -917,10 +1145,36 @@ export function opToCommand(op, opsById = {}) {
     case 'angle': {
       const pl = planeTokText(op.plane, opsById);
       if (!r(op.ref) || !pl) return '';
-      return `угол ${r(op.ref)} ${pl}${op.foot ? ` основание ${op.foot}` : ''}${op.at ? ` след ${op.at}` : ''}`;
+      return `угол ${r(op.ref)} ${pl}${angleTail(op)}${op.foot ? ` основание ${op.foot}` : ''}${op.at ? ` след ${op.at}` : ''}`;
     }
+    case 'parPlane': {
+      const what = op.style === 'plane' ? 'плоскость' : 'сечение';
+      if (!op.from) return Array.isArray(op.line) && r(op.ref) ? `${what} ${n(op.line)} || ${r(op.ref)}` : '';
+      const pl = planeTokText(op.plane, opsById);
+      return pl ? `${what} ${op.from} || ${pl}` : '';
+    }
+    case 'planeLine': {
+      const a = planeTokText(op.plane, opsById);
+      const b = planeTokText(op.plane2, opsById);
+      return a && b ? `прямая ${a} ∩ ${b}` : '';
+    }
+    case 'dihedral': {
+      const tail = `${angleTail(op)}${op.at ? ` вершина ${op.at}` : ''}${op.name ? ` начало ${op.name}` : ''}${op.foot ? ` конец ${op.foot}` : ''}`;
+      if (op.edge || op.pts) return `двугранный угол ${n(op.edge || op.pts)}${tail}`;
+      const a = planeTokText(op.plane, opsById);
+      const b = planeTokText(op.plane2, opsById);
+      return a && b ? `угол ${a} ${b}${tail}` : '';
+    }
+    case 'commonPerp': {
+      if (!r(op.l1) || !r(op.l2)) return '';
+      const cmd = `общий перпендикуляр ${r(op.l1)} ${r(op.l2)}`;
+      if (op.name && op.name2) return `${op.name}${op.name2} = ${cmd}`;
+      return `${cmd}${op.name ? ` первое ${op.name}` : ''}${op.name2 ? ` второе ${op.name2}` : ''}`;
+    }
+    case 'vector': return `вектор ${n(op.ref)}`;
+    case 'axes': return `оси ${[op.center, ...(op.pts || [])].join(' ')}`;
     case 'angleMark': {
-      const tail = `${op.label ? ` ${op.label}` : ''}${op.arcs > 1 ? ` ${op.arcs} дуги` : ''}`;
+      const tail = angleTail(op);
       if (Array.isArray(op.pts)) return `угол ${n(op.pts)}${tail}`;
       return r(op.l1) && r(op.l2) ? `угол ${r(op.l1)} ${r(op.l2)}${tail}` : '';
     }
@@ -964,7 +1218,7 @@ export function opToCommand(op, opsById = {}) {
 
 // --- правка шага командой -------------------------------------------------------
 
-const NAME_FIELDS = ['name', 'at', 'foot'];
+const NAME_FIELDS = ['name', 'name2', 'at', 'foot'];
 
 /**
  * Заменить шаг журнала новой командой — на том же месте и с тем же id
@@ -1003,7 +1257,7 @@ export function editStepCommand(scene, opId, text) {
 
 // --- «измерить …» ---------------------------------------------------------------
 
-const MEASURE_HELP = 'Измерить: «измерить AB» — длина, «измерить ABC» — угол ∠ABC, «измерить AB CD» — угол и расстояние между прямыми, «измерить M (ABC)», «измерить AB (ABC)», «измерить (ABC) (A1BD)»';
+const MEASURE_HELP = 'Измерить: «измерить AB» — длина, «измерить ABC» — угол ∠ABC, «измерить AB CD» — угол и расстояние между прямыми, «измерить M (ABC)», «измерить AB (ABC)», «измерить (ABC) (A1BD)», «измерить площадь MND»';
 
 /** Объект измерения из слова: точка, прямая («AB», «(P||AB)») или плоскость («(ABC)», «ABC»). */
 function measureObject(tok, model) {
@@ -1017,7 +1271,7 @@ function measureObject(tok, model) {
     if (Array.isArray(ref)) known(ref);
     return { kind: 'plane', ref };
   }
-  if (/\|\||⊥/.test(tok)) return { kind: 'line', ref: parseLineRef(tok, model) };
+  if (/\|\||⊥|∩/.test(tok)) return { kind: 'line', ref: parseLineRef(tok, model) };
   const names = splitNames(tok);
   if (!names) throw new Error(MEASURE_HELP);
   known(names);
@@ -1028,6 +1282,12 @@ function measureObject(tok, model) {
 
 /** «AB» → длина, «ABC» → ∠ABC, два слова → по видам объектов. */
 export function parseMeasure(text, model) {
+  const area = /^площад[а-яё]*\s+(?:(сечени[а-яё]*)\s+)?(\S+)$/i.exec(String(text || '').trim());
+  if (area) {
+    const obj = isPlaneTok(area[2]) ? measureObject(area[2], model) : null;
+    if (obj?.kind !== 'plane') throw new Error('Площадь: «измерить площадь MND» — сечения или многоугольника по точкам');
+    return makeAreaMeasure(model, obj.ref, { section: !!area[1] });
+  }
   const toks = String(text || '').trim().split(/\s+/).filter((t) => !/^(и|между|and|от|до)$/i.test(t));
   if (toks.length === 1) {
     const names = /^\(/.test(toks[0]) ? null : splitNames(toks[0]);

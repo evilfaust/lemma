@@ -29,8 +29,8 @@ export function isPlaneRefId(ref) {
 }
 
 export const OP_TYPES = [
-  'pointOnLine', 'pointOnFace', 'segment', 'line', 'intersect', 'trace', 'parallel', 'perp', 'perpPlane',
-  'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
+  'pointOnLine', 'pointOnFace', 'segment', 'line', 'intersect', 'trace', 'parallel', 'perp', 'perpPlane', 'parPlane',
+  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
 ];
 
 /** Прямая-ссылка: пара имён точек или id операции «параллельная». */
@@ -54,6 +54,7 @@ export function refName(ref, opsById = {}) {
   if (op?.type === 'perp' && op.within) {
     return `через ${prettyName(op.from)} ⊥ ${refName(op.ref, opsById)} в ${planeName(op.within, opsById)}`;
   }
+  if (op?.plane2) return `${planeName(op.plane, opsById)} ∩ ${planeName(op.plane2, opsById)}`;
   return '?';
 }
 
@@ -61,6 +62,12 @@ export function refName(ref, opsById = {}) {
 export function planeName(ref, opsById = {}) {
   if (Array.isArray(ref)) return `(${ref.map(prettyName).join('')})`;
   const op = opsById[ref];
+  if (op?.type === 'sheet' && op.label) return `(${op.label})`;
+  if (op?.type === 'parPlane') {
+    return op.from
+      ? `(${prettyName(op.from)} ∥ ${planeName(op.plane, opsById)})`
+      : `(${refName(op.line, opsById)} ∥ ${refName(op.ref, opsById)})`;
+  }
   if (op?.type !== 'perpPlane') return '(?)';
   if (op.from) return `(${prettyName(op.from)} ⊥ ${refName(op.ref, opsById)})`;
   return `(${refName(op.line, opsById)} ⊥ ${planeName(op.plane, opsById)})`;
@@ -111,6 +118,265 @@ export function lineCircleHits(model, lineRef, circleRef) {
   const line = modelLine(model, lineRef);
   const circle = circleOf(model.body, model.circles, circleRef);
   return line && circle ? intersectLineCircle(line, circle, model.body.size) : [];
+}
+
+// Сечение плоскостью: у выпуклого тела — один многоугольник, у ступенчатого —
+// куски по ячейкам (общие стороны кусков не обводятся), у группы — куски по
+// частям (кроме каркаса, если есть что-то кроме него).
+const convexPieces = (b, plane) => (b.cells
+  ? blocksSectionPieces(b, plane)
+  : [{ pts: sectionPolygon(b, plane), skip: [] }].filter((pc) => pc.pts.length >= 3));
+export function bodySectionPieces(body, plane) {
+  return body.parts ? body.parts.flatMap((p) => convexPieces(p.body, plane)) : convexPieces(body, plane);
+}
+
+/** Кусок прямой внутри выпуклого тела: [t0, t1]; null — мимо (или тело не выпуклое). */
+function lineChord(body, p, u) {
+  if (!body.faces.length || body.parts || body.cells) return null;
+  const tol = 1e-5 * body.size;
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const f of body.faces) {
+    const k = dot(f.n, u);
+    const room = f.d - dot(f.n, p);
+    if (Math.abs(k) <= 1e-9 * len(u)) { if (room < -tol) return null; continue; }
+    if (k > 0) hi = Math.min(hi, room / k); else lo = Math.max(lo, room / k);
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi + tol / len(u)) return null;
+  return [Math.min(lo, hi), Math.max(lo, hi)];
+}
+
+/**
+ * Линия пересечения плоскостей: { p, u, chord }. Вектор u единичный, начало —
+ * там, где линия входит в тело (мимо тела — ближайшая к центру точка).
+ * null — плоскости параллельны или совпадают.
+ */
+function planesMeet(body, a, b) {
+  const n1 = norm(a.n);
+  const n2 = norm(b.n);
+  let u = cross(n1, n2);
+  if (len(u) <= 1e-7) return null;
+  u = norm(u);
+  const lead = [u.x, u.y, u.z].find((c) => Math.abs(c) > 1e-9);
+  if (lead < 0) u = mul(u, -1);
+  const k = dot(n1, n2);
+  const r1 = a.d / len(a.n) - dot(n1, body.center);
+  const r2 = b.d / len(b.n) - dot(n2, body.center);
+  const q = 1 - k * k;
+  let p = add(body.center, add(mul(n1, (r1 - k * r2) / q), mul(n2, (r2 - k * r1) / q)));
+  let chord = lineChord(body, p, u);
+  if (chord) {
+    p = add(p, mul(u, chord[0]));
+    chord = [0, chord[1] - chord[0]];
+  }
+  return { p, u, chord };
+}
+
+const samePlane = (a, b, tol) => {
+  const c = dot(norm(a.n), norm(b.n));
+  return Math.abs(b.d / len(b.n) - Math.sign(c) * (a.d / len(a.n))) <= tol;
+};
+
+/**
+ * Линейный угол двугранного угла. Ребро и две полуплоскости задаются:
+ *   pts [S, A, B, C] — ребро AB, грани через S и C (запись учебника SABC);
+ *   edge [A, B]      — ребро тела, грани — две его грани;
+ *   plane, plane2    — угол между плоскостями (не тупой).
+ * Вершина угла — основание перпендикуляра из точки одной грани на ребро:
+ * лучше всего та, куда падают перпендикуляры из обеих граней; иначе вторая
+ * сторона идёт до края своей грани.
+ * @returns {{ line, ref, chord, H, start, startName, end }} start/end — концы сторон
+ */
+function dihedralPlan(ctx, op) {
+  const { body, points, pointOrder } = ctx;
+  const tol = 1e-5 * body.size;
+  const fail = (m) => { throw new StepError(m); };
+  const pos = (n) => points[n]?.pos || fail(`Нет точки ${prettyName(n)}`);
+  let line;
+  let ref = null;
+  let chord;
+  let sides;
+  const acute = !op.pts && !op.edge;
+  const off = (P) => distToLine(P, line.p, line.u) > tol;
+  if (!acute) {
+    ref = op.pts ? op.pts.slice(1, 3) : op.edge;
+    const [A, B] = ref.map(pos);
+    if (dist(A, B) <= tol) fail('Концы ребра двугранного угла совпадают');
+    line = { p: A, u: sub(B, A) };
+    chord = [0, 1];
+    if (op.pts) {
+      if (op.pts.length !== 4) fail('Двугранный угол — четыре точки, ребро посередине: «двугранный угол SABC»');
+      sides = [op.pts[0], op.pts[3]].map((n) => {
+        if (!off(pos(n))) fail(`Точка ${prettyName(n)} лежит на ребре ${ref.map(prettyName).join('')}`);
+        return { names: [n], plane: planeFromPoints(A, B, pos(n), body.size) };
+      });
+      if (sides.some((s) => !s.plane)) fail('Грань двугранного угла не определена');
+    } else {
+      const faces = body.faces.filter((f) => f.verts && ref.every((n) => f.verts.includes(n)));
+      if (faces.length !== 2) {
+        fail(`${ref.map(prettyName).join('')} — не ребро тела: задайте угол четырьмя точками «двугранный угол SABC» (ребро AB) или плоскостями «угол (SAB) (ABC)»`);
+      }
+      sides = faces.map((f) => ({ names: f.verts.filter((n) => off(pos(n))), plane: f, poly: f.verts.map(pos) }));
+    }
+  } else {
+    const planes = [op.plane, op.plane2].map((r) => {
+      if (Array.isArray(r)) r.forEach((n) => { if (r.length > 1) pos(n); });
+      return planeOfNames(ctx, r) || fail(`Плоскость ${planeName(r, ctx.opsById)} не определена`);
+    });
+    line = planesMeet(body, ...planes);
+    const names = `${planeName(op.plane, ctx.opsById)} и ${planeName(op.plane2, ctx.opsById)}`;
+    if (!line) {
+      fail(samePlane(...planes, tol) ? `Плоскости ${names} совпадают` : `Плоскости ${names} параллельны — угол между ними 0°`);
+    }
+    chord = line.chord;
+    sides = planes.map((plane, i) => {
+      const r = i ? op.plane2 : op.plane;
+      const usable = (n) => points[n] && !points[n].alias && off(points[n].pos)
+        && Math.abs(dot(plane.n, points[n].pos) - plane.d) <= tol;
+      let list = Array.isArray(r) ? r.filter(usable) : [];
+      if (!list.length) list = pointOrder.filter(usable);
+      return { names: list, plane };
+    });
+  }
+  for (const s of sides) {
+    if (!s.poly) s.poly = body.parts || body.cells || !body.faces.length ? [] : sectionPolygon(body, s.plane);
+  }
+
+  // Докуда идёт луч из H по направлению d внутри многоугольника грани.
+  const reach = (side, H, d) => {
+    let best = 0;
+    side.poly.forEach((a, i) => {
+      const e = sub(side.poly[(i + 1) % side.poly.length], a);
+      const n = cross(d, e);
+      if (len(n) <= 1e-9 * len(e)) return;
+      const w = sub(a, H);
+      if (Math.abs(dot(w, n)) / len(n) > tol) return;
+      const t = dot(cross(w, e), n) / dot(n, n);
+      const k = dot(cross(w, d), n) / dot(n, n);
+      if (k >= -1e-6 && k <= 1 + 1e-6) best = Math.max(best, t);
+    });
+    return best;
+  };
+  const footOf = (P) => add(line.p, mul(line.u, paramOnLine(P, line.p, line.u)));
+  const inside = (H) => {
+    if (!chord) return true;
+    const t = paramOnLine(H, line.p, line.u);
+    const m = tol / len(line.u);
+    return t >= chord[0] - m && t <= chord[1] + m;
+  };
+
+  let best = null;
+  const offer = (score, c) => { if (!best || score < best.score - 1e-9) best = { ...c, score }; };
+  sides.forEach((from, i) => {
+    const to = sides[1 - i];
+    from.names.forEach((n1, k1) => {
+      const P = points[n1].pos;
+      const H = footOf(P);
+      to.names.forEach((n2, k2) => {
+        const Q = points[n2].pos;
+        const F = footOf(Q);
+        let d = sub(Q, F);
+        const flip = acute && dot(sub(P, H), d) < -tol * body.size;
+        if (flip) d = mul(d, -1);
+        const same = !flip && dist(F, H) <= tol;
+        const t = same ? 1 : reach(to, H, norm(d));
+        const end = same ? Q : add(H, t > tol ? mul(norm(d), t) : d);
+        // Вторая сторона вышла бы за грань (апофему ведём из середины ребра, а не из угла).
+        const outside = !same && t <= tol && to.poly.length ? 8 : 0;
+        offer(
+          (same ? 0 : 10) + (inside(H) ? 0 : 5) + (flip ? 20 : 0) + outside + i + 0.01 * (k1 + k2),
+          { H, start: P, startName: n1, end },
+        );
+      });
+    });
+  });
+  if (chord) {
+    // Без точек: из середины ребра внутри тела — перпендикуляры до краёв граней.
+    const H = add(line.p, mul(line.u, (chord[0] + chord[1]) / 2));
+    const point = (chord[1] - chord[0]) * len(line.u) <= 10 * tol;
+    const dirs = sides.map((s) => {
+      const d = norm(cross(line.u, s.plane.n));
+      return [d, mul(d, -1)].map((x) => ({ d: x, t: reach(s, H, x) })).filter((x) => x.t > tol);
+    });
+    for (const a of dirs[0]) {
+      for (const b of dirs[1]) {
+        if (acute && dot(a.d, b.d) < -1e-9) continue;
+        offer(point ? 3 : 14, { H, start: add(H, mul(a.d, a.t)), startName: null, end: add(H, mul(b.d, b.t)) });
+      }
+    }
+  }
+  if (!best) fail('Не удалось построить линейный угол — поставьте в каждой плоскости точку вне линии пересечения');
+  return { ...best, line, ref, chord };
+}
+
+/** Свободно ли место: нет ли там уже точки (синонимы не считаются). */
+const placeTaken = (model, P) => model.pointOrder
+  .some((n) => !model.points[n].alias && dist(model.points[n].pos, P) <= 1e-5 * model.body.size);
+
+/**
+ * Шаг «двугранный угол»: имена новым точкам — только там, где точки ещё нет.
+ * @param spec — { pts } | { edge } | { plane, plane2 }
+ */
+export function makeDihedralOp(model, spec, id) {
+  const op = { id, type: 'dihedral', ...spec };
+  let plan;
+  try { plan = dihedralPlan(model, op); } catch { return op; } // ошибку покажет сам шаг
+  const used = new Set(Object.keys(model.points));
+  const put = (field, P, next) => {
+    if (placeTaken(model, P)) return;
+    op[field] = next(used);
+    used.add(op[field]);
+  };
+  put('at', plan.H, nextFootName);
+  if (!plan.startName) put('name', plan.start, nextFreeName);
+  put('foot', plan.end, nextFreeName);
+  return op;
+}
+
+/** Ближайшие точки двух прямых: [на первой, на второй]; null — параллельны. */
+function closestPoints(L1, L2) {
+  const n = cross(L1.u, L2.u);
+  const nn = dot(n, n);
+  if (Math.sqrt(nn) <= 1e-9 * len(L1.u) * len(L2.u)) return null;
+  const w = sub(L2.p, L1.p);
+  const t1 = dot(cross(w, L2.u), n) / nn;
+  const t2 = dot(cross(w, L1.u), n) / nn;
+  return { t1, t2, P1: add(L1.p, mul(L1.u, t1)), P2: add(L2.p, mul(L2.u, t2)) };
+}
+
+/** Шаг «общий перпендикуляр»: имена основаниям — где точки ещё нет (или как задал учитель). */
+export function makeCommonPerpOp(model, l1, l2, id, names = []) {
+  const op = { id, type: 'commonPerp', l1, l2 };
+  const L1 = modelLine(model, l1);
+  const L2 = modelLine(model, l2);
+  const c = L1 && L2 ? closestPoints(L1, L2) : null;
+  if (!c) return op;
+  const used = new Set([...Object.keys(model.points), ...names.filter(Boolean)]);
+  [['name', c.P1, names[0]], ['name2', c.P2, names[1]]].forEach(([field, P, want]) => {
+    if (want && !(model.points[want] && dist(model.points[want].pos, P) <= 1e-5 * model.body.size)) op[field] = want;
+    else if (!want && !placeTaken(model, P)) { op[field] = nextFootName(used); used.add(op[field]); }
+  });
+  return op;
+}
+
+const perpendicular = (a, b) => Math.abs(dot(a, b)) <= 1e-6 * len(a) * len(b);
+
+/**
+ * Три попарно перпендикулярных ребра из вершины — направления осей x, y, z
+ * (z — самое «вертикальное», x — вправо); null — таких нет.
+ */
+export function axesFromVertex(model, name) {
+  const O = model.body.vertices[name];
+  if (!O) return null;
+  const ends = model.body.edges.filter((e) => e.includes(name)).map((e) => (e[0] === name ? e[1] : e[0]));
+  const dir = (n) => sub(model.body.vertices[n], O);
+  const all = ends.length === 3 && [[0, 1], [0, 2], [1, 2]].every(([i, j]) => perpendicular(dir(ends[i]), dir(ends[j])));
+  if (!all) return null;
+  const z = [...ends].sort((a, b) => Math.abs(norm(dir(b)).z) - Math.abs(norm(dir(a)).z))[0];
+  const rest = ends.filter((n) => n !== z);
+  // правая тройка: (x × y) · z > 0
+  if (dot(cross(dir(rest[0]), dir(rest[1])), dir(z)) < 0) rest.reverse();
+  return [...rest, z];
 }
 
 /**
@@ -198,6 +464,7 @@ export function evaluateScene(scene, opts = {}) {
   const lengthMarks = []; // подписи длин: { id, a, b, text, dim, step, color }
   const sheets = []; // непрозрачные плоскости-листы: { id, pts, n, d }
   const texts = []; // надписи: { id, pos, near, text, step, color }
+  let axes = null; // оси координат: { o, dirs } — координаты векторов для учителя
   const lineDefs = {};
   const planeDefs = {}; // плоскости-шаги («перпендикулярная плоскость»): id → { n, d }
   const opsById = {};
@@ -220,15 +487,10 @@ export function evaluateScene(scene, opts = {}) {
 
   const fail = (msg) => { throw new StepError(msg); };
 
-  // Сечение плоскостью: у выпуклого тела — один многоугольник, у
-  // ступенчатого — куски по ячейкам (общие стороны кусков не обводятся).
-  const piecesOf = (b, plane) => (b.cells
-    ? blocksSectionPieces(b, plane)
-    : [{ pts: sectionPolygon(b, plane), skip: [] }].filter((pc) => pc.pts.length >= 3));
-  // У группы — куски по частям (кроме каркаса, если есть что-то кроме него)
-  const sectionPieces = (plane) => (body.parts
-    ? body.parts.flatMap((p) => piecesOf(p.body, plane))
-    : piecesOf(body, plane));
+  const piecesOf = convexPieces;
+  const sectionPieces = (plane) => bodySectionPieces(body, plane);
+  const isSpace = !body.faces.length && !body.parts;
+  const degText = (deg) => `≈ ${String(Math.round(deg * 100) / 100).replace('.', ',')}°`;
   const pushPieces = (opId, kind, pieces, stepIdx, created, color, extra = {}) => {
     pieces.forEach((pc, i) => {
       const id = i ? `${opId}:p${i}` : opId;
@@ -405,10 +667,32 @@ export function evaluateScene(scene, opts = {}) {
     return { w, plus, minus };
   };
 
+  // Плоскость шага: сечением тела или полупрозрачной; без тела — листом.
+  const drawPlane = (op, opId, plane, stepIdx, created) => {
+    if (isSpace) { buildSheet({ eq: plane }, opId, stepIdx, created, op.color); return; }
+    const pieces = sectionPieces(plane);
+    if (!pieces.length) fail('Плоскость не пересекает тело');
+    planeDefs[opId] = plane;
+    pushPieces(opId, op.style === 'plane' ? 'plane' : 'section', pieces, stepIdx, created, op.color, { plane });
+  };
+
+  // Прямая пересечения плоскостей (planesMeet) — рисуется через всё тело.
+  const pushMeet = (opId, L, stepIdx, created, color) => {
+    lineDefs[opId] = { p: L.p, u: L.u };
+    lines.push({
+      id: opId, kind: 'line', ref: opId, a: L.p, b: add(L.p, L.u), p: L.p, u: L.u, span: L.chord, step: stepIdx, color,
+    });
+    created.lines.push(opId);
+  };
+
+  const arcCount = (op) => Math.min(3, Math.max(1, Math.round(Number(op.arcs) || 1)));
+  const arcLabel = (op) => (op.label ? String(op.label).slice(0, 60) : '');
+
   // Плоскость-лист (шаг sheet; без тела — и «плоскость ABC»)
   const buildSheet = (op, opId, stepIdx, created, color) => {
     let plane;
-    if (Array.isArray(op.pts)) ({ plane } = resolvePlane(op.pts));
+    if (op.eq) plane = op.eq;
+    else if (Array.isArray(op.pts)) ({ plane } = resolvePlane(op.pts));
     else if (op.through) plane = { n: { x: 0, y: 0, z: 1 }, d: pointPos(op.through).z };
     else if (Number.isFinite(Number(op.z))) plane = { n: { x: 0, y: 0, z: 1 }, d: Number(op.z) };
     else fail('Лист: «лист α ABC», «лист α через M» или «лист α z=0»');
@@ -529,7 +813,7 @@ export function evaluateScene(scene, opts = {}) {
               const f = body.faces.find((fc) => Math.abs(dot(fc.n, P) - fc.d) <= eps * 10
                 && Math.abs(dot(fc.n, norm(L.u))) <= 1e-7);
               // Плоскость — сама прямая и вершина грани вне её: «AB» → «ABC».
-              const third = f && isPairRef(op.ref)
+              const third = f?.verts && isPairRef(op.ref)
                 ? body.order.find((v) => f.verts.includes(v) && distToLine(body.vertices[v], L.p, L.u) > eps * 10)
                 : null;
               const hint = third
@@ -574,7 +858,10 @@ export function evaluateScene(scene, opts = {}) {
           segmentOnce(`${opId}:ph`, [src, hName], P, H, stepIdx, created, op.color);
           segmentOnce(`${opId}:xh`, [xName, hName], X, H, stepIdx, created, op.color);
           rightAngles.push({ id: opId, at: H, v: sub(P, H), n: plane.n, step: stepIdx, color: op.color });
-          arcs.push({ id: `${opId}:arc`, at: X, u: sub(P, X), v: sub(H, X), step: stepIdx, color: op.color });
+          arcs.push({
+            id: `${opId}:arc`, at: X, u: sub(P, X), v: sub(H, X), step: stepIdx, color: op.color,
+            count: arcCount(op), label: arcLabel(op),
+          });
           const deg = (Math.asin(Math.min(1, Math.abs(dot(plane.n, norm(L.u))))) * 180) / Math.PI;
           created.value = `≈ ${String(Math.round(deg * 100) / 100).replace('.', ',')}°`;
           created.angle = [src, xName, hName];
@@ -587,8 +874,8 @@ export function evaluateScene(scene, opts = {}) {
           // (вершина — их общая точка, угол — не больше 90°). Дуга (1–3 дуги
           // — равные углы), подпись (α), при 90° — знак прямого угла.
           // Величина — только учителю (created.value).
-          const count = Math.min(3, Math.max(1, Math.round(Number(op.arcs) || 1)));
-          const label = op.label ? String(op.label).slice(0, 60) : '';
+          const count = arcCount(op);
+          const label = arcLabel(op);
           let X;
           let u;
           let v;
@@ -823,11 +1110,157 @@ export function evaluateScene(scene, opts = {}) {
             P = L.p;
           }
           n = norm(n);
-          const plane = { n, d: dot(n, P) };
-          const pieces = sectionPieces(plane);
-          if (!pieces.length) fail('Плоскость не пересекает тело');
-          planeDefs[opId] = plane;
-          pushPieces(opId, op.style === 'plane' ? 'plane' : 'section', pieces, stepIdx, created, op.color, { plane });
+          drawPlane(op, opId, { n, d: dot(n, P) }, stepIdx, created);
+          break;
+        }
+        case 'parPlane': {
+          // Параллельная плоскость: через точку ∥ плоскости или через прямую ∥
+          // другой прямой. Ссылки — «(K||ABC)», «(BD||AC1)».
+          if (op.from) {
+            const P = pointPos(op.from);
+            const { plane } = resolvePlane(op.plane);
+            if (Math.abs(dot(plane.n, P) - plane.d) <= eps * 10) {
+              fail(`Точка ${prettyName(op.from)} лежит в плоскости ${planeName(op.plane, opsById)} — параллельной плоскости через неё нет`);
+            }
+            drawPlane(op, opId, { n: plane.n, d: dot(plane.n, P) }, stepIdx, created);
+            break;
+          }
+          const L = resolveLine(op.line);
+          const M = resolveLine(op.ref);
+          const n1 = refName(op.line, opsById);
+          const n2 = refName(op.ref, opsById);
+          let n = cross(L.u, M.u);
+          if (len(n) <= 1e-7 * len(L.u) * len(M.u)) {
+            fail(`Прямые ${n1} и ${n2} параллельны — через ${n1} проходит сколько угодно плоскостей, параллельных ${n2}`);
+          }
+          n = norm(n);
+          const plane = { n, d: dot(n, L.p) };
+          if (Math.abs(dot(n, M.p) - plane.d) <= eps * 10) {
+            fail(`Прямые ${n1} и ${n2} пересекаются — плоскости через ${n1}, параллельной ${n2}, нет`);
+          }
+          drawPlane(op, opId, plane, stepIdx, created);
+          break;
+        }
+        case 'planeLine': {
+          // Линия пересечения двух плоскостей; ссылка — «(BC1D∩AB1C)».
+          const a = resolvePlane(op.plane).plane;
+          const b = resolvePlane(op.plane2).plane;
+          const what = `Плоскости ${planeName(op.plane, opsById)} и ${planeName(op.plane2, opsById)}`;
+          const L = planesMeet(body, a, b);
+          if (!L) fail(samePlane(a, b, eps * 10) ? `${what} совпадают` : `${what} параллельны — общей прямой нет`);
+          pushMeet(opId, L, stepIdx, created, op.color);
+          break;
+        }
+        case 'dihedral': {
+          // Двугранный угол: линейный угол (два перпендикуляра к ребру в
+          // гранях) и отметка. Величина — только учителю.
+          const plan = dihedralPlan({ body, points, pointOrder, planes: planeDefs, opsById }, op);
+          const { line, H } = plan;
+          const tH = paramOnLine(H, line.p, line.u);
+          if (plan.ref) ensureCoverage({ ...line, pair: true }, plan.ref, tH, stepIdx, created, op.color);
+          else {
+            const drawn = lines.some((o) => {
+              if (!sameLine(o.p, o.u, line.p, line.u, eps * 10)) return false;
+              if (o.kind === 'line') return true;
+              const t = paramOnLine(H, o.a, sub(o.b, o.a));
+              return t >= -1e-6 && t <= 1 + 1e-6;
+            });
+            if (!drawn) pushMeet(opId, line, stepIdx, created, op.color);
+          }
+          const hName = pointAt(op.at, H, 'вершине линейного угла', stepIdx, created);
+          const sName = plan.startName || pointAt(op.name, plan.start, 'концу первой стороны угла', stepIdx, created);
+          const eName = pointAt(op.foot, plan.end, 'концу второй стороны угла', stepIdx, created);
+          segmentOnce(`${opId}:s1`, [hName, sName], H, plan.start, stepIdx, created, op.color);
+          segmentOnce(`${opId}:s2`, [hName, eName], H, plan.end, stepIdx, created, op.color);
+          const u = sub(plan.start, H);
+          const v = sub(plan.end, H);
+          const deg = (Math.acos(Math.max(-1, Math.min(1, dot(norm(u), norm(v))))) * 180) / Math.PI;
+          const right = Math.abs(deg - 90) < 1e-6;
+          const label = arcLabel(op);
+          if (right) rightAngles.push({ id: opId, at: H, v: u, along: v, step: stepIdx, color: op.color });
+          else {
+            rightAngles.push({ id: `${opId}:1`, at: H, v: u, along: line.u, step: stepIdx, color: op.color });
+            rightAngles.push({ id: `${opId}:2`, at: H, v, along: line.u, step: stepIdx, color: op.color });
+          }
+          if (!right || label) {
+            arcs.push({ id: `${opId}:arc`, at: H, u, v, step: stepIdx, color: op.color, count: arcCount(op), label, right });
+          }
+          created.value = degText(deg);
+          created.angle = [sName, hName, eName];
+          created.note = `Линейный угол ∠${created.angle.map(prettyName).join('')}${label ? ` = ${label}` : ''} ${created.value}`;
+          break;
+        }
+        case 'commonPerp': {
+          // Общий перпендикуляр скрещивающихся прямых: отрезок с основаниями
+          // на них и знаками прямого угла.
+          const L1 = resolveLine(op.l1);
+          const L2 = resolveLine(op.l2);
+          const both = `Прямые ${refName(op.l1, opsById)} и ${refName(op.l2, opsById)}`;
+          const c = closestPoints(L1, L2);
+          if (!c) {
+            fail(distToLine(L2.p, L1.p, L1.u) <= eps * 10
+              ? `${both} совпадают`
+              : `${both} параллельны — общих перпендикуляров сколько угодно, проведите перпендикуляр из точки: «H = M ⊥ AB»`);
+          }
+          if (dist(c.P1, c.P2) <= eps * 10) fail(`${both} пересекаются — общий перпендикуляр строят для скрещивающихся`);
+          ensureCoverage(L1, op.l1, c.t1, stepIdx, created, op.color);
+          ensureCoverage(L2, op.l2, c.t2, stepIdx, created, op.color);
+          const a = pointAt(op.name, c.P1, 'первому основанию', stepIdx, created);
+          const b = pointAt(op.name2, c.P2, 'второму основанию', stepIdx, created);
+          segmentOnce(`${opId}:s`, [a, b], c.P1, c.P2, stepIdx, created, op.color);
+          const v = sub(c.P2, c.P1);
+          rightAngles.push({ id: `${opId}:1`, at: c.P1, v, along: L1.u, step: stepIdx, color: op.color });
+          rightAngles.push({ id: `${opId}:2`, at: c.P2, v: mul(v, -1), along: L2.u, step: stepIdx, color: op.color });
+          created.value = `≈ ${String(Math.round(len(v) * 100) / 100).replace('.', ',')}`;
+          created.note = `${prettyName(a)}${prettyName(b)} — общий перпендикуляр, длина ${created.value}`;
+          break;
+        }
+        case 'vector': {
+          if (!isPairRef(op.ref)) fail('Вектор — начало и конец: «вектор AB»');
+          const L = resolveLine(op.ref);
+          lines.push({
+            id: opId, kind: 'segment', arrow: true, ref: op.ref, a: L.p, b: add(L.p, L.u),
+            p: L.p, u: L.u, step: stepIdx, color: op.color,
+          });
+          created.lines.push(opId);
+          if (axes) {
+            const xyz = axes.map((d) => String(Math.round(dot(L.u, d) * 100) / 100 + 0).replace('.', ','));
+            created.value = `{${xyz.join('; ')}}`;
+          }
+          break;
+        }
+        case 'axes': {
+          // Оси координат: начало и точки на осях x, y, z («оси A B D A1»); без
+          // точек — вправо, вглубь и вверх.
+          const O = pointPos(op.center);
+          const dirs = Array.isArray(op.pts)
+            ? op.pts.map((n) => sub(pointPos(n), O))
+            : [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }];
+          if (dirs.length !== 3) fail('Оси: начало и три точки на осях x, y, z — «оси A B D A1»');
+          if (dirs.some((d) => len(d) <= eps * 10)) fail('Точка на оси совпадает с началом координат');
+          if (![[0, 1], [0, 2], [1, 2]].every(([i, j]) => perpendicular(dirs[i], dirs[j]))) {
+            fail('Оси координат должны быть попарно перпендикулярны — выберите другие точки');
+          }
+          dirs.forEach((d, i) => {
+            const letter = 'xyz'[i];
+            const u = norm(d);
+            const id = `${opId}:${letter}`;
+            // По ребру ось не дублируем: рисуем её с того места, где ребро кончилось.
+            let from = 0;
+            for (const o of lines) {
+              if (o.kind === 'line' || !sameLine(o.p, o.u, O, u, eps * 10)) continue;
+              const ts = [paramOnLine(o.a, O, u), paramOnLine(o.b, O, u)];
+              if (Math.min(...ts) <= from + eps * 10) from = Math.max(from, ...ts);
+            }
+            const to = Math.max(from, Array.isArray(op.pts) ? len(d) : 0.35 * body.size) + 0.3 * body.size;
+            lines.push({
+              id, kind: 'axis', arrow: true, ref: Array.isArray(op.pts) ? [op.center, op.pts[i]] : id, noPick: !Array.isArray(op.pts),
+              a: add(O, mul(u, from)), b: add(O, mul(u, to)), p: O, u, step: stepIdx, color: op.color,
+            });
+            created.lines.push(id);
+            texts.push({ id, pos: add(O, mul(u, to + 0.07 * body.size)), near: null, text: letter, step: stepIdx, color: op.color });
+          });
+          axes = dirs.map(norm);
           break;
         }
         case 'section':
@@ -930,7 +1363,7 @@ export function evaluateScene(scene, opts = {}) {
   for (const o of lines) {
     if (o.kind !== 'line') continue;
     const ul = len(o.u);
-    const ts = isPairRef(o.ref) ? [0, 1] : [0];
+    const ts = isPairRef(o.ref) ? [0, 1] : [0, ...(o.span || [])];
     for (const n of pointOrder) {
       const pt = points[n];
       if (pt.alias) continue;
@@ -1127,8 +1560,13 @@ export function opPointNames(op) {
     case 'segment': case 'line': fromRef(op.ref); break;
     case 'parallel': fromRef(op.ref); out.push(op.through); break;
     case 'perp': fromRef(op.ref); fromPlane(op.plane); fromPlane(op.within); out.push(op.from); break;
-    case 'perpPlane': fromRef(op.ref); fromRef(op.line); fromPlane(op.plane); if (op.from) out.push(op.from); break;
+    case 'perpPlane': case 'parPlane': fromRef(op.ref); fromRef(op.line); fromPlane(op.plane); if (op.from) out.push(op.from); break;
     case 'angle': fromRef(op.ref); fromPlane(op.plane); break;
+    case 'planeLine': fromPlane(op.plane); fromPlane(op.plane2); break;
+    case 'dihedral': fromRef(op.edge); fromPlane(op.plane); fromPlane(op.plane2); out.push(...(op.pts || [])); break;
+    case 'commonPerp': fromRef(op.l1); fromRef(op.l2); break;
+    case 'vector': fromRef(op.ref); break;
+    case 'axes': out.push(op.center, ...(op.pts || [])); break;
     case 'angleMark': fromRef(op.l1); fromRef(op.l2); out.push(...(op.pts || [])); break;
     case 'lengthMark': fromRef(op.ref); break;
     case 'text': if (op.near) out.push(op.near); break;
@@ -1156,14 +1594,14 @@ export function removeOpCascade(scene, opId) {
   const deadNames = new Set();
   const deadIds = new Set([opId]);
   const mark = (op) => {
-    for (const n of [op.name, op.at, op.foot]) if (n) deadNames.add(n);
+    for (const n of [op.name, op.name2, op.at, op.foot]) if (n) deadNames.add(n);
     deadIds.add(op.id);
   };
   mark(ops[idx]);
   for (let i = idx + 1; i < ops.length; i++) {
     const op = ops[i];
     const usesName = opPointNames(op).some((n) => deadNames.has(n));
-    const usesStep = [op.ref, op.l1, op.l2, op.line, op.plane, op.within, op.circle]
+    const usesStep = [op.ref, op.l1, op.l2, op.line, op.plane, op.plane2, op.within, op.circle]
       .some((r) => typeof r === 'string' && deadIds.has(r));
     if (usesName || usesStep) mark(op);
   }
@@ -1205,6 +1643,9 @@ export function renamePointInScene(scene, from, to) {
   const ops = (scene?.ops || []).map((op) => {
     const o = { ...op };
     if (o.name) o.name = swap(o.name);
+    if (o.name2) o.name2 = swap(o.name2);
+    if (o.edge) o.edge = swapRef(o.edge);
+    if (Array.isArray(o.plane2)) o.plane2 = o.plane2.map(swap);
     if (o.through) o.through = swap(o.through);
     if (o.center) o.center = swap(o.center);
     if (o.from) o.from = swap(o.from);
@@ -1522,7 +1963,7 @@ export function applyColorCommand(scene, r) {
   const lines = r.lines || [];
   const segs = r.segments || [];
   const planes = r.planes || [];
-  const missing = [...(r.names || []), ...lines.flat(), ...segs.flat(), ...planes.flat()].filter((n) => !model.points[n]);
+  const missing = [...(r.names || []), ...lines.flat(), ...segs.flat(), ...planes.filter(Array.isArray).flat()].filter((n) => !model.points[n]);
   if (missing.length) return { error: `Нет точки ${missing.map(prettyName).join(', ')}` };
   if (r.color) {
     for (const [a, b] of segs) {
@@ -1532,6 +1973,8 @@ export function applyColorCommand(scene, r) {
   }
   const polyIds = [];
   for (const names of planes) {
+    // «цвет сечения (K||ABC) …» — плоскость-шаг по ссылке
+    if (!Array.isArray(names)) { polyIds.push(names); continue; }
     const id = polyThroughPoints(model, names);
     if (!id) return { error: `Через ${names.map(prettyName).join('')} не построено ни сечения, ни плоскости` };
     polyIds.push(id);

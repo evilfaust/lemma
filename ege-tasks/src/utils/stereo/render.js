@@ -59,7 +59,7 @@ export const STEREO_COLORS = {
   label: '#111827',
 };
 
-const WIDTH = { edge: 1.9, segment: 1.7, line: 1.5, ext: 1.3, section: 1.8, mark: 1.25 };
+const WIDTH = { edge: 1.9, segment: 1.7, line: 1.5, ext: 1.3, section: 1.8, mark: 1.25, axis: 1.2 };
 // Знак прямого угла и дуга угла — постоянного размера в единицах кадра, как
 // буквы (LABEL_SIZE = 17): чертёж на печати строится под место с буквой
 // заданной высоты, и доля от тела там превращалась в точку.
@@ -310,7 +310,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   const ownerOcc = (part) => (body.parts && part != null ? groupOccluder(body, { owner: part }) : body);
   for (const o of model.lines) {
     if (o.kind === 'edge' && bodyHidden(o.part)) continue;
-    const color = pointColorHex(o.color) || o.color || (o.kind === 'edge' ? STEREO_COLORS.edge : STEREO_COLORS.construct);
+    const color = pointColorHex(o.color) || o.color || (o.kind === 'edge' || o.kind === 'axis' ? STEREO_COLORS.edge : STEREO_COLORS.construct);
     // Выделенная прямая толще — и в цвете, и в ч/б печати (там цвет — чёрный).
     const w = (WIDTH[o.kind] || 1.5) * (o.painted ? PAINTED_WIDTH : 1);
     // Скрытая прямая / скрытый кусок: у учеников и в печати её нет, в
@@ -335,6 +335,20 @@ export function renderStereo(model, camera, viewport, opts = {}) {
     }
     const a = P(o.a);
     const b = P(o.b);
+    if (o.arrow && (!o.concealed || opts.showHidden)) {
+      // Стрелка вектора и оси — постоянного размера на экране, всегда сплошная.
+      const L = Math.hypot(b.x - a.x, b.y - a.y);
+      const head = Math.min(o.kind === 'axis' ? 9 : 11, L * 0.45);
+      for (const sg of L > 3 ? [1, -1] : []) {
+        const ang = Math.atan2(a.y - b.y, a.x - b.x) + sg * 0.38;
+        strokes.push({
+          id: `${o.id}#arrow${strokes.length}`, objId: o.id, kind: 'dim',
+          x1: b.x, y1: b.y, x2: b.x + head * Math.cos(ang), y2: b.y + head * Math.sin(ang),
+          hidden: false, color, width: w, step: o.step, ...(o.concealed ? { ghost: true } : {}),
+        });
+      }
+    }
+    if (o.noPick) continue;
     hitLines.push({ id: o.id, kind: o.kind, ref: o.ref, x1: a.x, y1: a.y, x2: b.x, y2: b.y, a3: o.a, b3: o.b, p: o.p, u: o.u });
   }
   // Тело вращения: окружности оснований (экватор) — по рёбрам многогранника,

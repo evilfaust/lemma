@@ -55,8 +55,10 @@ routerAdd("GET", "/api/stereo/my", (c) => {
     }
   };
 
+  // Забытый эфир гасит stereo_live.pb.js раз в 10 минут; до этого в кабинет не отдаём.
+  params.cut = require(`${__hooks}/stereo_live_lib.js`).cutoff(Date.now());
   const rooms = [];
-  for (const r of find("stereo_rooms", "live = true", "-updated", 20)) {
+  for (const r of find("stereo_rooms", "live = true && updated >= {:cut}", "-updated", 20)) {
     rooms.push({ code: r.getString("code"), title: r.getString("title"), updated: r.getString("updated") });
   }
   const scenes = [];

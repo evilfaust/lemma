@@ -20,6 +20,13 @@ const ROOM_KEY = 'stereo.roomId';
  * вращение заблокировано. Флаг живёт в той же записи: camera.lead.
  */
 export const LEAD_MS = 120;
+const RETRY_MAX_MS = 15000;
+
+/** Сбой связи или сервера — повторим; отказ (4xx: нет прав, нет комнаты) повтор не исправит. */
+const isTemporary = (e) => {
+  const status = Number(e?.status) || 0;
+  return status < 400 || status >= 500 || status === 408 || status === 429;
+};
 
 const camPatch = (camera, on) => ({ camera: { ...clampCamera(camera), seq: Date.now(), lead: !!on } });
 
@@ -57,26 +64,41 @@ export default function useStereoLive({ scene, enabled = true }) {
   }, []);
 
   // --- очередь записей ----------------------------------------------------------
-  const pendingRef = useRef(null);
+  // Комната → несохранённая правка. Нет связи — правка остаётся здесь и уходит
+  // повтором (1, 2, 4… до 15 с, а при появлении сети — сразу).
+  const pendingRef = useRef(new Map());
   const inflightRef = useRef(false);
+  const retryRef = useRef({ timer: 0, tries: 0 });
+  const mountedRef = useRef(true);
+  const liveRef = useRef(false);
   const roomRef = useRef(room);
   roomRef.current = room;
 
   const flush = useCallback(async () => {
-    if (inflightRef.current) return;
+    if (inflightRef.current || retryRef.current.timer) return;
     inflightRef.current = true;
     setSaving(true);
     try {
-      while (pendingRef.current && roomRef.current) {
-        const patch = pendingRef.current;
-        pendingRef.current = null;
-        const id = roomRef.current.id;
+      while (pendingRef.current.size) {
+        const [id, patch] = pendingRef.current.entries().next().value;
+        pendingRef.current.delete(id);
         try {
           const rec = await api.updateStereoRoom(id, patch);
+          retryRef.current.tries = 0;
           setRooms((list) => (Array.isArray(list) ? list.map((r) => (r.id === rec.id ? rec : r)) : list));
-          setError('');
+          // Сервер гасит забытый эфир (pb_hooks/stereo_live.pb.js) — сказать об этом.
+          const closed = liveRef.current && rec.live === false && !('live' in patch) && !('live' in (pendingRef.current.get(id) || {}));
+          setError(closed ? 'Эфир выключился сам: три часа без изменений. Нажмите «Начать эфир», чтобы продолжить' : '');
         } catch (e) {
-          setError(e?.message || 'Не удалось отправить в эфир');
+          if (!isTemporary(e)) { setError(e?.message || 'Не удалось отправить в эфир'); continue; }
+          // Более свежая правка, набранная за это время, главнее.
+          pendingRef.current.set(id, { ...patch, ...(pendingRef.current.get(id) || {}) });
+          setError('Нет связи — правки уйдут в эфир, как только она появится');
+          if (!mountedRef.current) return;
+          const wait = Math.min(RETRY_MAX_MS, 1000 * 2 ** retryRef.current.tries);
+          retryRef.current.tries += 1;
+          retryRef.current.timer = setTimeout(() => { retryRef.current.timer = 0; flush(); }, wait);
+          return;
         }
       }
     } finally {
@@ -85,14 +107,30 @@ export default function useStereoLive({ scene, enabled = true }) {
     }
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    const retryNow = () => {
+      clearTimeout(retryRef.current.timer);
+      retryRef.current = { timer: 0, tries: 0 };
+      flush();
+    };
+    window.addEventListener('online', retryNow);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('online', retryNow);
+      clearTimeout(retryRef.current.timer);
+      retryRef.current.timer = 0;
+    };
+  }, [flush]);
+
   const queue = useCallback((patch) => {
-    if (!roomRef.current) return;
-    pendingRef.current = { ...(pendingRef.current || {}), ...patch };
+    const id = roomRef.current?.id;
+    if (!id) return;
+    pendingRef.current.set(id, { ...(pendingRef.current.get(id) || {}), ...patch });
     flush();
   }, [flush]);
 
   // Сцена в эфире — за каждым изменением.
-  const liveRef = useRef(isLive);
   liveRef.current = isLive;
   useEffect(() => {
     if (liveRef.current && scene) queue({ scene });
@@ -177,6 +215,7 @@ export default function useStereoLive({ scene, enabled = true }) {
   }, []);
 
   const deleteRoom = useCallback(async (id) => {
+    pendingRef.current.delete(id);
     await api.deleteStereoRoom(id);
     setRooms((list) => (Array.isArray(list) ? list.filter((r) => r.id !== id) : list));
   }, []);

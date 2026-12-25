@@ -25,7 +25,9 @@ import {
 import {
   evaluateScene, tryAppendOp, applyColorCommand, refOfLineColorKey, applyHideCommand,
 } from './scene';
-import { parseCommand, opToCommand, splitNames } from './commands';
+import {
+  parseCommand, opToCommand, splitNames, planeRefText,
+} from './commands';
 import { buildBody } from './bodies';
 import { DEFAULT_CAMERA, clampCamera } from './camera';
 import {
@@ -619,13 +621,15 @@ export function buildStereoBlock(scene, camera = DEFAULT_CAMERA, { color = false
     out.push(`цвет ${segs.length > 1 ? 'отрезков' : 'отрезка'} ${segs.join(', ')} ${wordOf(key)}`);
   }
   // Цвета сечений/плоскостей: «цвет сечений MNB, KLP зелёный» — по точкам
-  // шага. Плоскость без своих точек (⊥ прямой) текстом не выражается.
+  // шага, у перпендикулярной и параллельной плоскости — ссылкой «(M⊥BD1)».
   const polysByColor = {};
   const opById = Object.fromEntries((scene?.ops || []).map((op) => [op.id, op]));
   for (const [id, key] of Object.entries(scene?.polyColors || {})) {
     const pts = opById[id]?.pts;
-    if (!key || !Array.isArray(pts) || pts.length < 3) continue;
-    (polysByColor[key] = polysByColor[key] || []).push(pts.join(''));
+    const text = Array.isArray(pts) && pts.length >= 3 ? pts.join('')
+      : ['perpPlane', 'parPlane'].includes(opById[id]?.type) ? planeRefText(id, opById) : null;
+    if (!key || !text) continue;
+    (polysByColor[key] = polysByColor[key] || []).push(text);
   }
   for (const [key, polys] of Object.entries(polysByColor)) {
     out.push(`цвет ${polys.length > 1 ? 'сечений' : 'сечения'} ${polys.join(', ')} ${wordOf(key)}`);

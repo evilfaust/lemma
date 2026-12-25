@@ -6,10 +6,11 @@
 // готовую операцию.
 
 import {
-  newOpId, lineColorKey, segmentAt, pointInPlane, pointOnLineRef, makeAngleOp, lineCircleHits,
+  newOpId, lineColorKey, segmentAt, pointInPlane, pointOnLineRef, makeAngleOp, makeDihedralOp, makeCommonPerpOp, axesFromVertex,
+  lineCircleHits,
 } from './scene';
 import { nextFreeName, nextFootName } from './naming';
-import { makeMeasure } from './measure';
+import { makeMeasure, makeAreaMeasure } from './measure';
 import { prettyName } from './bodies';
 import { paramOnLine, add, mul, sub } from './vec3';
 import {
@@ -59,11 +60,17 @@ export const TOOLS = [
   { key: 'line', label: 'Прямая', glyph: '↔', hot: 'L' },
   { key: 'intersect', label: 'Пересечь', glyph: '∩', hot: 'I' },
   { key: 'trace', label: 'След', glyph: '↧', hot: 'T' },
+  { key: 'planeLine', label: 'Линия плоскостей', glyph: '◧∩', hot: 'X' },
   { key: 'parallel', label: 'Параллельная', glyph: '∥', hot: 'A' },
   { key: 'perp', label: 'Перпендикуляр', glyph: '⊥', hot: 'H' },
   { key: 'perpPlane', label: 'Плоскость ⊥', glyph: '◧⊥', hot: 'N' },
+  { key: 'parPlane', label: 'Плоскость ∥', glyph: '◧∥', hot: 'J' },
+  { key: 'commonPerp', label: 'Общий ⊥', glyph: '⊥⊥', hot: '1' },
   { key: 'angle', label: 'Угол', glyph: '∠', hot: 'E' },
+  { key: 'dihedral', label: 'Двугранный угол', glyph: '◣', hot: '2' },
   { key: 'length', label: 'Длина', glyph: '↦', hot: 'Y' },
+  { key: 'vector', label: 'Вектор', glyph: '↗', hot: '3' },
+  { key: 'axes', label: 'Оси', glyph: '⊹', hot: '4' },
   { key: 'section', label: 'Сечение', glyph: '▱', hot: 'C' },
   { key: 'plane', label: 'Плоскость', glyph: '◧', hot: 'G' },
   { key: 'circle', label: 'Окружность', glyph: '○', hot: 'B' },
@@ -162,6 +169,23 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
       if (names.length) return `Сечение через ${names[0]}… — выберите прямую, которой оно перпендикулярно`;
       return 'Точка, затем прямая — сечение через точку ⊥ прямой; или прямая, затем грань — плоскость через прямую ⊥ грани';
     }
+    case 'parPlane':
+      if (pending.some((p) => p.kind === 'line')) return 'Плоскость пройдёт через эту прямую — выберите прямую, которой она параллельна';
+      if (names.length) return `Плоскость через ${names[0]}… — выберите грань или сечение, которым она параллельна (Shift — задняя грань)`;
+      return 'Точка, затем грань или сечение — плоскость через точку ∥ ей; или две скрещивающиеся прямые — через первую ∥ второй';
+    case 'planeLine':
+      return pending.length
+        ? 'Теперь вторая плоскость — построим линию пересечения (Shift — задняя грань)'
+        : 'Выберите две плоскости: грани, сечения или построенные плоскости';
+    case 'dihedral':
+      return pending.length
+        ? 'Теперь вторая плоскость — построим линейный угол (Shift — задняя грань)'
+        : 'Кликните по ребру — двугранный угол при нём; или выберите две плоскости (грани, сечения) — угол между ними';
+    case 'commonPerp':
+      return pending.length ? 'Теперь вторая прямая, скрещивающаяся с первой' : 'Выберите две скрещивающиеся прямые';
+    case 'vector':
+      return names.length ? `Вектор ${names[0]}… — выберите конец` : 'Выберите начало, затем конец вектора';
+    case 'axes': return 'Выберите начало координат: из вершины прямого угла оси пойдут по рёбрам, из другой точки — вправо, вглубь и вверх';
     case 'section':
       return names.length ? `Сечение ${names.join('')}… — ещё ${3 - names.length}` : 'Выберите три точки секущей плоскости';
     case 'circle':
@@ -187,7 +211,7 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
         const what = first.kind === 'point' ? `точка ${prettyName(first.name)}` : first.kind === 'line' ? 'прямая' : 'плоскость';
         return `Выбрана ${what} — теперь второй объект: точка, прямая, грань или сечение (Shift — задняя грань)`;
       }
-      return 'Две точки — длина; точка и прямая / плоскость — расстояние; две прямые, прямая и плоскость, две плоскости — угол (∠ABC — командой «измерить ABC»). Видно только вам';
+      return 'Две точки — длина; точка и прямая / плоскость — расстояние; две прямые, прямая и плоскость, две плоскости — угол (∠ABC — командой «измерить ABC»); дважды по сечению или грани — площадь. Видно только вам';
     }
     case 'view': return 'Кликните по грани или сечению — чертёж повернётся перпендикулярно этой плоскости (Esc — отмена)';
     case 'color': return 'Клик по точке, отрезку или внутри сечения — окрасится выбранным цветом, Shift+клик по линии — прямая целиком (повторный клик снимает)';
@@ -224,6 +248,13 @@ export function acceptedKinds(tool, pending = []) {
     case 'perpPlane':
       if (!pending.length) return ['point', 'line'];
       return pending[0].kind === 'point' ? ['line'] : ['poly', 'face'];
+    case 'parPlane':
+      if (!pending.length) return ['point', 'line'];
+      return pending[0].kind === 'point' ? ['poly', 'face'] : ['line'];
+    case 'planeLine': return ['poly', 'face'];
+    case 'dihedral': return pending.length ? ['poly', 'face'] : ['line', 'poly', 'face'];
+    case 'commonPerp': return ['line'];
+    case 'vector': case 'axes': return ['point'];
     case 'section': case 'circle': return ['point'];
     case 'plane': return pending.length ? ['point'] : ['face', 'point', 'empty'];
     case 'fill': return ['point'];
@@ -282,7 +313,7 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     target.verts = [target.center];
   }
   if (target.kind === 'face' && !target.verts && !(tool === 'point' && target.surface)
-    && ['point', 'trace', 'perp', 'angle', 'perpPlane', 'plane'].includes(tool)) {
+    && ['point', 'trace', 'perp', 'angle', 'perpPlane', 'parPlane', 'planeLine', 'dihedral', 'plane'].includes(tool)) {
     return {
       pending,
       error: target.surface
@@ -296,6 +327,11 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
   // Без тела: повторный клик по единственной точке «Плоскостью» — горизонтальный лист через неё
   if (tool === 'plane' && isEmptySpace(model) && pending.length === 1 && target.kind === 'point' && pending[0].name === target.name) {
     return { pending: [], op: { id: newOpId(), type: 'sheet', through: target.name, label: nextSheetLabel(model) } };
+  }
+  // Дважды по одной плоскости «Измерить» — её площадь.
+  if (tool === 'measure' && pending.length === 1 && ['poly', 'face'].includes(target.kind) && same(pending[0], target)) {
+    const ref = planeOfTarget(model, target);
+    return ref ? { pending: [], measure: makeAreaMeasure(model, ref) } : { pending: [] };
   }
   if (pending.some((p) => same(p, target)) && !(tool === 'fill' && target.kind === 'point' && pending[0]?.name === target.name)) {
     return { pending };
@@ -476,6 +512,49 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
       if (!plane) return { pending };
       return { pending: [], op: { id: newOpId(), type: 'perpPlane', line: first.ref, plane, style: 'section' } };
     }
+    case 'parPlane': {
+      // Точка → плоскость или прямая → скрещивающаяся с ней прямая.
+      if (!pending.length) {
+        if (target.kind === 'line' && !Array.isArray(target.ref)) {
+          return { pending: [], error: 'Плоскость проводится через прямую из двух точек — выберите ребро или отрезок' };
+        }
+        return { pending: [target] };
+      }
+      const first = pending[0];
+      if (first.kind === 'line') {
+        return { pending: [], op: { id: newOpId(), type: 'parPlane', line: first.ref, ref: target.ref, style: 'section' } };
+      }
+      const plane = planeOfTarget(model, target);
+      if (!plane) return { pending };
+      return { pending: [], op: { id: newOpId(), type: 'parPlane', from: first.name, plane, style: 'section' } };
+    }
+    case 'planeLine':
+    case 'dihedral': {
+      if (target.kind === 'line') {
+        if (!Array.isArray(target.ref)) return { pending: [], error: 'Выберите ребро тела или две плоскости' };
+        return { pending: [], op: makeDihedralOp(model, { edge: target.ref }, newOpId()) };
+      }
+      const plane2 = planeOfTarget(model, target);
+      if (!plane2) return { pending };
+      if (!pending.length) return { pending: [target] };
+      const plane = planeOfTarget(model, pending[0]);
+      return {
+        pending: [],
+        op: tool === 'dihedral'
+          ? makeDihedralOp(model, { plane, plane2 }, newOpId())
+          : { id: newOpId(), type: 'planeLine', plane, plane2 },
+      };
+    }
+    case 'commonPerp':
+      if (!pending.length) return { pending: [target] };
+      return { pending: [], op: makeCommonPerpOp(model, pending[0].ref, target.ref, newOpId()) };
+    case 'vector':
+      if (pts.length < 2) return { pending: [target] };
+      return { pending: [], op: { id: newOpId(), type: 'vector', ref: [pts[0], pts[1]] } };
+    case 'axes': {
+      const ends = axesFromVertex(model, target.name);
+      return { pending: [], op: { id: newOpId(), type: 'axes', center: target.name, ...(ends ? { pts: ends } : {}) } };
+    }
     case 'section':
       if (pts.length < 3) return { pending: [...pending, target] };
       return { pending: [], op: { id: newOpId(), type: 'section', pts: pts.slice(0, 3) } };
@@ -604,12 +683,12 @@ export function stepOfTarget(model, target) {
 
 /**
  * Плоскость под кликом как ссылка: грань — имена вершин, сечение/плоскость/
- * закраска — имена их точек, перпендикулярная плоскость — id шага.
+ * закраска — имена их точек, перпендикулярная или параллельная — id шага.
  */
 function planeOfTarget(model, target) {
   if (target.kind === 'face') return target.verts || null;
-  const op = model.opsById[target.id];
-  if (op?.type === 'perpPlane' || op?.type === 'sheet') return op.id;
+  const op = model.opsById[model.polys.find((p) => p.id === target.id)?.base || target.id];
+  if (['perpPlane', 'parPlane', 'sheet'].includes(op?.type)) return op.id;
   return op?.pts || null;
 }
 
