@@ -208,13 +208,22 @@ const DIRS = Array.from({ length: 8 }, (_, k) => {
   return { x: Math.cos(a), y: -Math.sin(a) };
 });
 
+/** Буква с координатами формулой: «C_{1}(4; 4; 4)». */
+function coordsTex(name, coords) {
+  const { base, sub: s } = splitLabel(name);
+  return `${base.replace(/′/g, '')}${s ? `_{${s}}` : ''}${"'".repeat((base.match(/′/g) || []).length)}${coords}`;
+}
+
 /** Подписи точек: 8 позиций вокруг точки, выбирается наименее занятая. */
-function placeLabels(dots, strokes, center) {
-  const placed = [];
+function placeLabels(dots, strokes, center, busy = []) {
+  const placed = dots.some((d) => d.coords) ? [...busy] : [];
   const out = [];
-  const ordered = [...dots].sort((a, b) => (a.vertex === b.vertex ? 0 : a.vertex ? -1 : 1));
+  const ordered = [...dots].sort((a, b) => (!!b.coords - !!a.coords) || (a.vertex === b.vertex ? 0 : a.vertex ? -1 : 1));
   for (const d of ordered) {
-    const box = labelBox(d.name);
+    // С координатами буква — одна длинная подпись; линии проверяем по всей её ширине
+    const tex = d.coords ? coordsTex(d.name, d.coords.text) : null;
+    const box = tex ? texBox(tex, 0, 0, LENGTH_SIZE) : labelBox(d.name);
+    const probes = tex ? [-0.4, -0.2, 0, 0.2, 0.4] : [0];
     const out2 = { x: d.x - center.x, y: d.y - center.y };
     const ol = Math.hypot(out2.x, out2.y) || 1;
     let best = null;
@@ -229,7 +238,7 @@ function placeLabels(dots, strokes, center) {
         if (ox > 0 && oy > 0) score += 20 + (ox * oy) / 10;
       }
       for (const s of strokes) {
-        const dd = segDist(cx, cy, s.x1, s.y1, s.x2, s.y2);
+        const dd = Math.min(...probes.map((k) => segDist(cx + k * box.w, cy, s.x1, s.y1, s.x2, s.y2)));
         const lim = Math.min(box.w, box.h) / 2 + 2;
         if (dd < lim) score += (s.hidden ? 3 : 6) * (1 + (lim - dd) / lim);
       }
@@ -240,6 +249,10 @@ function placeLabels(dots, strokes, center) {
       if (!best || score < best.score) best = { score, cx, cy };
     }
     placed.push({ x: best.cx, y: best.cy, w: box.w, h: box.h });
+    if (tex) {
+      out.push({ tex, coords: true, name: d.name, ...texBox(tex, best.cx, best.cy, LENGTH_SIZE), step: d.coords.step, color: d.color || null });
+      continue;
+    }
     const lb = splitLabel(d.name);
     out.push({
       name: d.name, x: best.cx, y: best.cy, base: lb.base, sub: lb.sub, step: d.step, color: d.color || null, ghost: !!d.ghost,
@@ -555,7 +568,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   const nearTexts = [];
   for (const t of model.texts || []) {
     const color = pointColorHex(t.color) || t.color || null;
-    if (t.near) { nearTexts.push({ t, color }); continue; }
+    if (t.near || t.around || t.patch) { nearTexts.push({ t, color }); continue; }
     const p = P(t.pos);
     angleTexts.push({ id: `${t.id}:txt`, ...texBox(t.text, p.x, p.y, LENGTH_SIZE), text: t.text, step: t.step, color });
   }
@@ -571,10 +584,14 @@ export function renderStereo(model, camera, viewport, opts = {}) {
     dots.push({
       name, x: s.x, y: s.y, vertex: pt.kind === 'vertex', step: pt.step,
       hidden: isPointHidden(pt.part != null ? ownerOcc(pt.part) : body, pt.pos, toViewer),
-      color: pointColorHex(pt.color), ghost: !!pt.concealed,
+      color: pointColorHex(pt.color), ghost: !!pt.concealed, ...(pt.coords && !pt.concealed ? { coords: pt.coords } : {}),
     });
   }
-  const labels = placeLabels(dots, strokes, c2);
+  const placed = placeLabels(dots, strokes, c2, angleTexts);
+  const labels = placed.filter((l) => !l.coords);
+  for (const l of placed) {
+    if (l.coords) angleTexts.push({ id: `${l.name}:xyz`, x: l.x, y: l.y, w: l.w, h: l.h, by: l.by, size: l.size, text: l.tex, step: l.step, color: l.color, halo: true });
+  }
 
   // Надпись у точки: 8 сторон, как у буквы; штраф — чужие буквы, линии и
   // точки, поощрение — сторона от центра чертежа.
@@ -587,23 +604,42 @@ export function renderStereo(model, camera, viewport, opts = {}) {
       ...labels.map((l) => { const b = labelBox(l.name); return { x: l.x, y: l.y, w: b.w, h: b.h }; }),
       ...angleTexts.map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h })),
     ];
+    // Уравнение плоскости — на самой плоскости (середина и к углам), остальное
+    // — вокруг своей точки.
+    const spots = t.patch
+      ? [
+        { cx: p.x, cy: p.y, cost: 0 },
+        ...t.patch.map(P).flatMap((q) => {
+          const d = { x: q.x - p.x, y: q.y - p.y };
+          const dl = Math.hypot(d.x, d.y) || 1;
+          const r = 8 + (Math.abs(d.x) / dl) * b0.w / 2 + (Math.abs(d.y) / dl) * b0.h / 2;
+          return [
+            { cx: p.x + d.x / 2, cy: p.y + d.y / 2, cost: 2 },
+            { cx: q.x + (d.x / dl) * r, cy: q.y + (d.y / dl) * r, cost: 8 }, // снаружи у вершины
+          ];
+        }),
+      ]
+      : Array.from({ length: 8 }, (_, k) => {
+        const a = (k * Math.PI) / 4;
+        const dir = { x: Math.cos(a), y: -Math.sin(a) };
+        const r = 10 + Math.abs(dir.x) * b0.w / 2 + Math.abs(dir.y) * b0.h / 2;
+        return { cx: p.x + dir.x * r, cy: p.y + dir.y * r, cost: -3 * ((dir.x * away.x + dir.y * away.y) / al) };
+      });
+    const probes = b0.w > 40 ? [-0.4, -0.2, 0, 0.2, 0.4] : [0];
     let best = null;
-    for (let k = 0; k < 8; k++) {
-      const a = (k * Math.PI) / 4;
-      const dir = { x: Math.cos(a), y: -Math.sin(a) };
-      const r = 10 + Math.abs(dir.x) * b0.w / 2 + Math.abs(dir.y) * b0.h / 2;
-      const cx = p.x + dir.x * r;
-      const cy = p.y + dir.y * r;
-      let score = -3 * ((dir.x * away.x + dir.y * away.y) / al);
+    for (const { cx, cy, cost } of spots) {
+      let score = cost;
       for (const q of boxes) {
         const ox = Math.max(0, Math.min(cx + b0.w / 2, q.x + q.w / 2) - Math.max(cx - b0.w / 2, q.x - q.w / 2));
         const oy = Math.max(0, Math.min(cy + b0.h / 2, q.y + q.h / 2) - Math.max(cy - b0.h / 2, q.y - q.h / 2));
         if (ox > 0 && oy > 0) score += 20 + (ox * oy) / 10;
       }
-      score += nearStroke(cx, cy, Math.min(b0.w, b0.h) / 2 + 2);
+      for (const k of probes) score += nearStroke(cx + k * b0.w, cy, Math.min(b0.w, b0.h) / 2 + 2) / (probes.length > 1 ? 2 : 1);
       if (!best || score < best.score) best = { score, cx, cy };
     }
-    angleTexts.push({ id: `${t.id}:txt`, ...texBox(t.text, best.cx, best.cy, LENGTH_SIZE), text: t.text, step: t.step, color });
+    angleTexts.push({
+      id: `${t.id}:txt`, ...texBox(t.text, best.cx, best.cy, LENGTH_SIZE), text: t.text, step: t.step, color, ...(t.near ? {} : { halo: true }),
+    });
   }
 
   const lengthTexts = [];
@@ -820,7 +856,7 @@ export function stereoSvgString(frame, opts = {}) {
     parts.push(`<circle cx="${d.x.toFixed(2)}" cy="${d.y.toFixed(2)}" r="${r}" fill="${fill}"${ring}/>`);
   }
   for (const t of [...(frame.angleTexts || []), ...(frame.lengthTexts || [])]) {
-    parts.push(stereoTexSvg(t, { mono }));
+    parts.push(stereoTexSvg(t, { mono, halo: !!t.halo }));
   }
   for (const l of frame.labels) {
     if (l.ghost) continue;

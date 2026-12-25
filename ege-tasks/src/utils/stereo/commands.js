@@ -54,7 +54,7 @@ const LATIN_WORDS = new Set([
   'seg', 'segment', 'line', 'par', 'perp', 'angle', 'section', 'plane', 'face', 'fill', 'rename',
   'undo', 'on', 'in', 'mid', 'midpoint', 't', 'x', 'measure', 'hide', 'show', 'all',
   'color', 'red', 'blue', 'green', 'orange', 'violet', 'purple', 'black',
-  'cyan', 'pink', 'yellow', 'brown', 'gray', 'grey', 'level', 'water', 'vector', 'axes',
+  'cyan', 'pink', 'yellow', 'brown', 'gray', 'grey', 'level', 'water', 'vector', 'axes', 'coords', 'normal',
 ]);
 
 /**
@@ -758,6 +758,30 @@ export function parseCommand(text, model) {
       return { op: { id: newOpId(), type: 'axes', center: n[0], ...(pts ? { pts } : {}) } };
     }
 
+    // «координаты C1, M», «координаты всех», «уравнение (A1BD)», «нормаль
+    // (A1BD) из B» — в последней системе координат или «… в системе A».
+    m = /^(координат[а-яё]*|coords|уравнени[ея]|нормаль|normal)\s+(.+)$/i.exec(src);
+    if (m) {
+      const { rest, frame } = splitFrame(m[2], model);
+      const sys = frame ? { frame } : {};
+      if (/^(координат|coords)/i.test(m[1])) {
+        const arg = rest.replace(/^точ[а-яё]*\s+/i, '').trim();
+        if (/^(вс[её]х?|all)(\s+точ[а-яё]*)?$/i.test(arg)) return { op: { id: newOpId(), type: 'coords', all: true, ...sys } };
+        const groups = arg.split(/[\s,;]+/).filter(Boolean).map(splitNames);
+        if (!groups.length || groups.some((g) => !g)) throw new Error('Координаты: «координаты C1», «координаты C1, M» или «координаты всех»');
+        return { op: { id: newOpId(), type: 'coords', pts: groups.flat(), ...sys } };
+      }
+      const isNormal = /^(норм|norm)/i.test(m[1]);
+      const what = isNormal ? 'Нормаль: «нормаль (A1BD)» или «нормаль (A1BD) из B»' : 'Уравнение плоскости: «уравнение (A1BD)»';
+      const from = isNormal ? /^(.+?)\s+из\s+(?:точки\s+)?([A-Z][0-9]*)$/i.exec(rest) : null;
+      const tok = (from ? from[1] : rest).replace(/^(?:к\s+)?(?:(?:плоскост|сечени|гран)[а-яё]*\s+)?/i, '').trim();
+      return {
+        op: {
+          id: newOpId(), type: isNormal ? 'normal' : 'planeEq', plane: parsePlaneRef(tok, model, what), ...(from ? { from: from[2] } : {}), ...sys,
+        },
+      };
+    }
+
     // «общий перпендикуляр AB1 BC1», «EF = общий перпендикуляр к AB1 и BC1».
     m = /^(?:(\S+)\s*=\s*)?[оo]бщий\s+перпендикуляр\s+(.+)$/i.exec(src);
     if (m) {
@@ -1012,6 +1036,32 @@ export function parseCommand(text, model) {
   }
 }
 
+/** Хвост «в системе A» (начало координат) или «в системе 2» (номер по порядку). */
+const FRAME_TAIL_RE = /^(.+?)\s+в\s+(?:систем[а-яё]*|осях)(?:\s+координат)?\s+([A-Z][0-9]*|\d+)$/i;
+
+/** Отделить систему координат от команды: { rest, frame? } (frame — id шага осей). */
+function splitFrame(text, model) {
+  const m = FRAME_TAIL_RE.exec(text);
+  if (!m) return { rest: text };
+  const all = model?.frames || [];
+  const f = /^\d+$/.test(m[2]) ? all[Number(m[2]) - 1] : [...all].reverse().find((x) => x.center === m[2]);
+  if (!f) throw new Error(/^\d+$/.test(m[2]) ? `Систем координат на чертеже ${all.length}` : `Нет системы координат с началом ${prettyName(m[2])} — сначала «оси ${m[2]}»`);
+  return { rest: m[1], frame: f.id };
+}
+
+/** Система координат текстом: начало, а если оно у нескольких осей — номер. */
+function frameTail(op, opsById) {
+  if (!op.frame) return '';
+  const all = Object.values(opsById).filter((o) => o.type === 'axes');
+  const at = all.findIndex((o) => o.id === op.frame);
+  if (at < 0) return '';
+  const alone = all.filter((o) => o.center === all[at].center).length === 1;
+  return ` в системе ${alone ? all[at].center : at + 1}`;
+}
+
+/** Для людей: « в системе с началом A» — когда систему выбрали явно. */
+const frameSaid = (op, opsById) => (opsById[op.frame] ? ` в системе с началом ${prettyName(opsById[op.frame].center)}` : '');
+
 const fmt = (x) => {
   const r = Math.round(x * 1000) / 1000;
   return String(r).replace('.', ',');
@@ -1077,6 +1127,9 @@ export function describeOp(op, opsById = {}) {
     case 'commonPerp': return `Общий перпендикуляр к ${refName(op.l1, opsById)} и ${refName(op.l2, opsById)}`;
     case 'vector': return `Вектор ${names(op.ref)}`;
     case 'axes': return `Оси координат из ${P(op.center)}${op.pts ? `: ${op.pts.map((q, i) => `${'xyz'[i]} — ${P(op.center)}${P(q)}`).join(', ')}` : ''}`;
+    case 'coords': return `Координаты ${op.all ? 'всех точек' : (op.pts || []).map(P).join(', ')}${frameSaid(op, opsById)}`;
+    case 'planeEq': return `Уравнение плоскости ${planeName(op.plane, opsById)}${frameSaid(op, opsById)}`;
+    case 'normal': return `Вектор нормали к ${planeName(op.plane, opsById)}${op.from ? ` из ${P(op.from)}` : ''}${frameSaid(op, opsById)}`;
     case 'angleMark': {
       const tail = `${op.label ? ` = ${op.label}` : ''}${op.arcs > 1 ? ` (${op.arcs} дуги)` : ''}`;
       if (Array.isArray(op.pts)) return `Угол ∠${names(op.pts)}${tail}`;
@@ -1173,6 +1226,12 @@ export function opToCommand(op, opsById = {}) {
     }
     case 'vector': return `вектор ${n(op.ref)}`;
     case 'axes': return `оси ${[op.center, ...(op.pts || [])].join(' ')}`;
+    case 'coords': return `координаты ${op.all ? 'всех' : (op.pts || []).join(', ')}${frameTail(op, opsById)}`;
+    case 'planeEq': case 'normal': {
+      const pl = planeTokText(op.plane, opsById);
+      if (!pl) return '';
+      return `${op.type === 'normal' ? 'нормаль' : 'уравнение'} ${pl}${op.from ? ` из ${op.from}` : ''}${frameTail(op, opsById)}`;
+    }
     case 'angleMark': {
       const tail = angleTail(op);
       if (Array.isArray(op.pts)) return `угол ${n(op.pts)}${tail}`;

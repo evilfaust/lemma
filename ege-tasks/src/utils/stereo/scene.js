@@ -22,6 +22,9 @@ import {
 import { blocksSectionPieces } from './blocks';
 import { circlePoint, bodySurfacePoint, circlePlane } from './revolution';
 import { dimensionValue } from './dimensions';
+import {
+  coordNumber, pointCoords, planeCoefficients, equationText, normalOf,
+} from './coords';
 
 /** Плоскость-ссылка: имена точек (массив) или id шага «перпендикулярная плоскость». */
 export function isPlaneRefId(ref) {
@@ -30,7 +33,7 @@ export function isPlaneRefId(ref) {
 
 export const OP_TYPES = [
   'pointOnLine', 'pointOnFace', 'segment', 'line', 'intersect', 'trace', 'parallel', 'perp', 'perpPlane', 'parPlane',
-  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
+  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'coords', 'planeEq', 'normal', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
 ];
 
 /** Прямая-ссылка: пара имён точек или id операции «параллельная». */
@@ -464,7 +467,9 @@ export function evaluateScene(scene, opts = {}) {
   const lengthMarks = []; // подписи длин: { id, a, b, text, dim, step, color }
   const sheets = []; // непрозрачные плоскости-листы: { id, pts, n, d }
   const texts = []; // надписи: { id, pos, near, text, step, color }
-  let axes = null; // оси координат: { o, dirs } — координаты векторов для учителя
+  const frames = []; // системы координат (шаги «оси»): { id, center, o, dirs }
+  const coordLabels = {}; // координаты у букв: имя → { text, step }
+  const hiddenNow = new Set(Array.isArray(scene?.hidden) ? scene.hidden : []);
   const lineDefs = {};
   const planeDefs = {}; // плоскости-шаги («перпендикулярная плоскость»): id → { n, d }
   const opsById = {};
@@ -487,6 +492,12 @@ export function evaluateScene(scene, opts = {}) {
 
   const fail = (msg) => { throw new StepError(msg); };
 
+  // Скрытую точку «координаты всех» не подписывают
+  const isConcealed = (n) => {
+    if (hiddenNow.has(n)) return true;
+    if ((scene?.shown || []).includes(n)) return false;
+    return [...(body.concealed || [])].includes(n) || ((body.spec?.bare || body.spec?.cut) && !!body.vertices[n]);
+  };
   const piecesOf = convexPieces;
   const sectionPieces = (plane) => bodySectionPieces(body, plane);
   const isSpace = !body.faces.length && !body.parts;
@@ -726,6 +737,32 @@ export function evaluateScene(scene, opts = {}) {
     });
     created.polys.push(opId);
   };
+
+  // Система координат шага: выбранная учителем (frame — id шага осей), а без
+  // выбора — последняя построенная до этого шага.
+  const frameOf = (op) => {
+    if (!frames.length) fail('Сначала постройте систему координат: «оси A»');
+    if (!op.frame) return frames[frames.length - 1];
+    return frames.find((f) => f.id === op.frame) || fail('Нет такой системы координат');
+  };
+  // «в системе A» — в пояснении, когда систем несколько
+  const frameNote = (f) => (frames.length > 1 ? ` (в системе с началом ${prettyName(f.center)})` : '');
+
+  // Где на чертеже плоскость: нарисованный кусок (грань, сечение, лист) —
+  // на нём стоят уравнение и нормаль.
+  const planePatch = (ref, plane, face) => {
+    if (face) return face.pts3 || face.verts.map((v) => body.vertices[v]);
+    const sheet = sheets.find((sh) => Math.abs(Math.abs(dot(sh.n, plane.n)) - 1) < 1e-9
+      && Math.abs(sh.d * Math.sign(dot(sh.n, plane.n)) - plane.d) <= eps * 10);
+    if (sheet) return sheet.pts;
+    const pieces = isSpace ? [] : sectionPieces(plane);
+    if (pieces.length) return pieces.reduce((a, b) => (b.pts.length > a.pts.length ? b : a)).pts;
+    return Array.isArray(ref) ? orderPolygon(ref.map(pointPos), plane.n) : [];
+  };
+  // Имя плоскости в подписи уравнения: «(A_{1}BD)», у листа — «α»
+  const planeTex = (ref) => planeName(ref, opsById).replace(/^\(([α-ωΑ-Ω])\)$/, '$1')
+    .replace(/[₀-₉]+/g, (d) => `_{${[...d].map((c) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).join('')}}`);
+  const middle = (pts, plane) => (pts.length ? mul(pts.reduce(add), 1 / pts.length) : mul(plane.n, plane.d));
 
   // --- журнал -------------------------------------------------------------
 
@@ -1223,8 +1260,8 @@ export function evaluateScene(scene, opts = {}) {
             p: L.p, u: L.u, step: stepIdx, color: op.color,
           });
           created.lines.push(opId);
-          if (axes) {
-            const xyz = axes.map((d) => String(Math.round(dot(L.u, d) * 100) / 100 + 0).replace('.', ','));
+          if (frames.length) {
+            const xyz = frames[frames.length - 1].dirs.map((d) => coordNumber(dot(L.u, d)).plain);
             created.value = `{${xyz.join('; ')}}`;
           }
           break;
@@ -1260,7 +1297,60 @@ export function evaluateScene(scene, opts = {}) {
             created.lines.push(id);
             texts.push({ id, pos: add(O, mul(u, to + 0.07 * body.size)), near: null, text: letter, step: stepIdx, color: op.color });
           });
-          axes = dirs.map(norm);
+          frames.push({ id: opId, center: op.center, o: O, dirs: dirs.map(norm) });
+          break;
+        }
+        case 'coords': {
+          // Координаты точек — у самих букв: «C₁(4; 4; 4)».
+          const f = frameOf(op);
+          const names = op.all
+            ? pointOrder.filter((n) => !points[n].alias && !isConcealed(n))
+            : [...new Set((op.pts || []).map((n) => { pointPos(n); return points[n].alias || n; }))];
+          if (!names.length) fail(op.all ? 'На чертеже нет видимых точек' : 'Каких точек координаты? «координаты C1» или «координаты всех»');
+          const found = names.map((n) => [n, pointCoords(points[n].pos, f)]);
+          for (const [n, c] of found) coordLabels[n] = { text: c.tex, step: stepIdx, frame: f.id };
+          const said = found.slice(0, 8).map(([n, c]) => `${prettyName(n)}${c.plain}`).join(', ');
+          created.note = `${said}${found.length > 8 ? '…' : ''}${frameNote(f)}`;
+          if (found.length <= 3) created.value = found.map(([, c]) => c.plain).join(', ');
+          break;
+        }
+        case 'planeEq': {
+          const f = frameOf(op);
+          const { plane, face } = resolvePlane(op.plane);
+          const eq = equationText(planeCoefficients(plane, f));
+          const patch = planePatch(op.plane, plane, face);
+          const mid = middle(patch, plane);
+          texts.push({
+            id: opId, pos: mid, near: null, patch: patch,
+            text: `${planeTex(op.plane)}: ${eq.tex}`, step: stepIdx, color: op.color,
+          });
+          created.value = `${eq.exact ? '' : '≈ '}${eq.plain}`;
+          created.note = `${planeName(op.plane, opsById)}: ${eq.exact ? '' : '≈ '}${eq.plain}${frameNote(f)}`;
+          break;
+        }
+        case 'normal': {
+          // Нормаль — коэффициенты уравнения; стрелка из середины плоскости
+          // (или из точки op.at). Длинную или крошечную рисуем условной длины.
+          const f = frameOf(op);
+          const { plane, face } = resolvePlane(op.plane);
+          const n = normalOf(planeCoefficients(plane, f), f);
+          const from = op.from ? pointPos(op.from) : middle(planePatch(op.plane, plane, face), plane);
+          if (Math.abs(dot(plane.n, from) - plane.d) > eps * 10) {
+            fail(`Точка ${prettyName(op.from)} не лежит в плоскости ${planeName(op.plane, opsById)}`);
+          }
+          const L = len(n.vec);
+          const shown = Math.min(0.6 * body.size, Math.max(0.3 * body.size, L));
+          const u = mul(n.vec, shown / L);
+          const tip = add(from, u);
+          lines.push({
+            id: opId, kind: 'segment', arrow: true, ref: opId, noPick: true, a: from, b: tip, p: from, u, step: stepIdx, color: op.color,
+          });
+          created.lines.push(opId);
+          rightAngles.push({ id: opId, at: from, v: u, n: plane.n, step: stepIdx, color: op.color });
+          texts.push({ id: opId, pos: tip, around: true, near: null, text: `\\vec{n}${n.tex}`, step: stepIdx, color: op.color });
+          created.value = `${n.exact ? '' : '≈ '}${n.plain}`;
+          created.note = `Нормаль к ${planeName(op.plane, opsById)}: ${n.exact ? '' : '≈ '}${n.plain}${frameNote(f)}`
+            + `${Math.abs(shown - L) > eps ? '; длина стрелки условная' : ''}`;
           break;
         }
         case 'section':
@@ -1350,6 +1440,7 @@ export function evaluateScene(scene, opts = {}) {
         const k = lines.findIndex((o) => o.id === id);
         if (k >= 0) lines.splice(k, 1);
       }
+      for (let k = texts.length - 1; k >= 0; k--) if (texts[k].step === stepIdx) texts.splice(k, 1);
       created.lines = [];
       created.points = [];
       created.polys = [];
@@ -1460,6 +1551,8 @@ export function evaluateScene(scene, opts = {}) {
   for (const name of body.concealed || []) if (points[name] && !shown.has(name)) points[name].concealed = true;
   if (body.spec?.bare || body.spec?.cut) for (const name of shown) if (points[name] && !(scene.hidden || []).includes(name)) points[name].concealed = false;
 
+  for (const [name, c] of Object.entries(coordLabels)) points[name].coords = c;
+
   // Цвета точек — оформление, не шаг: scene.colors = { M: 'red' }.
   const colors = scene?.colors && typeof scene.colors === 'object' ? scene.colors : {};
   for (const [name, color] of Object.entries(colors)) {
@@ -1533,7 +1626,7 @@ export function evaluateScene(scene, opts = {}) {
   }
 
   return {
-    body, points, pointOrder, lines, polys, circles, marks, arcs: angleArcs, lengthMarks, texts, sheets, steps, opsById, planes: planeDefs,
+    body, points, pointOrder, lines, polys, circles, marks, arcs: angleArcs, lengthMarks, texts, sheets, steps, opsById, planes: planeDefs, frames,
     hiddenBodies: new Set(Array.isArray(scene?.hiddenBodies) ? scene.hiddenBodies : []),
     radius, viewCenter, center: body.center,
   };
@@ -1567,6 +1660,8 @@ export function opPointNames(op) {
     case 'commonPerp': fromRef(op.l1); fromRef(op.l2); break;
     case 'vector': fromRef(op.ref); break;
     case 'axes': out.push(op.center, ...(op.pts || [])); break;
+    case 'coords': out.push(...(op.pts || [])); break;
+    case 'planeEq': case 'normal': fromPlane(op.plane); if (op.from) out.push(op.from); break;
     case 'angleMark': fromRef(op.l1); fromRef(op.l2); out.push(...(op.pts || [])); break;
     case 'lengthMark': fromRef(op.ref); break;
     case 'text': if (op.near) out.push(op.near); break;
@@ -1582,6 +1677,9 @@ export function opPointNames(op) {
   }
   return out;
 }
+
+/** Шаги, которые считаются в системе координат. */
+export const FRAME_OPS = ['coords', 'planeEq', 'normal'];
 
 /**
  * Удалить операцию вместе со всем, что от неё зависит.
@@ -1601,7 +1699,10 @@ export function removeOpCascade(scene, opId) {
   for (let i = idx + 1; i < ops.length; i++) {
     const op = ops[i];
     const usesName = opPointNames(op).some((n) => deadNames.has(n));
-    const usesStep = [op.ref, op.l1, op.l2, op.line, op.plane, op.plane2, op.within, op.circle]
+    // Координаты без выбранной системы держатся на последних осях до шага
+    const axesId = FRAME_OPS.includes(op.type)
+      ? op.frame || ops.slice(0, i).reverse().find((o) => o.type === 'axes')?.id : null;
+    const usesStep = [op.ref, op.l1, op.l2, op.line, op.plane, op.plane2, op.within, op.circle, axesId]
       .some((r) => typeof r === 'string' && deadIds.has(r));
     if (usesName || usesStep) mark(op);
   }

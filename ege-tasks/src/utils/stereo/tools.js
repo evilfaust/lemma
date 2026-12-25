@@ -71,6 +71,9 @@ export const TOOLS = [
   { key: 'length', label: 'Длина', glyph: '↦', hot: 'Y' },
   { key: 'vector', label: 'Вектор', glyph: '↗', hot: '3' },
   { key: 'axes', label: 'Оси', glyph: '⊹', hot: '4' },
+  { key: 'coords', label: 'Координаты', glyph: '(x;y)', hot: '5' },
+  { key: 'planeEq', label: 'Уравнение плоскости', glyph: 'ax=0', hot: '6' },
+  { key: 'normal', label: 'Нормаль', glyph: 'n⃗', hot: '7' },
   { key: 'section', label: 'Сечение', glyph: '▱', hot: 'C' },
   { key: 'plane', label: 'Плоскость', glyph: '◧', hot: 'G' },
   { key: 'circle', label: 'Окружность', glyph: '○', hot: 'B' },
@@ -186,6 +189,9 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
     case 'vector':
       return names.length ? `Вектор ${names[0]}… — выберите конец` : 'Выберите начало, затем конец вектора';
     case 'axes': return 'Выберите начало координат: из вершины прямого угла оси пойдут по рёбрам, из другой точки — вправо, вглубь и вверх';
+    case 'coords': return 'Кликните по точке — рядом с буквой встанут её координаты в выбранной системе; «Все точки» — подписать сразу все';
+    case 'planeEq': return 'Кликните по грани или сечению — на чертеже появится уравнение этой плоскости (Shift — задняя грань)';
+    case 'normal': return 'Кликните по грани или сечению — построим вектор нормали с координатами (Shift — задняя грань)';
     case 'section':
       return names.length ? `Сечение ${names.join('')}… — ещё ${3 - names.length}` : 'Выберите три точки секущей плоскости';
     case 'circle':
@@ -254,7 +260,8 @@ export function acceptedKinds(tool, pending = []) {
     case 'planeLine': return ['poly', 'face'];
     case 'dihedral': return pending.length ? ['poly', 'face'] : ['line', 'poly', 'face'];
     case 'commonPerp': return ['line'];
-    case 'vector': case 'axes': return ['point'];
+    case 'vector': case 'axes': case 'coords': return ['point'];
+    case 'planeEq': case 'normal': return ['poly', 'face'];
     case 'section': case 'circle': return ['point'];
     case 'plane': return pending.length ? ['point'] : ['face', 'point', 'empty'];
     case 'fill': return ['point'];
@@ -300,7 +307,7 @@ export function chooseHit(tool, pending, hit) {
  * @param hit — { point?: name, line?: { id, ref, t, ratio?, pos?, p?, u? }, face?: { id, verts }, poly?: { id }, shift? }
  * @returns {{ pending, op?, error?, attention?, paint?, rename?, hide?, view?, erase?, measure? }}
  */
-export function toolClick(tool, pending, hit, model, { circleMode = 'through', circleRadius } = {}) {
+export function toolClick(tool, pending, hit, model, { circleMode = 'through', circleRadius, frame = null } = {}) {
   const target = chooseHit(tool, pending, hit);
   if (!target) {
     if (tool === 'point' && hit.point) return { pending, error: `Здесь уже есть точка ${prettyName(hit.point)}` };
@@ -313,7 +320,7 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     target.verts = [target.center];
   }
   if (target.kind === 'face' && !target.verts && !(tool === 'point' && target.surface)
-    && ['point', 'trace', 'perp', 'angle', 'perpPlane', 'parPlane', 'planeLine', 'dihedral', 'plane'].includes(tool)) {
+    && ['point', 'trace', 'perp', 'angle', 'perpPlane', 'parPlane', 'planeLine', 'dihedral', 'plane', 'planeEq', 'normal'].includes(tool)) {
     return {
       pending,
       error: target.surface
@@ -554,6 +561,21 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     case 'axes': {
       const ends = axesFromVertex(model, target.name);
       return { pending: [], op: { id: newOpId(), type: 'axes', center: target.name, ...(ends ? { pts: ends } : {}) } };
+    }
+    case 'coords': case 'planeEq': case 'normal': {
+      // frame — выбранная учителем система координат (id шага осей)
+      if (!model.frames.length) return { pending: [], error: 'Сначала постройте систему координат — инструмент «Оси» или команда «оси A»' };
+      const sys = frame ? { frame } : {};
+      if (tool !== 'coords') {
+        const plane = planeOfTarget(model, target);
+        if (!plane) return { pending: [], error: 'По этой поверхности плоскость не назвать — кликните по грани или сечению' };
+        return { pending: [], op: { id: newOpId(), type: tool, plane, ...sys } };
+      }
+      const now = frame || model.frames[model.frames.length - 1].id;
+      if (model.points[target.name]?.coords?.frame === now) {
+        return { pending: [], error: `Координаты ${prettyName(target.name)} уже подписаны` };
+      }
+      return { pending: [], op: { id: newOpId(), type: 'coords', pts: [target.name], ...sys } };
     }
     case 'section':
       if (pts.length < 3) return { pending: [...pending, target] };

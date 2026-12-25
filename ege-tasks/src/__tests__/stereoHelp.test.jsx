@@ -10,7 +10,7 @@ import { parseStereoBlock } from '../utils/stereo/dsl';
 // Сцена, на которой справка «живёт»: есть P на AA1, прямая через P ∥ AB,
 // перпендикуляр к основанию, восставленный из A, и перпендикуляр к AC из
 // её середины M в плоскости основания, сечение через M перпендикулярно BD1,
-// плоскость-лист α.
+// плоскость-лист α, оси координат из A.
 const scene = {
   body: { kind: 'cube', a: 4 },
   ops: [
@@ -21,6 +21,7 @@ const scene = {
     { id: 'perpIn', type: 'perp', from: 'M', ref: ['A', 'C'], within: ['A', 'B', 'C'] },
     { id: 'pp', type: 'perpPlane', from: 'M', ref: ['B', 'D1'], style: 'section' },
     { id: 'sh', type: 'sheet', label: 'α', z: 0 },
+    { id: 'ax', type: 'axes', center: 'A', pts: ['B', 'D', 'A1'] },
   ],
 };
 

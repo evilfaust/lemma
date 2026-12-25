@@ -22,7 +22,7 @@ import {
   TOOLS, toolHint, toolClick, finishPending,
   chooseHit, lineHitParam, snapPosition, pickPoint, pickLine, pickFace, pickPoly, pickCircle, pickCircleTarget, cameraFacing,
   renderStereo, stereoSvgString, isTeachingNotice,
-  draggableOp, lineOfOp, dragPosition, setOpPosition, dragOpPatch, setOpFields,
+  prettyName, draggableOp, lineOfOp, dragPosition, setOpPosition, dragOpPatch, setOpFields,
   facePointAt, faceDragTarget, dragFacePosition, newOpId,
   POINT_COLORS, setPointColors, setLineColors, setSegmentColors, setPolyColors, applyColorCommand, renamePoint,
   setPointsHidden, setLinesHidden, setBodyHidden, applyHideCommand,
@@ -161,6 +161,8 @@ export default function StereoEditor({
   // Подпись длины, поставленная инструментом «Длина»: текст и вид.
   const [lengthText, setLengthText] = useState('');
   const [lengthDim, setLengthDim] = useState(false);
+  // Система координат для «Координат», «Уравнения» и «Нормали» (id шага осей)
+  const [frameId, setFrameId] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
   // Измерения — только учителю: не шаги, в сцену и эфир не попадают.
   const [measures, setMeasures] = useState([]);
@@ -369,10 +371,15 @@ export default function StereoEditor({
     setHover(null);
   }, []);
 
+  // Систем несколько — шаг запоминает выбранную; одна — выбирать нечего.
+  const frames = model.frames || [];
+  const frameTool = ['coords', 'planeEq', 'normal'].includes(tool);
+  const activeFrame = frames.length > 1 ? (frames.find((f) => f.id === frameId) || frames[frames.length - 1]).id : null;
+
   // --- клики по чертежу -----------------------------------------------------
   const handleClick = useCallback(({ x, y, frame, shiftKey }) => {
     if (tool === 'rotate' || (replay && tool !== 'attention' && tool !== 'view' && tool !== 'measure')) return;
-    const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, { circleMode, circleRadius });
+    const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, { circleMode, circleRadius, frame: activeFrame });
     if (r.error) showNotice('error', r.error);
     setPending(r.pending);
     if (['angleMark', 'angle', 'dihedral'].includes(r.op?.type)) {
@@ -418,7 +425,7 @@ export default function StereoEditor({
         setScene(setPointColors(sc, [r.paint.name], cur === paintColor ? '' : paintColor));
       }
     }
-  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, setScene, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius]);
+  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, setScene, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius, activeFrame]);
 
   // --- пошаговый показ ----------------------------------------------------------
   const stepsTotal = scene.ops.length;
@@ -902,6 +909,41 @@ export default function StereoEditor({
             </div>
           )}
 
+          {frameTool && (
+            <div className="stereo-angle-style" aria-label="Система координат">
+              {frames.length === 0 && (
+                <>
+                  <span>Нужна система координат:</span>
+                  <Button size="small" onClick={() => selectTool('axes')}>Построить оси</Button>
+                </>
+              )}
+              {frames.length === 1 && <span>Система с началом {prettyName(frames[0].center)}</span>}
+              {frames.length > 1 && (
+                <>
+                  <span>Система координат:</span>
+                  <Segmented
+                    size="small"
+                    value={activeFrame}
+                    onChange={setFrameId}
+                    options={frames.map((f, i) => ({
+                      value: f.id,
+                      label: `${i + 1}: начало ${prettyName(f.center)}`,
+                    }))}
+                  />
+                </>
+              )}
+              {tool === 'coords' && frames.length > 0 && (
+                <Button
+                  size="small"
+                  disabled={replay}
+                  onClick={() => commit({ id: newOpId(), type: 'coords', all: true, ...(activeFrame ? { frame: activeFrame } : {}) })}
+                >
+                  Все точки
+                </Button>
+              )}
+            </div>
+          )}
+
           {tool === 'length' && (
             <div className="stereo-angle-style" aria-label="Подпись длины">
               <span>Подпись:</span>
@@ -1038,7 +1080,11 @@ export default function StereoEditor({
                       ) : describeOp(st.op, model.opsById)}
                       {/* Величина угла — только учителю: ученикам в эфир не уходит. */}
                       {st.ok && st.created.value && (
-                        <Tooltip title="Видно только вам — на чертёж и ученикам не попадает">
+                        <Tooltip
+                          title={['coords', 'planeEq', 'normal'].includes(st.op.type)
+                            ? 'Подписано на чертеже — видно и ученикам'
+                            : 'Видно только вам — на чертёж и ученикам не попадает'}
+                        >
                           <span className="stereo-step__value">{st.created.value}</span>
                         </Tooltip>
                       )}
