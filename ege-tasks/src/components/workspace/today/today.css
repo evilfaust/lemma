@@ -86,14 +86,6 @@
 .td-weeknav__n { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
 .td-weeknav__dot { width: 5px; height: 5px; border-radius: 50%; }
 
-/* ── Hero-ряд: «Идёт сейчас» + KPI ── */
-.td-hero-row {
-  display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
 /* ── Hero «Идёт сейчас» (тёмная карточка) ── */
 .td-hero {
   background: linear-gradient(135deg, #0D1321 0%, #1B2444 60%, #23306b 100%);
@@ -118,6 +110,11 @@
   box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.25);
   animation: tdPulse 2s ease-in-out infinite;
   flex-shrink: 0;
+}
+.td-hero__pulse--still { background: #9FB4FF; box-shadow: none; animation: none; }
+.td-hero__hw {
+  font-size: 13px; color: #C7D2FE; margin: -6px 0 14px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 @keyframes tdPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 .td-hero__eyebrow {
@@ -161,33 +158,6 @@
 .td-hero__btn--text { margin-left: auto; background: transparent; color: #9FB4FF; font-weight: 600; }
 .td-hero__btn--text:hover { color: #C7D2FE; }
 
-/* ── KPI 2×2 ── */
-.td-kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.td-kpi__card {
-  background: var(--bg-raised);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  padding: 14px 15px;
-  display: flex; flex-direction: column; justify-content: space-between;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  text-align: left; font: inherit;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.td-kpi__card:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
-.td-kpi__top { display: flex; align-items: center; justify-content: space-between; }
-.td-kpi__icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 8px; font-size: 16px;
-}
-.td-kpi__tag { font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 1px 7px; }
-.td-kpi__value {
-  font-size: var(--stat-value-size, 30px); font-weight: 600;
-  letter-spacing: var(--stat-value-tracking, -0.035em); line-height: 1.05; margin-top: 10px;
-  color: var(--ink);
-}
-.td-kpi__label { font-size: 11.5px; font-weight: 500; color: var(--ink-3); margin-top: 1px; }
-
 /* ── Двухколоночная сетка ── */
 .td-cols { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; align-items: start; }
 .td-cols--norail { grid-template-columns: 1fr; }
@@ -225,16 +195,17 @@
   font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px;
   color: var(--ink-3); background: var(--bg-sunken);
 }
-.td-minichip--warn { color: var(--c-amber); background: var(--c-amber-soft); font-weight: 600; }
 .td-minichip--hw { color: #ad4e00; background: #fff7e6; }
 
-.td-prep-btn {
-  display: inline-flex; align-items: center; gap: 5px;
-  background: var(--c-amber-soft); color: #B45309; border: none;
-  border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
-  font-family: inherit;
+.td-lesson--off { opacity: 0.6; }
+.td-lesson--off .td-lesson__subject { text-decoration: line-through; }
+
+.td-addmat {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  background: transparent; border: 1px solid var(--rule-soft); border-radius: 7px;
+  font: inherit; font-size: 12px; font-weight: 500; color: var(--ink-3); cursor: pointer; white-space: nowrap;
 }
-.td-prep-btn:hover { filter: brightness(0.97); }
+.td-addmat:hover { border-color: var(--accent); color: var(--accent); }
 .td-iconbtn {
   width: 30px; height: 30px; border: 1px solid var(--rule-soft); background: var(--bg-raised);
   border-radius: 7px; color: var(--ink-3); cursor: pointer;
@@ -244,52 +215,61 @@
 .td-iconbtn:hover { border-color: var(--accent); color: var(--accent); }
 .td-iconbtn--done:hover { border-color: var(--c-teal); color: var(--c-teal); background: var(--c-teal-soft); }
 
-/* ── Бэклог подготовки ── */
-.td-prep { display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; }
-.td-prep:hover { background: var(--bg-hover); }
-.td-prep__date {
-  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: 38px; height: 38px; border-radius: 9px;
-  font-size: 11px; font-weight: 600; flex-direction: column; line-height: 1.1;
+/* ── «За мной»: строка = что случилось + одно действие ── */
+.td-desk { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 9px; }
+.td-desk:hover { background: var(--bg-hover); }
+.td-desk__bar { flex-shrink: 0; width: 4px; align-self: stretch; border-radius: 999px; }
+.td-desk__main { flex: 1; min-width: 0; }
+.td-desk__top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.td-desk__top .lemma-chip { flex-shrink: 0; }
+.td-desk__title { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.td-desk__sub { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.td-desk__btn {
+  flex-shrink: 0; background: var(--accent-soft); color: var(--accent); border: none;
+  border-radius: 7px; padding: 6px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.td-prep__date-num { font-size: 13px; }
-.td-prep__main { flex: 1; min-width: 0; }
-.td-prep__toprow { display: flex; align-items: center; gap: 7px; }
-.td-prep__topic { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.td-prep__meta { font-size: 12px; color: var(--ink-4); margin-top: 2px; }
-.td-prep__btn {
-  flex-shrink: 0; background: var(--bg-sunken); color: var(--ink-2); border: none;
-  border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+.td-desk__btn:hover { background: var(--accent); color: #fff; }
+.td-more {
+  width: 100%; padding: 8px; background: transparent; border: none; border-radius: 8px;
+  font: inherit; font-size: 12.5px; font-weight: 500; color: var(--accent); cursor: pointer;
 }
-.td-prep__btn:hover { background: #E9EBEF; }
-
-/* ── Требует внимания ── */
-.td-att { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; }
-.td-att:hover, .td-att:focus-visible { background: var(--bg-hover); }
-.td-att__bar { flex-shrink: 0; width: 4px; align-self: stretch; border-radius: 999px; }
-.td-att__main { flex: 1; min-width: 0; }
-.td-att__toprow { display: flex; align-items: center; gap: 7px; }
-.td-att__title { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.td-att__sub { font-size: 12px; color: var(--ink-4); margin-top: 2px; }
-
-/* ── Заметки ── */
-.td-note { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; }
-.td-note:hover { background: var(--bg-hover); }
-.td-note__icon { flex-shrink: 0; display: inline-flex; align-items: center; font-size: 15px; }
-.td-note__title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.td-note__inbox {
-  width: 100%; margin-top: 4px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  background: var(--bg-hover); border: 1px dashed var(--rule); border-radius: 8px;
-  padding: 9px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer; font-family: inherit;
+.td-more:hover { background: var(--bg-hover); }
+.td-allclear { display: flex; align-items: center; gap: 8px; padding: 9px; font-size: 13.5px; color: var(--c-teal); font-weight: 500; }
+.td-failed { padding: 9px; font-size: 12.5px; color: var(--ink-3); }
+.td-failed button, .td-close__hint button {
+  background: none; border: none; padding: 0; margin-left: 6px; font: inherit; color: var(--accent); cursor: pointer;
 }
-.td-note__inbox:hover { border-color: var(--accent); color: var(--accent); }
+.td-failed button:hover, .td-close__hint button:hover { text-decoration: underline; }
 
-/* Дела на сегодня — строка с чекбоксом */
-.td-todo { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 9px; transition: background 0.15s ease; }
-.td-todo:hover { background: var(--bg-hover); }
-.td-todo__title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.td-todo__due { flex-shrink: 0; font-size: 11.5px; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+/* ── «Новое у учеников» ── */
+.td-fresh {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px; text-align: left;
+  background: transparent; border: none; border-radius: 9px; font: inherit; cursor: pointer;
+}
+.td-fresh:hover { background: var(--bg-hover); }
+.td-fresh__main { flex: 1; min-width: 0; }
+.td-fresh__avg { flex-shrink: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* ── Быстрый ввод: дело и мысль одной строкой ── */
+.td-quick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.td-quick button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px;
+  background: var(--bg-raised); border: 1px solid var(--rule); border-radius: 8px;
+  font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ink-2); cursor: pointer;
+}
+.td-quick button:hover { border-color: var(--accent); color: var(--accent); }
+.td-quick .td-quick__link { background: transparent; border-color: transparent; color: var(--ink-3); padding: 7px 6px; }
+
+/* ── Окно «Закрыть урок» ── */
+.td-close__head { display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.td-close__head span { font-size: 12.5px; color: var(--ink-3); }
+.td-close__section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule-soft); }
+.td-close__roster .att-list { max-height: 44vh; overflow-y: auto; }
+.td-close__label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.td-close__given { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--ink-2); }
+.td-close__hint { margin-top: 6px; font-size: 12px; color: var(--ink-3); }
+.td-close__hint button { display: block; margin: 4px 0 0; }
+.td-close__foot { display: flex; justify-content: space-between; align-items: center; }
 
 /* ── Каникулярные задания ── */
 .td-summer-body { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 14px; }
@@ -303,7 +283,6 @@
 
 /* ── Адаптив ── */
 @media (max-width: 1100px) {
-  .td-hero-row { grid-template-columns: 1fr; }
   .td-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
@@ -326,21 +305,18 @@
   .td-hero__btn { padding: 10px 12px; }
   .td-hero__btn--primary { flex: 1 1 100%; justify-content: center; }
 
-  /* KPI — одна строка из четырёх чисел вместо четырёх карточек */
-  .td-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-  .td-kpi__card { padding: 8px 4px; align-items: center; text-align: center; }
-  .td-kpi__top { display: none; }
-  .td-kpi__value { font-size: 20px; margin-top: 0; }
-  .td-kpi__label { font-size: 10px; line-height: 1.2; }
-
-  .td-hero-row, .td-cols, .td-col { gap: 12px; }
+  .td-cols, .td-col { gap: 12px; }
   .td-lesson { padding: 10px 6px; gap: 10px; }
   .td-lesson__time { width: 42px; }
   .td-lesson__topic { white-space: normal; }
-  /* «Подготовить» и заметка живут в карточке урока — в строке только «провёл» */
-  .td-prep-btn, .td-iconbtn--note { display: none; }
+  /* «Материалы» и заметка живут в карточке урока — в строке только «закрыть» */
+  .td-addmat, .td-iconbtn--note { display: none; }
   .td-iconbtn { width: 40px; height: 40px; border-radius: 999px; font-size: 16px; }
-  .td-prep__btn { display: none; }
+  .td-desk, .td-fresh { min-height: 48px; padding: 9px 4px; }
+  .td-desk__btn { padding: 10px 14px; font-size: 13px; }
+  .td-quick button { padding: 10px 14px; }
+  .td-close__roster .att-list { max-height: none; }
+}
   .td-note, .td-att, .td-todo { min-height: 44px; }
   .td-note__inbox { padding: 12px; font-size: 13.5px; }
 }

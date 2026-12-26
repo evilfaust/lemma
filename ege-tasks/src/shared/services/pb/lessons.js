@@ -26,11 +26,12 @@ export const lessonsApi = {
   },
 
   // ── Lessons (уроки) ────────────────────────────────────────────────────────
-  // opts: { from?, to? (ISO), groupId? }
+  // opts: { from?, to? (ISO), groupId?, strict? }
+  // strict — ошибку чтения бросить: «Сегодня» не вправе принять её за «уроков нет».
   // Отдаёт мои уроки + уроки классов, которые я веду вторым учителем, + уроки,
   // расшаренные мне точечно (`shared_with`). Владелец приезжает в expand —
   // по нему календарь помечает чужой урок именами ведущего.
-  async getLessons({ from, to, groupId } = {}) {
+  async getLessons({ from, to, groupId, strict = false } = {}) {
     try {
       const parts = [];
       if (from) parts.push(`date_plan >= "${escapeFilter(from)}"`);
@@ -48,6 +49,7 @@ export const lessonsApi = {
       return list;
     } catch (error) {
       console.error('Error fetching lessons:', error);
+      if (strict) throw error;
       return [];
     }
   },

@@ -7,7 +7,7 @@ import { assignmentProgress, assignmentReviewed } from '../../../utils/assignmen
 
 const assignmentProjection = {
   expand: 'work,mc_test,trig_mc_test,groups',
-  fields: 'id,deadline,reviewed_deadline,is_open,strict_deadline,student_title,groups,'
+  fields: 'id,owner,deadline,reviewed_deadline,is_open,strict_deadline,student_title,groups,'
     + 'expand.work.title,expand.mc_test.title,expand.trig_mc_test.title,'
     + 'expand.groups.id,expand.groups.name,expand.groups.kind',
 };

@@ -48,7 +48,7 @@ export const todoFoldersApi = {
 
 // Учительские «Дела» (teacher_todos). НЕ путать с банком математических задач.
 export const todosApi = {
-  async getTodos() {
+  async getTodos({ strict = false } = {}) {
     try {
       return await pb.collection('teacher_todos').getFullList({
         sort: 'done,sort_order,-created',
@@ -57,6 +57,7 @@ export const todosApi = {
       });
     } catch (error) {
       console.error('Error fetching todos:', error);
+      if (strict) throw error;
       return [];
     }
   },

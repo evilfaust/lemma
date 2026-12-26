@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Alert, App, Button, Input, Select, Space, Spin, Switch, Table, Tabs, theme } from 'antd';
+import { useSearchParams } from 'react-router-dom';
 import { PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api } from '../../../shared/services/pocketbase';
 import { EmptyState, SectionCard, WorkspacePageHeader } from '../ui';
@@ -18,7 +19,9 @@ export default function StoriesPage() {
   const { token } = theme.useToken();
   const { message, modal } = App.useApp();
   const [data, setData] = useState(initialData), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [tab, setTab] = useState('stories'), [editor, setEditor] = useState(null), [review, setReview] = useState(null), [previewGroup, setPreviewGroup] = useState('');
+  // ?tab=replies — ссылка с «Сегодня»: сразу к ответам на проверке.
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') === 'replies' ? 'replies' : 'stories'), [editor, setEditor] = useState(null), [review, setReview] = useState(null), [previewGroup, setPreviewGroup] = useState('');
   const [storyFilter, setStoryFilter] = useState(''), [pendingOnly, setPendingOnly] = useState(true);
   // Superadmin по умолчанию видит только свои и уже настроенные группы;
   // группы коллег — по явному переключателю во вкладке «Доступ».

@@ -42,9 +42,11 @@ import { calendarFeedApi } from './pb/calendarFeed.js';
 import { labTrainersApi } from './pb/labTrainers.js';
 import { dailyTestsApi } from './pb/dailyTests.js';
 import { storiesApi } from './pb/stories.js';
+import { deskApi } from './pb/desk.js';
 
 export const api = {
   ...storiesApi,
+  ...deskApi,
   ...resultsApi,
   ...dailyTestsApi,
   ...labTrainersApi,
