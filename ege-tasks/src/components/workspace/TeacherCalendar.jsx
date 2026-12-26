@@ -7,7 +7,7 @@ import {
   LayoutOutlined, ColumnHeightOutlined, CompressOutlined,
   BankOutlined, BulbOutlined, CheckSquareOutlined, FlagOutlined, MobileOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
 import localeData from 'dayjs/plugin/localeData';
@@ -66,6 +66,19 @@ const VIEW_OPTIONS = [
   { value: Views.AGENDA, label: 'Список' },
 ];
 
+// Вид календаря запоминается в этом браузере (v3.9.617). Дата — нет:
+// календарь всегда открывается на сегодняшнем дне.
+const PREFS_KEY = 'calendar.prefs';
+const readPrefs = () => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    return p && typeof p === 'object' ? p : {};
+  } catch { return {}; }
+};
+const savePrefs = (patch) => {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...patch })); } catch { /* приватный режим */ }
+};
+
 // Ячейка месяца с кнопкой быстрого создания (появляется на hover).
 function MonthDateCell({ children, value }) {
   const { onCreateInSlot, canEdit } = useCalendarCtx();
@@ -93,11 +106,20 @@ export default function TeacherCalendar() {
   const [schoolEvents, setSchoolEvents] = useState([]);
 
   const [filters, setFilters] = useState({ school: true, lesson: true, deadline: true, todo: true });
-  const [groupFilter, setGroupFilter] = useState(null);
-  const [view, setView] = useState(Views.MONTH);
+  // ?group=<класс> — ссылка «Уроки курса»: фильтр на этот заход, без запоминания.
+  const [searchParams] = useSearchParams();
+  const [groupFilter, setGroupFilterState] = useState(() => searchParams.get('group') || readPrefs().group || null);
+  const [view, setViewState] = useState(() => {
+    const saved = readPrefs().view;
+    return VIEW_OPTIONS.some((o) => o.value === saved) ? saved : Views.MONTH;
+  });
   const [date, setDate] = useState(new Date());
-  const [density, setDensity] = useState('comfortable');
-  const [showRail, setShowRail] = useState(true);
+  const [density, setDensityState] = useState(() => (readPrefs().density === 'compact' ? 'compact' : 'comfortable'));
+  const [showRail, setShowRailState] = useState(() => readPrefs().rail !== false);
+  const setGroupFilter = useCallback((id) => { setGroupFilterState(id || null); savePrefs({ group: id || null }); }, []);
+  const setView = useCallback((v) => { setViewState(v); savePrefs({ view: v }); }, []);
+  const setDensity = (v) => { setDensityState(v); savePrefs({ density: v }); };
+  const setShowRail = (v) => { setShowRailState(v); savePrefs({ rail: v }); };
 
   const [selected, setSelected] = useState(null);       // событие в инспекторе
   const [modalOpen, setModalOpen] = useState(false);    // LessonModal
@@ -121,6 +143,9 @@ export default function TeacherCalendar() {
         api.getTodos(),
         api.getSchoolEvents(),
       ]);
+      // Класс из запомненного фильтра ушёл в архив или в прошлый год —
+      // иначе календарь открывался бы пустым без видимой причины.
+      if (g.length) setGroupFilterState((id) => (id && !g.some((x) => x.id === id) ? null : id));
       setGroups(g); setLessons(l); setDeadlines(d); setWorks(w); setTodos(t); setSchoolEvents(se);
     } catch {
       message.error('Не удалось загрузить календарь');
@@ -210,9 +235,9 @@ export default function TeacherCalendar() {
     }
   }, [canEdit, load, message]);
 
-  const openCreate = useCallback((day, pair) => {
+  const openCreate = useCallback((day, pair, keepTime = false) => {
     if (!canEdit) return;
-    setCreateState({ type: 'lesson', day, pair });
+    setCreateState({ type: 'lesson', day, pair, keepTime });
   }, [canEdit]);
 
   // ── eventPropGetter: фон/класс обёртки по типу ──
@@ -262,7 +287,10 @@ export default function TeacherCalendar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit]);
 
-  const onSelectSlot = useCallback(({ start }) => { openCreate(start, null); }, [openCreate]);
+  // В виде «День» выбирают время, в «Месяце» — только день (приходит полночью).
+  const onSelectSlot = useCallback(({ start }) => {
+    openCreate(start, null, !!(start.getHours() || start.getMinutes()));
+  }, [openCreate]);
 
   // ── Инспектор → правка ──
   const handleEditFromInspector = (event) => {
@@ -410,7 +438,7 @@ export default function TeacherCalendar() {
               />
               <Tooltip title={density === 'comfortable' ? 'Компактная сетка' : 'Просторная сетка'}>
                 <Button icon={density === 'comfortable' ? <CompressOutlined /> : <ColumnHeightOutlined />}
-                  onClick={() => setDensity((x) => (x === 'comfortable' ? 'compact' : 'comfortable'))} />
+                  onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')} />
               </Tooltip>
               <Tooltip title="Уроки, мероприятия и дела — в календаре iPhone, Google или Яндекса">
                 <Button icon={<MobileOutlined />} onClick={() => setSubscribeOpen(true)}>
@@ -419,7 +447,7 @@ export default function TeacherCalendar() {
               </Tooltip>
               <Tooltip title={showRail ? 'Скрыть панель' : 'Показать панель'}>
                 <Button icon={<LayoutOutlined />} type={showRail ? 'default' : 'text'}
-                  onClick={() => setShowRail((x) => !x)} />
+                  onClick={() => setShowRail(!showRail)} />
               </Tooltip>
               {canEdit && (
                 <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateState({ type: 'lesson', day: date, pair: null })}>
@@ -511,6 +539,8 @@ export default function TeacherCalendar() {
         type={createState?.type}
         day={createState?.day}
         pair={createState?.pair}
+        keepTime={!!createState?.keepTime}
+        groupId={groupFilter}
         groups={groups}
         works={works}
         onClose={() => setCreateState(null)}

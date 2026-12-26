@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterMenuItems } from '../utils/menuAccess';
+import { filterMenuItems, menuParents, WORKSPACE_MORE, WORKSPACE_MORE_KEYS } from '../utils/menuAccess';
+import appSource from '../App.jsx?raw';
 import {
   ALL_YEARS, averageOf, defaultRosterYear, hidesInactive, matchesStudentSearch,
   rosterGroupsForYear, rosterYears, visibleRoster,
@@ -55,6 +56,30 @@ describe('меню по правам: пункт со своей секцией 
       ['gamification-group', ['marathon']],
       'free',
     ]);
+  });
+
+  it('«Ещё»: права действуют и внутри вложенной группы', () => {
+    const nested = [{
+      key: 'workspace-group', section: 'workspace', children: [
+        { key: 'today' },
+        { key: WORKSPACE_MORE, children: [{ key: 'notes' }, { key: 'summer', editOnly: true }] },
+      ],
+    }];
+    expect(keys(filterMenuItems(nested, { hasSection: () => true, canEdit: false })))
+      .toEqual([['workspace-group', ['today', [WORKSPACE_MORE, ['notes']]]]]);
+    expect(filterMenuItems(nested, { hasSection: only('students'), canEdit: true })).toEqual([]);
+  });
+
+  it('открытая страница из «Ещё» раскрывает обе группы', () => {
+    expect(menuParents('workspace-group', 'notes')).toEqual(['workspace-group', WORKSPACE_MORE]);
+    expect(menuParents('workspace-group', 'today')).toEqual(['workspace-group']);
+    expect(menuParents('theory', 'theory-browser')).toEqual(['theory']);
+    expect(menuParents(undefined, 'tasks')).toEqual([]);
+  });
+
+  it('список WORKSPACE_MORE_KEYS совпадает с пунктами «Ещё» в App.jsx', () => {
+    const block = appSource.slice(appSource.indexOf('key: WORKSPACE_MORE,')).split(/\n {10}\],/)[0];
+    expect([...block.matchAll(/\{ key: '([\w-]+)'/g)].map((m) => m[1])).toEqual(WORKSPACE_MORE_KEYS);
   });
 });
 

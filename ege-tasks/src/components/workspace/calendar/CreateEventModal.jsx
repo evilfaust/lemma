@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal, Segmented, Form, Input, Select, DatePicker, App, Button, Space,
 } from 'antd';
@@ -13,6 +13,7 @@ import { groupHex } from '../ui';
 import SchoolEventFields from './SchoolEventFields';
 import DateTimeField from './DateTimeField';
 import { schoolEventFormToData } from './calendarUtils';
+import { previousTitle, usualSlot } from '../../../utils/groupDesk';
 import { LessonColorField, LessonSlotPicker, useLessonSlot } from './LessonFormFields';
 import './mobile.css';
 import './lessonModal.css';
@@ -58,18 +59,26 @@ const fmtDay = (d) => (d ? dayjs(d).format('dd, D MMMM') : '');
  * С v3.9.393: класс кнопками, темы прошлых уроков класса подсказками, пара
  * и интенсив — общим `LessonSlotPicker`, итог «что будет создано» перед
  * кнопкой и «Создать и открыть» (сразу в окно урока за материалами).
+ * С v3.9.617: выбран класс — подставляются тема его прошлого урока и обычная
+ * пара этого дня недели. Введённое руками не перезаписывается; пара из ячейки
+ * сетки и время из вида «День» (keepTime) важнее подсказки.
  */
 export default function CreateEventModal({
-  open, type: initType, day, pair: initPair, groups, works, onClose, onCreated,
+  open, type: initType, day, pair: initPair, groupId, keepTime = false, groups, works, onClose, onCreated,
 }) {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [type, setTypeRaw] = useState(initType || 'lesson');
   const [saving, setSaving] = useState(false);
   const [recent, setRecent] = useState([]); // темы прошлых уроков выбранного класса
+  const [classLessons, setClassLessons] = useState(null); // сами эти уроки
+  const autoTitle = useRef('');       // тему подставили мы, а не учитель
+  const slotTouched = useRef(false);  // пару или время выбрал учитель
+  const titleInput = useRef(null);
   const isMobile = useIsMobile();
   const slot = useLessonSlot(form, 'date');
   const loadSlot = slot.load;
+  const applySlotCode = slot.applyCode;
 
   const title = Form.useWatch('title', form);
   const group = Form.useWatch('group', form);
@@ -77,9 +86,17 @@ export default function CreateEventModal({
   const due = Form.useWatch('due', form);
   const work = Form.useWatch('work', form);
 
+  // Список классов может перечитаться при открытом окне — форму это не сбрасывает.
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+
   useEffect(() => {
     if (!open) return;
     setTypeRaw(initType || 'lesson');
+    autoTitle.current = '';
+    slotTouched.current = !!initPair || keepTime;
+    // Класс из фильтра календаря или из карточки класса.
+    const initGroup = (groupsRef.current || []).some((g) => g.id === groupId) ? groupId : undefined;
     // Клик по ячейке пары: день приходит полночью — ставим время старта пары,
     // иначе урок сохранялся на 00:00.
     const pairDef = PAIRS.find((p) => p.key === initPair);
@@ -88,15 +105,15 @@ export default function CreateEventModal({
       ? dayjs(day || undefined).hour(ph).minute(pm).second(0).millisecond(0)
       : (day ? dayjs(day) : dayjs());
     form.setFieldsValue({
-      title: '', group: undefined, work: undefined,
+      title: '', group: initGroup, work: undefined,
       date: base,
       due: initType === 'deadline' ? endOfDayIfMidnight(base) : base,
       // школьное мероприятие
       kind: 'other', color: '', note_md: '', all_day: true,
       date_start: base, date_end: null,
     });
-    loadSlot({ slotPair: pairDef ? initPair : null });
-  }, [open, initType, initPair, day, form, loadSlot]);
+    loadSlot({ slotPair: pairDef ? initPair : null, date: keepTime ? base : undefined });
+  }, [open, initType, initPair, day, groupId, keepTime, form, loadSlot]);
 
   const setType = (t) => {
     setTypeRaw(t);
@@ -106,6 +123,7 @@ export default function CreateEventModal({
   // Темы недавних уроков класса — частый случай «продолжаем ту же тему».
   useEffect(() => {
     let cancelled = false;
+    setClassLessons(null);
     if (!open || type !== 'lesson' || !group) { setRecent([]); return undefined; }
     const now = dayjs();
     api.getLessons({ groupId: group, from: now.subtract(45, 'day').toISOString(), to: now.add(14, 'day').toISOString() })
@@ -118,10 +136,30 @@ export default function CreateEventModal({
           if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); titles.push(t); }
         });
         setRecent(titles.slice(0, 6));
+        setClassLessons(list || []);
       })
       .catch(() => { if (!cancelled) setRecent([]); });
     return () => { cancelled = true; };
   }, [open, type, group]);
+
+  // Подсказка по истории класса; сменили день — пересчитываем для него.
+  const dateDay = date ? dayjs(date).format('YYYY-MM-DD') : '';
+  const filledFor = useRef(null);
+  useEffect(() => {
+    if (!classLessons || !dateDay) return;
+    if (!slotTouched.current) {
+      const code = usualSlot(classLessons, dateDay);
+      if (code) applySlotCode(code);
+    }
+    const typed = (form.getFieldValue('title') || '').trim();
+    if (typed && typed !== autoTitle.current) return;
+    autoTitle.current = previousTitle(classLessons, dateDay);
+    form.setFieldsValue({ title: autoTitle.current });
+    // Тема выделена: начал печатать — подсказка исчезла. На телефоне это
+    // вызвало бы клавиатуру, а при смене даты — закрыло бы календарик.
+    if (autoTitle.current && !isMobile && filledFor.current !== classLessons) titleInput.current?.focus({ cursor: 'all' });
+    filledFor.current = classLessons;
+  }, [classLessons, dateDay, form, applySlotCode, isMobile]);
 
   const handleOk = async ({ openAfter = false } = {}) => {
     let v;
@@ -232,7 +270,7 @@ export default function CreateEventModal({
             {groupField}
             <Form.Item name="title" label="Тема урока" style={{ marginBottom: recent.length ? 6 : undefined }}
               rules={[{ required: true, whitespace: true, message: 'Напишите тему урока' }]}>
-              <Input placeholder="Например: Квадратные уравнения" maxLength={500} autoFocus onPressEnter={submitOnEnter} />
+              <Input ref={titleInput} placeholder="Например: Квадратные уравнения" maxLength={500} autoFocus onPressEnter={submitOnEnter} />
             </Form.Item>
             {recent.length > 0 && (
               <div className="ce-recent">
@@ -247,10 +285,13 @@ export default function CreateEventModal({
             )}
             <LessonColorField form={form} />
             <Form.Item name="date" label="Дата и время" rules={[{ required: true, message: 'Выберите дату' }]}>
-              <DateTimeField onChange={slot.guess} />
+              <DateTimeField onChange={(d) => {
+                if (d && date && d.format('HH:mm') !== dayjs(date).format('HH:mm')) slotTouched.current = true;
+                slot.guess(d);
+              }} />
             </Form.Item>
             <Form.Item label="Время по расписанию">
-              <LessonSlotPicker slot={slot} />
+              <div onClickCapture={() => { slotTouched.current = true; }}><LessonSlotPicker slot={slot} /></div>
             </Form.Item>
           </>
         )}

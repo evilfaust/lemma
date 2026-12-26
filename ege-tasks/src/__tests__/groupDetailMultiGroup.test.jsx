@@ -15,6 +15,7 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 vi.mock('../components/workspace/CoTeachersSection', () => ({ default: () => null }));
 vi.mock('../components/workspace/GroupTestsSection', () => ({ default: () => null }));
+vi.mock('../components/workspace/group/GroupLessonDialogs', () => ({ default: () => null }));
 vi.mock('../components/workspace/GroupPerformanceSection', () => ({ default: () => null }));
 vi.mock('../components/workspace/summer/GroupCampaignsSection', () => ({ default: () => null }));
 vi.mock('../components/workspace/course/CourseMembersSection', () => ({ default: () => null }));
@@ -33,6 +34,11 @@ const api = {
   removeStudentFromGroup: vi.fn(),
   setStudentGroup: vi.fn(),
   createManualStudent: vi.fn(),
+  getLessons: vi.fn(async () => []),
+  getAttemptsByStudents: vi.fn(async () => []),
+  getJournalColumns: vi.fn(async () => []),
+  getJournalMarks: vi.fn(async () => []),
+  getJournalAttendance: vi.fn(async () => []),
 };
 vi.mock('../shared/services/pocketbase', () => ({ api }));
 
@@ -45,7 +51,7 @@ const petya = { id: 'petya', name: 'Петя Ученик', username: 'petya', t
 function renderGroup(groupId = 'ege') {
   return render(
     <AntApp>
-      <MemoryRouter initialEntries={[`/app/groups/${groupId}`]}>
+      <MemoryRouter initialEntries={[`/app/groups/${groupId}?tab=students`]}>
         <Routes>
           <Route path="/app/groups/:groupId" element={<GroupDetail />} />
         </Routes>
@@ -77,7 +83,7 @@ describe('GroupDetail — ученик в нескольких группах', 
 
     expect(await screen.findByText('ещё: Параметр')).toBeInTheDocument();
     expect(api.getStudentImageToken).not.toHaveBeenCalled();
-    const row = screen.getByText('Гунько Иван').closest('.ws-roster__item');
+    const row = screen.getByText('Гунько Иван').closest('tr');
     fireEvent.click(within(row).getByTitle('Отвязать'));
     await waitFor(() => expect(api.removeStudentFromGroup).toHaveBeenCalledWith('ivan', 'ege'));
     expect(api.setStudentGroup).not.toHaveBeenCalled();
@@ -95,8 +101,8 @@ describe('GroupDetail — ученик в нескольких группах', 
     api.getStudentImageUrl.mockImplementation((student, file, token) => `/files/${student.id}/${file}?token=${token}`);
     renderGroup();
 
-    const photoRow = (await screen.findByText(ivan.name)).closest('.ws-roster__item');
-    const initialsRow = screen.getByText(petya.name).closest('.ws-roster__item');
+    const photoRow = (await screen.findByText(ivan.name)).closest('tr');
+    const initialsRow = screen.getByText(petya.name).closest('tr');
     await waitFor(() => {
       expect(photoRow.querySelector('.student-avatar__photo img')).toHaveAttribute('src', '/files/ivan/photo.png?token=roster-token');
       expect(within(initialsRow).getByRole('img', { name: 'Значок от учителя' }).querySelector('img'))

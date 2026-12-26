@@ -65,6 +65,14 @@ export function useLessonSlot(form, field) {
     else { setPair(null); setPart('full'); }
   }, []);
 
+  /** Поставить слот по коду вместе со временем начала (подсказка «обычная пара класса»). */
+  const applyCode = useCallback((next) => {
+    const r = slotRangeFromCode(next);
+    if (!r) return;
+    load({ timeSlot: next });
+    setStartTime(r[0]);
+  }, [load, setStartTime]);
+
   /** Время поменяли руками — подобрать пару, если оно на неё попало. */
   const guess = (d) => {
     if (!d || mode === 'intensive') return;
@@ -84,7 +92,7 @@ export function useLessonSlot(form, field) {
     mode, pair, part, endPair, code, intensiveCount,
     range: slotRangeFromCode(code),
     invalid: mode === 'intensive' && !!pair && !!endPair && Number(endPair) <= Number(pair),
-    setMode, applySlot, applyIntensive, load, guess,
+    setMode, applySlot, applyIntensive, applyCode, load, guess,
   };
 }
 

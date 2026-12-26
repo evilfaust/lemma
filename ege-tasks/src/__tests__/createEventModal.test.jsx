@@ -84,6 +84,48 @@ describe('CreateEventModal — урок', () => {
   });
 });
 
+describe('CreateEventModal — подсказка по истории класса', () => {
+  // 21.10.2026 — среда; две прошлые среды класс занимался третьей парой.
+  const past = (id, title, d, h, m, slot) => ({
+    id, title, status: 'done', time_slot: slot, date_plan: new Date(2026, 9, d, h, m).toISOString(),
+  });
+  const history = [
+    past('l1', 'Степени', 7, 14, 5, '3'), past('l2', 'Корни', 14, 14, 5, '3'), past('l3', 'Логарифмы', 16, 10, 15, '1'),
+  ];
+  const titleInput = () => screen.getByPlaceholderText(/Квадратные уравнения/);
+
+  it('класс из фильтра: тема прошлого урока и обычная пара подставлены', async () => {
+    mockApi.getLessons.mockResolvedValue(history);
+    renderModal({ groupId: 'g1' });
+    await waitFor(() => expect(titleInput()).toHaveValue('Логарифмы'));
+    fireEvent.click(screen.getByText('Создать урок'));
+    await waitFor(() => expect(mockApi.createLesson).toHaveBeenCalled());
+    const data = mockApi.createLesson.mock.calls[0][0];
+    expect(data).toMatchObject({ title: 'Логарифмы', group: 'g1', time_slot: '3' });
+    expect(dayjs(data.date_plan).format('YYYY-MM-DD HH:mm')).toBe('2026-10-21 14:05');
+  });
+
+  it('пара из ячейки сетки и тема, введённая руками, важнее подсказки', async () => {
+    mockApi.getLessons.mockResolvedValue(history);
+    renderModal({ pair: '1' });
+    fireEvent.change(titleInput(), { target: { value: 'Своя тема' } });
+    fireEvent.click(screen.getByText('11 БАЗА'));
+    await screen.findByText('Логарифмы');
+    fireEvent.click(screen.getByText('Создать урок'));
+    await waitFor(() => expect(mockApi.createLesson).toHaveBeenCalled());
+    expect(mockApi.createLesson.mock.calls[0][0]).toMatchObject({ title: 'Своя тема', time_slot: '1' });
+  });
+
+  it('сменили класс — чужая подсказка не остаётся; время из вида «День» не трогаем', async () => {
+    mockApi.getLessons.mockImplementation(async ({ groupId }) => (groupId === 'g1' ? history : []));
+    renderModal({ groupId: 'g1', keepTime: true, day: new Date(2026, 9, 21, 16, 0) });
+    await waitFor(() => expect(titleInput()).toHaveValue('Логарифмы'));
+    expect(screen.getAllByText(/16:00–17:35/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('10 кл'));
+    await waitFor(() => expect(titleInput()).toHaveValue(''));
+  });
+});
+
 describe('CreateEventModal — дедлайн', () => {
   it('срок дня из ячейки — до 23:59, «Через неделю» сохраняет время', async () => {
     renderModal({ type: 'deadline' });

@@ -36,7 +36,7 @@ import CopyGroupButton from './CopyGroupButton';
 
 const { Text } = Typography;
 
-function GroupModal({ open, initial, onSave, onCancel, saving }) {
+export function GroupModal({ open, initial, onSave, onCancel, saving }) {
   const [form] = Form.useForm();
   const kind = Form.useWatch('kind', form) || 'class';
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   App,
   Button,
   Input,
@@ -8,27 +9,28 @@ import {
   Select,
   Space,
   Spin,
+  Tabs,
   Tag,
   Typography,
 } from 'antd';
 import {
   ArrowLeftOutlined,
-  DisconnectOutlined,
   EditOutlined,
   IdcardOutlined,
   InfoCircleOutlined,
   PlusOutlined,
+  SolutionOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   UserAddOutlined,
 } from '@ant-design/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../shared/services/pocketbase';
 import StudentEditModal from '../students/StudentEditModal';
 import StudentLoginsModal from '../students/StudentLoginsModal';
-import StudentAvatar, { useStudentImageToken } from '../students/StudentAvatar';
+import { useStudentImageToken } from '../students/StudentAvatar';
 import { useAuth } from '../../contexts/AuthContext';
-import { WorkspacePageHeader, EmptyState, SectionCard, Chip, groupTone, groupHex } from './ui';
+import { WorkspacePageHeader, EmptyState, SectionCard, groupTone, groupHex } from './ui';
 import GroupCampaignsSection from './summer/GroupCampaignsSection';
 import CourseMembersSection from './course/CourseMembersSection';
 import CoTeachersSection from './CoTeachersSection';
@@ -37,17 +39,33 @@ import { currentAcademicYear } from '../../utils/academicYear';
 import CopyGroupButton from './CopyGroupButton';
 import GroupTestsSection from './GroupTestsSection';
 import GroupPerformanceSection from './GroupPerformanceSection';
+import { GroupModal } from './GroupManager';
+import GroupNow from './group/GroupNow';
+import GroupLessons from './group/GroupLessons';
+import GroupRosterTable from './group/GroupRosterTable';
+import GroupLessonDialogs from './group/GroupLessonDialogs';
+import useGroupDesk from './group/useGroupDesk';
+import './today/today.css';
+import './group/group.css';
 
 const { Text } = Typography;
+
+// Вкладки карточки — в адресе ?tab= (ссылку можно дать на нужную вкладку).
+const TABS = ['now', 'lessons', 'students', 'settings'];
 
 export default function GroupDetail() {
   const { groupId } = useParams();
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const { canEdit } = useAuth();
+  const { canEdit, teacher } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'now';
+  const setTab = (next) => setSearchParams(next === 'now' ? {} : { tab: next }, { replace: true });
 
   const [group, setGroup] = useState(null);
   const [students, setStudents] = useState([]);
+  // Кого показывать во вкладках: ученики класса или участники курса; null — ещё грузится.
+  const [roster, setRoster] = useState(null);
   const [allStudents, setAllStudents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -63,6 +81,14 @@ export default function GroupDetail() {
   const [editStudent, setEditStudent] = useState(null);
   // Создание полноценных аккаунтов учеников (v3.9.120)
   const [accOpen, setAccOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState(null); // окна урока, см. GroupLessonDialogs
+  const [now, setNow] = useState(() => new Date());
+  const desk = useGroupDesk(group?.id === groupId ? group : null, roster);
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
   const rosterHasImages = group && group.kind !== 'course' && students.some((s) => s.avatar || s.avatar_badge_image);
   const avatarToken = useStudentImageToken(rosterHasImages ? students : null);
 
@@ -74,7 +100,9 @@ export default function GroupDetail() {
         api.getStudentsByGroup(groupId),
         api.getStudentsForGroupPicker(),
       ]);
+      const members = g?.kind === 'course' ? await api.getCourseStudents(groupId) : inGroup;
       setGroup(g);
+      setRoster(members);
       setStudents(inGroup);
       setAllStudents(all);
       // Подписи «ещё в …» — не критичны: не загрузились, экран работает и так.
@@ -186,6 +214,20 @@ export default function GroupDetail() {
     }
   };
 
+  const handleSaveGroup = async (values) => {
+    setBusy(true);
+    try {
+      await api.updateTeachingGroup(groupId, values);
+      message.success('Группа обновлена');
+      setSettingsOpen(false);
+      load();
+    } catch {
+      message.error('Не удалось сохранить группу');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading && !group) {
     return (
       <div style={{ textAlign: 'center', padding: 48 }}>
@@ -211,46 +253,10 @@ export default function GroupDetail() {
     group.year,
   ].filter(Boolean);
 
-  return (
-    <div className="ws-group-detail" style={{ maxWidth: 900 }}>
-      <Space style={{ marginBottom: 16 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/app/groups')}>
-          К группам
-        </Button>
-      </Space>
+  const openCreate = () => setDialog({ kind: 'create', day: new Date() });
 
-      <WorkspacePageHeader
-        icon={<TeamOutlined />}
-        accent={groupTone(group.id || group.name)}
-        title={group.name}
-        subtitle={subtitleParts.join(' · ') || undefined}
-        extra={(
-          <Space>
-            <CopyGroupButton group={group} students={group.kind === 'course' ? undefined : students} />
-            {group.kind === 'course' && <Tag color="purple">курс</Tag>}
-            {group.archived ? <Tag>архив</Tag> : null}
-          </Space>
-        )}
-      />
-
-      <div style={{ marginBottom: 16 }}>
-        <SectionCard icon={<InfoCircleOutlined />} iconColor="var(--ink-3)" title="Сведения о группе">
-          <div className="ws-tile__meta" style={{ margin: '2px 8px 6px', gap: '8px 22px' }}>
-            <span>Предмет: <b>{group.subject || '—'}</b></span>
-            <span>Класс: <b>{group.grade ? `${group.grade} кл.` : '—'}</b></span>
-            <span>Часов/нед: <b>{group.hours_per_week != null ? group.hours_per_week : '—'}</b></span>
-            <span>УМК: <b>{group.umk || '—'}</b></span>
-            <span>Год: <b>{group.year || '—'}</b></span>
-          </div>
-        </SectionCard>
-      </div>
-
-      <CoTeachersSection group={group} onChanged={load} />
-
-      <GroupCampaignsSection group={group} />
-
-      <GroupTestsSection key={group.id} group={group} students={students} />
-
+  const people = (
+    <>
       {group.kind === 'course' ? (
         <CourseMembersSection group={group} allStudents={allStudents} />
       ) : (
@@ -302,49 +308,99 @@ export default function GroupDetail() {
             onCta={() => setAddOpen(true)}
           />
         ) : (
-          students.map((s) => {
-            const hex = groupHex(s.id || s.name);
-            const initials = (s.name || '?').replace(/[«»"]/g, '').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-            return (
-              <div key={s.id} className="ws-roster__item">
-                <StudentAvatar
-                  student={s}
-                  size={32}
-                  preview
-                  imageToken={avatarToken}
-                  initials={initials || '?'}
-                  fallbackStyle={{ color: hex.base, background: hex.soft, fontSize: 12, fontWeight: 600 }}
-                />
-                <div className="ws-roster__main">
-                  <div className="ws-roster__name">{s.name || '—'}</div>
-                  <div className="ws-roster__sub">
-                    {s.external
-                      ? <Chip tone="amber" dot={false}>без аккаунта</Chip>
-                      : (s.username && <Text type="secondary" style={{ fontSize: 12 }}>@{s.username}</Text>)}
-                    {s.student_class && <Chip tone="neutral" dot={false}>{s.student_class}</Chip>}
-                    {elsewhere(s.id).length > 0 && (
-                      <Chip tone="violet" dot={false}>ещё: {elsewhere(s.id).join(', ')}</Chip>
-                    )}
-                  </div>
-                </div>
-                <div className="ws-roster__actions">
-                  <Button size="small" type="link" onClick={() => navigate(`/app/students/${s.id}`)}>профиль</Button>
-                  {canEdit && (
-                    <>
-                      <Button size="small" type="text" icon={<EditOutlined />} title="Изменить профиль, доступ, статус" onClick={() => setEditStudent(s)} />
-                      <Button size="small" type="text" danger icon={<DisconnectOutlined />} title={s.external ? 'Убрать' : 'Отвязать'} onClick={() => handleUnlink(s)} />
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
+          <>
+          {desk.failed.length > 0 && (
+            <Alert type="warning" showIcon style={{ marginBottom: 8 }} message={`Не загрузилось: ${desk.failed.join(', ')}. Прочерк в таблице может быть неточным.`}
+              action={<Button size="small" onClick={desk.reload}>Повторить</Button>} />
+          )}
+          <GroupRosterTable students={students} desk={desk} avatarToken={avatarToken} elsewhere={elsewhere}
+            canEdit={canEdit} onEdit={setEditStudent} onUnlink={handleUnlink} />
+          </>
         )}
       </SectionCard>
       )}
 
-      {/* Результаты состава и тепловая карта класса (до 3.9.582 — раздел «Ученики») */}
-      {group.kind !== 'course' && <GroupPerformanceSection group={group} students={students} />}
+      {group.kind !== 'course' && (
+        <GroupPerformanceSection group={group} students={students} attempts={desk.attempts} summary={desk.summary} />
+      )}
+    </>
+  );
+
+  const settings = (
+    <>
+      <div style={{ marginBottom: 16 }}>
+        <SectionCard icon={<InfoCircleOutlined />} iconColor="var(--ink-3)" title="Сведения о группе"
+          extra={canEdit && <Button size="small" className="gd-head-btn" icon={<EditOutlined />} onClick={() => setSettingsOpen(true)}>Изменить</Button>}>
+          <div className="ws-tile__meta" style={{ margin: '2px 8px 6px', gap: '8px 22px' }}>
+            <span>Предмет: <b>{group.subject || '—'}</b></span>
+            <span>Класс: <b>{group.grade ? `${group.grade} кл.` : '—'}</b></span>
+            <span>Часов/нед: <b>{group.hours_per_week != null ? group.hours_per_week : '—'}</b></span>
+            <span>УМК: <b>{group.umk || '—'}</b></span>
+            <span>Год: <b>{group.year || '—'}</b></span>
+            {group.kind !== 'course' && <span>Расписание и ДЗ ученикам: <b>{group.student_schedule ? 'видны' : 'скрыты'}</b></span>}
+          </div>
+        </SectionCard>
+      </div>
+
+      <CoTeachersSection group={group} onChanged={load} />
+
+      <GroupCampaignsSection group={group} />
+
+      <GroupTestsSection key={group.id} group={group} students={students} />
+    </>
+  );
+
+  return (
+    <div className="ws-group-detail gd-page">
+      <Space style={{ marginBottom: 16 }}>
+        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/app/groups')}>
+          К группам
+        </Button>
+      </Space>
+
+      <WorkspacePageHeader
+        icon={<TeamOutlined />}
+        accent={groupTone(group.id || group.name)}
+        title={group.name}
+        subtitle={subtitleParts.join(' · ') || undefined}
+        extra={(
+          <Space wrap>
+            <Button icon={<SolutionOutlined />} onClick={() => navigate(`/app/journal?group=${group.id}`)}>Журнал</Button>
+            <CopyGroupButton group={group} students={group.kind === 'course' ? undefined : students} />
+            {group.kind === 'course' && <Tag color="purple">курс</Tag>}
+            {group.archived ? <Tag>архив</Tag> : null}
+          </Space>
+        )}
+      />
+
+      <Tabs activeKey={tab} onChange={setTab} items={[
+        {
+          key: 'now',
+          label: 'Сейчас',
+          children: (
+            <GroupNow desk={desk} students={roster || []} now={now} canEdit={canEdit} myTeacherId={teacher?.id}
+              onOpen={(lesson) => setDialog({ kind: 'sheet', lesson })}
+              onClose={(lesson) => setDialog({ kind: 'close', lesson })}
+              onCreate={openCreate} />
+          ),
+        },
+        {
+          key: 'lessons',
+          label: 'Уроки',
+          children: (
+            <GroupLessons desk={desk} now={now} canEdit={canEdit} onCreate={openCreate}
+              onOpen={(lesson) => setDialog({ kind: 'sheet', lesson })} />
+          ),
+        },
+        { key: 'students', label: `Ученики${roster ? ` (${roster.length})` : ''}`, children: <div className="gd-col">{people}</div> },
+        { key: 'settings', label: 'Настройки', children: settings },
+      ]} />
+
+      <GroupLessonDialogs dialog={dialog} setDialog={setDialog} group={group}
+        onPatch={desk.patchLesson} onChanged={desk.reload} />
+
+      <GroupModal open={settingsOpen} initial={group} saving={busy} onSave={handleSaveGroup}
+        onCancel={() => setSettingsOpen(false)} />
 
       <Modal
         open={addOpen}

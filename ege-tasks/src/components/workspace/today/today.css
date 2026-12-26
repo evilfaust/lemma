@@ -317,9 +317,6 @@
   .td-quick button { padding: 10px 14px; }
   .td-close__roster .att-list { max-height: none; }
 }
-  .td-note, .td-att, .td-todo { min-height: 44px; }
-  .td-note__inbox { padding: 12px; font-size: 13.5px; }
-}
 
 /* ── Школьные мероприятия в расписании дня (общий календарь) ── */
 .td-school {

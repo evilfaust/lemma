@@ -8,7 +8,7 @@ import { hybridTheme } from './theme/hybrid';
 import ErrorBoundary from './components/ErrorBoundary';
 import {
   FileTextOutlined, FileSearchOutlined, BookOutlined, FileAddOutlined, ThunderboltOutlined,
-  UploadOutlined, ImportOutlined, DatabaseOutlined, SolutionOutlined, EditOutlined,
+  UploadOutlined, ImportOutlined, DatabaseOutlined, SolutionOutlined, EditOutlined, EllipsisOutlined,
   TeamOutlined, TrophyOutlined, BarChartOutlined, ReadOutlined, PlayCircleOutlined,
   SnippetsOutlined, FolderOutlined, CompassOutlined, UnorderedListOutlined, CheckSquareOutlined,
   FormOutlined, QrcodeOutlined, PictureOutlined, UserOutlined,
@@ -138,7 +138,7 @@ const UserManager = lazy(() => import('./components/auth/UserManager'));
 const AuditLogPage = lazy(() => import('./components/auth/AuditLogPage'));
 import { useVersionSync } from './shared/version/useVersionSync';
 import { filtersToSearch, parseFiltersFromSearch } from './utils/taskListLink';
-import { filterMenuItems } from './utils/menuAccess';
+import { filterMenuItems, menuParents, WORKSPACE_MORE } from './utils/menuAccess';
 import {
   buildTaskGeneratorMenu, TASK_GENERATOR_CATALOG, TASK_GENERATOR_MENU_GROUP, TASK_GENERATORS,
 } from './utils/taskGeneratorCatalog';
@@ -622,7 +622,8 @@ function AppLayout() {
   const isDesktop = !!screens.lg;
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState([]);
-  const [compactGeneratorKeys, setCompactGeneratorKeys] = useState([]);
+  // Всплывающие группы свёрнутого меню — отдельно от раскрытых в развёрнутом.
+  const [compactOpenKeys, setCompactOpenKeys] = useState([]);
   // Свёрнутое боковое меню (десктоп): состояние переживает перезагрузку
   const [siderCollapsed, setSiderCollapsed] = useState(() => {
     try { return localStorage.getItem(SIDER_COLLAPSED_KEY) === '1'; } catch { return false; }
@@ -668,18 +669,18 @@ function AppLayout() {
   ] : null;
 
   useEffect(() => {
-    const parents = generatorParents ?? (menuGroup ? [menuGroup] : []);
+    const parents = generatorParents ?? menuParents(menuGroup, menuKey);
     if (parents.length) {
       setOpenKeys(prev => parents.every(key => prev.includes(key))
         ? prev : [...new Set([...prev, ...parents])]);
     }
-  }, [menuGroup, generatorParents]);
+  }, [menuGroup, menuKey, generatorParents]);
 
   const handleMenuClick = ({ key }) => {
+    setCompactOpenKeys([]);
     const generator = generatorMenu.links.get(key);
     if (generator) {
       navigate(generator.path, { state: { taskGeneratorMenuKey: key } });
-      setCompactGeneratorKeys([]);
     } else {
       const path = MENU_KEY_PATH[key];
       if (path) navigate(path);
@@ -699,14 +700,20 @@ function AppLayout() {
         // Своя секция: доступ к ученикам выдаётся отдельно от «Моего пространства».
         { key: 'students', icon: <UserOutlined />, label: 'Ученики', section: 'students' },
         { key: 'calendar', icon: <CalendarOutlined />, label: 'Календарь' },
-        { key: 'ktp', icon: <SnippetsOutlined />, label: 'КТП' },
         { key: 'journal', icon: <SolutionOutlined />, label: 'Журнал' },
-        { key: 'daily-tests', icon: <CalendarOutlined />, label: 'Домашние тесты', section: 'workspace', editOnly: true },
-        { key: 'stories', icon: <PlayCircleOutlined />, label: 'Сторис', section: 'workspace', editOnly: true },
-        { key: 'notes', icon: <FileTextOutlined />, label: 'Заметки' },
-        { key: 'todos', icon: <CheckSquareOutlined />, label: 'Дела' },
-        { key: 'materials', icon: <FolderOutlined />, label: 'Библиотека' },
-        { key: 'summer', icon: <CalendarOutlined />, label: 'Каникулярное задание', editOnly: true },
+        // Остальное — под «Ещё» (v3.9.617). Новый пункт — и в WORKSPACE_MORE_KEYS.
+        {
+          key: WORKSPACE_MORE, icon: <EllipsisOutlined />, label: 'Ещё',
+          children: [
+            { key: 'summer', icon: <CalendarOutlined />, label: 'Каникулярное задание', editOnly: true },
+            { key: 'stories', icon: <PlayCircleOutlined />, label: 'Сторис', section: 'workspace', editOnly: true },
+            { key: 'daily-tests', icon: <CalendarOutlined />, label: 'Домашние тесты', section: 'workspace', editOnly: true },
+            { key: 'notes', icon: <FileTextOutlined />, label: 'Заметки' },
+            { key: 'todos', icon: <CheckSquareOutlined />, label: 'Дела' },
+            { key: 'materials', icon: <FolderOutlined />, label: 'Библиотека' },
+            { key: 'ktp', icon: <SnippetsOutlined />, label: 'КТП' },
+          ],
+        },
       ],
     },
     { key: 'tasks',  icon: <FileTextOutlined />,  label: 'Все задачи', section: 'tasks' },
@@ -807,11 +814,8 @@ function AppLayout() {
     <Menu
       mode="inline"
       selectedKeys={selectedMenuKey ? [selectedMenuKey] : []}
-      openKeys={menuCollapsed ? compactGeneratorKeys : openKeys}
-      onOpenChange={menuCollapsed
-        ? keys => setCompactGeneratorKeys(keys.filter(key =>
-          key === TASK_GENERATOR_MENU_GROUP || key.startsWith(`${TASK_GENERATOR_MENU_GROUP}:`)))
-        : setOpenKeys}
+      openKeys={menuCollapsed ? compactOpenKeys : openKeys}
+      onOpenChange={menuCollapsed ? setCompactOpenKeys : setOpenKeys}
       items={menuItems}
       onClick={handleMenuClick}
       style={{ borderRight: 0 }}

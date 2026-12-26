@@ -26,3 +26,15 @@ export function filterMenuItems(items = [], { hasSection = () => true, canEdit =
   };
   return items.map((item) => filterItem(item, true)).filter(Boolean);
 }
+
+// «Моё пространство»: на виду — то, чем пользуются каждый день, остальное —
+// вложенной группой «Ещё» (v3.9.617).
+export const WORKSPACE_MORE = 'workspace-more';
+export const WORKSPACE_MORE_KEYS = ['summer', 'stories', 'daily-tests', 'notes', 'todos', 'materials', 'ktp'];
+
+/** Какие группы меню раскрыть, чтобы был виден пункт открытой страницы. */
+export function menuParents(menuGroup, menuKey) {
+  if (!menuGroup) return [];
+  return menuGroup === 'workspace-group' && WORKSPACE_MORE_KEYS.includes(menuKey)
+    ? [menuGroup, WORKSPACE_MORE] : [menuGroup];
+}
