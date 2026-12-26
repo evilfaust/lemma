@@ -215,6 +215,7 @@ export default function StudentStereoBoard({ code }) {
             camera={camera}
             onCameraChange={lead ? undefined : onCameraChange}
             allowSplit={!lead}
+            sideViews
             resetKey={viewReset}
             onSplit={() => onCameraChange(camera)}
             cursor={lead ? 'default' : 'grab'}

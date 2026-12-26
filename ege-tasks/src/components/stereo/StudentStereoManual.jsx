@@ -97,6 +97,7 @@ export function StereoManualPlayer({ rec, title = rec?.title, navigation, unavai
             model={model}
             camera={camera}
             onCameraChange={setCamera}
+            sideViews
             flashStep={flashStep}
             className="ssb__canvas"
             ariaLabel="Чертёж — его можно поворачивать"

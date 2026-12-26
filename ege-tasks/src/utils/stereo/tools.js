@@ -18,6 +18,7 @@ import {
 } from './geometry';
 import { bodySurfaceParams, circlePlane } from './revolution';
 import { pickFace } from './render';
+import { flatKeyOf } from './flat';
 
 /** Чертёж без тела: точки ставятся в пустоту, плоскости — листами. */
 export const isEmptySpace = (model) => !model.body.faces.length && !model.body.parts;
@@ -74,10 +75,12 @@ export const TOOLS = [
   { key: 'coords', label: 'Координаты', glyph: '(x;y)', hot: '5' },
   { key: 'planeEq', label: 'Уравнение плоскости', glyph: 'ax=0', hot: '6' },
   { key: 'normal', label: 'Нормаль', glyph: 'n⃗', hot: '7' },
+  { key: 'vecCoords', label: 'Координаты вектора', glyph: '{x;y}', hot: '8' },
   { key: 'section', label: 'Сечение', glyph: '▱', hot: 'C' },
   { key: 'plane', label: 'Плоскость', glyph: '◧', hot: 'G' },
   { key: 'circle', label: 'Окружность', glyph: '○', hot: 'B' },
   { key: 'fill', label: 'Закрасить', glyph: '◆', hot: 'F' },
+  { key: 'extract', label: 'Вынести', glyph: '▱→', hot: '9' },
   { key: 'level', label: 'Жидкость', glyph: '≋', hot: 'Q' },
   { key: 'color', label: 'Цвет', glyph: '◉', hot: 'O' },
   { key: 'measure', label: 'Измерить', glyph: '⟷', hot: 'U' },
@@ -191,6 +194,7 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
     case 'axes': return 'Выберите начало координат: из вершины прямого угла оси пойдут по рёбрам, из другой точки — вправо, вглубь и вверх';
     case 'coords': return 'Кликните по точке — рядом с буквой встанут её координаты в выбранной системе; «Все точки» — подписать сразу все';
     case 'planeEq': return 'Кликните по грани или сечению — на чертеже появится уравнение этой плоскости (Shift — задняя грань)';
+    case 'vecCoords': return names.length ? `Вектор ${names[0]}… — выберите конец` : 'Начало и конец вектора (или клик по готовой стрелке) — у стрелки встанут её координаты в выбранной системе';
     case 'normal': return 'Кликните по грани или сечению — построим вектор нормали с координатами (Shift — задняя грань)';
     case 'section':
       return names.length ? `Сечение ${names.join('')}… — ещё ${3 - names.length}` : 'Выберите три точки секущей плоскости';
@@ -220,6 +224,7 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
       return 'Две точки — длина; точка и прямая / плоскость — расстояние; две прямые, прямая и плоскость, две плоскости — угол (∠ABC — командой «измерить ABC»); дважды по сечению или грани — площадь. Видно только вам';
     }
     case 'view': return 'Кликните по грани или сечению — чертёж повернётся перпендикулярно этой плоскости (Esc — отмена)';
+    case 'extract': return 'Кликните по грани или сечению — рядом откроется эта плоскость в натуральной форме (Shift — задняя грань)';
     case 'color': return 'Клик по точке, отрезку или внутри сечения — окрасится выбранным цветом, Shift+клик по линии — прямая целиком (повторный клик снимает)';
     case 'rename': return 'Кликните по точке, чтобы дать ей другое имя (вершины тоже). Или двойной клик по точке';
     case 'hide': return 'Клик по точке или отрезку (кусок между соседними точками) — пропадёт с чертежа у учеников и в печати, построения останутся; Shift+клик по линии — прямая целиком. Здесь скрытое видно бледным, повторный клик вернёт';
@@ -261,6 +266,7 @@ export function acceptedKinds(tool, pending = []) {
     case 'dihedral': return pending.length ? ['poly', 'face'] : ['line', 'poly', 'face'];
     case 'commonPerp': return ['line'];
     case 'vector': case 'axes': case 'coords': return ['point'];
+    case 'vecCoords': return pending.length ? ['point'] : ['point', 'line'];
     case 'planeEq': case 'normal': return ['poly', 'face'];
     case 'section': case 'circle': return ['point'];
     case 'plane': return pending.length ? ['point'] : ['face', 'point', 'empty'];
@@ -269,7 +275,7 @@ export function acceptedKinds(tool, pending = []) {
     case 'attention': return ['point', 'line'];
     case 'measure': return ['point', 'line', 'poly', 'face'];
     case 'color': return ['point', 'line', 'poly', 'face'];
-    case 'view': return ['poly', 'face'];
+    case 'view': case 'extract': return ['poly', 'face'];
     case 'rename': return ['point'];
     case 'hide': return ['point', 'line'];
     case 'erase': return ['point', 'line', 'poly', 'circle'];
@@ -562,10 +568,21 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
       const ends = axesFromVertex(model, target.name);
       return { pending: [], op: { id: newOpId(), type: 'axes', center: target.name, ...(ends ? { pts: ends } : {}) } };
     }
-    case 'coords': case 'planeEq': case 'normal': {
+    case 'coords': case 'vecCoords': case 'planeEq': case 'normal': {
       // frame — выбранная учителем система координат (id шага осей)
       if (!model.frames.length) return { pending: [], error: 'Сначала постройте систему координат — инструмент «Оси» или команда «оси A»' };
       const sys = frame ? { frame } : {};
+      if (tool === 'vecCoords') {
+        if (target.kind === 'line') {
+          const l = model.lines.find((x) => x.id === target.id);
+          if (!l?.arrow || l.kind !== 'segment' || !Array.isArray(l.ref)) {
+            return { pending: [], error: 'Это не вектор — кликните по стрелке или по двум точкам: началу и концу' };
+          }
+          return { pending: [], op: { id: newOpId(), type: 'vecCoords', ref: l.ref, ...sys } };
+        }
+        if (pts.length < 2) return { pending: [target] };
+        return { pending: [], op: { id: newOpId(), type: 'vecCoords', ref: pts.slice(0, 2), ...sys } };
+      }
       if (tool !== 'coords') {
         const plane = planeOfTarget(model, target);
         if (!plane) return { pending: [], error: 'По этой поверхности плоскость не назвать — кликните по грани или сечению' };
@@ -676,6 +693,11 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
       // Не операция журнала: повернуть чертёж перпендикулярно плоскости.
       const normal = target.kind === 'poly' ? polyNormal(model, target.id) : model.body.faces.find((f) => f.id === target.id)?.n;
       return normal ? { pending: [], view: { normal } } : { pending: [] };
+    }
+    case 'extract': {
+      // Не операция журнала: второе окно рядом с чертежом.
+      const key = flatKeyOf(model, target);
+      return key ? { pending: [], extract: key } : { pending: [], error: 'Эта поверхность не плоская — кликните по основанию или сечению' };
     }
     case 'attention':
       // Не операция журнала: «смотрите сюда» уходит в эфир отдельно.

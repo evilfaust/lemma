@@ -3,8 +3,11 @@ import { Button } from 'antd';
 import { ScissorOutlined } from '@ant-design/icons';
 import StereoCanvas from './StereoCanvas';
 import StereoSectionMotion from './StereoSectionMotion';
+import StereoSidePane from './StereoSidePane';
 import { cameraBasis, clampCamera } from '../../utils/stereo/camera';
 import { describeOp } from '../../utils/stereo/commands';
+import { flatTargets } from '../../utils/stereo/flat';
+import { canUnfold } from '../../utils/stereo/net';
 import { sectionCuts, splitSection } from '../../utils/stereo/splitSection';
 import { add, dot, len, mul, norm, sub } from '../../utils/stereo/vec3';
 
@@ -20,9 +23,15 @@ function cutCamera(n, camera) {
   }, { allowBelow: true });
 }
 
-/** Раздвижение — локальный режим просмотра модели, без операций в журнале. */
+/**
+ * Локальные режимы просмотра, без операций в журнале: раздвинуть части
+ * сечением, вынести плоскость рядом, показать развёртку.
+ * @param sideViews — показывать «Вынести плоскость» и «Развёртку»
+ * @param aside, onAside — второе окно, если им управляют снаружи (редактор)
+ */
 export default function StereoSectionView({
-  model, camera, children, allowSplit = true, resetKey, onSplit, ...canvasProps
+  model, camera, children, allowSplit = true, resetKey, onSplit,
+  sideViews = false, aside: asideProp, onAside, ...canvasProps
 }) {
   const cuts = useMemo(() => (allowSplit ? sectionCuts(model) : []), [model, allowSplit]);
   const stageRef = useRef(null);
@@ -35,6 +44,15 @@ export default function StereoSectionView({
     setSelection(null);
     finishMotion();
   }, [model, allowSplit, resetKey, finishMotion]);
+
+  const [ownAside, setOwnAside] = useState(null);
+  const setAside = onAside || setOwnAside;
+  useEffect(() => { setOwnAside(null); }, [allowSplit, resetKey]);
+  const views = sideViews && allowSplit;
+  const targets = useMemo(() => (views ? flatTargets(model) : []), [views, model]);
+  const unfoldable = useMemo(() => views && canUnfold(model), [views, model]);
+  const wanted = views && !selection && !motion ? (onAside ? asideProp : ownAside) : null;
+  const aside = wanted && (wanted.type === 'net' ? unfoldable : targets.length) ? wanted : null;
 
   const stackedLayout = () => getComputedStyle(stageRef.current).getPropertyValue('--stereo-split-stacked').trim() === '1';
 
@@ -69,6 +87,7 @@ export default function StereoSectionView({
         && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setMotion({ ...selected, camera, viewport, stacked, opening });
     }
+    setAside(null);
     if (opening) onSplit?.();
     setSelection(opening ? selected : null);
   };
@@ -92,20 +111,59 @@ export default function StereoSectionView({
               />
             ))}
           </div>
-        ) : <StereoCanvas model={model} camera={camera} {...canvasProps} />}
-        {children?.(Boolean(selection))}
+        ) : (
+          <div className={aside ? 'stereo-section-view__parts' : 'stereo-section-view__whole'}>
+            <div className="stereo-section-view__main">
+              <StereoCanvas model={model} camera={camera} {...canvasProps} />
+              {children?.(false)}
+            </div>
+            {aside && (
+              <StereoSidePane
+                model={model}
+                camera={camera}
+                aside={aside}
+                onAside={setAside}
+                showHidden={canvasProps.showHidden}
+                wheelZoom={canvasProps.wheelZoom}
+              />
+            )}
+          </div>
+        )}
+        {selection && children?.(true)}
         {motion && <StereoSectionMotion motion={motion} showHidden={canvasProps.showHidden} onFinish={finishMotion} />}
       </div>
-      {cuts.length > 0 && (
+      {(cuts.length > 0 || targets.length > 0 || unfoldable) && (
         <div className="stereo-section-view__controls">
-          <Button
-            size="small"
-            icon={<ScissorOutlined />}
-            onClick={toggle}
-            aria-disabled={Boolean(motion)}
-          >
-            {selection ? 'Соединить части' : 'Раздвинуть части'}
-          </Button>
+          {cuts.length > 0 && (
+            <Button
+              size="small"
+              icon={<ScissorOutlined />}
+              onClick={toggle}
+              aria-disabled={Boolean(motion)}
+            >
+              {selection ? 'Соединить части' : 'Раздвинуть части'}
+            </Button>
+          )}
+          {!selection && targets.length > 0 && (
+            <Button
+              size="small"
+              type={aside?.type === 'flat' ? 'primary' : 'default'}
+              aria-pressed={aside?.type === 'flat'}
+              onClick={() => setAside(aside?.type === 'flat' ? null : { type: 'flat', key: targets[0].key })}
+            >
+              Вынести плоскость
+            </Button>
+          )}
+          {!selection && unfoldable && (
+            <Button
+              size="small"
+              type={aside?.type === 'net' ? 'primary' : 'default'}
+              aria-pressed={aside?.type === 'net'}
+              onClick={() => setAside(aside?.type === 'net' ? null : { type: 'net' })}
+            >
+              Развёртка
+            </Button>
+          )}
           {selection && cuts.length > 1 && (
             <select
               aria-label="Секущая плоскость"

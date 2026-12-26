@@ -765,6 +765,11 @@ export function parseCommand(text, model) {
       const { rest, frame } = splitFrame(m[2], model);
       const sys = frame ? { frame } : {};
       if (/^(координат|coords)/i.test(m[1])) {
+        const vec = /^вектор[а-яё]*(?:\s+(.*))?$/i.exec(rest);
+        if (vec) {
+          const pair = need(splitNames((vec[1] || '').trim()), 2, 'Координаты вектора: начало и конец — «координаты вектора AC1»');
+          return { op: { id: newOpId(), type: 'vecCoords', ref: pair, ...sys } };
+        }
         const arg = rest.replace(/^точ[а-яё]*\s+/i, '').trim();
         if (/^(вс[её]х?|all)(\s+точ[а-яё]*)?$/i.test(arg)) return { op: { id: newOpId(), type: 'coords', all: true, ...sys } };
         const groups = arg.split(/[\s,;]+/).filter(Boolean).map(splitNames);
@@ -1128,6 +1133,7 @@ export function describeOp(op, opsById = {}) {
     case 'vector': return `Вектор ${names(op.ref)}`;
     case 'axes': return `Оси координат из ${P(op.center)}${op.pts ? `: ${op.pts.map((q, i) => `${'xyz'[i]} — ${P(op.center)}${P(q)}`).join(', ')}` : ''}`;
     case 'coords': return `Координаты ${op.all ? 'всех точек' : (op.pts || []).map(P).join(', ')}${frameSaid(op, opsById)}`;
+    case 'vecCoords': return `Координаты вектора ${names(op.ref)}${frameSaid(op, opsById)}`;
     case 'planeEq': return `Уравнение плоскости ${planeName(op.plane, opsById)}${frameSaid(op, opsById)}`;
     case 'normal': return `Вектор нормали к ${planeName(op.plane, opsById)}${op.from ? ` из ${P(op.from)}` : ''}${frameSaid(op, opsById)}`;
     case 'angleMark': {
@@ -1227,6 +1233,7 @@ export function opToCommand(op, opsById = {}) {
     case 'vector': return `вектор ${n(op.ref)}`;
     case 'axes': return `оси ${[op.center, ...(op.pts || [])].join(' ')}`;
     case 'coords': return `координаты ${op.all ? 'всех' : (op.pts || []).join(', ')}${frameTail(op, opsById)}`;
+    case 'vecCoords': return `координаты вектора ${n(op.ref)}${frameTail(op, opsById)}`;
     case 'planeEq': case 'normal': {
       const pl = planeTokText(op.plane, opsById);
       if (!pl) return '';

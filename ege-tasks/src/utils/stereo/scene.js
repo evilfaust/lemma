@@ -23,7 +23,7 @@ import { blocksSectionPieces } from './blocks';
 import { circlePoint, bodySurfacePoint, circlePlane } from './revolution';
 import { dimensionValue } from './dimensions';
 import {
-  coordNumber, pointCoords, planeCoefficients, equationText, normalOf,
+  pointCoords, vectorCoords, planeCoefficients, equationText, normalOf,
 } from './coords';
 
 /** Плоскость-ссылка: имена точек (массив) или id шага «перпендикулярная плоскость». */
@@ -33,7 +33,7 @@ export function isPlaneRefId(ref) {
 
 export const OP_TYPES = [
   'pointOnLine', 'pointOnFace', 'segment', 'line', 'intersect', 'trace', 'parallel', 'perp', 'perpPlane', 'parPlane',
-  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'coords', 'planeEq', 'normal', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
+  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'coords', 'vecCoords', 'planeEq', 'normal', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
 ];
 
 /** Прямая-ссылка: пара имён точек или id операции «параллельная». */
@@ -1260,10 +1260,29 @@ export function evaluateScene(scene, opts = {}) {
             p: L.p, u: L.u, step: stepIdx, color: op.color,
           });
           created.lines.push(opId);
-          if (frames.length) {
-            const xyz = frames[frames.length - 1].dirs.map((d) => coordNumber(dot(L.u, d)).plain);
-            created.value = `{${xyz.join('; ')}}`;
+          if (frames.length) created.value = vectorCoords(L.u, frames[frames.length - 1]).plain;
+          break;
+        }
+        case 'vecCoords': {
+          // Координаты вектора — у стрелки: «AC₁{4; 4; 4}». Стрелки ещё нет —
+          // рисуем её сами.
+          if (!isPairRef(op.ref)) fail('Вектор — начало и конец: «координаты вектора AB»');
+          const f = frameOf(op);
+          const L = resolveLine(op.ref);
+          const end = add(L.p, L.u);
+          if (!lines.some((l) => l.arrow && l.kind === 'segment' && dist(l.a, L.p) <= eps * 10 && dist(l.b, end) <= eps * 10)) {
+            lines.push({
+              id: opId, kind: 'segment', arrow: true, ref: op.ref, a: L.p, b: end, p: L.p, u: L.u, step: stepIdx, color: op.color,
+            });
+            created.lines.push(opId);
           }
+          const c = vectorCoords(L.u, f);
+          const name = op.ref.map(prettyName).join('');
+          texts.push({
+            id: opId, pos: middle([L.p, end]), along: [L.p, end], near: null, text: `\\overrightarrow{${op.ref.map((nm) => nm.replace(/(\d+)/, '_{$1}')).join('')}}${c.tex}`, step: stepIdx, color: op.color,
+          });
+          created.value = `${c.exact ? '' : '≈ '}${c.plain}`;
+          created.note = `Вектор ${name}: ${created.value}${frameNote(f)}`;
           break;
         }
         case 'axes': {
@@ -1658,7 +1677,7 @@ export function opPointNames(op) {
     case 'planeLine': fromPlane(op.plane); fromPlane(op.plane2); break;
     case 'dihedral': fromRef(op.edge); fromPlane(op.plane); fromPlane(op.plane2); out.push(...(op.pts || [])); break;
     case 'commonPerp': fromRef(op.l1); fromRef(op.l2); break;
-    case 'vector': fromRef(op.ref); break;
+    case 'vector': case 'vecCoords': fromRef(op.ref); break;
     case 'axes': out.push(op.center, ...(op.pts || [])); break;
     case 'coords': out.push(...(op.pts || [])); break;
     case 'planeEq': case 'normal': fromPlane(op.plane); if (op.from) out.push(op.from); break;
@@ -1679,7 +1698,7 @@ export function opPointNames(op) {
 }
 
 /** Шаги, которые считаются в системе координат. */
-export const FRAME_OPS = ['coords', 'planeEq', 'normal'];
+export const FRAME_OPS = ['coords', 'vecCoords', 'planeEq', 'normal'];
 
 /**
  * Удалить операцию вместе со всем, что от неё зависит.

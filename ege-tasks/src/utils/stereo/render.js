@@ -222,7 +222,7 @@ function placeLabels(dots, strokes, center, busy = []) {
   for (const d of ordered) {
     // С координатами буква — одна длинная подпись; линии проверяем по всей её ширине
     const tex = d.coords ? coordsTex(d.name, d.coords.text) : null;
-    const box = tex ? texBox(tex, 0, 0, LENGTH_SIZE) : labelBox(d.name);
+    const box = tex ? texBox(tex, 0, 0, LENGTH_SIZE) : labelBox(d.label || d.name);
     const probes = tex ? [-0.4, -0.2, 0, 0.2, 0.4] : [0];
     const out2 = { x: d.x - center.x, y: d.y - center.y };
     const ol = Math.hypot(out2.x, out2.y) || 1;
@@ -253,7 +253,7 @@ function placeLabels(dots, strokes, center, busy = []) {
       out.push({ tex, coords: true, name: d.name, ...texBox(tex, best.cx, best.cy, LENGTH_SIZE), step: d.coords.step, color: d.color || null });
       continue;
     }
-    const lb = splitLabel(d.name);
+    const lb = splitLabel(d.label || d.name);
     out.push({
       name: d.name, x: best.cx, y: best.cy, base: lb.base, sub: lb.sub, step: d.step, color: d.color || null, ghost: !!d.ghost,
     });
@@ -287,7 +287,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   // Заливки: сечения, плоскости, многоугольники, жидкость. Стенки сосуда
   // ниже уровня закрашиваются только те, что смотрят на зрителя — иначе
   // передняя и задняя легли бы друг на друга двойной краской.
-  const OPACITY = { plane: 0.2, fill: 0.28, water: 0.38, waterSide: 0.2, sheet: 0.13 };
+  const OPACITY = { net: 0.07, plane: 0.2, fill: 0.28, water: 0.38, waterSide: 0.2, sheet: 0.13 };
   const polys = model.polys
     .filter((pg) => pg.kind !== 'levelMark' && (pg.kind !== 'waterSide' || dot(pg.n, toViewer) > 1e-9))
     .map((pg) => {
@@ -568,7 +568,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
   const nearTexts = [];
   for (const t of model.texts || []) {
     const color = pointColorHex(t.color) || t.color || null;
-    if (t.near || t.around || t.patch) { nearTexts.push({ t, color }); continue; }
+    if (t.near || t.around || t.patch || t.along) { nearTexts.push({ t, color }); continue; }
     const p = P(t.pos);
     angleTexts.push({ id: `${t.id}:txt`, ...texBox(t.text, p.x, p.y, LENGTH_SIZE), text: t.text, step: t.step, color });
   }
@@ -582,7 +582,8 @@ export function renderStereo(model, camera, viewport, opts = {}) {
     if (pt.concealed && !opts.showHidden) continue;
     const s = P(pt.pos);
     dots.push({
-      name, x: s.x, y: s.y, vertex: pt.kind === 'vertex', step: pt.step,
+      // label — буква, если в кадре несколько таких точек (копии на развёртке)
+      name, ...(pt.label ? { label: pt.label } : {}), x: s.x, y: s.y, vertex: pt.kind === 'vertex', step: pt.step,
       hidden: isPointHidden(pt.part != null ? ownerOcc(pt.part) : body, pt.pos, toViewer),
       color: pointColorHex(pt.color), ghost: !!pt.concealed, ...(pt.coords && !pt.concealed ? { coords: pt.coords } : {}),
     });
@@ -606,7 +607,8 @@ export function renderStereo(model, camera, viewport, opts = {}) {
     ];
     // Уравнение плоскости — на самой плоскости (середина и к углам), остальное
     // — вокруг своей точки.
-    const spots = t.patch
+    // координаты вектора — вдоль стрелки с любой стороны.
+    const spots = t.along ? alongSpots(t.along.map(P), b0) : t.patch
       ? [
         { cx: p.x, cy: p.y, cost: 0 },
         ...t.patch.map(P).flatMap((q) => {
@@ -710,6 +712,17 @@ export function pickPoint(frame, x, y, tol = 12) {
     if (dd <= tol && (!best || dd < best.d)) best = { d: dd, name: d.name };
   }
   return best?.name || null;
+}
+
+/** Места подписи вдоль отрезка: у середины и ближе к концам, с обеих сторон. */
+function alongSpots([a, b], box) {
+  const d = { x: b.x - a.x, y: b.y - a.y };
+  const L = Math.hypot(d.x, d.y) || 1;
+  const n = { x: -d.y / L, y: d.x / L };
+  const gap = 5 + Math.abs(n.x) * (box.w / 2) + Math.abs(n.y) * (box.h / 2);
+  return [0.5, 0.65, 0.35, 0.8, 0.2, 0.95].flatMap((t, i) => [1, -1].map((s) => ({
+    cx: a.x + d.x * t + n.x * s * gap, cy: a.y + d.y * t + n.y * s * gap, cost: i * 0.8,
+  })));
 }
 
 /**

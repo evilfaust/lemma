@@ -60,6 +60,9 @@ const list = (nums, open, close) => ({
 /** «(4; 0; √3/2)» */
 export const pointCoords = (P, frame) => list(coordsOf(P, frame).map(coordNumber), '(', ')');
 
+/** Координаты вектора: «{4; 4; −4}» */
+export const vectorCoords = (u, frame) => list(frame.dirs.map((d) => coordNumber(dot(u, d))), '{', '}');
+
 /**
  * Коэффициенты плоскости { n, d } в системе frame: a·x + b·y + c·z + D = 0.
  * Целые взаимно простые, если возможно; иначе с корнями; не узнались —

@@ -13,3 +13,6 @@ export { isPointHidden, hiddenInterval, splitByVisibility } from './visibility';
 export * from './help';
 export * from './inline';
 export * from './measure';
+export * from './flat';
+export * from './net';
+export * from './slider';

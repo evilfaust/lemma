@@ -26,10 +26,12 @@ import {
   facePointAt, faceDragTarget, dragFacePosition, newOpId,
   POINT_COLORS, setPointColors, setLineColors, setSegmentColors, setPolyColors, applyColorCommand, renamePoint,
   setPointsHidden, setLinesHidden, setBodyHidden, applyHideCommand,
-  opToCommand, editStepCommand, measureKey, measurePoints, lengthLabelText,
+  opToCommand, editStepCommand, measureKey, measurePoints, lengthLabelText, FRAME_OPS,
+  applySlider, bodyShapeKey,
 } from '../../utils/stereo';
 import { takeStereoOpenRequest } from '../../utils/stereo/dsl';
 import StereoMeasures from './StereoMeasures';
+import StereoSlider from './StereoSlider';
 import StereoBodiesForm from './StereoBodiesForm';
 import StereoDimensionInput from './StereoDimensionInput';
 import './stereo.css';
@@ -138,6 +140,8 @@ export default function StereoEditor({
     setSceneRaw(value);
   }, [pushHistory]);
   const [dragging, setDragging] = useState(null);
+  const [sliding, setSliding] = useState(false);
+  const [aside, setAside] = useState(null); // второе окно: вынос плоскости или развёртка
   const [hoverMovable, setHoverMovable] = useState(false);
   const [camera, setCamera] = useState(() => draft?.camera || DEFAULT_CAMERA);
   const [tool, setTool] = useState('rotate');
@@ -180,9 +184,10 @@ export default function StereoEditor({
   const model = useMemo(() => evaluateScene(scene), [scene]);
   const bodySpec = model.body.spec;
   const bodyList = bodySpec.kind === 'group' ? bodySpec.parts : bodySpec.kind === 'space' ? [] : [bodySpec];
-  // Новое тело — прежние измерения ни к чему
-  const bodySig = JSON.stringify(scene.body);
-  useEffect(() => { setMeasures([]); }, [bodySig]);
+  // Новое тело — прежние измерения и второе окно ни к чему; изменился только
+  // размер (ползунок) — всё остаётся и пересчитывается.
+  const bodySig = bodyShapeKey(scene.body);
+  useEffect(() => { setMeasures([]); setAside(null); }, [bodySig]);
   // Пошаговый показ: null — всё построение, число — сколько шагов видно.
   const [viewStep, setViewStep] = useState(null);
   const replay = viewStep != null;
@@ -357,13 +362,32 @@ export default function StereoEditor({
   // После сдвига точки часть построений могла перестать строиться
   // (пересечение стало параллельным) — говорим об этом сразу.
   useEffect(() => {
-    if (dragging || !droppedRef.current) return;
+    if (dragging || sliding || !droppedRef.current) return;
     droppedRef.current = false;
     const broken = model.steps.filter((st) => !st.ok);
     if (broken.length) {
       showNotice('error', `Шаг ${broken[0].index + 1} теперь не строится: ${broken[0].error}`);
     }
-  }, [dragging, model, showNotice]);
+  }, [dragging, sliding, model, showNotice]);
+
+  // Ползунок: подписи и размеры считаются от сцены, с которой начали двигать.
+  const slideBase = useRef(null);
+  const startSlide = () => {
+    slideBase.current = sceneRef.current;
+    pushHistory(sceneRef.current);
+    setPending([]);
+    setSliding(true);
+  };
+  const slide = (key, value) => {
+    const next = applySlider(slideBase.current || sceneRef.current, key, value);
+    sceneRef.current = next;
+    setSceneRaw(next);
+  };
+  const endSlide = () => {
+    slideBase.current = null;
+    droppedRef.current = true;
+    setSliding(false);
+  };
 
   const selectTool = useCallback((key) => {
     setTool(key);
@@ -373,12 +397,12 @@ export default function StereoEditor({
 
   // Систем несколько — шаг запоминает выбранную; одна — выбирать нечего.
   const frames = model.frames || [];
-  const frameTool = ['coords', 'planeEq', 'normal'].includes(tool);
+  const frameTool = FRAME_OPS.includes(tool);
   const activeFrame = frames.length > 1 ? (frames.find((f) => f.id === frameId) || frames[frames.length - 1]).id : null;
 
   // --- клики по чертежу -----------------------------------------------------
   const handleClick = useCallback(({ x, y, frame, shiftKey }) => {
-    if (tool === 'rotate' || (replay && tool !== 'attention' && tool !== 'view' && tool !== 'measure')) return;
+    if (tool === 'rotate' || (replay && tool !== 'attention' && tool !== 'view' && tool !== 'extract' && tool !== 'measure')) return;
     const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, { circleMode, circleRadius, frame: activeFrame });
     if (r.error) showNotice('error', r.error);
     setPending(r.pending);
@@ -406,6 +430,10 @@ export default function StereoEditor({
     if (r.view) {
       // Вид перпендикулярно плоскости — и сразу обратно к вращению.
       setCamera((c) => cameraFacing(r.view.normal, c));
+      selectTool('rotate');
+    }
+    if (r.extract) {
+      setAside({ type: 'flat', key: r.extract });
       selectTool('rotate');
     }
     if (r.paint) {
@@ -732,6 +760,9 @@ export default function StereoEditor({
             cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : tool === 'rotate' ? 'grab' : 'crosshair'}
             getDragTarget={getDragTarget}
             onDrag={handleDrag}
+            sideViews
+            aside={aside}
+            onAside={setAside}
           >
             {(split) => !split && (
               <>
@@ -790,6 +821,9 @@ export default function StereoEditor({
                 ))}
               </Space>
             </Space>
+          )}
+          {(scene.ops.length > 0 || bodyList.length > 0) && (
+            <StereoSlider scene={scene} disabled={replay} onStart={startSlide} onChange={slide} onEnd={endSlide} />
           )}
           <div className="stereo-tools" role="toolbar" aria-label="Инструменты построения">
             {TOOLS.map((t) => (
@@ -1081,7 +1115,7 @@ export default function StereoEditor({
                       {/* Величина угла — только учителю: ученикам в эфир не уходит. */}
                       {st.ok && st.created.value && (
                         <Tooltip
-                          title={['coords', 'planeEq', 'normal'].includes(st.op.type)
+                          title={FRAME_OPS.includes(st.op.type)
                             ? 'Подписано на чертеже — видно и ученикам'
                             : 'Видно только вам — на чертёж и ученикам не попадает'}
                         >
