@@ -1,0 +1,162 @@
+/* «Мои работы»: шапка, разделы с папками, строки работ (v3.9.621) */
+
+/* ── Шапка ── */
+.wm-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.wm-top h1 {
+  margin: 0 14px 0 0;
+  font-size: var(--page-title-size);
+  font-weight: var(--page-title-weight);
+  letter-spacing: var(--page-title-tracking);
+  line-height: 1.15;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.wm-top-search { flex: 1; min-width: 0; }
+.wm-top-class { flex: none; width: 160px; }
+/* Меню поверх белого списка: без тени оно сливается со строками. */
+.wm-menu.ant-dropdown .ant-dropdown-menu { box-shadow: 0 8px 28px rgba(13, 19, 33, .14), 0 0 0 1px var(--rule); }
+.wm-menu-item small { display: block; font-size: 12px; color: var(--ink-3); }
+
+/* ── Разделы и папки ── */
+.wm-cols { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 24px; align-items: start; }
+.wm-places { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.wm-places-title { display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 2px 8px; min-height: 24px; }
+.wm-places-title h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.wm-places-gap { height: 12px; }
+.wm-place {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.wm-place:hover { background: var(--rule-soft); }
+.wm-place[aria-current='true'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.wm-place-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wm-place-count { flex: none; font-size: 12px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.wm-place-arrow { flex: none; width: 12px; font-size: 10px; color: var(--ink-4); transition: transform .15s; }
+.wm-place-arrow.is-open { transform: rotate(90deg); }
+.wm-place-select { width: 100%; margin-bottom: 12px; }
+
+/* ── Заголовок списка ── */
+.wm-list-side { min-width: 0; }
+.wm-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 32px; }
+.wm-list-head h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
+.wm-list-count { color: var(--ink-3); white-space: nowrap; }
+.wm-list-sort { margin-left: auto; flex: none; min-width: 170px; }
+
+/* ── Строки ── */
+.wm-list { background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-lg); overflow: hidden; }
+.wm-period { margin: 0; padding: 12px 16px 5px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.wm-item + .wm-period, .wm-row + .wm-period { border-top: 1px solid var(--rule-soft); }
+.wm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px 9px 14px;
+  border-top: 1px solid var(--rule-soft);
+  cursor: pointer;
+}
+.wm-period + .wm-row, .wm-period + .wm-item > .wm-row, .wm-list > :first-child > .wm-row, .wm-list > .wm-row:first-child { border-top: 0; }
+.wm-row:hover, .wm-row--open { background: var(--bg-hover); }
+.wm-row--nested { padding-left: 34px; }
+.wm-row-pick { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); opacity: .35; cursor: pointer; }
+.wm-row:hover .wm-row-pick, .wm-row-pick:checked, .wm-row-pick:focus-visible, .wm-list--picking .wm-row-pick { opacity: 1; }
+.wm-row-class { flex: none; width: 92px; }
+.wm-row-class .wm-class-tag { max-width: 92px; padding-inline: 6px; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.wm-row-main { flex: 1; min-width: 0; }
+.wm-row-title {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.wm-row-pin { margin-right: 6px; color: var(--ink-3); }
+.wm-row-fate { margin-top: 1px; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
+.wm-row-fate .is-strong { color: var(--ink-2); }
+.wm-row-fate .is-warn { color: #B45309; }
+.wm-row-score { flex: none; width: 56px; text-align: right; font-size: 15px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wm-row-score small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.wm-row-score.is-good { color: #0B7A70; }
+.wm-row-score.is-fair { color: #B45309; }
+.wm-row-score.is-weak { color: #BE123C; }
+.wm-row-action { flex: none; }
+.wm-row-action .ant-btn { width: 108px; padding-inline: 0; }
+.wm-give.ant-btn { color: var(--accent-ink); border-color: #c9d2ff; }
+.wm-row-icons { flex: none; display: flex; justify-content: flex-end; width: 64px; }
+.wm-row-icons .ant-btn { color: var(--ink-3); }
+
+/* ── Раскрытая работа ── */
+.wm-details { padding: 10px 16px 14px 41px; border-top: 1px solid var(--rule-soft); }
+.wm-details-about { margin-bottom: 8px; font-size: 12.5px; color: var(--ink-3); }
+.wm-details .ant-tabs-nav { margin-bottom: 12px; }
+.wm-details-sessions { margin-bottom: 8px; text-align: right; }
+.wm-wait { padding: 24px; text-align: center; }
+
+/* ── Под списком ── */
+.wm-elsewhere { margin-top: 10px; color: var(--ink-3); }
+.wm-picked {
+  position: sticky;
+  bottom: 14px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  margin: 14px auto 0;
+  padding: 8px 10px 8px 16px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+}
+/* Подборка задач прилипает к тому же краю — встаём над ней. */
+.ant-layout-content:has(.task-basket-bar) .wm-picked { bottom: 76px; }
+.wm-picked .ant-btn, .wm-picked .ant-btn:hover { background: #252c3d; border-color: #3a4256; color: #fff; }
+.wm-picked .ant-btn:hover { border-color: #7c86a0; }
+
+@media (max-width: 1024px) {
+  .wm-cols { grid-template-columns: 190px minmax(0, 1fr); gap: 16px; }
+}
+
+@media (max-width: 767.98px) {
+  .wm-top { flex-wrap: wrap; }
+  .wm-top h1 { flex: 1 0 100%; margin: 0; }
+  .wm-top-search { flex: 1 0 100%; }
+  .wm-top-class { flex: 1; width: auto; }
+  .wm-cols { display: block; }
+  .wm-list-head h2 { display: none; }
+
+  .wm-row, .wm-row--nested { flex-wrap: wrap; gap: 4px 10px; padding: 12px; }
+  .wm-row-class { order: 1; flex: 1; width: auto; }
+  .wm-row-class .wm-class-tag { max-width: 100%; }
+  .wm-row-icons { order: 2; width: auto; margin: -6px -8px -6px 0; }
+  .wm-row-icons .ant-btn { width: 40px; height: 40px; }
+  .wm-row-main { order: 3; flex: 1 0 100%; }
+  .wm-row-title { font-size: 15px; }
+  .wm-row-score { order: 4; display: flex; gap: 6px; align-items: baseline; width: auto; }
+  .wm-row-score small { margin: 0; }
+  .wm-row-action { order: 5; }
+  .wm-row-action .ant-btn { width: auto; height: 40px; padding-inline: 16px; }
+  .wm-details { padding: 12px 10px; }
+}

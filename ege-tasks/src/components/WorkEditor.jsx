@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, Tabs, Form, Input, InputNumber, Select, Button, Space, Switch, Typography, Tooltip, Alert, Empty, Tag, Popconfirm, Modal, App } from 'antd';
 import { SaveOutlined, CopyOutlined, EditOutlined, SwapOutlined, DeleteOutlined, PlusOutlined, ExportOutlined, FileMarkdownOutlined, NodeIndexOutlined, PrinterOutlined, RetweetOutlined, TrophyOutlined } from '@ant-design/icons';
 import MathRenderer from './MathRenderer';
@@ -94,7 +94,10 @@ const WorkEditor = ({
   const [movingTaskRef, setMovingTaskRef] = useState(null);
   const [similarRef, setSimilarRef] = useState(null); // { variantIndex, taskIndex, task }
   const [saving, setSaving] = useState(false);
-  const [printOpen, setPrintOpen] = useState(false);
+  // «Распечатать» в «Моих работах» открывает сразу печатный лист (?print=1).
+  const [searchParams] = useSearchParams();
+  const printOnly = searchParams.get('print') === '1';
+  const [printOpen, setPrintOpen] = useState(printOnly);
   const [marathonOpen, setMarathonOpen] = useState(false);
   const [worksheetPrintOpen, setWorksheetPrintOpen] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
@@ -379,7 +382,7 @@ const WorkEditor = ({
         <WorkPrintPreview
           work={work}
           variants={variants}
-          onClose={() => setPrintOpen(false)}
+          onClose={() => { if (printOnly && !dirty) navigate('/app/works'); else setPrintOpen(false); }}
           onOpenWorksheet={() => {
             setPrintOpen(false);
             setWorksheetPrintOpen(true);

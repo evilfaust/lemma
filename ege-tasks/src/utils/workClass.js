@@ -4,6 +4,8 @@ const classColors = [
   'lime', 'red', 'cyan', 'geekblue', 'volcano', 'green', 'magenta', 'orange', 'gold', 'blue', 'purple',
 ];
 
+const LEVEL_NAMES = { base: 'БАЗА', profile: 'ПРОФИЛЬ' };
+
 function searchWords(text) {
   return String(text ?? '').toLowerCase().replaceAll('ё', 'е').match(/[\p{L}\p{N}]+/gu) || [];
 }
@@ -17,7 +19,13 @@ export function getWorkClass(work) {
   }
   const grade = Number(work.class);
   const savedGrade = Number.isInteger(grade) && grade >= 1 && grade <= 11 ? grade : undefined;
-  if (work.exam_level === 'base' || work.exam_level === 'profile') return work.exam_level;
+  if (work.exam_level === 'base' || work.exam_level === 'profile') {
+    // «База» и «профиль» без пояснений — 11 класс. Работе 10 класса нужен свой
+    // класс в метке: раньше «10 БАЗА» показывалась как «11 БАЗА» (3.9.621).
+    return savedGrade && savedGrade !== 11
+      ? { label: `${savedGrade} ${LEVEL_NAMES[work.exam_level]}`, grade: savedGrade, color: '' }
+      : work.exam_level;
+  }
   if (work.exam_level === 'school') return savedGrade;
   if (savedGrade && savedGrade !== 11) return savedGrade;
 
@@ -40,6 +48,19 @@ export function groupWorkClass(group) {
     grade: Number(group.grade) || 0,
     color: groupTone(group),
   };
+}
+
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Метка с именем существующего класса — это он и есть: у «11 БАЗА» из старых
+ * работ и у класса «11 БАЗА» один цвет и один пункт в отборе.
+ */
+export function linkWorkClass(value, groups = []) {
+  if (value?.groupId || !value || typeof value === 'number') return value;
+  const label = LEVEL_NAMES[value] ? `11 ${LEVEL_NAMES[value]}` : value.label || '';
+  const group = groups.find(item => sameName(item.name || '', label));
+  return group ? groupWorkClass(group) : value;
 }
 
 export function workClassKey(value) {
@@ -69,8 +90,8 @@ export function workClassMarker(value, groupsById) {
     const tone = group ? groupTone(group) : (isGroupColor(value.color) ? value.color : autoGroupTone(label));
     return label ? { label, palette: TONE_HEX[tone] } : null;
   }
-  if (value === 'base') return { label: '11 БАЗА', color: 'green' };
-  if (value === 'profile') return { label: '11 ПРОФИЛЬ', color: 'magenta' };
+  if (value === 'base') return { label: `11 ${LEVEL_NAMES.base}`, color: 'green' };
+  if (value === 'profile') return { label: `11 ${LEVEL_NAMES.profile}`, color: 'magenta' };
   const color = classColors[value - 1];
   return color ? { label: String(value), color } : null;
 }

@@ -30,9 +30,12 @@ async function readLessonItems(lesson) {
 /**
  * Общая привязка работы к урокам: редактор, «Мои работы», тесты и геометрия.
  * onSessionOpened(session) — вместе с уроком открыт приём (панели выдачи рядом
- * пора перечитать выдачу).
+ * пора перечитать выдачу). onLinksChange() — работу прикрепили или открепили.
+ * pick — сменить на новое значение, чтобы сразу открыть выбор урока.
  */
-export default function WorkLessonLinks({ workId, workTitle, materialType = 'work', onWorkChange, onSessionOpened }) {
+export default function WorkLessonLinks({
+  workId, workTitle, materialType = 'work', pick, onWorkChange, onSessionOpened, onLinksChange,
+}) {
   const { message } = App.useApp();
   const canEdit = !!useOptionalAuth()?.canEdit;
   const isTest = materialType === 'mc_test';
@@ -76,14 +79,16 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
       const from = dayjs().subtract(7, 'day').startOf('day').toISOString();
       const to = dayjs().add(60, 'day').endOf('day').toISOString();
       const lessons = await api.getLessons({ from, to });
-      const linkedIds = new Set(linked.map(e => e.lesson.id));
-      setCandidates(lessons.filter(l => l.status !== 'cancelled' && !linkedIds.has(l.id)));
+      setCandidates(lessons.filter(l => l.status !== 'cancelled'));
     } catch {
       message.error('Не удалось загрузить список уроков');
     } finally {
       setCandidatesLoading(false);
     }
   };
+
+  // «Выдать → К уроку…» в списке работ: выбор урока открыт сразу.
+  useEffect(() => { if (pick && canEdit) openPicker(); }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const attach = async (draft) => {
     if (!canEdit || busy.current) return;
@@ -125,6 +130,7 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
       }
       setPending(null);
       setPickerOpen(false);
+      onLinksChange?.();
       await loadLinked();
     } catch (error) {
       message.error(`Не удалось прикрепить ${isTest ? 'тест' : 'работу'} к уроку: ${error?.message || 'ошибка'}`);
@@ -158,6 +164,7 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
         materials: materials.filter(m => !normalizeLessonItems([m], byId).some(matches)),
       });
       message.success(`${noun} откреплен${isTest ? '' : 'а'} от урока`);
+      onLinksChange?.();
       await loadLinked();
     } catch {
       message.error(`Не удалось открепить ${isTest ? 'тест' : 'работу'}`);
@@ -168,7 +175,8 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
   };
 
   if (!workId) return null;
-  const visibleCandidates = candidates.filter(l => fmtLessonLabel(l).toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+  const linkedIds = new Set(linked.map(e => e.lesson.id));
+  const visibleCandidates = candidates.filter(l => !linkedIds.has(l.id) && fmtLessonLabel(l).toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
 
   return (
     <div className="work-lesson-links">

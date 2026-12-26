@@ -4,6 +4,10 @@
 // session } — `session` = последняя выдача { id, is_open } (по ней бейдж
 // «Приём открыт/закрыт»), null — выдач нет.
 //
+// `fate` (v3.9.621) — где работу давали и сдали ли её: поля FATE_FIELDS хука
+// (уроки, сдавшие, программы, варианты). Есть у каждой работы, даже без выдач;
+// нет поля — хук на сервере ещё прежний, и страница показывает строку короче.
+//
 // Два источника с одним результатом: строки хука POST /api/lemma/work-stats
 // (statsFromRows) и запасной путь — сырые записи выдач и попыток
 // (statsFromRecords), если хук на сервер ещё не выложен.
@@ -15,6 +19,29 @@ export function emptyWorkStats() {
 function withAverage(stat) {
   stat.avgScore = stat.totalMax > 0 ? Math.round((stat.totalScore / stat.totalMax) * 100) : null;
   return stat;
+}
+
+/** Строки `fate` хука → объекты по работам. */
+export function fateFromRows(fields = [], rows = []) {
+  const out = {};
+  for (const row of rows) {
+    const fate = Object.fromEntries(fields.map((name, i) => [name, row[i]]));
+    if (fate.work) out[fate.work] = fate;
+  }
+  return out;
+}
+
+// Средний балл — по сданным попыткам: у начатой максимум уже есть, а баллов нет.
+export function withFate(stats, fates) {
+  const out = { ...stats };
+  for (const [work, fate] of Object.entries(fates)) {
+    out[work] = {
+      ...(stats[work] || emptyWorkStats()),
+      avgScore: fate.max > 0 ? Math.round((fate.score / fate.max) * 100) : null,
+      fate,
+    };
+  }
+  return out;
 }
 
 // rows: [[работа, выдач, id последней, приём открыт 0|1, попыток, баллы, максимум], …]
@@ -64,24 +91,4 @@ export function statsFromRecords(sessions = [], attempts = []) {
     withAverage(stat);
   }
   return out;
-}
-
-// Итог шапки страницы по видимым работам.
-export function summarizeWorkStats(works = [], stats = {}) {
-  let attempts = 0;
-  let score = 0;
-  let max = 0;
-  for (const work of works) {
-    const s = stats[work.id];
-    if (!s) continue;
-    attempts += s.attempts;
-    score += s.totalScore;
-    max += s.totalMax;
-  }
-  return {
-    totalWorks: works.length,
-    activeWorks: works.filter(w => !w.archived).length,
-    totalAttempts: attempts,
-    avgScore: max > 0 ? Math.round((score / max) * 100) : null,
-  };
 }

@@ -51,13 +51,32 @@ describe('WorkManager: сводка попыток', () => {
         },
       });
     });
-    expect(await screen.findByText('Приём открыт')).toBeTruthy();
-    expect(screen.getByText('попыток')).toBeTruthy(); // счётчик на карточке w1
-    expect(screen.getAllByText('70%').length).toBeGreaterThan(0); // шапка и карточка
+    // Хук ещё прежний, «судьбы» нет: показываем известное и не пишем «ещё не выдавали».
+    expect(await screen.findByText('7 попыток')).toBeTruthy();
+    expect(screen.getByText('70%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Результаты' })).toBeTruthy();
+    expect(screen.queryByText(/не выдавали/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Выдать' })).toBeNull();
   });
 });
 
 describe('api.getWorkStats', () => {
+  it('ответ хука: сводка выдач и судьба работы, средний — по сданным', async () => {
+    vi.resetModules();
+    vi.doUnmock('../services/pocketbase');
+    const { worksApi } = await import('../shared/services/pb/works.js');
+    const { pb } = await import('../shared/services/pb/client.js');
+    const send = vi.spyOn(pb, 'send').mockResolvedValue({
+      items: [['w1', 1, 's1', 1, 3, 5, 30]],
+      fateFields: ['work', 'variants', 'done', 'started', 'score', 'max'],
+      fate: [['w1', 2, 1, 2, 5, 10], ['w2', 1, 0, 0, 0, 0]],
+    });
+    const stats = await worksApi.getWorkStats(['w1', 'w2']);
+    expect(stats.w1).toMatchObject({ attempts: 3, avgScore: 50, session: { id: 's1', is_open: true }, fate: { variants: 2, done: 1, started: 2 } });
+    expect(stats.w2).toMatchObject({ attempts: 0, avgScore: null, session: null, fate: { variants: 1 } });
+    send.mockRestore();
+  });
+
   it('без хука (404) считает по выдачам и попыткам', async () => {
     vi.resetModules();
     vi.doUnmock('../services/pocketbase');

@@ -3,7 +3,7 @@ import { Input, Select, Space } from 'antd';
 import GroupColorPicker from '../workspace/ui/GroupColorPicker';
 import '../workspace/ui/workspace-ui.css';
 import {
-  groupWorkClass, WORK_CLASS_LABEL_MAX, workClassKey, workClassMarker,
+  groupWorkClass, linkWorkClass, WORK_CLASS_LABEL_MAX, workClassKey, workClassMarker,
 } from '../../utils/workClass';
 
 const MANUAL = 'manual';
@@ -24,7 +24,11 @@ export function WorkClassEditor({ initialValue, groups, onChange }) {
   );
 }
 
-export default function WorkClassField({ id, value, onChange, groups }) {
+export default function WorkClassField({ id, value: ownValue, onChange, groups }) {
+  const [typing, setTyping] = useState(false);
+  // Метка с именем класса открывается как этот класс, а не как «Своя метка» —
+  // кроме случая, когда её набирают прямо сейчас.
+  const value = typing ? ownValue : linkWorkClass(ownValue, groups);
   const groupOptions = groups.map(group => ({
     value: `group:${group.id}`,
     label: group.name,
@@ -49,6 +53,7 @@ export default function WorkClassField({ id, value, onChange, groups }) {
         placeholder="Без класса"
         style={{ width: '100%' }}
         onChange={(key, option) => {
+          setTyping(key === MANUAL);
           if (key === MANUAL) onChange?.({ label: '', color: '' });
           else onChange?.(option?.marker);
         }}

@@ -491,10 +491,13 @@ function WorksPage() {
   const { canEdit } = useAuth();
   const { topics } = useReferenceData();
   const openWork = (workId) => navigate(route(R.WORK_EDITOR, { workId }));
+  // «Распечатать» в списке — сразу печатный лист, после него обратно в список.
+  const printWork = (workId) => navigate(`${route(R.WORK_EDITOR, { workId })}?print=1`);
   return (
     <>
       <WorkManager
         onEditWork={openWork}
+        onPrintWork={printWork}
         onEditMCTest={(mcId) => navigate(route(R.MC_TEST_EDIT, { testId: mcId }))}
       />
       {canEdit && <TaskBasketBar topics={topics} onOpenWorkEditor={openWork} />}

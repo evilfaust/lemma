@@ -43,8 +43,8 @@ function renderPage() {
 }
 
 afterEach(() => {
+  sessionStorage.clear();
   vi.unstubAllGlobals();
-  localStorage.removeItem('wm.collapsedWorkFolders');
 });
 
 describe('WorkManager: подгрузка карточек', () => {
@@ -56,7 +56,7 @@ describe('WorkManager: подгрузка карточек', () => {
     expect(await screen.findByText('Работа 000')).toBeTruthy();
     expect(cardTitles()).toHaveLength(40);
     expect(screen.queryByText('Работа 040')).toBeNull();
-    expect(screen.getByText('100 из 100')).toBeTruthy(); // счётчик — по всем работам
+    expect(screen.getByText('100 работ')).toBeTruthy(); // счётчик — по всем работам
 
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     expect(cardTitles()).toHaveLength(80);
@@ -101,15 +101,19 @@ describe('WorkManager: подгрузка карточек', () => {
     expect(cardTitles()).toHaveLength(40); // снова первая порция
   }, 20000);
 
-  it('в папках бюджет общий: после порции папки дальше не рисуются', async () => {
-    api.getWorks.mockResolvedValue(makeWorks(60, (i) => ({ folder: i < 30 ? 'Алгебра' : 'Геометрия' })));
+  it('в папке — свой счёт: переход начинает с первой порции', async () => {
+    api.getWorks.mockResolvedValue(makeWorks(130, (i) => ({ folder: i < 60 ? 'Алгебра' : 'Геометрия' })));
     api.getWorkFolders.mockResolvedValue([['Алгебра'], ['Геометрия']]);
     renderPage();
-
     expect(await screen.findByText('Работа 000')).toBeTruthy();
-    expect(cardTitles()).toHaveLength(40);
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-    expect(cardTitles()).toHaveLength(60);
+    expect(cardTitles()).toHaveLength(80);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Геометрия, работ: 70' }));
+    expect(cardTitles()).toHaveLength(40);
+    expect(screen.getByText('Работа 060')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    expect(cardTitles()).toHaveLength(70);
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   }, 20000);
 });

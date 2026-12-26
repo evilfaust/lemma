@@ -26,11 +26,11 @@ vi.mock('../components/worksheet/RelatedWorksModal', () => ({ default: () => nul
 vi.mock('../components/worksheet/RepeatedErrorsModal', () => ({ default: () => null }));
 
 afterEach(() => {
-  localStorage.removeItem('wm.collapsedFolders');
-  localStorage.removeItem('wm.collapsedWorkFolders');
+  localStorage.removeItem('wm.openWorkFolders');
+  sessionStorage.clear();
 });
 
-it('создаёт пустую папку и удаляет её через меню ветки', async () => {
+it('создаёт пустую папку и удаляет её через меню открытой папки', async () => {
   const folder = ['Черновики'];
   api.getWorks.mockResolvedValue([]);
   api.getWorkFolders.mockResolvedValueOnce([]);
@@ -43,7 +43,7 @@ it('создаёт пустую папку и удаляет её через м�
   fireEvent.change(within(create).getByLabelText('Название папки'), { target: { value: folder[0] } });
   fireEvent.click(within(create).getByRole('button', { name: 'Создать' }));
 
-  expect(await screen.findByRole('button', { name: 'Черновики, работ: 0' })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Черновики, работ: 0' }));
   expect(api.manageWorkFolder).toHaveBeenCalledWith('create', { from: undefined, path: folder });
   fireEvent.click(screen.getByRole('button', { name: 'Действия с папкой «Черновики»' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /Удалить папку/ }));
@@ -54,57 +54,53 @@ it('создаёт пустую папку и удаляет её через м�
   expect(api.manageWorkFolder).toHaveBeenCalledWith('delete', { from: folder, path: undefined });
 });
 
-it('раскрывает ветки в общем списке, запоминает их состояние и сохраняет новую подпапку', async () => {
+it('папки — списком слева: открывают, раскрывают вложенные и помнят это; новая подпапка', async () => {
   const works = [
     { id: 'legacy', title: 'Старая работа', folder: '10 класс / Сечения' },
     { id: 'root', title: 'Вводная работа', folder: '10 класс' },
     { id: 'nested', title: 'Практика', folder: '10 класс', folder_path: ['10 класс', 'Стереометрия'] },
   ];
   api.getWorks.mockResolvedValue(works);
-  api.getSessionsByWorks.mockResolvedValue([]);
   api.updateWork.mockImplementation(async (id, { folder, folderPath }) => {
     const work = works.find(item => item.id === id);
     Object.assign(work, { folder, folder_path: folderPath });
     return work;
   });
-
-  localStorage.setItem('wm.collapsedFolders', JSON.stringify(['10 класс']));
   const renderManager = () => render(<App><MemoryRouter><WorkManager /></MemoryRouter></App>);
   const { unmount } = renderManager();
+
   const root = await screen.findByRole('button', { name: '10 класс, работ: 2', expanded: false });
+  // Косая черта в старом названии — часть имени, а не вложенность.
   expect(screen.getByRole('button', { name: '10 класс / Сечения, работ: 1' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Стереометрия, работ: 1' })).toBeNull();
+
+  fireEvent.click(root);
+  expect(screen.getByRole('heading', { name: '10 класс' })).toBeInTheDocument();
+  expect(screen.queryByText('Старая работа')).toBeNull();
+  expect(screen.getByText('Практика')).toBeInTheDocument(); // папка — вместе с вложенными
+  fireEvent.click(screen.getByRole('button', { name: 'Стереометрия, работ: 1' }));
+  expect(screen.getByRole('heading', { name: '10 класс / Стереометрия' })).toBeInTheDocument();
   expect(screen.queryByText('Вводная работа')).toBeNull();
 
-  fireEvent.click(root);
-  const nested = screen.getByRole('button', { name: 'Стереометрия, работ: 1', expanded: true });
-  expect(screen.getByText('Практика')).toBeInTheDocument();
-  fireEvent.click(nested);
-  expect(screen.getByText('Вводная работа')).toBeInTheDocument();
-  expect(screen.queryByText('Практика')).toBeNull();
-  fireEvent.click(root);
-  expect(screen.queryByRole('button', { name: 'Стереометрия, работ: 1' })).toBeNull();
-  fireEvent.click(root);
-  fireEvent.click(screen.getByRole('button', { name: 'Стереометрия, работ: 1', expanded: false }));
-  expect(screen.getByText('Практика')).toBeInTheDocument();
-
-  const workCard = screen.getByText('Практика').closest('.wm-work-card');
-  fireEvent.click(within(workCard).getByRole('button', { name: 'Изменить папку работы' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Все действия' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /В папку/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Папка работы' });
   fireEvent.change(within(dialog).getByLabelText('Новая подпапка'), { target: { value: 'Сечения' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
-
-  const child = await screen.findByRole('button', { name: 'Сечения, работ: 1', expanded: true });
+  expect(await screen.findByRole('button', { name: 'Сечения, работ: 1' })).toBeInTheDocument();
   expect(api.updateWork).toHaveBeenCalledWith('nested', {
     folder: '10 класс',
     folderPath: ['10 класс', 'Стереометрия', 'Сечения'],
   });
-  expect(screen.getByText('Практика')).toBeInTheDocument();
-  fireEvent.click(child);
+
   unmount();
   renderManager();
-  expect(await screen.findByRole('button', { name: 'Сечения, работ: 1', expanded: false })).toBeInTheDocument();
-  expect(screen.queryByText('Практика')).toBeNull();
-  expect(screen.getByText('Вводная работа')).toBeInTheDocument();
+  const again = await screen.findByRole('button', { name: '10 класс, работ: 2', expanded: true });
+  expect(screen.getByRole('button', { name: 'Сечения, работ: 1' })).toBeInTheDocument();
+  fireEvent.click(again); // открыть
+  fireEvent.click(again); // повторное нажатие — свернуть
+  expect(again).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('button', { name: 'Стереометрия, работ: 1' })).toBeNull();
 });
 
 it('показывает сохранённые папки и подпапки, даже пока нет работ', async () => {
@@ -112,8 +108,7 @@ it('показывает сохранённые папки и подпапки, 
   api.getWorks.mockResolvedValue([]);
   api.getWorkFolders.mockResolvedValueOnce([[parent, 'Планиметрия']]);
   render(<App><MemoryRouter><WorkManager /></MemoryRouter></App>);
-  const folder = await screen.findByRole('button', { name: `${parent}, работ: 0`, expanded: true });
-  expect(screen.getByRole('button', { name: 'Планиметрия, работ: 0', expanded: true })).toBeInTheDocument();
-  fireEvent.click(folder);
-  expect(screen.queryByRole('button', { name: 'Планиметрия, работ: 0' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: `${parent}, работ: 0`, expanded: false }));
+  expect(screen.getByText('В папке пока нет работ')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Планиметрия, работ: 0' })).toBeInTheDocument();
 });

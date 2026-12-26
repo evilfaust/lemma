@@ -31,7 +31,7 @@ export default function TaskBasketBar({ topics, onOpenWorkEditor }) {
   return (
     <>
       {basket.items.length > 0 && (
-        <div style={{
+        <div className="task-basket-bar" style={{
           position: 'sticky', bottom: 0, zIndex: 20, marginTop: 16, padding: '10px 14px',
           background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`,
           borderRadius: token.borderRadiusLG, boxShadow: token.boxShadowSecondary,

@@ -52,6 +52,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('прикрепление работы из её карточки', () => {
+  it('«Выдать → К уроку…» в списке: выбор урока открыт сразу, после — сообщает списку', async () => {
+    const onLinksChange = vi.fn();
+    renderLinks({ pick: 1, onLinksChange });
+    fireEvent.click(await screen.findByRole('button', { name: 'Прикрепить', exact: true }));
+    await commit();
+    await waitFor(() => expect(onLinksChange).toHaveBeenCalledTimes(1));
+    expect(api.getLessons).toHaveBeenCalledTimes(1);
+  });
+
   it('онлайн: берёт открытую выдачу и сохраняет материалы, добавленные после открытия окна', async () => {
     renderLinks();
     await choose();

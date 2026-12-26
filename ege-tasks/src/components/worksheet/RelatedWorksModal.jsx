@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Modal, Space, Spin, Typography, Select } from 'antd';
 import { api } from '../../services/pocketbase';
-import { getWorkClass, matchesWorkClass, workClassKey, workClassMarker } from '../../utils/workClass';
+import { getWorkClass, linkWorkClass, matchesWorkClass, workClassKey, workClassMarker } from '../../utils/workClass';
 import { topicOptionLabel } from '../shared/topicSelect';
 import { variantTaskIds } from '../../utils/workShowLink';
 import TaskBasketButton from '../task-basket/TaskBasketButton';
 
-export default function RelatedWorksModal({ work, canEdit, onClose, onOpenWork }) {
+export default function RelatedWorksModal({ work, groups = [], canEdit, onClose, onOpenWork }) {
   const [library, setLibrary] = useState(null);
   const [scope, setScope] = useState({ archive: 'active', sameClass: false, sameTopic: false, minimum: 25, variant: null });
   const [baseVariants, setBaseVariants] = useState([]);
@@ -30,12 +30,12 @@ export default function RelatedWorksModal({ work, canEdit, onClose, onOpenWork }
     return () => { active = false; };
   }, [work.id]);
 
-  const workClass = getWorkClass(work);
+  const workClass = linkWorkClass(getWorkClass(work), groups);
   const grade = workClassKey(workClass);
   const marker = workClassMarker(workClass);
   const candidates = (library || []).filter((candidate) => (
     (scope.archive === 'all' || (scope.archive === 'archived' ? candidate.archived : !candidate.archived))
-    && (!scope.sameClass || matchesWorkClass(grade, getWorkClass(candidate)))
+    && (!scope.sameClass || matchesWorkClass(grade, linkWorkClass(getWorkClass(candidate), groups)))
     && (!scope.sameTopic || candidate.topic === work.topic)
   ));
   const change = (key, value) => {

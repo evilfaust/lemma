@@ -4,7 +4,7 @@ import { api } from '../services/pocketbase';
 // Последний прочитанный список — на время жизни вкладки браузера. Возврат из
 // редактора показывает его сразу, свежий догружается следом. Чужой список не
 // покажется: ключ — учитель.
-let remembered = null; // { teacherId, works, stats, returnTo: { workId, cardLimit } }
+let remembered = null; // { teacherId, works, stats, returnTo: { workId, cardLimit, openGroups } }
 
 /**
  * Работы «Моих работ» и их сводка (v3.9.620). Читаем все сразу, вместе с
@@ -18,6 +18,7 @@ export default function useWorksList(teacherId) {
   const [kept] = useState(() => (teacherId && remembered?.teacherId === teacherId ? remembered : null));
   const [works, setWorksState] = useState(kept?.works || []);
   const [stats, setStats] = useState(kept?.stats || {});
+  const [statsState, setStatsState] = useState(kept?.stats ? 'ready' : 'loading'); // loading | ready | failed
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(Boolean(kept));
   const [error, setError] = useState(false);
@@ -52,9 +53,10 @@ export default function useWorksList(teacherId) {
     setLoading(false);
     try {
       const fresh = list.length ? await api.getWorkStats(list.map(work => work.id)) : {};
-      if (current === request.current) setStats(fresh);
+      if (current === request.current) { setStats(fresh); setStatsState('ready'); }
     } catch (err) {
       console.error('Error loading work stats:', err);
+      if (current === request.current) setStatsState(prev => (prev === 'ready' ? prev : 'failed'));
     }
   }, []);
 
@@ -74,8 +76,11 @@ export default function useWorksList(teacherId) {
   }, []);
 
   useEffect(() => {
-    if (teacherId && loaded) remembered = { ...(remembered?.teacherId === teacherId ? remembered : {}), teacherId, works, stats };
-  }, [teacherId, loaded, works, stats]);
+    if (teacherId && loaded) remembered = {
+      ...(remembered?.teacherId === teacherId ? remembered : {}),
+      teacherId, works, stats: statsState === 'ready' ? stats : null,
+    };
+  }, [teacherId, loaded, works, stats, statsState]);
 
   // Куда вернуться из редактора: к той же работе в том же месте списка.
   const rememberReturn = useCallback((returnTo) => {
@@ -83,7 +88,7 @@ export default function useWorksList(teacherId) {
   }, []);
 
   return {
-    works, setWorks, stats, loading, error, reload, refreshStats,
+    works, setWorks, stats, statsState, loading, error, reload, refreshStats,
     returnTo: kept?.returnTo || null, rememberReturn,
   };
 }

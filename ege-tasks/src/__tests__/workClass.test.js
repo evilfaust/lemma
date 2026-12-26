@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getWorkClass, groupWorkClass, matchesWorkClass, matchesWorkSearch, workClassFields, workClassMarker } from '../utils/workClass';
+import { getWorkClass, groupWorkClass, linkWorkClass, matchesWorkClass, matchesWorkSearch, workClassFields, workClassKey, workClassMarker } from '../utils/workClass';
 
 describe('класс работы', () => {
   it('читает класс и уровень старой работы по доступным признакам', () => {
@@ -21,6 +21,33 @@ describe('класс работы', () => {
     expect(new Set([8, 10, 'base'].map(value => workClassMarker(value).color)).size).toBe(3);
     expect(matchesWorkClass(11, 'base')).toBe(true);
     expect(matchesWorkClass('base', 11)).toBe(false);
+  });
+});
+
+describe('уровень экзамена не у 11 класса', () => {
+  it('«10 БАЗА» остаётся десятым классом, а не «11 БАЗА»', () => {
+    const base = getWorkClass({ class: 10, exam_level: 'base' });
+    expect(workClassMarker(base).label).toBe('10 БАЗА');
+    expect(workClassMarker(getWorkClass({ class: 10, exam_level: 'profile' })).label).toBe('10 ПРОФИЛЬ');
+    expect(matchesWorkClass(10, base)).toBe(true);
+    expect(matchesWorkClass(11, base)).toBe(false);
+    expect(matchesWorkSearch('10 база', base, 'Контрольная')).toBe(true);
+    // Без класса или у 11-го — по-прежнему.
+    expect(getWorkClass({ class: 11, exam_level: 'base' })).toBe('base');
+    expect(getWorkClass({ class: 0, exam_level: 'profile' })).toBe('profile');
+  });
+
+  it('метка с именем класса — это он и есть: тот же цвет и один пункт отбора', () => {
+    const groups = [{ id: 'g10', name: '10 БАЗА', grade: 10, color: 'violet' }, { id: 'g11', name: '11 база', grade: 11, color: 'orange' }];
+    const linked = linkWorkClass(getWorkClass({ class: 10, exam_level: 'base' }), groups);
+    expect(linked).toEqual(groupWorkClass(groups[0]));
+    expect(workClassKey(linkWorkClass('base', groups))).toBe('group:g11');
+    expect(matchesWorkClass('group:g11', linkWorkClass('base', groups))).toBe(true);
+    expect(linkWorkClass('profile', groups)).toBe('profile');
+    expect(linkWorkClass(10, groups)).toBe(10);
+    expect(linkWorkClass(undefined, groups)).toBeUndefined();
+    const own = groupWorkClass({ id: 'old', name: '10 БАЗА', grade: 10 });
+    expect(linkWorkClass(own, groups)).toBe(own);
   });
 });
 

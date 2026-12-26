@@ -1,10 +1,10 @@
 import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useDeferredValue } from 'react';
-import { Alert, Button, Tag, Empty, Spin, Modal, Typography, Tabs, Input, Select, Progress, Tooltip, App, Dropdown } from 'antd';
+import { Alert, Button, Tag, Empty, Spin, Modal, Typography, Tabs, Input, Select, Tooltip, App, Dropdown } from 'antd';
 import {
-  DeleteOutlined, SendOutlined, ReloadOutlined, EyeOutlined, EditOutlined,
-  RightOutlined, InboxOutlined, SolutionOutlined, TeamOutlined,
-  ClockCircleOutlined, SearchOutlined, SortAscendingOutlined, FormOutlined,
-  PushpinOutlined, PushpinFilled, FolderOutlined, FolderAddOutlined, DownOutlined, FileDoneOutlined,
+  DeleteOutlined, SendOutlined, ReloadOutlined, EditOutlined,
+  RightOutlined, InboxOutlined, SolutionOutlined, TeamOutlined, CalendarOutlined, LinkOutlined, PrinterOutlined,
+  ClockCircleOutlined, SearchOutlined, FormOutlined,
+  PushpinOutlined, FolderOutlined, FolderAddOutlined, DownOutlined, FileDoneOutlined,
   ShareAltOutlined, CopyOutlined, UserOutlined, SwapOutlined, ImportOutlined,
   ExperimentOutlined, TrophyOutlined, ReadOutlined, CameraOutlined, MoreOutlined, TagsOutlined, NodeIndexOutlined, HeatMapOutlined,
 } from '@ant-design/icons';
@@ -14,29 +14,33 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import useIsMobile from '../hooks/useIsMobile';
 import LoadMoreSentinel from './worksheet/LoadMoreSentinel';
-import WorkLessonLinks from './worksheet/WorkLessonLinks';
 import WorkClassTag from './worksheet/WorkClassTag';
 import { WorkClassEditor } from './worksheet/WorkClassField';
 import useWorkClassGroups from '../hooks/useWorkClassGroups';
 import useWorksList from '../hooks/useWorksList';
-import { DEFAULT_WORKS_VIEW, loadWorksView, saveWorksView, UNFILED } from '../utils/worksView';
+import { loadWorksView, saveWorksView } from '../utils/worksView';
 import {
-  getWorkClass, groupWorkClass, matchesWorkClass, matchesWorkSearch,
+  getWorkClass, groupWorkClass, linkWorkClass, matchesWorkClass, matchesWorkSearch,
   workClassFields, workClassKey, workClassMarker,
 } from '../utils/workClass';
 import { getWorkFolderPath, indexWorkFolders, isInWorkFolder, workFolderKey, workFolderLabel } from '../utils/workFolders';
 import { variantTaskIds } from '../utils/workShowLink';
-import { summarizeWorkStats } from '../utils/workStats';
-import { PageHeader, StatRow, Stat, FilterRow } from '../ui';
+import {
+  UNFILED, WORK_SORTS, branchKeys, buildEntries, doneCount, fateParts, groupFate, inPlace, isFolderPlace,
+  periodOf, personalWorks, placeTitle, saveInBatches, sortWorks, workAction, worksText,
+} from '../utils/worksRows';
+import { ensureOpenSession } from '../utils/openSession';
+import WorkRow, { WorkGroupRow } from './works/WorkRow';
+import WorksPlaces from './works/WorksPlaces';
+import WorkDetails from './works/WorkDetails';
 import './WorkManager.css';
-import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
+import './works/works.css';
+import { topicOptionLabel } from './shared/topicSelect';
 
 // Список работ открывается без окон и панелей: каждая грузится, когда нужна.
 const loadSessionPanel = () => import('./worksheet/SessionPanel');
 const SessionPanel = lazy(loadSessionPanel);
 const ResultWorkspace = lazy(() => import('./results/ResultWorkspace'));
-const WorkShowPanel = lazy(() => import('./worksheet/WorkShowPanel'));
-const WorkVariantsPreview = lazy(() => import('./worksheet/WorkVariantsPreview'));
 const GeneratorSheetsTab = lazy(() => import('./worksheet/GeneratorSheetsTab'));
 const DailyLibraryTab = lazy(() => import('./worksheet/DailyLibraryTab'));
 const ParallelVariantsModal = lazy(() => import('./worksheet/ParallelVariantsModal'));
@@ -44,15 +48,12 @@ const RelatedWorksModal = lazy(() => import('./worksheet/RelatedWorksModal'));
 const RepeatedErrorsModal = lazy(() => import('./worksheet/RepeatedErrorsModal'));
 const ScanBlankModal = lazy(() => import('./worksheet/ScanBlankModal'));
 const SendToMarathonModal = lazy(() => import('./worksheet/SendToMarathonModal'));
-const { Text } = Typography;
-const { Option } = Select;
-const PINNED = '__pinned__';
-const COLLAPSED_WORK_FOLDERS = 'wm.collapsedWorkFolders';
-// Карточек за порцию: сотни карточек с дюжиной кнопок каждая рисовались разом.
+const OPEN_WORK_FOLDERS = 'wm.openWorkFolders';
+// Строк за порцию: сотни работ разом рисовались секундами.
 const WORK_CARDS_PAGE = 40;
 const paneFallback = <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>;
 
-const WorkManager = ({ onEditWork, onEditMCTest }) => {
+const WorkManager = ({ onEditWork, onPrintWork, onEditMCTest }) => {
   const { message, modal } = App.useApp();
   const { topics } = useReferenceData();
   const { canEdit, canDelete, aiEnabled, teacher, isSuperAdmin } = useAuth();
@@ -79,27 +80,23 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const [mcLoading, setMcLoading] = useState(false);
 
   const {
-    works: allWorks, setWorks, stats: workStats, loading, error: worksFailed,
+    works: allWorks, setWorks, stats: workStats, statsState, loading, error: worksFailed,
     reload: reloadWorks, refreshStats, returnTo, rememberReturn,
   } = useWorksList(teacher?.id);
   const [sessionsByWork, setSessionsByWork] = useState({});
   const [sessionsVersion, setSessionsVersion] = useState(0); // приём открыли, прикрепив к уроку
-  const [expandedWorkId, setExpandedWorkId] = useState(null);
+  // Раскрытая работа: { id, tab, pick } — вкладка и просьба сразу выбрать урок.
+  const [expanded, setExpanded] = useState(null);
+  const expandedWorkId = expanded?.id || null;
   const [resultsSessionId, setResultsSessionId] = useState(null);
 
-  // Filters
   const [relatedWork, setRelatedWork] = useState(null);
   const [repeatedErrorsOpen, setRepeatedErrorsOpen] = useState(false);
-  const openRelated = (event, work) => {
-    event.stopPropagation();
-    setRelatedWork(work);
-  };
   const [parallelOpen, setParallelOpen] = useState(false);
   const [parallelBase, setParallelBase] = useState([]);
   const [parallelWork, setParallelWork] = useState(null);
   const [parallelExclude, setParallelExclude] = useState([]);
-  const openParallel = async (e, work) => {
-    e.stopPropagation();
+  const openParallel = async (work) => {
     try {
       const vars = await api.getVariantsByWork(work.id);
       const tasks = variantTaskIds(vars[0]);
@@ -140,8 +137,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const canShareWork = (work) => canEdit
     && (isSuperAdmin || !work.owner || work.owner === teacher?.id);
 
-  const handleShareToggle = async (e, work) => {
-    e.stopPropagation();
+  const handleShareToggle = async (work) => {
     const next = work.visibility === 'shared' ? 'private' : 'shared';
     try {
       await api.setWorkVisibility(work.id, next);
@@ -160,8 +156,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const [teachersList, setTeachersList] = useState(null);
   const [transferBusy, setTransferBusy] = useState(false);
 
-  const openTransfer = async (e, work) => {
-    e.stopPropagation();
+  const openTransfer = async (work) => {
     setTransferTo(null);
     setTransferWork(work);
     if (teachersList === null) {
@@ -204,37 +199,43 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     setCloningId(null);
   };
 
-  const [statusFilter, setStatusFilter] = useState(savedView.status);
-  const [topicFilter, setTopicFilter] = useState(savedView.topic);
+  // Раздел («Ещё не выдавали») или папка — одно место: работа стоит в папке, а
+  // разделы отвечают на вопрос «что с ней стало».
+  const [place, setPlaceValue] = useState(savedView.place);
+  const setPlace = (next) => { setPlaceValue(next); setExpanded(null); };
   const [sortBy, setSortBy] = useState(savedView.sort);
-  const [folderFilter, setFolderFilter] = useState(savedView.folder);
   useEffect(() => {
     saveWorksView(teacher?.id, {
-      tab: activeTab, search: searchText, workClass: classFilter ?? null,
-      status: statusFilter, topic: topicFilter, folder: folderFilter, sort: sortBy,
+      tab: activeTab, search: searchText, workClass: classFilter ?? null, place, sort: sortBy,
     });
-  }, [teacher?.id, activeTab, searchText, classFilter, statusFilter, topicFilter, folderFilter, sortBy]);
-  const filtersOn = Boolean(searchText || classFilter || topicFilter || folderFilter
-    || statusFilter !== DEFAULT_WORKS_VIEW.status);
+  }, [teacher?.id, activeTab, searchText, classFilter, place, sortBy]);
   const resetFilters = () => {
     setSearchText('');
     setClassFilter(null);
-    setTopicFilter(null);
-    setFolderFilter(null);
-    setStatusFilter(DEFAULT_WORKS_VIEW.status);
   };
-  // Отбор по статусу и теме — на месте: список уже весь здесь, вместе с архивом.
-  const works = useMemo(() => allWorks.filter(work => (
-    (statusFilter === 'all' || Boolean(work.archived) === (statusFilter === 'archived'))
-    && (!topicFilter || work.topic === topicFilter)
-  )), [allWorks, statusFilter, topicFilter]);
-  // Сколько карточек отрисовано; остальные — по мере прокрутки (LoadMoreSentinel).
-  // Счёт свой у каждого набора фильтров: новый запрос сразу рисует первую порцию,
+  // Сколько строк отрисовано; остальные — по мере прокрутки (LoadMoreSentinel).
+  // Счёт и выбор свои у каждого вида: новый запрос сразу рисует первую порцию,
   // а правка работы (закрепить, папка, пришла сводка) прокрученный список не режет.
-  const listView = [statusFilter, topicFilter, folderFilter, classFilter, searchQuery, sortBy].join('\n');
+  const listView = [place, classFilter, searchQuery, sortBy].join('\n');
   const [cardPage, setCardPage] = useState({ view: listView, limit: returnTo?.cardLimit || WORK_CARDS_PAGE });
   if (cardPage.view !== listView) setCardPage({ view: listView, limit: WORK_CARDS_PAGE });
   const cardLimit = cardPage.view === listView ? cardPage.limit : WORK_CARDS_PAGE;
+  const [picking, setPicking] = useState({ view: listView, ids: new Set() });
+  const picked = picking.view === listView ? picking.ids : new Set();
+  // Снять отметку может и ответ сервера: к тому времени вид мог смениться.
+  const setPicked = (ids, on) => setPicking((prev) => {
+    if (prev.view !== listView && !on) return prev;
+    const next = new Set(prev.view === listView ? prev.ids : []);
+    ids.forEach((id) => { if (on) next.add(id); else next.delete(id); });
+    return { view: listView, ids: next };
+  });
+  // Раскрытые пачки личных работ («Показать 13»).
+  const [openGroups, setOpenGroups] = useState(() => new Set(returnTo?.openGroups));
+  const toggleGroup = key => setOpenGroups((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   // Вернулись из редактора — к той же работе, а не в начало списка.
   useLayoutEffect(() => {
     if (!returnTo) return;
@@ -249,28 +250,25 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const [workFolderPaths, setWorkFolderPaths] = useState([]);
   const [folderEditor, setFolderEditor] = useState(null);
   const [folderEditorSaving, setFolderEditorSaving] = useState(false);
-  const [folderModalWork, setFolderModalWork] = useState(null); // работа, которой задаём папку
+  const [folderModalWorks, setFolderModalWorks] = useState(null); // работы, которым задаём папку
   const [folderDestination, setFolderDestination] = useState(null);
   const [folderInput, setFolderInput] = useState('');
   const [folderSaving, setFolderSaving] = useState(false);
-  const [collapsedFolders, setCollapsedFolders] = useState(() => {
+  // Папки свёрнуты, пока их не раскрыли; выбранная видна всегда.
+  const [openFolders, setOpenFolders] = useState(() => {
+    const chosen = isFolderPlace(savedView.place) ? branchKeys(JSON.parse(savedView.place).slice(0, -1)) : [];
     try {
-      const saved = localStorage.getItem(COLLAPSED_WORK_FOLDERS);
-      if (saved) return new Set(JSON.parse(saved));
-      const previous = JSON.parse(localStorage.getItem('wm.collapsedFolders') || '[]');
-      return new Set(previous.map(key => key === PINNED || key === UNFILED ? key : workFolderKey([key])));
+      return new Set([...JSON.parse(localStorage.getItem(OPEN_WORK_FOLDERS) || '[]'), ...chosen]);
     } catch {
-      return new Set();
+      return new Set(chosen);
     }
   });
-  const toggleFolderCollapse = (key) => {
-    setCollapsedFolders(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      try { localStorage.setItem(COLLAPSED_WORK_FOLDERS, JSON.stringify([...next])); } catch { /* noop */ }
-      return next;
-    });
-  };
+  const changeOpenFolders = change => setOpenFolders((prev) => {
+    const next = new Set(prev);
+    change(next);
+    try { localStorage.setItem(OPEN_WORK_FOLDERS, JSON.stringify([...next])); } catch { /* noop */ }
+    return next;
+  });
 
   useEffect(() => {
     let active = true;
@@ -395,29 +393,47 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     return () => clearTimeout(timer);
   }, [listReady]);
 
-  // Expand/collapse card
-  const toggleExpanded = useCallback((workId) => {
-    const next = expandedWorkId === workId ? null : workId;
-    setExpandedWorkId(next);
+  const openDetails = (workId, tab = 'session', pick = 0) => {
+    setExpanded({ id: workId, tab, pick });
     setResultsSessionId(null);
-    if (next) loadWorkSessions(next);
-  }, [expandedWorkId, loadWorkSessions]);
+    loadWorkSessions(workId);
+  };
 
-  // Delete work
-  const handleDelete = (e, workId, workTitle) => {
-    e.stopPropagation();
-    Modal.confirm({
+  const patchWork = (workId, patch) => setWorks(prev => prev.map(w => (w.id === workId ? { ...w, ...patch } : w)));
+
+  const handleSessionOpened = (workId) => {
+    setSessionsVersion(v => v + 1);
+    handleSessionChange(workId);
+  };
+
+  // «Выдать → Ссылкой ученикам»: приём открывается сразу, ссылка и QR — ниже.
+  const giveByLink = async (work) => {
+    openDetails(work.id);
+    try {
+      await ensureOpenSession({ type: 'work', id: work.id, title: work.title });
+      handleSessionOpened(work.id);
+      message.success('Приём открыт — ссылка и QR-код во вкладке «Выдача»');
+    } catch (err) {
+      console.error('Error opening session:', err);
+      message.error('Не удалось открыть приём');
+    }
+  };
+
+  const handleDelete = (work) => {
+    const title = work.title || 'Без названия';
+    modal.confirm({
       title: 'Удалить работу?',
-      content: `Вы уверены, что хотите удалить работу «${workTitle}»? Все варианты, сессии и результаты учеников будут удалены.`,
+      content: `Вы уверены, что хотите удалить работу «${title}»? Все варианты, сессии и результаты учеников будут удалены.`,
       okText: 'Удалить',
       okType: 'danger',
       cancelText: 'Отмена',
       onOk: async () => {
         try {
-          await api.deleteWork(workId);
-          setWorks(prev => prev.filter(w => w.id !== workId));
-          if (expandedWorkId === workId) setExpandedWorkId(null);
-          message.success(`Работа «${workTitle}» удалена`);
+          await api.deleteWork(work.id);
+          setWorks(prev => prev.filter(w => w.id !== work.id));
+          setPicked([work.id], false);
+          if (expandedWorkId === work.id) setExpanded(null);
+          message.success(`Работа «${title}» удалена`);
         } catch (err) {
           message.error('Ошибка при удалении');
         }
@@ -425,29 +441,39 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     });
   };
 
-  // Archive/unarchive
-  const handlePinToggle = async (e, work) => {
-    e.stopPropagation();
+  const handlePinToggle = async (work) => {
     const next = !work.is_pinned;
-    setWorks(prev => prev.map(w => (w.id === work.id ? { ...w, is_pinned: next } : w)));
+    patchWork(work.id, { is_pinned: next });
     try {
       await api.updateWork(work.id, { is_pinned: next });
     } catch (error) {
       message.error('Не удалось изменить закрепление');
-      setWorks(prev => prev.map(w => (w.id === work.id ? { ...w, is_pinned: !next } : w)));
+      patchWork(work.id, { is_pinned: !next });
     }
   };
 
-  const openFolderModal = (e, work) => {
-    e.stopPropagation();
-    const path = getWorkFolderPath(work);
-    setFolderDestination(path.length ? workFolderKey(path) : null);
+  // Одна правка — одной или нескольким выбранным работам. save(work) пишет и
+  // отдаёт, что изменилось. Что не записалось, остаётся выбранным.
+  const updateWorks = async (list, save, { done: doneText, failed: failedText, close = false }) => {
+    const { done, failed } = await saveInBatches(list, save);
+    if (done.size) setWorks(prev => prev.map(w => (done.has(w.id) ? { ...w, ...done.get(w.id) } : w)));
+    if (close && done.has(expandedWorkId)) setExpanded(null);
+    setPicked([...done.keys()], false);
+    if (!failed.length) message.success(doneText);
+    else message.error(list.length === 1 ? failedText : `${failedText}: ${failed.length} из ${list.length}`);
+    return !failed.length;
+  };
+
+  const openFolderModal = (list) => {
+    const keys = new Set(list.map(work => workFolderKey(getWorkFolderPath(work))));
+    const path = getWorkFolderPath(list[0]);
+    setFolderDestination(keys.size === 1 && path.length ? workFolderKey(path) : null);
     setFolderInput('');
-    setFolderModalWork(work);
+    setFolderModalWorks(list);
   };
 
   const handleSaveFolder = async () => {
-    if (!folderModalWork || folderSaving) return;
+    if (!folderModalWorks || folderSaving) return;
     const name = folderInput.trim();
     const parent = folderDestination ? folderIndex.folders.get(folderDestination) : null;
     if (folderDestination && !parent) {
@@ -456,57 +482,53 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
     }
     const path = name ? [...(parent?.path || []), name] : (parent?.path || []);
     const key = workFolderKey(path);
-    if (key === workFolderKey(getWorkFolderPath(folderModalWork))) {
-      setFolderModalWork(null);
+    const moved = folderModalWorks.filter(work => workFolderKey(getWorkFolderPath(work)) !== key);
+    if (!moved.length) {
+      setFolderModalWorks(null);
       return;
     }
 
-    const id = folderModalWork.id;
     setFolderSaving(true);
-    try {
-      const saved = await api.updateWork(id, {
+    const who = moved.length === 1 ? 'Работа' : worksText(moved.length);
+    const ok = await updateWorks(moved, async (work) => {
+      const saved = await api.updateWork(work.id, {
         folder: path[0] || '',
         folderPath: path.length > 1 ? path : null,
       });
-      setWorks(prev => prev.map(w => (w.id === id ? { ...w, folder: saved.folder, folder_path: saved.folder_path } : w)));
-      if (workFolderKey(getWorkFolderPath(saved)) !== key) {
-        message.error('Не удалось сохранить выбранную папку');
-        return;
-      }
-      setFolderModalWork(null);
-      message.success(path.length ? `Работа в папке «${workFolderLabel(path)}»` : 'Работа убрана из папки');
-    } catch {
-      message.error('Не удалось сохранить папку');
-    } finally {
-      setFolderSaving(false);
-    }
+      if (workFolderKey(getWorkFolderPath(saved)) !== key) throw new Error('Папка не сохранилась');
+      return { folder: saved.folder, folder_path: saved.folder_path };
+    }, {
+      done: path.length ? `${who} в папке «${workFolderLabel(path)}»` : `Без папки: ${who.toLowerCase()}`,
+      failed: 'Не удалось сохранить папку',
+      close: true,
+    });
+    setFolderSaving(false);
+    if (!ok) return;
+    if (name) changeOpenFolders(open => branchKeys(path.slice(0, -1)).forEach(item => open.add(item)));
+    setFolderModalWorks(null);
   };
 
-  const handleArchiveToggle = async (e, work) => {
-    e.stopPropagation();
-    try {
-      if (work.archived) {
-        await api.unarchiveWork(work.id);
-        message.success('Работа возвращена из архива');
-      } else {
-        await api.archiveWork(work.id);
-        message.success('Работа перемещена в архив');
-      }
-      setWorks(prev => prev.map(w => (w.id === work.id ? { ...w, archived: !work.archived } : w)));
-    } catch (error) {
-      message.error('Ошибка при архивировании');
-    }
+  const archiveWorks = (list, archived) => {
+    const many = list.length > 1;
+    return updateWorks(list, async (work) => {
+      await (archived ? api.archiveWork(work.id) : api.unarchiveWork(work.id));
+      return { archived };
+    }, {
+      done: archived
+        ? (many ? `В архиве: ${worksText(list.length)}` : 'Работа перемещена в архив')
+        : (many ? `Возвращено из архива: ${worksText(list.length)}` : 'Работа возвращена из архива'),
+      failed: archived ? 'Не удалось убрать в архив' : 'Не удалось вернуть из архива',
+      close: true,
+    });
   };
 
-  // Navigate to editor
-  const handleEditWork = (e, workId) => {
-    e.stopPropagation();
-    rememberReturn({ workId, cardLimit });
-    onEditWork?.(workId);
+  // В редактор и обратно: список открывается на той же работе.
+  const leaveTo = (open, workId) => {
+    rememberReturn({ workId, cardLimit, openGroups: [...openGroups] });
+    open(workId);
   };
 
-  // Computed stats for hero cards
-  const heroStats = useMemo(() => summarizeWorkStats(works, workStats), [works, workStats]);
+  const classOf = useCallback(work => linkWorkClass(getWorkClass(work), classGroups), [classGroups]);
 
   const classFilterOptions = useMemo(() => {
     const options = new Map();
@@ -517,24 +539,19 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
       if (label) options.set(value, { value, label });
     };
     classGroups.forEach(group => addOption(groupWorkClass(group)));
-    [...works, ...sharedWorks].forEach(work => addOption(getWorkClass(work)));
+    [...allWorks, ...sharedWorks].forEach(work => addOption(classOf(work)));
     mcTests.forEach(test => addOption(Number(test.class_number)));
     return [...options.values()];
-  }, [classGroups, works, sharedWorks, mcTests]);
+  }, [classGroups, classOf, allWorks, sharedWorks, mcTests]);
 
-  const folderIndex = useMemo(() => indexWorkFolders(works, workFolderPaths), [works, workFolderPaths]);
+  const folderIndex = useMemo(() => indexWorkFolders(allWorks, workFolderPaths), [allWorks, workFolderPaths]);
   const personalFolders = useMemo(() => indexWorkFolders(
-    works.filter(work => work.owner === teacher?.id || (isSuperAdmin && !work.owner)),
+    allWorks.filter(work => work.owner === teacher?.id || (isSuperAdmin && !work.owner)),
     workFolderPaths,
-  ).folders, [works, teacher?.id, isSuperAdmin, workFolderPaths]);
+  ).folders, [allWorks, teacher?.id, isSuperAdmin, workFolderPaths]);
   const folderOptions = useMemo(() => [...folderIndex.folders.values()]
     .map(({ key, path }) => ({ value: key, label: workFolderLabel(path) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'ru')), [folderIndex]);
-  // Сохраняем путь при смене фильтров, даже если в папке больше нет видимых работ.
-  const activeFolderPath = useMemo(() => (
-    folderFilter && folderFilter !== UNFILED ? JSON.parse(folderFilter) : []
-  ), [folderFilter]);
-
   const manageFolder = async (action, from, path) => {
     try {
       const result = await api.manageWorkFolder(action, { from, path });
@@ -545,20 +562,14 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
           return folder ? { ...work, folder: folder[0] || '', folder_path: folder.length > 1 ? folder : null } : work;
         }));
       }
-      if (from && activeFolderPath.length && isInWorkFolder(activeFolderPath, from)) {
-        setFolderFilter(action === 'delete'
-          ? (result.to.length ? workFolderKey(result.to) : null)
-          : workFolderKey([...path, ...activeFolderPath.slice(from.length)]));
+      const chosen = isFolderPlace(place) ? JSON.parse(place) : [];
+      if (from && chosen.length && isInWorkFolder(chosen, from)) {
+        setPlace(action === 'delete'
+          ? (result.to.length ? workFolderKey(result.to) : 'all')
+          : workFolderKey([...path, ...chosen.slice(from.length)]));
       }
       setWorkFolderPaths(result.paths);
-      if (action !== 'delete') {
-        setCollapsedFolders(prev => {
-          const next = new Set(prev);
-          for (let depth = 1; depth < path.length; depth++) next.delete(workFolderKey(path.slice(0, depth)));
-          try { localStorage.setItem(COLLAPSED_WORK_FOLDERS, JSON.stringify([...next])); } catch { /* noop */ }
-          return next;
-        });
-      }
+      if (action !== 'delete') changeOpenFolders(open => branchKeys(path.slice(0, -1)).forEach(key => open.add(key)));
     } catch (error) {
       message.error(error.response?.message || 'Не удалось сохранить изменения папки');
       throw error;
@@ -588,6 +599,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   const folderActions = folder => (
     <Dropdown
       trigger={['click']}
+      rootClassName="wm-menu"
       menu={{
         items: [
           { key: 'add', label: 'Новая подпапка', icon: <FolderAddOutlined /> },
@@ -611,93 +623,80 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
         },
       }}
     >
-      <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Действия с папкой «${folder.name}»`} />
+      <Button type="text" size="small" icon={<MoreOutlined />} title="Действия с папкой" aria-label={`Действия с папкой «${folder.name}»`} />
     </Dropdown>
   );
 
-  // Filtered + sorted works
-  const filteredWorks = useMemo(() => {
-    let result = works.filter(work => {
-      const workClass = getWorkClass(work);
-      return matchesWorkClass(classFilter, workClass)
-        && (!hasSearch || codeHits?.workIds.has(work.id) || matchesWorkSearch(
-          searchQuery, workClass, work.title, topicOptionLabel(work.expand?.topic), workFolderLabel(getWorkFolderPath(work)),
-          classGroupsById.get(workClass?.groupId)?.name,
-        ));
-    });
+  // Отбор на месте: список уже весь здесь, вместе с архивом.
+  const matched = useMemo(() => allWorks.filter((work) => {
+    const saved = getWorkClass(work);
+    const workClass = classOf(work);
+    return matchesWorkClass(classFilter, workClass)
+      && (!hasSearch || codeHits?.workIds.has(work.id) || matchesWorkSearch(
+        searchQuery, saved, work.title, topicOptionLabel(work.expand?.topic), workFolderLabel(getWorkFolderPath(work)),
+        classGroupsById.get(workClass?.groupId)?.name,
+      ));
+  }), [allWorks, classOf, classFilter, hasSearch, searchQuery, codeHits, classGroupsById]);
 
-    // Filter by status (has attempts)
-    if (statusFilter === 'with_attempts') {
-      result = result.filter(w => (workStats[w.id]?.attempts || 0) > 0);
+  // Где работу давали, знает сводка. Пока её нет, «Ещё не выдавали» не пишем.
+  const statsReady = statsState === 'ready';
+  const knowsFate = statsReady && allWorks.some(work => workStats[work.id]?.fate);
+  const shownPlace = place === 'fresh' && statsReady && !knowsFate ? 'all' : place;
+  const waiting = statsState === 'loading' && (['fresh', 'results'].includes(place) || sortBy === 'weak');
+
+  const placeCounts = useMemo(() => {
+    const count = key => matched.filter(work => inPlace(work, workStats[work.id], key)).length;
+    return {
+      all: count('all'), [UNFILED]: count(UNFILED), archive: count('archive'),
+      fresh: knowsFate ? count('fresh') : null, results: statsReady ? count('results') : null,
+    };
+  }, [matched, workStats, knowsFate, statsReady]);
+  // При поиске и отборе по классу пустые папки только мешают.
+  const placeFolders = useMemo(() => indexWorkFolders(
+    matched.filter(work => !work.archived), hasSearch || classFilter ? [] : workFolderPaths,
+  ).root, [matched, hasSearch, classFilter, workFolderPaths]);
+
+  const personal = useMemo(() => personalWorks(allWorks, workStats), [allWorks, workStats]);
+  const shownWorks = useMemo(() => sortWorks(
+    // Работу выдали прямо здесь — из «Ещё не выдавали» она уходит, когда её свернут.
+    matched.filter(work => work.id === expandedWorkId || inPlace(work, workStats[work.id], shownPlace)),
+    sortBy, workStats,
+  ), [matched, workStats, shownPlace, sortBy, expandedWorkId]);
+
+  // Строки списка: заголовок недели или месяца, работа, пачка личных работ.
+  const lines = useMemo(() => {
+    const asLine = work => ({ type: 'work', key: work.id, work });
+    if (sortBy === 'weak') return shownWorks.map(asLine);
+    const pinned = shownWorks.filter(work => work.is_pinned);
+    const result = pinned.length ? [{ type: 'title', key: 'pinned', text: 'Закреплённые' }, ...pinned.map(asLine)] : [];
+    let period = null;
+    for (const entry of buildEntries(shownWorks.filter(work => !work.is_pinned), personal)) {
+      const next = periodOf(entry.date);
+      if (next !== period) result.push({ type: 'title', key: `title:${next}`, text: next });
+      period = next;
+      if (!entry.name) { result.push(asLine(entry.works[0])); continue; }
+      result.push({ type: 'group', key: entry.key, entry });
+      if (openGroups.has(entry.key)) {
+        entry.works.forEach(work => result.push({ ...asLine(work), who: personal.get(work.id).who }));
+      }
     }
-
-    // Filter by folder
-    if (folderFilter === UNFILED) {
-      result = result.filter(w => !w.folder);
-    } else if (activeFolderPath.length) {
-      result = result.filter(w => isInWorkFolder(getWorkFolderPath(w), activeFolderPath));
-    }
-
-    // Sort
-    switch (sortBy) {
-      case 'date_desc':
-        result.sort((a, b) => new Date(b.created) - new Date(a.created));
-        break;
-      case 'date_asc':
-        result.sort((a, b) => new Date(a.created) - new Date(b.created));
-        break;
-      case 'attempts':
-        result.sort((a, b) => (workStats[b.id]?.attempts || 0) - (workStats[a.id]?.attempts || 0));
-        break;
-      case 'avg_score':
-        result.sort((a, b) => (workStats[b.id]?.avgScore ?? -1) - (workStats[a.id]?.avgScore ?? -1));
-        break;
-      default:
-        break;
-    }
-
-    // Закреплённые — наверх (стабильная сортировка сохраняет порядок внутри групп).
-    result.sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0));
-
     return result;
-  }, [works, statusFilter, sortBy, folderFilter, activeFolderPath, workStats, classFilter, hasSearch, searchQuery, codeHits, classGroupsById]);
-
-  const visibleFolderIndex = useMemo(() => indexWorkFolders(
-    folderFilter ? filteredWorks : filteredWorks.filter(work => !work.is_pinned),
-    workFolderPaths.filter(path => !activeFolderPath.length || isInWorkFolder(path, activeFolderPath)),
-  ), [filteredWorks, folderFilter, workFolderPaths, activeFolderPath]);
-  const showEmptyFolders = !hasSearch && !classFilter && folderFilter !== UNFILED
-    && visibleFolderIndex.root.children.length > 0;
-
-
-  // Последняя выдача работы — из сводки (бейдж «Приём открыт/закрыт»).
-  const getSessionForWork = (workId) => workStats[workId]?.session || null;
-
-  // Score color — использует токены Hybrid
-  const getScoreColor = (score) => {
-    if (score === null || score === undefined) return 'var(--ink-4)';
-    if (score >= 80) return 'var(--lvl-1)';
-    if (score >= 60) return 'var(--lvl-2)';
-    return 'var(--lvl-3)';
-  };
+  }, [shownWorks, sortBy, personal, openGroups]);
 
   // Loading skeleton
   if (loading && allWorks.length === 0) {
     return (
       <div className="wm-dashboard">
-        <div className="wm-skeleton-grid">
-          {[1, 2, 3, 4].map(i => <div key={i} className="wm-skeleton-card" />)}
-        </div>
-        {[1, 2, 3].map(i => <div key={i} className="wm-skeleton-section" />)}
+        {[1, 2, 3, 4, 5].map(i => <div key={i} className="wm-skeleton-section" />)}
       </div>
     );
   }
 
-  const openClassEditor = (e, work) => {
-    e.stopPropagation();
-    let value = getWorkClass(work);
+  const openClassEditor = (list) => {
+    const keys = new Set(list.map(work => workClassKey(classOf(work))));
+    let value = keys.size === 1 ? classOf(list[0]) : undefined;
     modal.confirm({
-      title: 'Класс или группа работы',
+      title: list.length === 1 ? 'Класс или группа работы' : `Класс для выбранного: ${worksText(list.length)}`,
       content: <WorkClassEditor initialValue={value} groups={classGroups} onChange={next => { value = next; }} />,
       okText: 'Сохранить',
       cancelText: 'Отмена',
@@ -706,595 +705,187 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
           message.warning('Введите название метки');
           throw new Error('Пустая метка работы');
         }
-        try {
-          const patch = workClassFields(value);
+        const patch = workClassFields(value);
+        const ok = await updateWorks(list, async (work) => {
           await api.updateWork(work.id, patch);
-          setWorks(prev => prev.map(item => item.id === work.id ? { ...item, ...patch } : item));
-          message.success('Класс работы сохранён');
-        } catch (error) {
-          message.error('Не удалось сохранить класс работы');
-          throw error;
-        }
+          return patch;
+        }, { done: 'Класс работы сохранён', failed: 'Не удалось сохранить класс работы' });
+        if (!ok) throw new Error('Класс сохранён не у всех работ');
       },
     });
   };
 
-  // Телефон: действия карточки — одним меню «⋯» (иконки по наведению мыши на
-  // сенсорном экране не видны, а одиннадцать в ряд не помещаются).
-  const mobileMenuItems = (work) => [
-    canEdit && onEditWork && { key: 'edit', icon: <EditOutlined />, label: 'Редактировать' },
-    canEdit && { key: 'pin', icon: <PushpinOutlined />, label: work.is_pinned ? 'Открепить' : 'Закрепить наверху' },
-    canEdit && { key: 'class', icon: <TagsOutlined />, label: 'Класс работы' },
-    canEdit && { key: 'folder', icon: <FolderOutlined />, label: work.folder ? `Папка: ${workFolderLabel(getWorkFolderPath(work))}` : 'В папку' },
-    { key: 'related', icon: <NodeIndexOutlined />, label: 'Похожие работы' },
-    { key: 'parallel', icon: <span>🧬</span>, label: 'Параллельный вариант' },
-    canEdit && { key: 'marathon', icon: <TrophyOutlined />, label: 'В марафон' },
-    canShareWork(work) && { key: 'share', icon: <ShareAltOutlined />, label: work.visibility === 'shared' ? 'Сделать личной' : 'Поделиться с коллегами' },
-    canShareWork(work) && { key: 'transfer', icon: <SwapOutlined />, label: 'Передать учителю' },
-    canEdit && { key: 'archive', icon: <InboxOutlined />, label: work.archived ? 'Вернуть из архива' : 'В архив' },
-    canDelete && { type: 'divider' },
-    canDelete && { key: 'delete', icon: <DeleteOutlined />, label: 'Удалить', danger: true },
-  ].filter(Boolean);
-
-  const handleMobileMenu = (work, { key, domEvent }) => {
-    const e = domEvent;
-    if (key === 'edit') handleEditWork(e, work.id);
-    else if (key === 'pin') handlePinToggle(e, work);
-    else if (key === 'class') openClassEditor(e, work);
-    else if (key === 'folder') openFolderModal(e, work);
-    else if (key === 'related') openRelated(e, work);
-    else if (key === 'parallel') openParallel(e, work);
-    else if (key === 'marathon') { e.stopPropagation(); setMarathonWork(work); }
-    else if (key === 'share') handleShareToggle(e, work);
-    else if (key === 'transfer') openTransfer(e, work);
-    else if (key === 'archive') handleArchiveToggle(e, work);
-    else if (key === 'delete') handleDelete(e, work.id, work.title);
+  const menuOf = (items) => {
+    const actions = new Map(items.filter(item => item?.run).map(item => [item.key, item.run]));
+    return {
+      items: items.filter(Boolean).map(({ run, hint, ...item }) => (hint
+        ? { ...item, label: <span className="wm-menu-item">{item.label}<small>{hint}</small></span> }
+        : item)),
+      onClick: ({ key }) => actions.get(key)?.(),
+    };
   };
 
-  // Бюджет карточек на этот рендер: обход папок тратит его по порядку вывода,
-  // свёрнутые папки карточек не рисуют и его не тратят.
-  const cardBudget = { left: cardLimit, cut: false };
+  const lessonItem = work => canEdit && {
+    key: 'lesson', icon: <CalendarOutlined />, label: 'К уроку…',
+    run: () => openDetails(work.id, 'session', Date.now()),
+  };
+  const printItem = work => canEdit && onPrintWork && {
+    key: 'print', icon: <PrinterOutlined />, label: 'Распечатать', run: () => leaveTo(onPrintWork, work.id),
+  };
+
+  const giveMenu = work => menuOf([
+    { ...lessonItem(work), hint: 'работа появится у учеников в уроке' },
+    { key: 'link', icon: <LinkOutlined />, label: 'Ссылкой ученикам', hint: 'открыть приём и получить ссылку', run: () => giveByLink(work) },
+    { key: 'show', icon: <ReadOutlined />, label: 'Только условия', hint: 'решают в тетради, без ответов', run: () => openDetails(work.id, 'show') },
+    printItem(work),
+  ]);
+
+  const actionsMenu = (work, given) => menuOf([
+    canEdit && {
+      key: 'record', icon: aiEnabled ? <CameraOutlined /> : <FileDoneOutlined />, label: 'Внести результаты',
+      hint: aiEnabled ? 'с бумаги или по фото бланков' : 'с бумаги', run: () => setScanWork(work),
+    },
+    given && lessonItem(work),
+    printItem(work),
+    { key: 'parallel', icon: <CopyOutlined />, label: 'Параллельный вариант', run: () => openParallel(work) },
+    { key: 'related', icon: <NodeIndexOutlined />, label: 'Похожие работы', run: () => setRelatedWork(work) },
+    canEdit && { key: 'marathon', icon: <TrophyOutlined />, label: 'В марафон', run: () => setMarathonWork(work) },
+    canEdit && { key: 'line', type: 'divider' },
+    canEdit && { key: 'pin', icon: <PushpinOutlined />, label: work.is_pinned ? 'Открепить' : 'Закрепить наверху', run: () => handlePinToggle(work) },
+    canEdit && { key: 'class', icon: <TagsOutlined />, label: 'Класс работы', run: () => openClassEditor([work]) },
+    canEdit && { key: 'folder', icon: <FolderOutlined />, label: 'В папку', run: () => openFolderModal([work]) },
+    canShareWork(work) && { key: 'share', icon: <ShareAltOutlined />, label: work.visibility === 'shared' ? 'Сделать личной' : 'Поделиться с коллегами', run: () => handleShareToggle(work) },
+    canShareWork(work) && { key: 'transfer', icon: <SwapOutlined />, label: 'Передать учителю', run: () => openTransfer(work) },
+    (canEdit || canDelete) && { key: 'line-2', type: 'divider' },
+    canEdit && { key: 'archive', icon: <InboxOutlined />, label: work.archived ? 'Вернуть из архива' : 'В архив', run: () => archiveWorks([work], !work.archived) },
+    canDelete && { key: 'delete', icon: <DeleteOutlined />, label: 'Удалить', danger: true, run: () => handleDelete(work) },
+  ]);
+
+  const canPick = canEdit && !isMobile;
+  const renderWork = ({ work, who }) => {
+    const stats = workStats[work.id];
+    const isExpanded = expandedWorkId === work.id;
+    const action = work.archived ? null : workAction(stats);
+    const parts = fateParts(work, stats);
+    if (work.expand?.topic) parts.push({ text: topicOptionLabel(work.expand.topic) });
+    return (
+      <WorkRow key={work.id} work={work} title={who} nested={Boolean(who)} parts={parts}
+        classValue={classOf(work)} groupsById={classGroupsById}
+        score={doneCount(stats) > 0 ? stats.avgScore : null}
+        expanded={isExpanded} onToggle={() => (isExpanded ? setExpanded(null) : openDetails(work.id))}
+        picked={picked.has(work.id)} onPick={canPick ? on => setPicked([work.id], on) : null}
+        give={canEdit && action === 'give' ? giveMenu(work) : null}
+        onResults={action === 'results' ? () => openDetails(work.id, 'results') : null}
+        onEdit={canEdit && onEditWork ? () => leaveTo(onEditWork, work.id) : null}
+        menu={actionsMenu(work, action !== 'give')}
+      >
+        {isExpanded && (
+          <WorkDetails work={work} stats={stats} sessions={sessionsByWork[work.id]} view={expanded}
+            canEdit={canEdit} version={sessionsVersion} sessionId={resultsSessionId}
+            onTab={tab => setExpanded({ id: work.id, tab })} onSession={setResultsSessionId}
+            onWorkChange={patch => patchWork(work.id, patch)}
+            onSessionChange={() => handleSessionChange(work.id)}
+            onSessionOpened={() => handleSessionOpened(work.id)}
+            onLessonsChange={() => refreshStats(work.id)} />
+        )}
+      </WorkRow>
+    );
+  };
+  const renderLine = (line) => {
+    if (line.type === 'title') return <h3 key={line.key} className="wm-period">{line.text}</h3>;
+    if (line.type === 'work') return renderWork(line);
+    const { works: group, name } = line.entry;
+    const ids = group.map(work => work.id);
+    const parts = groupFate(group, workStats);
+    // У одинаковых пачек разные папки — иначе строки не отличить.
+    const folder = workFolderLabel(getWorkFolderPath(group[0]));
+    if (folder && !isFolderPlace(shownPlace)) parts.push({ text: `папка «${folder}»` });
+    return (
+      <WorkGroupRow key={line.key} name={name} classValue={classOf(group[0])} groupsById={classGroupsById}
+        parts={parts} total={group.length}
+        open={openGroups.has(line.key)} onToggle={() => toggleGroup(line.key)}
+        picked={ids.every(id => picked.has(id))} onPick={canPick ? on => setPicked(ids, on) : null} />
+    );
+  };
+
+  const filtersOn = Boolean(searchText.trim() || classFilter);
+  const elsewhere = hasSearch && shownPlace !== 'all'
+    ? { count: matched.filter(work => !work.archived).length - (shownPlace === 'archive' ? 0 : shownWorks.length), place: 'all', text: 'Искать во всех работах' }
+    : { count: hasSearch ? placeCounts.archive : 0, place: 'archive', text: 'Показать архив' };
+  const emptyText = () => {
+    if (filtersOn) return ['Ничего не найдено', 'Измените запрос или класс'];
+    if (sortBy === 'weak') return ['Нет работ с результатами', 'Выберите другой порядок'];
+    if (shownPlace === 'fresh') return ['Все работы уже выданы', 'Новые работы появятся здесь, пока их не дали ученикам'];
+    if (shownPlace === 'results') return ['Результатов пока нет', 'Работа появится здесь, когда её сдаст хотя бы один ученик'];
+    if (shownPlace === 'archive') return ['Архив пуст', 'Сюда попадают работы по кнопке «В архив»'];
+    if (isFolderPlace(shownPlace)) return ['В папке пока нет работ', 'Положите работу сюда через «⋯» → «В папку»'];
+    if (shownPlace === UNFILED) return ['Все работы разложены по папкам', ''];
+    return ['Нет работ', 'Создайте контрольную работу или загрузите её: «Ещё» → «Импорт работы»'];
+  };
+  // Порция считается по работам: заголовки недель в неё не входят.
+  let rowsLeft = cardLimit;
+  const visibleLines = lines.filter(line => (line.type === 'title' ? rowsLeft > 0 : rowsLeft-- > 0));
+  const pickedWorks = shownWorks.filter(work => picked.has(work.id));
+  const inArchive = shownPlace === 'archive';
 
   const worksContent = (
     <>
-      {/* Hero Metrics — на телефоне не показываем: сначала сами работы */}
-      {!isMobile && !hasSearch && (
-      <StatRow cols={4}>
-        <Stat label="Всего работ"  value={heroStats.totalWorks}  sub="сохранено" />
-        <Stat label="Активных"     value={heroStats.activeWorks} sub="не в архиве" />
-        <Stat label="Попыток"      value={heroStats.totalAttempts} sub="всего" />
-        <Stat
-          label="Средний балл"
-          value={heroStats.avgScore !== null ? `${heroStats.avgScore}%` : '—'}
-          sub="по всем работам"
-          accent={heroStats.avgScore >= 80 ? 'good' : heroStats.avgScore >= 60 ? 'warn' : heroStats.avgScore !== null ? 'bad' : undefined}
-        />
-      </StatRow>
-      )}
-
-      {/* Filters */}
-      <FilterRow>
-        <Select
-          style={isMobile ? { flex: '1 1 40%', minWidth: 0 } : { minWidth: 140 }}
-          value={statusFilter}
-          onChange={setStatusFilter}
-        >
-          <Option value="all">Все</Option>
-          <Option value="active">Активные</Option>
-          <Option value="archived">Архив</Option>
-          <Option value="with_attempts">С попытками</Option>
-        </Select>
-        {!isMobile && (
-          <Select
-            allowClear
-            placeholder="Тема"
-            value={topicFilter}
-            onChange={v => setTopicFilter(v || null)}
-            showSearch
-            optionFilterProp="children"
-            style={{ minWidth: 180 }}
-            {...TOPIC_SELECT}
-          >
-            {topics.map(t => (
-              <Option key={t.id} value={t.id}>{topicOptionLabel(t)}</Option>
-            ))}
-          </Select>
-        )}
-        {(folderOptions.length > 0 || folderFilter) && (
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            aria-label="Фильтр по папке"
-            placeholder="Папка"
-            value={folderFilter ?? undefined}
-            onChange={v => setFolderFilter(v || null)}
-            style={isMobile ? { flex: '1 1 40%', minWidth: 0 } : { minWidth: 160 }}
-            suffixIcon={<FolderOutlined />}
-            options={[
-              { value: UNFILED, label: 'Без папки' },
-              ...folderOptions,
-              ...(activeFolderPath.length && !folderIndex.folders.has(folderFilter)
-                ? [{ value: folderFilter, label: workFolderLabel(activeFolderPath) }]
-                : []),
-            ]}
-          />
-        )}
-        {canEdit && (
-          <Button icon={<FolderAddOutlined />} onClick={() => setFolderEditor({ parent: [], name: '' })}>
-            Новая папка
-          </Button>
-        )}
-        {canEdit && personalFolders.has(folderFilter) && folderActions(personalFolders.get(folderFilter))}
-        <Select
-          value={sortBy}
-          onChange={setSortBy}
-          style={isMobile ? { flex: '1 1 40%', minWidth: 0 } : { minWidth: 180, marginLeft: 'auto' }}
-          suffixIcon={<SortAscendingOutlined />}
-        >
-          <Option value="date_desc">Сначала новые</Option>
-          <Option value="date_asc">Сначала старые</Option>
-          <Option value="attempts">По попыткам</Option>
-          <Option value="avg_score">По среднему баллу</Option>
-        </Select>
-        <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
-          {filteredWorks.length} из {works.length}
-        </span>
-        {filtersOn && (
-          <Button type="link" size="small" style={{ padding: 0 }} onClick={resetFilters}>Сбросить фильтры</Button>
-        )}
-        {!isMobile && (
-          <Tooltip title="Где класс ошибается повторно — по нескольким работам">
-            <Button icon={<NodeIndexOutlined />} disabled={works.length < 2}
-              onClick={() => setRepeatedErrorsOpen(true)}>
-              Повторяющиеся ошибки
-            </Button>
-          </Tooltip>
-        )}
-        {/* До 3.9.582 — пункт меню «Ученики → Тепловая карта»; на телефоне тоже. */}
-        <Tooltip title="Ошибки по темам в нескольких работах сразу">
-          <Button icon={<HeatMapOutlined />} onClick={() => navigate('/app/works/compare')}>
-            Тепловая карта ошибок
-          </Button>
-        </Tooltip>
-        {canEdit && !isMobile && (
-          <Tooltip title="Загрузить готовую работу текстом: задачи разойдутся по темам">
-            <Button icon={<ImportOutlined />} onClick={() => navigate('/app/works/import')}>
-              Импорт работы
-            </Button>
-          </Tooltip>
-        )}
-      </FilterRow>
-
       {worksFailed && allWorks.length > 0 && (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }}
           message="Не удалось обновить список — показан прежний"
           action={<Button size="small" onClick={loadWorks}>Повторить</Button>} />
       )}
-
-      {/* Work Cards */}
+      {!worksFailed && statsState === 'failed' && (
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+          message="Не удалось узнать, где давали работы и кто их сдал"
+          action={<Button size="small" onClick={loadWorks}>Повторить</Button>} />
+      )}
       {worksFailed && !allWorks.length ? (
         <Alert type="error" showIcon message="Не удалось загрузить работы"
           description="Работы на месте, но список не прочитался. Проверьте связь и попробуйте ещё раз."
           action={<Button size="small" onClick={loadWorks}>Повторить</Button>} />
-      ) : !filteredWorks.length && !showEmptyFolders ? (
-        <div className="wm-empty">
-          <div className="wm-empty-icon"><SolutionOutlined /></div>
-          <div className="wm-empty-text">{filtersOn || allWorks.length ? 'Ничего не найдено' : 'Нет работ'}</div>
-          <div className="wm-empty-hint">
-            {filtersOn || allWorks.length
-              ? 'Измените запрос или фильтры'
-              : 'Создайте контрольную работу или загрузите её кнопкой «Импорт работы»'}
-          </div>
-        </div>
       ) : (
-        <div className="wm-work-list">
-          {(() => {
-            const renderWorkCard = (work) => {
-            if (cardBudget.left <= 0) {
-              cardBudget.cut = true;
-              return null;
-            }
-            cardBudget.left -= 1;
-            const isExpanded = expandedWorkId === work.id;
-            const stats = workStats[work.id] || {};
-            const session = getSessionForWork(work.id);
-            const timeLimit = Number(work.time_limit);
-            const hasPositiveTimeLimit = Number.isFinite(timeLimit) && timeLimit > 0;
-
-            return (
-              <div
-                key={work.id}
-                id={`work-${work.id}`}
-                className={`wm-work-card ${isExpanded ? 'wm-work-card--expanded' : ''} ${work.archived ? 'wm-work-card--archived' : ''}`}
-              >
-                {/* Card Header */}
-                <div className="wm-work-card-header" onClick={() => toggleExpanded(work.id)}>
-                  <div className="wm-work-card-expand">
-                    <RightOutlined />
-                  </div>
-
-                  <div className="wm-work-card-main">
-                    <div className="wm-work-card-title">
-                      {work.is_pinned && <PushpinFilled style={{ color: '#faad14', marginRight: 6 }} />}
-                      <WorkClassTag value={getWorkClass(work)} groupsById={classGroupsById} />
-                      {work.title || 'Без названия'}
-                      {work.visibility === 'shared' && (
-                        <Tag color="green" icon={<ShareAltOutlined />} style={{ marginLeft: 6 }}>Общая</Tag>
-                      )}
-                      {work.archived && (
-                        <span className="wm-status-badge wm-status-badge--archived">Архив</span>
-                      )}
-                      {work.show_open && (
-                        <Tooltip title="Ученики видят условия по ссылке (без выдачи и ответов)">
-                          <Tag color="geekblue" icon={<ReadOutlined />} style={{ marginLeft: 6 }}>Показ условий</Tag>
-                        </Tooltip>
-                      )}
-                      {session?.is_open && (
-                        <span className="wm-status-badge wm-status-badge--open">Приём открыт</span>
-                      )}
-                      {session && !session.is_open && stats.attempts > 0 && (
-                        <span className="wm-status-badge wm-status-badge--closed">Приём закрыт</span>
-                      )}
-                    </div>
-                    <div className="wm-work-card-meta">
-                      <span className="wm-work-card-date">
-                        {new Date(work.created).toLocaleDateString('ru-RU', {
-                          day: 'numeric', month: 'long', year: 'numeric',
-                        })}
-                      </span>
-                      {hasPositiveTimeLimit && (
-                        <Tag icon={<ClockCircleOutlined />} style={{ margin: 0 }}>{timeLimit} мин</Tag>
-                      )}
-                      {work.expand?.topic && (
-                        <Tag color="purple" style={{ margin: 0 }}>
-                          {topicOptionLabel(work.expand.topic)}
-                        </Tag>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Stats */}
-                  <div className="wm-work-card-stats">
-                    {stats.attempts > 0 && (
-                      <>
-                        <div className="wm-work-card-stat">
-                          <div className="wm-work-card-stat-value">{stats.attempts}</div>
-                          <div className="wm-work-card-stat-label">попыток</div>
-                        </div>
-                        {stats.avgScore !== null && (
-                          <div className="wm-work-card-progress">
-                            <Tooltip title={`Средний результат: ${stats.avgScore}%`}>
-                              <Progress
-                                percent={stats.avgScore}
-                                size="small"
-                                strokeColor={getScoreColor(stats.avgScore)}
-                                format={p => `${p}%`}
-                              />
-                            </Tooltip>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {/* Actions */}
-                  {isMobile ? (
-                    <div className="wm-work-card-actions wm-work-card-actions--mobile" onClick={e => e.stopPropagation()}>
-                      {canEdit && (
-                        <Button
-                          icon={aiEnabled ? <CameraOutlined /> : <FileDoneOutlined />}
-                          onClick={() => setScanWork(work)}
-                        >
-                          Внести результаты
-                        </Button>
-                      )}
-                      <Dropdown
-                        trigger={['click']}
-                        placement="bottomRight"
-                        menu={{ items: mobileMenuItems(work), onClick: info => handleMobileMenu(work, info) }}
-                      >
-                        <Button type="text" icon={<MoreOutlined />} aria-label="Действия с работой" />
-                      </Dropdown>
-                    </div>
-                  ) : (
-                  <div className="wm-work-card-actions" onClick={e => e.stopPropagation()}>
-                    {canEdit && (
-                      <Tooltip title={work.is_pinned ? 'Открепить' : 'Закрепить наверху'}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={work.is_pinned ? <PushpinFilled style={{ color: '#faad14' }} /> : <PushpinOutlined />}
-                          onClick={e => handlePinToggle(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    {canEdit && (
-                      <Tooltip title="Класс работы">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<TagsOutlined />}
-                          aria-label="Изменить класс работы"
-                          onClick={e => openClassEditor(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    {canEdit && (
-                      <Tooltip title={work.folder ? `Папка: ${workFolderLabel(getWorkFolderPath(work))}` : 'Положить в папку'}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<FolderOutlined style={work.folder ? { color: '#5b5bd6' } : undefined} />}
-                          aria-label="Изменить папку работы"
-                          onClick={e => openFolderModal(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    {canShareWork(work) && (
-                      <Tooltip title={work.visibility === 'shared' ? 'Общая — сделать личной' : 'Поделиться с коллегами'}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ShareAltOutlined style={work.visibility === 'shared' ? { color: '#52c41a' } : undefined} />}
-                          onClick={e => handleShareToggle(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    {canShareWork(work) && (
-                      <Tooltip title="Передать работу другому учителю (с выдачами и результатами)">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<SwapOutlined />}
-                          onClick={e => openTransfer(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    <Tooltip title="Просмотр вариантов">
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<EyeOutlined />}
-                        onClick={() => toggleExpanded(work.id)}
-                      />
-                    </Tooltip>
-                    {canEdit && onEditWork && (
-                      <Tooltip title="Редактировать">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<EditOutlined />}
-                          onClick={e => handleEditWork(e, work.id)}
-                        />
-                      </Tooltip>
-                    )}
-                    <Tooltip title="Похожие работы">
-                      <Button type="text" size="small" icon={<NodeIndexOutlined />} aria-label="Похожие работы"
-                        onClick={e => openRelated(e, work)} />
-                    </Tooltip>
-                    <Tooltip title="Параллельный вариант (по образцу)">
-                      <Button
-                        type="text"
-                        size="small"
-                        onClick={e => openParallel(e, work)}
-                      >
-                        🧬
-                      </Button>
-                    </Tooltip>
-                    {canEdit && (
-                      <Tooltip title="Отправить задачи работы в марафон">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<TrophyOutlined />}
-                          onClick={e => { e.stopPropagation(); setMarathonWork(work); }}
-                        />
-                      </Tooltip>
-                    )}
-                    {canEdit && (
-                      <Tooltip title="Внести результаты бумажной работы (вручную или по фото бланков)">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<FileDoneOutlined />}
-                          onClick={e => { e.stopPropagation(); setScanWork(work); }}
-                        />
-                      </Tooltip>
-                    )}
-                    {canEdit && (
-                      <Tooltip title={work.archived ? 'Вернуть из архива' : 'В архив'}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<InboxOutlined />}
-                          onClick={e => handleArchiveToggle(e, work)}
-                        />
-                      </Tooltip>
-                    )}
-                    {canDelete && (
-                      <Tooltip title="Удалить">
-                        <Button
-                          type="text"
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          onClick={e => handleDelete(e, work.id, work.title)}
-                        />
-                      </Tooltip>
-                    )}
-                  </div>
-                  )}
-                </div>
-
-                {/* Expanded Body */}
-                {isExpanded && (() => {
-                  // Пока список выдач грузится — последняя из сводки.
-                  const workSessions = sessionsByWork[work.id] || (stats.session ? [stats.session] : []);
-                  const activeSessionId = workSessions.some(s => s.id === resultsSessionId)
-                    ? resultsSessionId
-                    : workSessions[0]?.id || null;
-                  return (
-                  <div className="wm-work-card-body">
-                    <WorkLessonLinks
-                      workId={work.id}
-                      workTitle={work.title}
-                      onWorkChange={(patch) => setWorks(prev => prev.map(w => w.id === work.id ? { ...w, ...patch } : w))}
-                      onSessionOpened={() => { setSessionsVersion(v => v + 1); handleSessionChange(work.id); }}
-                    />
-                    <Suspense fallback={paneFallback}>
-                    <Tabs
-                      defaultActiveKey="session"
-                      items={[
-                        {
-                          key: 'session',
-                          label: (
-                            <span><SendOutlined /> Выдача</span>
-                          ),
-                          children: (
-                            <SessionPanel workId={work.id} defaultTitle={work.title} version={sessionsVersion}
-                              onSessionChange={() => handleSessionChange(work.id)} />
-                          ),
-                        },
-                        {
-                          key: 'show',
-                          label: (
-                            <span><ReadOutlined /> Показ условий</span>
-                          ),
-                          children: (
-                            <WorkShowPanel
-                              work={work}
-                              canEdit={canEdit}
-                              onChange={(patch) => setWorks(prev => prev.map(w => (w.id === work.id ? { ...w, ...patch } : w)))}
-                            />
-                          ),
-                        },
-                        {
-                          key: 'results',
-                          label: (
-                            <span><TeamOutlined /> Результаты{stats.attempts > 0 ? ` (${stats.attempts})` : ''}</span>
-                          ),
-                          children: activeSessionId ? (
-                            <div>
-                              {workSessions.length > 1 && (
-                                <div style={{ marginBottom: 8, textAlign: 'right' }}>
-                                  <Select
-                                    size="small"
-                                    style={{ minWidth: 240 }}
-                                    value={activeSessionId}
-                                    onChange={setResultsSessionId}
-                                    options={workSessions.map((s, i) => ({
-                                      value: s.id,
-                                      label: `Выдача ${workSessions.length - i} — ${new Date(s.created).toLocaleDateString('ru-RU')}${s.is_open ? ' · приём открыт' : ''}`,
-                                    }))}
-                                  />
-                                </div>
-                              )}
-                              <ResultWorkspace key={activeSessionId} sessionId={activeSessionId} />
-                            </div>
-                          ) : (
-                            <Empty description="Работа ещё не выдана — результатов нет" />
-                          ),
-                        },
-                        {
-                          key: 'variants',
-                          label: (
-                            <span><EyeOutlined /> Варианты</span>
-                          ),
-                          children: <WorkVariantsPreview workId={work.id} />,
-                        },
-                      ]}
-                    />
-                    </Suspense>
-                  </div>
-                  );
-                })()}
+        <div className="wm-cols">
+          <WorksPlaces compact={isMobile} place={shownPlace} onPlace={setPlace} counts={placeCounts}
+            root={placeFolders} open={openFolders}
+            onToggleFolder={key => changeOpenFolders((open) => { if (!open.delete(key)) open.add(key); })}
+            onCreate={canEdit ? () => setFolderEditor({ parent: isFolderPlace(place) ? JSON.parse(place) : [], name: '' }) : null} />
+          <div className="wm-list-side">
+            <div className="wm-list-head">
+              <h2>{placeTitle(shownPlace)}</h2>
+              <span className="wm-list-count">{worksText(shownWorks.length)}</span>
+              {canEdit && personalFolders.has(place) && folderActions(personalFolders.get(place))}
+              <Select className="wm-list-sort" aria-label="Порядок работ" value={sortBy} onChange={setSortBy}
+                options={WORK_SORTS} popupMatchSelectWidth={false} />
+            </div>
+            {waiting ? paneFallback : lines.length ? (
+              <div className={`wm-list${picked.size ? ' wm-list--picking' : ''}`}>
+                {visibleLines.map(renderLine)}
+                {visibleLines.length < lines.length && <LoadMoreSentinel key={cardLimit} onMore={showMoreCards} />}
               </div>
-            );
-            };
-
-            if (hasSearch || classFilter || folderFilter === UNFILED || !folderOptions.length) {
-              return filteredWorks.map(renderWorkCard);
-            }
-
-            const renderGroup = ({ key, label, count, icon, renderContents, indent = false, showEmpty = false, actions }) => {
-              if (!count && !showEmpty) return null;
-              if (cardBudget.left <= 0) {
-                cardBudget.cut = true;
-                return null;
-              }
-              const collapsed = collapsedFolders.has(key);
-              return (
-                <div key={key} className="wm-folder-branch">
-                  <div className="wm-folder-row">
-                    <button
-                      type="button"
-                      className="wm-folder-header"
-                      aria-label={`${label}, работ: ${count}`}
-                      aria-expanded={!collapsed}
-                      onClick={() => toggleFolderCollapse(key)}
-                    >
-                      {collapsed ? <RightOutlined aria-hidden /> : <DownOutlined aria-hidden />}
-                      {icon}
-                      <span className="wm-folder-header-label">{label}</span>
-                      <span className="wm-folder-count">{count}</span>
-                    </button>
-                    {actions}
-                  </div>
-                  {!collapsed && (
-                    <div className={indent ? 'wm-folder-branch wm-folder-contents' : 'wm-folder-branch'}>
-                      {renderContents()}
-                    </div>
-                  )}
-                </div>
-              );
-            };
-            const renderFolderContents = folder => (
-              <>
-                {folder.children.map(renderFolder)}
-                {folder.works.map(renderWorkCard)}
-              </>
-            );
-            const renderFolder = folder => renderGroup({
-              key: folder.key,
-              label: folder.name,
-              count: folder.count,
-              showEmpty: true,
-              icon: <FolderOutlined aria-hidden />,
-              actions: canEdit && personalFolders.has(folder.key) && folderActions(folder),
-              indent: true,
-              renderContents: () => renderFolderContents(folder),
-            });
-            if (folderFilter) {
-              const folder = visibleFolderIndex.folders.get(folderFilter);
-              return folder?.children.length || folder?.works.length
-                ? renderFolderContents(folder)
-                : <Empty description="В папке пока нет работ" />;
-            }
-
-            const pinned = filteredWorks.filter(work => work.is_pinned);
-            const { root } = visibleFolderIndex;
-            return (
-              <>
-                {renderGroup({
-                  key: PINNED,
-                  label: 'Закреплённые',
-                  count: pinned.length,
-                  icon: <PushpinFilled aria-hidden style={{ color: '#faad14' }} />,
-                  renderContents: () => pinned.map(renderWorkCard),
-                })}
-                {root.children.map(renderFolder)}
-                {renderGroup({
-                  key: UNFILED,
-                  label: 'Без папки',
-                  count: root.works.length,
-                  icon: <FolderOutlined aria-hidden />,
-                  renderContents: () => root.works.map(renderWorkCard),
-                })}
-              </>
-            );
-          })()}
-          {cardBudget.cut && <LoadMoreSentinel key={cardLimit} onMore={showMoreCards} />}
+            ) : (
+              <div className="wm-list wm-empty">
+                <div className="wm-empty-text">{emptyText()[0]}</div>
+                <div className="wm-empty-hint">{emptyText()[1]}</div>
+                {filtersOn && <Button type="link" onClick={resetFilters}>Сбросить поиск и класс</Button>}
+              </div>
+            )}
+            {elsewhere.count > 0 && (
+              <div className="wm-elsewhere">
+                {elsewhere.place === 'archive' ? 'В архиве найдено' : 'Найдено ещё'}: {worksText(elsewhere.count)}.
+                <Button type="link" size="small" onClick={() => setPlace(elsewhere.place)}>{elsewhere.text}</Button>
+              </div>
+            )}
+            {canPick && pickedWorks.length > 0 && (
+              <div className="wm-picked" role="toolbar" aria-label="Действия с выбранными работами">
+                <span>Выбрано {pickedWorks.length}</span>
+                <Button onClick={() => openFolderModal(pickedWorks)}>В папку</Button>
+                <Button onClick={() => openClassEditor(pickedWorks)}>Класс</Button>
+                <Button onClick={() => archiveWorks(pickedWorks, !inArchive)}>{inArchive ? 'Вернуть из архива' : 'В архив'}</Button>
+                <Button type="text" onClick={() => setPicking({ view: listView, ids: new Set() })}>Снять выбор</Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1339,9 +930,9 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
       </Modal>
 
       <Modal
-        open={!!folderModalWork}
-        title="Папка работы"
-        onCancel={() => { if (!folderSaving) setFolderModalWork(null); }}
+        open={!!folderModalWorks}
+        title={folderModalWorks?.length > 1 ? `Папка для выбранного: ${worksText(folderModalWorks.length)}` : 'Папка работы'}
+        onCancel={() => { if (!folderSaving) setFolderModalWorks(null); }}
         onOk={handleSaveFolder}
         okText="Сохранить"
         confirmLoading={folderSaving}
@@ -1487,7 +1078,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   );
 
   // ── Вкладка «Общие работы»: работы коллег с visibility=shared ──
-  const visibleSharedWorks = sharedWorks.filter(work => matchesWorkClass(classFilter, getWorkClass(work)));
+  const visibleSharedWorks = sharedWorks.filter(work => matchesWorkClass(classFilter, classOf(work)));
   const sharedContent = (
     <div>
       {sharedLoading ? (
@@ -1509,7 +1100,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
                 <div className="wm-work-card-header" style={{ cursor: 'default' }}>
                   <div className="wm-work-card-main">
                     <div className="wm-work-card-title">
-                      <WorkClassTag value={getWorkClass(work)} groupsById={classGroupsById} />
+                      <WorkClassTag value={classOf(work)} groupsById={classGroupsById} />
                       {work.title || 'Без названия'}
                       {isMine && <Tag color="blue" style={{ marginLeft: 8 }}>моя</Tag>}
                     </div>
@@ -1547,7 +1138,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
                           type="text"
                           size="small"
                           icon={<ShareAltOutlined style={{ color: '#52c41a' }} />}
-                          onClick={async (e) => { await handleShareToggle(e, work); loadSharedWorks(); }}
+                          onClick={async () => { await handleShareToggle(work); loadSharedWorks(); }}
                         />
                       </Tooltip>
                     )}
@@ -1564,6 +1155,7 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
   // Одни и те же панели — и вкладками, и друг под другом при поиске. Открытая
   // однажды остаётся смонтированной: раньше первая буква поиска рисовала
   // список заново.
+  const activeWorks = allWorks.filter(work => !work.archived && matchesWorkClass(classFilter, classOf(work)));
   const seesHomework = isSuperAdmin || teacher?.allowed_sections?.includes('workspace');
   const panes = [
     { key: 'works', icon: <SolutionOutlined />, title: 'Контрольные работы', content: worksContent },
@@ -1579,23 +1171,10 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
 
   return (
     <div className="wm-dashboard">
-      <PageHeader
-        title="Мои работы"
-        lede="контрольные, тесты, тесты с выбором"
-        actions={!hasSearch && (
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => activeTab === 'mc' ? loadMcTests() : (activeTab === 'shared' ? loadSharedWorks() : loadWorks())}
-            loading={activeTab === 'mc' ? mcLoading : (activeTab === 'shared' ? sharedLoading : loading)}
-          >
-            Обновить
-          </Button>
-        )}
-      />
-
-      <FilterRow>
+      <div className="wm-top">
+        <h1>Мои работы</h1>
         <Input
-          style={{ flex: '1 1 260px', maxWidth: 440 }}
+          className="wm-top-search"
           aria-label="Поиск по своим работам"
           placeholder="Название, тема, класс или код задачи"
           prefix={<SearchOutlined />}
@@ -1604,15 +1183,31 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
           onChange={e => setSearchText(e.target.value)}
         />
         <Select
+          className="wm-top-class"
           aria-label="Фильтр по классу"
-          placeholder="Классы, группы и метки"
+          placeholder="Любой класс"
           allowClear
           value={classFilter}
           onChange={setClassFilter}
           options={classFilterOptions}
-          style={{ minWidth: 156 }}
+          popupMatchSelectWidth={false}
         />
-      </FilterRow>
+        <Dropdown trigger={['click']} placement="bottomRight" rootClassName="wm-menu" menu={menuOf([
+          canEdit && { key: 'import', icon: <ImportOutlined />, label: 'Импорт работы', hint: 'загрузить готовую работу текстом', run: () => navigate('/app/works/import') },
+          { key: 'heatmap', icon: <HeatMapOutlined />, label: 'Тепловая карта ошибок', hint: 'темы по нескольким работам', run: () => navigate('/app/works/compare') },
+          { key: 'repeated', icon: <NodeIndexOutlined />, label: 'Повторяющиеся ошибки', hint: 'где класс ошибается снова', disabled: activeWorks.length < 2, run: () => setRepeatedErrorsOpen(true) },
+        ])}>
+          <Button>Ещё <DownOutlined /></Button>
+        </Dropdown>
+        <Button
+          type="text"
+          icon={<ReloadOutlined />}
+          aria-label="Обновить"
+          title="Обновить"
+          onClick={() => { if (hasSearch || shownTab === 'works') loadWorks(); else if (shownTab === 'mc') loadMcTests(); else if (shownTab === 'shared') loadSharedWorks(); }}
+          loading={shownTab === 'mc' ? mcLoading : (shownTab === 'shared' ? sharedLoading : loading)}
+        />
+      </div>
 
       {!hasSearch && (
         <Tabs
@@ -1629,11 +1224,11 @@ const WorkManager = ({ onEditWork, onEditMCTest }) => {
       ))}
       <Suspense fallback={null}>
       {relatedWork && (
-        <RelatedWorksModal work={relatedWork} canEdit={canEdit} onClose={() => setRelatedWork(null)}
+        <RelatedWorksModal work={relatedWork} groups={classGroups} canEdit={canEdit} onClose={() => setRelatedWork(null)}
           onOpenWork={onEditWork ? (id) => { setRelatedWork(null); onEditWork(id); } : null} />
       )}
       {repeatedErrorsOpen && (
-        <RepeatedErrorsModal works={works} topics={topics} canEdit={canEdit} onClose={() => setRepeatedErrorsOpen(false)} />
+        <RepeatedErrorsModal works={activeWorks} topics={topics} canEdit={canEdit} onClose={() => setRepeatedErrorsOpen(false)} />
       )}
       {parallelWork && <ParallelVariantsModal
         open={parallelOpen}

@@ -3,7 +3,7 @@ import { getFullListByOr } from './chunked.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { variantOrder } from '../../../utils/variantOrder';
-import { statsFromRecords, statsFromRows } from '../../../utils/workStats';
+import { fateFromRows, statsFromRecords, statsFromRows, withFate } from '../../../utils/workStats';
 import { normalizeCodeQuery, oldCodesOf } from '../../../utils/taskCode';
 
 // Название работы хранится копией в двух местах: в плане каникулярной программы
@@ -200,7 +200,7 @@ export const worksApi = {
       const res = await pb.send('/api/lemma/work-stats', {
         method: 'POST', body: { ids }, requestKey: null,
       });
-      return statsFromRows(res?.items);
+      return withFate(statsFromRows(res?.items), fateFromRows(res?.fateFields, res?.fate));
     } catch (error) {
       if (error?.status !== 404) console.warn('work-stats: запасной путь', error);
     }
