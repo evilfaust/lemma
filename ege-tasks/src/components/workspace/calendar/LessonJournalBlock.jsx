@@ -13,7 +13,7 @@ function scaleText(col) {
   return SCALE_TEXT[col.scale] || '';
 }
 
-/** Ссылка в журнал класса: ?group=…&lesson=… (новая колонка урока) или &entry=… */
+/** Ссылка в журнал класса: ?group=…&lesson=… (новая колонка урока), &entry=… или &gaps=id,id (подсветить пустые) */
 export function journalLink(groupId, params = {}) {
   return `/app/journal?${new URLSearchParams({ group: groupId, ...params })}`;
 }

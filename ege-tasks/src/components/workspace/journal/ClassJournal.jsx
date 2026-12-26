@@ -23,7 +23,7 @@ import {
   isExamBlock, blockKindLabel, retakeHistoryComment, rangePeriod, parsePeriodRange, monthRange,
   retakeTargets, ATTESTATION_CATEGORY, periodColumns, periodLabel, planAttestationFill,
   suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
-  shortDay, journalColumnGroup,
+  shortDay, journalColumnGroup, missingCells,
 } from '../../../utils/classJournal';
 import { mapSkip, projectExamRatings, ratingOf, targetGroups } from '../../../utils/examRating';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
@@ -46,6 +46,7 @@ import IntensiveFeedbackModal from './IntensiveFeedbackModal';
 import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
 import JournalTopicModal from './JournalTopicModal';
+import JournalGapsBar from './JournalGapsBar';
 import './journal.css';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
@@ -109,6 +110,8 @@ export default function ClassJournal() {
     group: searchParams.get('group'),
     lesson: searchParams.get('lesson'),
     entry: searchParams.get('entry'),
+    // «Внести» из «За мной»: id колонок, где подсветить пустые клетки.
+    gaps: searchParams.get('gaps'),
     // «В журнал» у листа генератора: колонка по этому листу (v3.9.240).
     sheet: searchParams.get('sheet'),
     // «В журнал» у работы раздела «Геометрия»: колонка по этой работе.
@@ -136,6 +139,7 @@ export default function ClassJournal() {
   const [colSaving, setColSaving] = useState(false);
   const [workModal, setWorkModal] = useState(false);
   const [entryKey, setEntryKey] = useState(null);
+  const [gapIds, setGapIds] = useState(null); // Set id колонок с подсветкой пустых клеток
   const [fill, setFill] = useState(null); // { column, text, error }
   const [retakeKey, setRetakeKey] = useState(null); // колонка-пересдача для «Это пересдача колонки…»
   // Аттестация за период (v3.9.414): { column, fill } — null-колонка = новая.
@@ -371,6 +375,13 @@ export default function ClassJournal() {
     const shown = projectJournalTopics(sourceColumns, sourceGrid, blocksById, expandedTopics);
     return projectExamRatings(shown.columns, shown.grid, ratings);
   }, [sourceColumns, sourceGrid, blocksById, expandedTopics, ratings]);
+  // Считается по живым отметкам: вписали — подсветка с клетки уходит.
+  const gaps = useMemo(() => (gapIds && data ? missingCells({
+    columns: data.columns, marks: data.marks, attendance: data.attendance, only: gapIds,
+    studentsOf: () => data.students.filter((s) => !s.former),
+  }) : null), [gapIds, data]);
+  const gapCells = useMemo(() => (gaps
+    ? new Set([...gaps].flatMap(([col, list]) => list.map((s) => markKey(col, s.id)))) : null), [gaps]);
   const group = data?.group || groups.find((g) => g.id === groupId) || null;
   const topicStudentRow = topicStudent && sourceGrid.rows.find((row) => row.student.id === topicStudent.studentId);
   const topicStudentBlock = topicStudent && blocksById.get(topicStudent.topicId);
@@ -1305,10 +1316,22 @@ export default function ClassJournal() {
   useEffect(() => {
     const p = pendingParams.current;
     if (!p || !data || data.groupId !== groupId) return;
-    if (!p.group && !p.lesson && !p.entry && !p.sheet && !p.gwork) return;
+    if (!p.group && !p.lesson && !p.entry && !p.gaps && !p.sheet && !p.gwork) return;
     if (p.group && data.groupId !== p.group) return;
     pendingParams.current = {};
     setSearchParams({}, { replace: true });
+    if (p.gaps) {
+      const ids = new Set(p.gaps.split(','));
+      const cols = allColumns.filter((c) => ids.has(c.id));
+      // Свёрнутое и отфильтрованное открываем: иначе подсвечивать нечего.
+      // Сохранённый выбор свёрток не меняем — раскрыто только на этот раз.
+      setCollapsed((prev) => new Set([...prev].filter((id) => !cols.some((c) => c.blockId === id))));
+      setExpandedTopics((prev) => new Set([...prev, ...cols.map((c) => c.topicId).filter(Boolean)]));
+      if (cols.some((c) => !dailyFilter.keep(c))) dailyFilter.setMode('all');
+      setPeriod('all');
+      if (cols.length) setGapIds(ids);
+      else if (!p.entry) message.warning('Колонки журнала не найдены — возможно, их удалили');
+    }
     if (p.entry) {
       const col = allColumns.find((c) => c.id === p.entry);
       if (!col) {
@@ -1565,6 +1588,7 @@ export default function ClassJournal() {
     if (id) writeLS(LS_GROUP, id);
     setPeriod('all');
     setEntryKey(null);
+    setGapIds(null);
     setTopicModal(null);
     setTopicStudent(null);
   };
@@ -1785,7 +1809,18 @@ export default function ClassJournal() {
   } else {
     body = (
       <Spin spinning={loading}>
+        {gaps && (
+          <JournalGapsBar
+            missing={gaps}
+            students={data.students}
+            hasTotal={data.columns.some((c) => c.role === 'total' && c.block
+              && data.columns.some((x) => x.block === c.block && x.id !== c.id && gaps.has(x.id)))}
+            onClose={() => setGapIds(null)}
+          />
+        )}
         <JournalGrid
+          gaps={gapCells}
+          gapsKey={gapIds}
           rows={grid.rows}
           columns={columns}
           colStats={grid.colStats}

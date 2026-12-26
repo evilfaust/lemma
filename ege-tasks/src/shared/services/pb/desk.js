@@ -9,16 +9,18 @@ export const deskApi = {
    * Ручные колонки журнала моих классов с даты `from` (YYYY-MM-DD) + всё, что
    * нужно, чтобы найти в них пустые клетки (utils/todayDesk.journalGaps).
    * Фильтр по классу явный: superadmin'у правила отдали бы журналы всей школы.
+   * Скрытый «Итог» тоже нужен: он закрывает части своего экзамена.
    */
   async getDeskJournal(from) {
     const t = currentTeacher();
     if (!t) return { columns: [], marks: [], attendance: [], rosters: new Map(), groups: new Map() };
     const all = await pb.collection('journal_columns').getFullList({
-      filter: `(source = "manual" || source = "") && hidden = false && date >= "${from}" && `
+      filter: `(source = "manual" || source = "") && (hidden = false || role = "total") && date >= "${from}" && `
         + `(group.owner = "${t.id}" || group.co_teachers.id ?= "${t.id}")`,
       sort: '-date',
-      expand: 'group',
-      fields: 'id,title,date,group,lesson,hidden,ref,expand.group.id,expand.group.name,expand.group.color,expand.group.kind',
+      expand: 'group,block',
+      fields: 'id,title,date,group,lesson,hidden,ref,block,role,expand.block.id,expand.block.title,expand.block.kind,'
+        + 'expand.group.id,expand.group.name,expand.group.color,expand.group.kind',
       requestKey: null,
     });
     // Колонка домашнего теста заполняется сама — пробелов в ней не бывает.

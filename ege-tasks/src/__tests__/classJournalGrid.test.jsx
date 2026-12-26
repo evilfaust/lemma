@@ -916,6 +916,42 @@ describe('ClassJournal — зачёт', () => {
     expect(await screen.findByText(/^Зачёт · Параллелограмм · /)).toBeInTheDocument();
   });
 
+  it('«Внести» из «За мной»: свёрнутый зачёт раскрыт, пустые клетки подсвечены, итог их закрывает', async () => {
+    localStorage.setItem('journal.collapsedBlocks', JSON.stringify(['Z1']));
+    const { container } = renderScreen('/app/journal?group=g1&gaps=p1,p2,tot');
+    // У Алексеевой нет только итога, у Борисова — ничего.
+    expect(await screen.findByText('Без отметки 4 клетки: Алексеева Мария, Борисов Илья (3)')).toBeInTheDocument();
+    const cell = (r, c) => container.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+    const lit = () => [...container.querySelectorAll('td.is-gap')].map((td) => `${td.dataset.r}${td.dataset.c}`);
+    expect(lit()).toEqual(['02', '10', '11', '12']);
+    // Первая пустая выбрана — можно сразу печатать.
+    expect(cell(0, 2).className).toMatch(/is-sel/);
+    const region = container.querySelector('.cj-scroll');
+    expect(document.activeElement).toBe(region);
+    // Свёртка раскрыта только на этот раз.
+    expect(localStorage.getItem('journal.collapsedBlocks')).toBe(JSON.stringify(['Z1']));
+
+    fireEvent.mouseDown(cell(1, 2));
+    fireEvent.keyDown(region, { key: 'н' });
+    fireEvent.keyDown(cell(1, 2).querySelector('input'), { key: 'Enter' });
+    await waitFor(() => expect(lit()).toEqual(['02']));
+    fireEvent.mouseDown(cell(0, 2));
+    fireEvent.keyDown(region, { key: '5' });
+    fireEvent.keyDown(cell(0, 2).querySelector('input'), { key: 'Enter' });
+    expect(await screen.findByText('Пустых клеток не осталось')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    expect(screen.queryByText('Пустых клеток не осталось')).not.toBeInTheDocument();
+  });
+
+  it('одна колонка: ввод списком открыт, под ним подсветка; колонку удалили — сказано', async () => {
+    const view = renderScreen('/app/journal?group=g1&gaps=p2&entry=p2');
+    expect(await screen.findByText(/Внесено \d+ из 2/)).toBeInTheDocument();
+    expect([...view.container.querySelectorAll('td.is-gap')].map((td) => td.dataset.r)).toEqual(['1']);
+    view.unmount();
+    renderScreen('/app/journal?group=g1&gaps=gone');
+    expect(await screen.findByText(/Колонки журнала не найдены/)).toBeInTheDocument();
+  });
+
   it('часть без названия не даёт создать зачёт', async () => {
     apiMock.getJournalBlocks.mockResolvedValue([]);
     apiMock.getJournalColumns.mockResolvedValue([]);

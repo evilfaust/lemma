@@ -7,7 +7,7 @@ import { groupHex, lessonHex, SectionCard } from '../ui';
 import { lessonStart } from '../lessonTime';
 import { journalLink } from '../calendar/LessonJournalBlock';
 import { assignmentDeadlineTime, assignmentPath } from '../../../utils/assignmentAttention';
-import { collapseQueue, plural } from '../../../utils/todayDesk';
+import { collapseQueue, gapText, plural } from '../../../utils/todayDesk';
 import { studentWorkTitle } from '../../../utils/studentWorkTitle';
 
 const dayText = (d) => dayjs(d).format('D MMM, dd');
@@ -55,12 +55,15 @@ function describe(item, ctx) {
     }
     default: {
       const { gap } = item;
-      const one = gap.columns.length === 1 ? gap.columns[0] : null;
+      const { title, who } = gapText(gap);
+      const ids = gap.columns.map((c) => c.id);
       return {
-        color: 'var(--c-amber)', group: groups.get(gap.group),
-        title: one ? one.title : `Журнал: ${gap.columns.length} ${plural(gap.columns.length, 'колонка', 'колонки', 'колонок')}`,
-        sub: `не внесено за ${dayText(gap.day)} · ${gap.students} ${plural(gap.students, 'ученик', 'ученика', 'учеников')}`,
-        action: 'Внести', run: () => navigate(journalLink(gap.group, one ? { entry: one.id } : {})),
+        color: 'var(--c-amber)', group: groups.get(gap.group), title, sub: `${who} · ${dayText(gap.day)}`,
+        // Журнал подсветит эти клетки; у одной колонки сразу откроется «Ввод списком».
+        action: canEdit ? 'Внести' : 'Показать',
+        run: () => navigate(journalLink(gap.group, {
+          gaps: ids.join(','), ...(canEdit && ids.length === 1 ? { entry: ids[0] } : {}),
+        })),
       };
     }
   }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const api = vi.hoisted(() => Object.fromEntries([
   'getLessons', 'getSchoolEvents', 'getTeachingGroups', 'getWorks', 'getTodos', 'getDeskJournal', 'getStoryManagement',
@@ -21,7 +21,8 @@ const group = { id: 'g', name: '11 А', kind: 'class', student_schedule: true };
 const lesson = (id, d, extra = {}) => ({
   id, title: `Урок ${id}`, group: 'g', owner: 'me', status: 'planned', materials: [], date_plan: d.toISOString(), expand: { group }, ...extra,
 });
-const open = () => render(<MemoryRouter><App><TodayDashboard /></App></MemoryRouter>);
+const Where = () => { const { pathname, search } = useLocation(); return <output>{decodeURIComponent(pathname + search)}</output>; };
+const open = () => render(<MemoryRouter><App><TodayDashboard /><Where /></App></MemoryRouter>);
 let lessons;
 
 beforeEach(() => {
@@ -92,6 +93,23 @@ describe('«Сегодня»', () => {
     open();
     expect(await screen.findByText(/Не удалось проверить: журнал/)).toBeInTheDocument();
     expect(screen.queryByText('Всё закрыто')).not.toBeInTheDocument();
+  });
+
+  it('пробел журнала: названы экзамен и ученик, «Внести» передаёт журналу колонки', async () => {
+    lessons = [];
+    const block = { id: 'B', kind: 'exam', title: 'Зимний экзамен' };
+    const col = (id, role) => ({ id, role, title: id, group: 'g', block: 'B', date: '2026-12-12 12:00:00.000Z', expand: { block } });
+    api.getDeskJournal.mockResolvedValue({
+      columns: [col('p1', 'work'), col('tot', 'total')], attendance: [],
+      marks: [{ col: 'tot', student: 's1', value: '5' }],
+      rosters: new Map([['g', [{ id: 's1', name: 'Алексеева Мария' }, { id: 's2', name: 'Борисов Илья' }]]]),
+      groups: new Map([['g', group]]),
+    });
+    open();
+    expect(await screen.findByText('Зимний экзамен')).toBeInTheDocument();
+    expect(screen.getByText(/^нет отметок: Борисов Илья · 12 дек/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Внести: Зимний экзамен' }));
+    expect(await screen.findByText('/app/journal?group=g&gaps=p1,tot')).toBeInTheDocument();
   });
 
   it('чужие выдачи и дела в «За мной» не попадают (superadmin читает все)', async () => {

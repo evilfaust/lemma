@@ -340,8 +340,10 @@
 .cj-try--best { font-size: inherit; font-weight: inherit; opacity: 1; }
 .cj-try--best::before { opacity: .55; }
 .cj-foot__retaken { color: var(--ink-3); }
-.cj-cell.is-sel { box-shadow: inset 0 0 0 2px var(--accent); }
-.cj-cell.is-err { box-shadow: inset 0 0 0 2px var(--c-rose); }
+/* Пустая клетка, за которой пришли из «За мной» (v3.9.619). */
+.cj-table td.cj-cell.is-gap { background: var(--c-amber-soft); box-shadow: inset 0 0 0 1.5px var(--c-amber); }
+.cj-table td.cj-cell.is-sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.cj-table td.cj-cell.is-err { box-shadow: inset 0 0 0 2px var(--c-rose); }
 .cj-late { margin-left: 2px; font-size: 10px; color: var(--c-amber); }
 
 .cj-flag { position: absolute; pointer-events: none; }

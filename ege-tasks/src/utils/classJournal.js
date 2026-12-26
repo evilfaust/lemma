@@ -1493,6 +1493,34 @@ export function indexMarks(marks = []) {
   return map;
 }
 
+/**
+ * Клетки, которые учителю осталось заполнить, — одно правило для «За мной» на
+ * «Сегодня» и для подсветки в самом журнале. → Map(id колонки → [ученики]).
+ * Не пробел: любая отметка («—», «н», «w»), пропуск урока колонки по
+ * посещаемости (журнал сам ставит «н»), скрытая колонка и части блока, у
+ * которого ученику уже стоит «Итог» (хоть «н»): итог закрывает экзамен.
+ * columns — записи journal_columns, итоги ищутся среди них же; studentsOf —
+ * колонка → ученики; only — Set id: искать лишь в этих колонках.
+ */
+export function missingCells({ columns = [], marks = [], attendance = [], studentsOf, only = null }) {
+  const marked = new Set(marks.filter((m) => m.value).map((m) => markKey(m.col, m.student)));
+  const missed = new Set(attendance.filter((a) => ABSENT_STATUSES.has(a.status)).map((a) => `${a.lesson}|${a.student}`));
+  const totals = new Map();
+  for (const col of columns) {
+    if (col.block && col.role === 'total') totals.set(col.block, [...(totals.get(col.block) || []), col.id]);
+  }
+  const out = new Map();
+  for (const col of columns) {
+    if (col.hidden || (only && !only.has(col.id))) continue;
+    const closing = totals.get(col.block) || [];
+    const empty = (studentsOf(col) || []).filter((s) => !marked.has(markKey(col.id, s.id))
+      && !(col.lesson && missed.has(`${col.lesson}|${s.id}`))
+      && !closing.some((id) => marked.has(markKey(id, s.id))));
+    if (empty.length) out.set(col.id, empty);
+  }
+  return out;
+}
+
 // Текст одной отметки в виде колонки: «18», «90%», «5», «4−», «.4», «зач».
 function markText(col, { value, absent, mod, retake }, { view, views, mode, status }) {
   if (absent) return ABSENT;

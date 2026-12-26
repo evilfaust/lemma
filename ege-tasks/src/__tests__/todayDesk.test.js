@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  collapseQueue, dayPhase, deskQueue, dueTodos, freshSubmissions, hardestTask, journalGaps, plural, unclosedLessons,
+  collapseQueue, dayPhase, deskQueue, dueTodos, freshSubmissions, gapText, hardestTask, journalGaps, plural, unclosedLessons,
 } from '../utils/todayDesk';
 
 const at = (h, m = 0, day = 14) => new Date(2026, 11, day, h, m);
@@ -54,13 +54,50 @@ describe('за мной', () => {
       attendance: [{ lesson: 'L', student: 'b', status: 'absent' }],
     });
     expect(gaps).toHaveLength(1);
-    expect(gaps[0]).toMatchObject({ group: 'g', day: '2026-12-14', students: 1, cells: 2 });
+    expect(gaps[0]).toMatchObject({ group: 'g', day: '2026-12-14', block: null, students: [{ id: 'b' }], everyone: false });
     expect(gaps[0].columns.map((c) => c.id)).toEqual(['c1', 'c2']);
   });
   it('опоздавший без отметки — пробел, отсутствовавший — нет', () => {
     const gap = (status) => journalGaps({ columns: [columns[2]], rosters, today: '2026-12-26', marks: [{ col: 'c3', student: 'a', value: '4' }], attendance: [{ lesson: 'L', student: 'b', status }] });
     expect(gap('late')).toHaveLength(1);
     expect(gap('excused')).toHaveLength(0);
+  });
+
+  // Живой случай 26.12.2026: у пятерых пустые части при выставленном итоге.
+  const block = { id: 'B', kind: 'exam', title: 'Зимний экзамен по геометрии' };
+  const part = (id, title, extra = {}) => ({
+    id, title, group: 'g', block: 'B', role: 'work', date: '2026-12-25 12:00:00.000Z', expand: { block }, ...extra,
+  });
+  const exam = [part('p1', 'Углы'), part('p2', 'Сечение'), part('tot', 'Итог', { role: 'total' })];
+  const examGaps = (marks, cols = exam) => journalGaps({ columns: cols, marks, rosters, today: '2026-12-26' });
+  it('«Итог» закрывает части экзамена, даже «н» и в скрытой колонке', () => {
+    const marks = [{ col: 'tot', student: 'a', value: '4' }, { col: 'tot', student: 'b', value: 'н' }];
+    expect(examGaps(marks)).toEqual([]);
+    expect(examGaps(marks, exam.map((c) => (c.id === 'tot' ? { ...c, hidden: true } : c)))).toEqual([]);
+    // Итога у «b» нет — его пустые части и сам итог остаются долгом.
+    const [gap] = examGaps(marks.slice(0, 1));
+    expect(gap.columns.map((c) => c.id)).toEqual(['p1', 'p2', 'tot']);
+    expect(gap.students).toEqual([{ id: 'b' }]);
+    // Части стоят, а итога нет — просим итог.
+    const filled = ['p1', 'p2'].flatMap((col) => ['a', 'b'].map((student) => ({ col, student, value: '5' })));
+    expect(examGaps(filled)[0].columns.map((c) => c.id)).toEqual(['tot']);
+  });
+  it('экзамен и обычная колонка того же дня — разные строки; тема своей строки не даёт', () => {
+    const topic = { block: 'T', expand: { block: { id: 'T', kind: 'topic', title: 'Углы' } } };
+    const rows = examGaps([], [...exam, part('x', 'Опрос', { block: '', expand: {} }), part('y', 'С/р', topic)]);
+    expect(rows.map((r) => [r.block?.id, r.columns.length])).toEqual([['B', 3], [undefined, 2]]);
+    expect(new Set(deskQueue({ gaps: rows }).map((x) => x.key)).size).toBe(2);
+  });
+  it('строка называет работу и учеников, а не число колонок', () => {
+    const people = ['Алексеева Мария', 'Борисов Илья', 'Васильев Пётр'].map((name) => ({ id: name, name }));
+    const text = (over) => Object.values(gapText({ block, columns: exam, students: people, everyone: false, ...over }));
+    expect(text()).toEqual(['Зимний экзамен по геометрии', 'нет отметок: Алексеева Мария и ещё 2']);
+    expect(text({ columns: [exam[0]], students: people.slice(0, 1) }))
+      .toEqual(['Зимний экзамен по геометрии', '«Углы» — нет отметки: Алексеева Мария']);
+    expect(text({ block: { id: 'Z', kind: 'credit', title: 'Параллелограмм' }, everyone: true }))
+      .toEqual(['Зачёт «Параллелограмм»', 'нет отметок у всего класса']);
+    expect(text({ block: null, columns: [{ title: 'Устный счёт' }, { title: 'Опрос' }], students: people.slice(0, 2) }))
+      .toEqual(['Устный счёт, Опрос', 'нет отметок: Алексеева Мария, Борисов Илья']);
   });
 
   it('дела: просроченные и сегодняшние, без срока и сделанные — нет', () => {

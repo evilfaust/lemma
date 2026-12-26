@@ -7,7 +7,7 @@ import {
 import {
   shortDay, headerSpans, formatAvg, formatNumber, GRADE_TONE, columnWeight, editText,
   startsBlockSection, viewBadge, roleLabel, isExamBlock, PART_FORMAT_LABELS, periodLabel, isTopicBlock,
-  journalColumnGroup,
+  journalColumnGroup, markKey,
 } from '../../../utils/classJournal';
 import { groupHex } from '../ui';
 
@@ -90,8 +90,9 @@ function boundaryClass(columns, c) {
   return '';
 }
 
-function cellClass(cell, selected, error, extra) {
+function cellClass(cell, selected, error, extra, gap) {
   const cls = ['cj-cell'];
+  if (gap) cls.push('is-gap');
   if (extra) cls.push(extra);
   if (cell.tone) cls.push(`cj-t-${cell.tone}`);
   if (cell.textTone) cls.push(`cj-x-${cell.textTone}`);
@@ -101,7 +102,7 @@ function cellClass(cell, selected, error, extra) {
 }
 
 const Row = memo(function Row({
-  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps, onOpenTopicStudent,
+  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps, onOpenTopicStudent, gaps,
 }) {
   const { student, cells, summary } = row;
   const avgTone = summary.avg != null ? GRADE_TONE[Math.round(summary.avg)] : null;
@@ -116,13 +117,14 @@ const Row = memo(function Row({
       {columns.map((col, c) => {
         const cell = cells[c];
         const editing = edit && edit.c === c;
+        const gap = !!col.id && !!gaps?.has(markKey(col.id, student.id));
         return (
           <td
             key={col.key}
             data-r={r}
             data-c={c}
-            className={cellClass(cell, selC === c || editing, editing && edit.error, colClass[c])}
-            title={editing ? edit.error || undefined : cell.tip || undefined}
+            className={cellClass(cell, selC === c || editing, editing && edit.error, colClass[c], gap)}
+            title={editing ? edit.error || undefined : cell.tip || (gap ? 'Нет отметки' : undefined)}
           >
             {col.topicSummary ? (
               <button
@@ -189,6 +191,8 @@ export default function JournalGrid({
   onBlockMenu,
   onTopicToggle,
   onOpenTopicStudent,
+  gaps = null, // Set markKey — подсвеченные пустые клетки
+  gapsKey = null, // новый ключ — перейти к первой из них
 }) {
   const scrollRef = useRef(null);
   const [sel, setSel] = useState(null); // { r, c }
@@ -220,6 +224,22 @@ export default function JournalGrid({
   }, [sel]);
 
   const focusGrid = () => scrollRef.current?.focus({ preventScroll: true });
+
+  // Пришли за пустыми клетками — показываем первую и сразу готовы к вводу.
+  // Стоит после сброса выбора при смене колонок: иначе он стёр бы и этот.
+  const shownGaps = useRef(null);
+  useEffect(() => {
+    if (!gapsKey || !gaps || shownGaps.current === gapsKey) return;
+    const isGap = (row, col) => !!col.id && gaps.has(markKey(col.id, row.student.id));
+    const r = rows.findIndex((row) => columns.some((col) => isGap(row, col)));
+    if (r < 0) return;
+    shownGaps.current = gapsKey;
+    const c = columns.findIndex((col) => isGap(rows[r], col));
+    setSel({ r, c });
+    focusGrid();
+    scrollRef.current?.querySelector(`td[data-r="${r}"][data-c="${c}"]`)
+      ?.scrollIntoView?.({ block: 'center', inline: 'center' });
+  }, [gapsKey, gaps, rows, columns]);
 
   const initialText = (r, c) => {
     const cell = rows[r]?.cells[c];
@@ -564,6 +584,7 @@ export default function JournalGrid({
                 onOpenStudent={onOpenStudent}
                 onOpenTopicStudent={onOpenTopicStudent}
                 editorProps={editorProps}
+                gaps={gaps}
               />
             ))}
           </tbody>

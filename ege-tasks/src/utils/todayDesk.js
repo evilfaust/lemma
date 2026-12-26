@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { lessonStart, lessonStartEnd } from '../components/workspace/lessonTime';
-import { ABSENT_STATUSES, dayOf } from './classJournal';
+import { blockKindLabel, dayOf, isTopicBlock, missingCells } from './classJournal';
 import { currentScore } from './workRemediation';
 import { studentWorkTitle } from './studentWorkTitle';
 
@@ -60,33 +60,46 @@ export function unclosedLessons(lessons, now = new Date(), teacherId = '') {
 }
 
 /**
- * Пустые клетки журнала. Колонки одного дня одного класса — одна строка:
- * у зачёта их бывает восемь, и ученик без отметок дал бы восемь строк.
- * Не пробел: любая отметка («—», «н», «w»), пропуск урока колонки по
- * посещаемости (журнал сам ставит «н»), колонка будущего дня.
+ * Пустые клетки журнала (правило — `classJournal.missingCells`). Одна строка —
+ * один день класса: экзамен отдельно (у него бывает восемь колонок), прочие
+ * колонки дня вместе. Тема — лишь группировка колонок, своей строки не даёт.
  * rosters — Map(класс → ученики); класса нет в ней — состав неизвестен, пропускаем.
- * → [{ group, day, columns, students: число учеников, cells: число клеток }]
+ * → [{ group, day, block, columns, students: [ученики], everyone }]
  */
 export function journalGaps({ columns = [], marks = [], attendance = [], rosters = new Map(), today }) {
-  const marked = new Set(marks.filter((m) => m.value).map((m) => `${m.col}|${m.student}`));
-  const missed = new Set(attendance.filter((a) => ABSENT_STATUSES.has(a.status)).map((a) => `${a.lesson}|${a.student}`));
+  const missing = missingCells({ columns, marks, attendance, studentsOf: (col) => rosters.get(col.group) });
   const rows = new Map();
   for (const col of columns) {
     const day = dayOf(col.date);
-    if (col.hidden || !day || day > today) continue;
-    const empty = (rosters.get(col.group) || []).filter((s) => !marked.has(`${col.id}|${s.id}`)
-      && !(col.lesson && missed.has(`${col.lesson}|${s.id}`)));
-    if (!empty.length) continue;
-    const key = `${col.group}|${day}`;
-    if (!rows.has(key)) rows.set(key, { group: col.group, day, columns: [], ids: new Set(), cells: 0 });
+    const empty = missing.get(col.id);
+    if (!empty || !day || day > today) continue;
+    const own = col.expand?.block;
+    const block = own && !isTopicBlock(own) ? own : null;
+    const key = `${col.group}|${day}|${block?.id || ''}`;
+    if (!rows.has(key)) rows.set(key, { group: col.group, day, block, columns: [], ids: new Set() });
     const row = rows.get(key);
     row.columns.push(col);
-    row.cells += empty.length;
     empty.forEach((s) => row.ids.add(s.id));
   }
   return [...rows.values()]
-    .map(({ ids, ...row }) => ({ ...row, students: ids.size }))
-    .sort((a, b) => b.day.localeCompare(a.day));
+    .map(({ ids, ...row }) => {
+      const roster = rosters.get(row.group);
+      return { ...row, students: roster.filter((s) => ids.has(s.id)), everyone: roster.length > 1 && ids.size === roster.length };
+    })
+    .sort((x, y) => y.day.localeCompare(x.day));
+}
+
+/** Строка о пробеле: что за работа и у кого нет отметки. → { title, who } */
+export function gapText({ block, columns, students, everyone }) {
+  const names = students.map((s) => s.name || 'без имени');
+  const whose = everyone ? 'нет отметок у всего класса'
+    : `нет ${columns.length === 1 && names.length === 1 ? 'отметки' : 'отметок'}: ${
+      names.length > 2 ? `${names[0]} и ещё ${names.length - 1}` : names.join(', ')}`;
+  if (!block) return { title: columns.map((c) => c.title || 'Без названия').join(', '), who: whose };
+  const kind = blockKindLabel(block);
+  const title = (block.title || '').toLowerCase().includes(kind.toLowerCase()) ? block.title
+    : [kind, block.title && `«${block.title}»`].filter(Boolean).join(' ');
+  return { title, who: columns.length === 1 ? `«${columns[0].title}» — ${whose}` : whose };
 }
 
 /**
@@ -99,7 +112,7 @@ export function deskQueue({ lessons = [], todos = [], stories = 0, attention = [
     ...todos.map((todo) => ({ key: `todo:${todo.id}`, kind: 'todo', todo })),
     ...(stories ? [{ key: 'stories', kind: 'stories', count: stories }] : []),
     ...attention.map((session) => ({ key: `session:${session.id}`, kind: 'session', session })),
-    ...gaps.map((gap) => ({ key: `gap:${gap.group}:${gap.day}`, kind: 'journal', gap })),
+    ...gaps.map((gap) => ({ key: `gap:${gap.group}:${gap.day}:${gap.block?.id || ''}`, kind: 'journal', gap })),
   ];
 }
 
