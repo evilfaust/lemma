@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Checkbox, Input, Segmented, Space, Tooltip,
+  Alert, App, Button, Checkbox, Input, InputNumber, Segmented, Select, Space, Tooltip,
 } from 'antd';
 import {
   DeleteOutlined, DownloadOutlined, PlusOutlined, UndoOutlined, EditOutlined, LeftOutlined,
@@ -17,6 +17,7 @@ import PlanimMarkTextModal from './PlanimMarkTextModal';
 import PlanimProperties from './PlanimProperties';
 import PlanimTransformPanel from './PlanimTransformPanel';
 import PlanimPrintPreview from './PlanimPrintPreview';
+import DrawingSlider from '../shared/DrawingSlider';
 import StereoLibrary from '../stereo/StereoLibrary';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
@@ -28,6 +29,7 @@ import {
   draggableOp, dragTarget, dragPosition, setOpPosition, labelAngleAt, snapPosition, snapWorld,
   setPointColors, setSegStyles, setOpStyle, setLabelAngle, setHidden, newOpId, renamePoint, normalizePointName, segKey,
   POINT_COLORS, planimFrame, planimSvgString, clampView,
+  sliderTargets, applySlider, SLIDER_GROUPS, TRANSFORM_KINDS,
 } from '../../utils/planim';
 import {
   selectionAt, targetForStep, selectionTitle, updateObject, previewConstruction, snapCaption, measureInfo,
@@ -44,6 +46,7 @@ const GROUP_SHORT = {
   Точки: 'Точки', Линии: 'Линии', Построения: 'Постр.', Окружности: 'Окружн.', Пометки: 'Пометки', Оформление: 'Вид',
 };
 const EMPTY = { ops: [] };
+const TRANSFORM_OPTIONS = Object.entries(TRANSFORM_KINDS).map(([value, label]) => ({ value, label }));
 
 function withIds(scene) {
   const ops = (scene?.ops || []).filter((o) => o && typeof o === 'object').map((o) => (o.id ? o : { ...o, id: newOpId() }));
@@ -196,7 +199,8 @@ export default function PlanimEditor({
   // Подпись: { create: true, at } — новая надпись, { opId } — правка готовой
   const [markTarget, setMarkTarget] = useState(null);
   const [paintColor, setPaintColor] = useState('red');
-  const [toolOpts, setToolOpts] = useState({ arcs: 1, angleLabel: '', ticks: 1, measureText: '' });
+  const [toolOpts, setToolOpts] = useState({ arcs: 1, angleLabel: '', ticks: 1, measureText: '', angleLive: false, external: false, tripoint: 'ortho', transform: 'axis', rotateAngle: 90, scaleRatio: 2,
+  });
   const [libOpen, setLibOpen] = useState(false);
   const auth = useOptionalAuth();
   // Открытый из библиотеки чертёж и «подпись» сохранённого состояния — по ней
@@ -390,6 +394,28 @@ export default function PlanimEditor({
     setSceneRaw(next);
   }, [pushHistory]);
 
+  // --- ползунок -----------------------------------------------------------------
+  // Всё движение считается от сцены, с которой его начали: одна запись в истории.
+  const slideBase = useRef(null);
+  const startSlide = () => {
+    slideBase.current = sceneRef.current;
+    pushHistory(sceneRef.current);
+    setPending([]);
+    setPreviewHit(null);
+    setDragging('#slider');
+  };
+  const slide = (key, value) => {
+    const next = applySlider(slideBase.current || sceneRef.current, key, value);
+    if (!next) return; // такой фигуры нет — остаёмся на последней возможной
+    sceneRef.current = next;
+    setSceneRaw(next);
+  };
+  const endSlide = () => {
+    slideBase.current = null;
+    droppedRef.current = true;
+    setDragging(null);
+  };
+
   // После сдвига точки часть построений могла перестать строиться
   // (прямые стали параллельны) — говорим об этом сразу.
   useEffect(() => {
@@ -451,6 +477,12 @@ export default function PlanimEditor({
     }
   };
 
+  /** Подпись — в окно правки; у площади и периметра правится не текст, а свойства. */
+  const openMark = useCallback((opId) => {
+    if (sceneRef.current.ops.find((o) => o.id === opId)?.type === 'metric') chooseSelection({ kind: 'mark', id: opId, opId });
+    else setMarkTarget({ opId });
+  }, [chooseSelection]);
+
   // --- клики по чертежу -----------------------------------------------------
   const handleClick = useCallback(({ x, y, frame, shiftKey, altKey, ctrlKey, metaKey }) => {
     setPreviewHit(null);
@@ -477,7 +509,7 @@ export default function PlanimEditor({
     }
     if (tool === 'text') {
       const mark = pickMarkText(frame, x, y);
-      if (mark) { setMarkTarget({ opId: mark.opId }); return; }
+      if (mark) { openMark(mark.opId); return; }
     }
     // «Скрыть» по пометке (подпись, дуга угла, штрихи) — её шаг целиком.
     if (tool === 'hide' && !pickPoint(frame, x, y)) {
@@ -523,7 +555,7 @@ export default function PlanimEditor({
         setScene(setOpStyle(sc, [r.dash.circle], { dash: !sc.ops.find((o) => o.id === r.dash.circle)?.dash }));
       }
     }
-  }, [tool, pending, model, toolOpts, commit, showNotice, replay, paintColor, setScene, startStepEdit, toggleStepHidden, chooseSelection, toggleSelection, selectPoint]);
+  }, [tool, pending, model, toolOpts, commit, showNotice, replay, paintColor, setScene, startStepEdit, toggleStepHidden, chooseSelection, toggleSelection, selectPoint, openMark]);
 
   const handleHover = useCallback(({ x, y, frame, altKey }) => {
     if (replay || dragging) return;
@@ -694,16 +726,20 @@ export default function PlanimEditor({
 
   // --- подписи на чертеже ------------------------------------------------------
   const markOp = markTarget?.opId ? scene.ops.find((o) => o.id === markTarget.opId) : null;
+  const liveTextOf = (op) => [...model.measures, ...model.texts].find((t) => t.id === op.id)?.text
+    || model.angles.find((a) => a.id === op.id)?.label || '';
   const markModal = useMemo(() => {
     if (!markTarget) return null;
     if (markTarget.create) return { kind: 'text', text: '', create: true };
     if (!markOp) return null;
     return {
       kind: markOp.type,
-      text: markTextOf(markOp),
+      // Живая подпись хранит не текст, а правило — показываем посчитанное.
+      text: markOp.auto ? liveTextOf(markOp) : markTextOf(markOp),
+      live: !!markOp.auto,
       moved: markOp.type !== 'text' && !!markOp.at,
     };
-  }, [markTarget, markOp]);
+  }, [markTarget, markOp, model]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyMarkText = (text) => {
     const value = String(text || '').trim();
@@ -716,8 +752,16 @@ export default function PlanimEditor({
     }
     const op = sceneRef.current.ops.find((o) => o.id === target.opId);
     if (!op) return;
+    if (op.type === 'metric' || (op.auto && value === liveTextOf(op))) return;
     if (!value && op.type !== 'angle') { deleteStep(op.id); return; }
     setScene(setMarkText(sceneRef.current, op.id, value));
+  };
+
+  const makeMarkLive = () => {
+    const opId = markTarget?.opId;
+    setMarkTarget(null);
+    const res = opId && updateObject(sceneRef.current, opId, { auto: 'exact', text: undefined, label: undefined });
+    if (res?.scene) setScene(res.scene);
   };
 
   // --- журнал -----------------------------------------------------------------
@@ -826,15 +870,27 @@ export default function PlanimEditor({
   const constructionFromSelection = (key, { vertex } = {}) => {
     const op = scene.ops.find((o) => o.id === activeSelection?.opId);
     if (!op || replay) return;
+    const command1 = (text) => {
+      const result = parseCommand(text, model);
+      if (result.error) { showNotice('error', result.error); return; }
+      commit(result.ops || [result.op]);
+    };
+    if (key === 'area' || key === 'perimeter') { command1(`${key === 'area' ? 'площадь' : 'периметр'} ${op.pts.join('')}`); return; }
+    if (key === 'transform') {
+      const names = activeSelection.kind === 'polygon' ? op.pts : op.name ? [op.name] : activeSelection.ref;
+      selectTool('transform');
+      setPending(names.map((name) => ({ kind: 'point', name })));
+      return;
+    }
     if (activeSelection.kind === 'polygon' && op.pts?.length === 3) {
       const opposite = op.pts.filter((n) => n !== vertex);
       const command = key === 'circum' ? `описанная ${op.pts.join('')}`
         : key === 'incircle' ? `вписанная ${op.pts.join('')}`
+          : key === 'ortho' || key === 'centroid' ? `${key === 'ortho' ? 'ортоцентр' : 'центроид'} ${op.pts.join('')}`
+          : key === 'excircle' ? `вневписанная ${opposite[0]}${vertex}${opposite[1]}`
           : key === 'bisector' ? `биссектриса ${opposite[0]}${vertex}${opposite[1]}`
             : `${key === 'altitude' ? 'высота' : 'медиана'} ${vertex} ${opposite.join('')}`;
-      const result = parseCommand(command, model);
-      if (result.error) { showNotice('error', result.error); return; }
-      commit(result.ops || [result.op]);
+      command1(command);
       return;
     }
     let target = activeSelection;
@@ -938,8 +994,11 @@ export default function PlanimEditor({
         <div className="planim-toolopts">
           <span>Дуг:</span>
           <Segmented size="small" value={toolOpts.arcs} onChange={(arcs) => patchOpts({ arcs })} options={[1, 2, 3]} />
+          <Checkbox checked={toolOpts.external} onChange={(e) => patchOpts({ external: e.target.checked })}>Внешний</Checkbox>
+          <Checkbox checked={toolOpts.angleLive} onChange={(e) => patchOpts({ angleLive: e.target.checked })}>Величина</Checkbox>
           <Input
             size="small"
+            disabled={toolOpts.angleLive}
             value={toolOpts.angleLabel}
             onChange={(e) => patchOpts({ angleLabel: e.target.value })}
             placeholder="подпись: 30, α, ?"
@@ -949,9 +1008,26 @@ export default function PlanimEditor({
         </div>
       )}
       {['arc', 'sector', 'circularSegment'].includes(tool) && <div className="planim-toolopts"><Checkbox checked={!!toolOpts.clockwise} onChange={(e) => patchOpts({ clockwise: e.target.checked })}>По часовой стрелке</Checkbox></div>}
-      {tool === 'tick' && (
+      {tool === 'bisector' && (
         <div className="planim-toolopts">
-          <span>Штрихов:</span>
+          <Checkbox checked={toolOpts.external} onChange={(e) => patchOpts({ external: e.target.checked })}>Внешнего угла</Checkbox>
+        </div>
+      )}
+      {tool === 'tripoint' && (
+        <div className="planim-toolopts">
+          <Segmented size="small" value={toolOpts.tripoint} onChange={(tripoint) => patchOpts({ tripoint })} options={[{ value: 'ortho', label: 'Ортоцентр' }, { value: 'centroid', label: 'Центроид (медианы)' }]} />
+        </div>
+      )}
+      {tool === 'transform' && (
+        <div className="planim-toolopts">
+          <Select size="small" aria-label="Преобразование" style={{ minWidth: 190 }} value={toolOpts.transform} onChange={(transform) => patchOpts({ transform })} options={TRANSFORM_OPTIONS} />
+          {toolOpts.transform === 'rotate' && <InputNumber size="small" aria-label="Угол поворота" addonAfter="°" step={15} value={toolOpts.rotateAngle} onChange={(rotateAngle) => patchOpts({ rotateAngle: rotateAngle ?? 90 })} />}
+          {toolOpts.transform === 'scale' && <InputNumber size="small" aria-label="Коэффициент гомотетии" addonBefore="k" step={0.5} value={toolOpts.scaleRatio} onChange={(scaleRatio) => patchOpts({ scaleRatio: scaleRatio || 2 })} />}
+        </div>
+      )}
+      {(tool === 'tick' || tool === 'parmark') && (
+        <div className="planim-toolopts">
+          <span>{tool === 'tick' ? 'Штрихов:' : 'Стрелок:'}</span>
           <Segmented size="small" value={toolOpts.ticks} onChange={(ticks) => patchOpts({ ticks })} options={[1, 2, 3]} />
         </div>
       )}
@@ -961,7 +1037,7 @@ export default function PlanimEditor({
             size="small"
             value={toolOpts.measureText}
             onChange={(e) => patchOpts({ measureText: e.target.value })}
-            placeholder="подпись: 5, x, sqrt(3) — пусто: длина"
+            placeholder="подпись: 5, x, sqrt(3) — пусто: настоящая длина"
             aria-label="Подпись отрезка"
             allowClear
           />
@@ -1212,7 +1288,7 @@ export default function PlanimEditor({
                 const name = pickPoint(frame, x, y);
                 const mark = name ? null : pickMarkText(frame, x, y);
                 if (name) { selectPoint(name); return; }
-                if (mark) { setMarkTarget({ opId: mark.opId }); return; }
+                if (mark) { openMark(mark.opId); return; }
                 const curve = pickCurve(frame, x, y);
                 if (curve) { startStepEdit(curve.id); return; }
                 const hit = buildHit(frame, x, y);
@@ -1241,6 +1317,22 @@ export default function PlanimEditor({
             )}
           </div>
 
+          {scene.ops.length > 0 && (
+            <div className="planim-slider">
+              <DrawingSlider
+                getTargets={sliderTargets}
+                groups={SLIDER_GROUPS}
+                openLabel="Ползунок: точка, размер, поворот"
+                emptyText="Двигать нечего: поставьте точку на отрезок или окружность, постройте фигуру с размерами"
+                scene={scene}
+                disabled={replay}
+                onStart={startSlide}
+                onChange={slide}
+                onEnd={endSlide}
+              />
+            </div>
+          )}
+
           <div className="planim-cmdline">
             <Space.Compact style={{ width: '100%' }}>
               <Input
@@ -1263,7 +1355,7 @@ export default function PlanimEditor({
               : (
                 <div className="stereo-cmd-help">
                   <code>M = медиана B AC</code> · <code>X = AC ∩ BD</code> · <code>O = описанная ABC</code> ·
-                  {' '}<code>угол ABC 30</code> · <code>равны AB BC</code> · <code>вектор AB</code> · <code>оси 1</code>
+                  {' '}<code>D = симметрия B AC</code> · <code>длина AB</code> · <code>угол ABC 30</code> · <code>равны AB BC</code> · <code>вектор AB</code> · <code>оси 1</code>
                 </div>
               )}
           </div>
@@ -1462,6 +1554,7 @@ export default function PlanimEditor({
           setScene(setMarkTextPosition(sceneRef.current, markTarget.opId, null));
           setMarkTarget(null);
         } : null}
+        onLive={makeMarkLive}
       />
       <PlanimFigureModal
         open={figureOpen}

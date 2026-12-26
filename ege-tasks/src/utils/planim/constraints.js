@@ -1,11 +1,11 @@
-import { FIGURE_KINDS, figurePoints, normalizeFigureSpec } from './figures';
+import { FIGURE_KINDS, figurePoints, isAngleParam, normalizeFigureSpec } from './figures';
 
 export function validFigureSpec(spec) {
   const def = FIGURE_KINDS[spec?.kind];
   if (!def || ['empty', 'circle', 'triangle', 'quad'].includes(spec.kind)) return false;
   for (const p of def.params) {
     const value = spec[p.key];
-    if (!Number.isFinite(value) || value <= 0 || (p.key === 'angle' && value >= 180)) return false;
+    if (!Number.isFinite(value) || value <= 0 || (isAngleParam(p.key) && value >= 180)) return false;
     if (p.int && (!Number.isInteger(value) || value < p.min || value > p.max)) return false;
   }
   return !!figurePoints(spec);

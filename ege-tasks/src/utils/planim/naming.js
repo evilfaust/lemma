@@ -23,6 +23,15 @@ function usedNames(modelOrNames) {
   return new Set(Object.keys(modelOrNames.points || {}));
 }
 
+/** Имя образа точки: A → A₁, а если занято — A₂… (A₁ → A₂). */
+export function imageName(modelOrNames, name) {
+  const used = usedNames(modelOrNames);
+  const m = /^([A-Z])(\d*)/.exec(name);
+  let k = Number(m[2] || 0) + 1;
+  while (used.has(`${m[1]}${k}`)) k += 1;
+  return `${m[1]}${k}`;
+}
+
 /**
  * Несколько свободных имён подряд (вершины фигуры, две точки пересечения).
  * @param kind — free | point | mid | foot | center | bis | tangent | cross

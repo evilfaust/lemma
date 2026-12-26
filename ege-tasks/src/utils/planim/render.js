@@ -407,6 +407,23 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
     const n = { x: -d.y, y: d.x };
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (t.arrow) {
+      // Стрелки параллельных; рядом со штрихами равенства — чуть дальше по отрезку.
+      const own = [...t.names].sort().join('-');
+      const both = model.ticks.some((o) => !o.arrow && keep(o.hidden) && [...o.names].sort().join('-') === own);
+      const shift = both ? Math.min(18, L * 0.2) : 0;
+      for (let k = 0; k < t.n; k++) {
+        const off = (k - (t.n - 1) / 2) * 6 + 3 + shift;
+        const tip = { x: mid.x + d.x * off, y: mid.y + d.y * off };
+        for (const side of [1, -1]) {
+          tickMarks.push({
+            id: `${t.id}:${k}:${side}`, opId: t.opId, step: t.step, ghost: !!t.hidden,
+            x1: tip.x, y1: tip.y, x2: tip.x - d.x * 7 + n.x * 5 * side, y2: tip.y - d.y * 7 + n.y * 5 * side,
+          });
+        }
+      }
+      continue;
+    }
     for (let k = 0; k < t.n; k++) {
       const off = (k - (t.n - 1) / 2) * 4;
       const c = { x: mid.x + d.x * off, y: mid.y + d.y * off };
@@ -463,7 +480,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
   for (const t of model.texts) {
     if (!keep(t.hidden)) continue;
     const s = P(t.pos);
-    pushText(t.id, s.x, s.y + 5, t.text, t.step, t.id, !!t.hidden);
+    pushText(t.id, s.x, s.y + 5 + (t.dy || 0), t.text, t.step, t.id, !!t.hidden);
   }
 
   // Координатные оси: стрелки, буквы x, y, O и деления с числами.

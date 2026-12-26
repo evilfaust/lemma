@@ -1,5 +1,5 @@
 import { evaluateScene, opPointNames, newOpId, segKey } from './scene';
-import { mapRefNames } from './refs';
+import { mapRefNames, mapTrNames } from './refs';
 import { nextFreeName } from './naming';
 
 /** Полная опора выбранных объектов; при желании — построения внутри группы. */
@@ -59,8 +59,10 @@ export function transformSelection(scene, ids, options = {}) {
   const rename = (n) => names.get(n) || n;
   const transformed = ops.map((op) => {
     let next = { ...op, id: copy ? newOpId() : op.id };
-    for (const key of ['name', 'from', 'through']) if (next[key]) next[key] = rename(next[key]);
+    for (const key of ['name', 'from', 'through', 'of']) if (next[key]) next[key] = rename(next[key]);
     for (const key of ['ref', 'circle', 'l1', 'l2', 'c1', 'c2']) if (next[key]) next[key] = mapRefNames(next[key], rename);
+    if (next.tr) next.tr = mapTrNames(next.tr, rename);
+    if (reflected && next.tr?.k === 'rotate') next.tr.angle = -next.tr.angle;
     if (next.pts) next.pts = next.pts.map(rename);
     if (next.segs) next.segs = next.segs.map((s) => s.map(rename));
     if (op.type === 'point' || op.type === 'text') next = { ...next, ...position(op) };
@@ -71,6 +73,7 @@ export function transformSelection(scene, ids, options = {}) {
       if (reflected) next.clockwise = !op.clockwise;
     }
     if (reflected && ['circleCircle', 'tangent'].includes(op.type)) next.k = op.k ? 0 : 1;
+    if (reflected && op.type === 'commonTangent') next.k = op.k ^ 1;
     if (op.at) next.at = position(op.at, false);
     return next;
   });

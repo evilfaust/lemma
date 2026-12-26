@@ -3,7 +3,8 @@ import { evaluateScene, tryAppendOps } from './scene';
 import { toolClick, stepOfTarget } from './tools';
 import { pickPoint, pickLabel, pickLines, pickMarkText, pickMark, pickPoly, pickCurve } from './render';
 import { describeOp } from './commands';
-import { prettyName, lineRefPretty, circleRefKey } from './refs';
+import { prettyName, lineRefPretty, circleRefKey, mapOpCircles } from './refs';
+import { liveNumber } from './live';
 import { setFigureSpec, moveConstrainedPoint, constrainedFigure } from './constraints';
 
 export function targetForStep(step) {
@@ -11,6 +12,9 @@ export function targetForStep(step) {
   const base = { opId: op.id };
   if (op.type === 'arc') return { ...base, kind: 'curve', id: op.id };
   if (op.name) return { ...base, kind: 'point', name: op.name };
+  // У этих шагов дорисованные продолжения сторон — не главное.
+  if (op.type === 'angle') return { ...base, kind: 'mark', id: op.id };
+  if (op.type === 'circle') return { ...base, kind: 'circle', id: op.id, ref: op.circle };
   if (op.type === 'polygon') return { ...base, kind: 'polygon', id: op.id };
   if (created.lines.length) return { ...base, kind: 'line', id: created.lines[0], ref: op.ref };
   if (created.circles.length) return { ...base, kind: 'circle', id: op.id, ref: op.circle };
@@ -32,6 +36,11 @@ export function selectionTitle(target, model) {
 const num = (v) => {
   const r = Math.round(v * 100) / 100;
   return (Object.is(r, -0) ? 0 : r).toString().replace('.', ',').replace('-', '−');
+};
+/** «3,46 (2√3)»: точное значение — в скобках, когда десятичная его не передаёт. */
+const numExact = (v) => {
+  const e = liveNumber(v);
+  return e.exact && /[√/]/.test(e.plain) ? `${num(v)} (${e.plain})` : num(v);
 };
 const lengthOf = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 function angleAt(A, V, B) {
@@ -60,7 +69,7 @@ export function measureInfo(model, target) {
     const [a, b] = target.ref.map(pos);
     if (!a || !b) return [];
     const name = target.ref.map(P).join('');
-    const out = [`${name} = ${num(lengthOf(a, b))}`];
+    const out = [`${name} = ${numExact(lengthOf(a, b))}`];
     if (op?.type === 'vector') out.push(`координаты {${num(b.x - a.x)}; ${num(b.y - a.y)}}`);
     else if (Math.abs(b.x - a.x) > 1e-9) out.push(`наклон ${num(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI)}°`);
     return out;
@@ -83,7 +92,7 @@ export function measureInfo(model, target) {
     const pts = op.pts.map(pos);
     if (pts.some((p) => !p)) return [];
     const n = pts.length;
-    const sides = op.pts.map((name, i) => `${P(name)}${P(op.pts[(i + 1) % n])} = ${num(lengthOf(pts[i], pts[(i + 1) % n]))}`);
+    const sides = op.pts.map((name, i) => `${P(name)}${P(op.pts[(i + 1) % n])} = ${numExact(lengthOf(pts[i], pts[(i + 1) % n]))}`);
     const angles = op.pts.map((name, i) => `∠${P(name)} = ${num(angleAt(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]))}°`);
     let area = 0; let per = 0;
     for (let i = 0; i < n; i++) {
@@ -91,7 +100,7 @@ export function measureInfo(model, target) {
       area += p.x * q.y - q.x * p.y;
       per += lengthOf(p, q);
     }
-    return [...sides, ...angles, `P = ${num(per)}`, `S = ${num(Math.abs(area) / 2)}`];
+    return [...sides, ...angles, `P = ${numExact(per)}`, `S = ${numExact(Math.abs(area) / 2)}`];
   }
   if (op?.type === 'angle') {
     const an = model.angles.find((x) => x.id === op.id);
@@ -101,7 +110,7 @@ export function measureInfo(model, target) {
     const segs = op.type === 'measure' ? [op.ref] : op.segs || [];
     return segs.map((ref) => {
       const [a, b] = ref.map(pos);
-      return a && b ? `${ref.map(P).join('')} = ${num(lengthOf(a, b))}` : '';
+      return a && b ? `${ref.map(P).join('')} = ${numExact(lengthOf(a, b))}` : '';
     }).filter(Boolean);
   }
   return [];
@@ -180,11 +189,7 @@ export function updateObject(scene, opId, patch) {
     // Ссылки на окружность в текущем DSL — выражения, а не id. При правке
     // радиуса обновляем их копии у последующих точек, касательных и пересечений.
     if (i > index && oldCircleKey) {
-      const changed = { ...op };
-      for (const key of ['circle', 'c1', 'c2']) {
-        if (op[key] && circleRefKey(op[key]) === oldCircleKey) changed[key] = patch.circle;
-      }
-      return changed;
+      return mapOpCircles(op, (c) => (circleRefKey(c) === oldCircleKey ? patch.circle : c));
     }
     return op;
   }) };
@@ -198,6 +203,7 @@ export function updateObject(scene, opId, patch) {
 const PREVIEW_TOOLS = new Set([
   'point', 'mid', 'intersect', 'segment', 'line', 'ray', 'vector', 'axes', 'polygon', 'parallel', 'perp',
   'altitude', 'median', 'bisector', 'circle', 'circum', 'incircle', 'tangent', 'angle', 'tick', 'measure', 'fill', 'arc', 'sector', 'circularSegment',
+  'transform', 'excircle', 'midline', 'tripoint', 'parmark',
 ]);
 
 /** Только временная модель: не попадает в журнал, историю, библиотеку и черновик. */

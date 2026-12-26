@@ -267,7 +267,8 @@ describe('пометки и оформление', () => {
     const s = build(TRI, 'длина AB x', 'длина AC', 'текст (1; 1) a');
     const [x, real, text] = s.ops.slice(-3);
     expect(x.text).toBe('x');
-    expect(real.text).toBe('3');
+    expect(real).toMatchObject({ auto: 'exact' }); // живая подпись: число считает модель
+    expect(evaluateScene(s).measures.at(-1).text).toBe('3');
     expect(text).toMatchObject({ type: 'text', x: 1, y: 1, text: 'a' });
     expect(formatMarkText('2sqrt(3)')).toBe('2√3');
     expect(formatMarkText('\\alpha')).toBe('α');

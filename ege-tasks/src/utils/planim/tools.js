@@ -11,7 +11,9 @@ import {
 } from './scene';
 import { nextFreeName } from './naming';
 import { prettyName } from './refs';
-import { altitudeOps, bisectorOps, circleCrossOps } from './commands';
+import {
+  altitudeOps, bisectorOps, circleCrossOps, commonTangentOps, midlineOps, onCircle, transformOps, trianglePointOp,
+} from './commands';
 import { lineCircle, tangentPoints } from './geometry';
 import { dist, paramOnLine } from './vec2';
 import { moveConstrainedPoint } from './constraints';
@@ -31,15 +33,20 @@ export const TOOLS = [
   { key: 'altitude', label: 'Высота', glyph: '⊾', hot: 'H', group: 'Построения' },
   { key: 'median', label: 'Медиана', glyph: '⟋', hot: 'Q', group: 'Построения' },
   { key: 'bisector', label: 'Биссектриса', glyph: '∡', hot: 'B', group: 'Построения' },
+  { key: 'midline', label: 'Средняя линия', glyph: '⊟', hot: '7', group: 'Построения' },
+  { key: 'tripoint', label: 'Ортоцентр, центроид', glyph: '⊙', hot: '8', group: 'Построения' },
+  { key: 'transform', label: 'Симметрия, поворот', glyph: '⇄', hot: 'N', group: 'Построения' },
   { key: 'circle', label: 'Окружность', glyph: '○', hot: 'C', group: 'Окружности' },
   { key: 'circum', label: 'Описанная', glyph: '⊚', hot: 'O', group: 'Окружности' },
   { key: 'incircle', label: 'Вписанная', glyph: '◎', hot: 'W', group: 'Окружности' },
+  { key: 'excircle', label: 'Вневписанная', glyph: '⊚', hot: '6', group: 'Окружности' },
   { key: 'tangent', label: 'Касательные', glyph: '⌒', hot: 'J', group: 'Окружности' },
   { key: 'arc', label: 'Дуга', glyph: '◠', hot: '1', group: 'Окружности' },
   { key: 'sector', label: 'Сектор', glyph: '◔', hot: '2', group: 'Окружности' },
   { key: 'circularSegment', label: 'Сегмент круга', glyph: '◓', hot: '3', group: 'Окружности' },
   { key: 'angle', label: 'Угол', glyph: '∠', hot: 'U', group: 'Пометки' },
   { key: 'tick', label: 'Равные', glyph: '≡', hot: 'E', group: 'Пометки' },
+  { key: 'parmark', label: 'Параллельные', glyph: '»', hot: '9', group: 'Пометки' },
   { key: 'measure', label: 'Длина', glyph: '5', hot: 'D', group: 'Пометки' },
   { key: 'text', label: 'Надпись', glyph: 'Т', hot: 'Y', group: 'Пометки' },
   { key: 'axes', label: 'Оси', glyph: '⊹', hot: '5', group: 'Пометки' },
@@ -120,9 +127,14 @@ export function toolHint(tool, pending = []) {
     case 'bisector':
       return names.length ? `Угол ${names.join('')}… — ещё ${3 - names.length}` : 'Биссектриса: три точки угла, вершина — вторая';
     case 'circle': return names.length ? `Центр ${names[0]} — теперь точка на окружности` : 'Окружность: центр, затем точка на ней';
+    case 'excircle': return names.length ? `Вневписанная: ${names.join('')}… — ещё ${3 - names.length}` : 'Вневписанная окружность: три вершины, вторая — вершина угла, в котором она лежит';
+    case 'midline': return has ? 'Теперь вторая сторона' : 'Средняя линия: выберите две стороны — соединим их середины';
+    case 'tripoint': return names.length ? `Треугольник ${names.join('')}… — ещё ${3 - names.length}` : 'Три вершины треугольника — отметим выбранную под инструментами точку';
+    case 'parmark': return has ? 'Теперь параллельный ему отрезок' : 'Стрелки параллельных: кликните по двум отрезкам';
+    case 'transform': return has ? 'Теперь ось, центр или вектор преобразования' : 'Что преобразовать: точка или сторона фигуры (возьмётся вся фигура)';
     case 'circum': return names.length ? `Описанная около ${names.join('')}… — ещё ${3 - names.length}` : 'Описанная окружность: три вершины треугольника';
     case 'incircle': return names.length ? `Вписанная в ${names.join('')}… — ещё ${3 - names.length}` : 'Вписанная окружность: три вершины треугольника';
-    case 'tangent': return has ? 'Теперь вторая часть: точка или окружность' : 'Касательные: выберите точку вне окружности и окружность';
+    case 'tangent': return has ? 'Теперь вторая часть: точка или окружность' : 'Касательные: точка и окружность (точка на ней — касательная в этой точке) или две окружности — общие касательные';
     case 'angle': return names.length ? `Угол ${names.join('')}… — ещё ${3 - names.length}` : 'Пометка угла: три точки, вершина — вторая (число дуг и подпись — под инструментами)';
     case 'tick': return names.length ? `Отрезок ${names[0]}… — вторая точка` : 'Штрихи равных отрезков: кликайте по отрезкам (число штрихов — под инструментами)';
     case 'measure': return names.length ? `Отрезок ${names[0]}… — вторая точка` : 'Подпись отрезка: клик по отрезку (текст — под инструментами; пусто — его длина)';
@@ -159,8 +171,10 @@ export function acceptedKinds(tool, pending = []) {
       return ['point', 'line', 'circle', 'empty'];
     case 'axes': return ['point', 'line', 'circle', 'poly', 'empty'];
     case 'parallel': case 'perp': case 'altitude': case 'median': return pointAndLine();
-    case 'bisector': case 'circum': case 'incircle': case 'angle': case 'fill': return ['point'];
-    case 'tangent': return hasP ? ['circle'] : hasC ? ['point'] : ['point', 'circle'];
+    case 'bisector': case 'circum': case 'incircle': case 'excircle': case 'tripoint': case 'angle': case 'fill': return ['point'];
+    case 'midline': case 'parmark': return ['line'];
+    case 'transform': return ['point', 'line'];
+    case 'tangent': return hasP ? ['circle'] : ['point', 'circle'];
     case 'tick': case 'measure': return pending.length ? ['point'] : ['point', 'line'];
     case 'color': return ['point', 'line', 'circle', 'poly'];
     case 'dash': return ['line', 'circle'];
@@ -193,11 +207,46 @@ function pieceOf(model, target) {
   return Array.isArray(target.ref) ? target.ref : null;
 }
 
+/** Сторона целиком: у звена контура — его концы, а не кусок до соседней точки. */
+function sideOf(model, target) {
+  return model.lines.find((l) => l.id === target.id)?.ref || target.ref;
+}
+
+/**
+ * «Симметрия, поворот»: сначала что (точка; клик по стороне — вся фигура,
+ * по отрезку — отрезок), потом чем — ось, центр или вектор.
+ */
+function transformClick(pending, hit, model, opts) {
+  if (!pending.length) {
+    if (hit.point) return { pending: [{ kind: 'point', name: hit.point }] };
+    if (!hit.line || !Array.isArray(hit.line.ref)) return { pending };
+    const op = model.steps[model.lines.find((l) => l.id === hit.line.id)?.step]?.op;
+    const names = op?.type === 'polygon' ? op.pts : hit.line.ref;
+    return { pending: names.map((name) => ({ kind: 'point', name })) };
+  }
+  const of = pending.map((p) => p.name);
+  const k = opts.transform || 'axis';
+  const byLine = k === 'axis' || k === 'shift';
+  if (byLine && !hit.line) return hit.point ? { pending, error: k === 'axis' ? 'Кликните по прямой — оси симметрии' : 'Кликните по вектору или отрезку' } : { pending };
+  if (!byLine && !hit.point) return hit.line ? { pending, error: 'Кликните по точке — центру преобразования' } : { pending };
+  if (k === 'shift' && !Array.isArray(hit.line.ref)) return { pending, error: 'Вектор переноса — отрезок между двумя точками' };
+  const tr = byLine ? { k, ref: hit.line.ref } : { k, o: hit.point };
+  if (k === 'rotate') tr.angle = Number.isFinite(opts.rotateAngle) ? opts.rotateAngle : 90;
+  if (k === 'scale') tr.ratio = opts.scaleRatio || 2;
+  try {
+    const r = transformOps(of, tr, null, model);
+    return { pending: [], ops: r.ops || [r.op] };
+  } catch (e) {
+    return { pending: [], error: e.message };
+  }
+}
+
 /**
  * Клик инструмента.
  * @param hit  — { point?, line?: { id, ref, t, ratio?, pos, p, u }, line2?, circle?: { id, ref, angle },
  *                 poly?: { id }, pos: { x, y } (мир, с прилипанием), raw: { x, y }, shift? }
- * @param opts — { arcs, angleLabel, ticks, measureText } — настройки пометок
+ * @param opts — { arcs, angleLabel, ticks, measureText } — настройки пометок;
+ *   external, angleLive, tripoint, transform, rotateAngle, scaleRatio
  * @returns {{ pending, ops?, error?, paint?, dash?, hide?, rename?, textAt? }}
  *   hide — «Скрыть»: { name } точка · { segment } кусок линии · { opId } шаг целиком
  *   textAt — «Надпись»: где её поставить (мир, без прилипания); текст
@@ -243,6 +292,8 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
       return { pending: [], ops: [{ id: newOpId(), type: 'lineCircle', name: fresh('cross'), ref: hit.line.ref, circle: hit.circle.ref, k }] };
     }
   }
+
+  if (tool === 'transform') return transformClick(pending, hit, model, opts);
 
   const target = chooseHit(tool, pending, hit);
   if (!target) return { pending };
@@ -357,14 +408,16 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
       const opposite = !segStyleError(model, pts[0], pts[2]);
       return {
         pending: [],
-        ops: opposite ? bisectorOps(fresh('bis'), pts) : [{ id: newOpId(), type: 'bisector', pts }],
+        ops: opts.external ? [{ id: newOpId(), type: 'bisector', pts, ext: true }]
+          : opposite ? bisectorOps(fresh('bis'), pts) : [{ id: newOpId(), type: 'bisector', pts }],
       };
     }
     case 'circum':
+    case 'excircle':
     case 'incircle': {
       const pts = [...pointNames, target.name];
       if (pts.length < 3) return { pending: [...pending, target] };
-      const circle = { k: tool === 'circum' ? 'circum' : 'in', pts };
+      const circle = { k: ({ circum: 'circum', incircle: 'in', excircle: 'ex' })[tool], pts };
       return {
         pending: [],
         ops: [
@@ -373,11 +426,40 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
         ],
       };
     }
+    case 'tripoint': {
+      const pts = [...pointNames, target.name];
+      if (pts.length < 3) return { pending: [...pending, target] };
+      const ortho = opts.tripoint !== 'centroid';
+      return { pending: [], ops: [trianglePointOp(ortho ? 'ortho' : 'centroid', fresh(ortho ? 'foot' : 'cross'), pts)] };
+    }
+    case 'midline':
+    case 'parmark': {
+      const seg = tool === 'midline' ? Array.isArray(target.ref) && sideOf(model, target) : pieceOf(model, target);
+      if (!seg) return { pending, error: 'Нужен отрезок между двумя точками' };
+      const picked = { ...target, seg };
+      if (!pending.length) return { pending: [picked] };
+      const first = pending[0].seg;
+      if (segKey(...first) === segKey(...seg)) return { pending };
+      if (tool === 'parmark') {
+        return { pending: [], ops: [{ id: newOpId(), type: 'parmark', segs: [first, seg], n: Math.min(3, Math.max(1, opts.ticks || 1)) }] };
+      }
+      return { pending: [], ops: midlineOps(first, seg, model, () => fresh('mid')) };
+    }
     case 'tangent': {
       const all = [...pending, target];
+      if (all.length === 2 && all.every((x) => x.kind === 'circle')) {
+        try {
+          return { pending: [], ops: commonTangentOps(all[0].ref, all[1].ref, model, () => fresh('tangent')) };
+        } catch (e) {
+          return { pending: [], error: e.message };
+        }
+      }
       const p = all.find((x) => x.kind === 'point');
       const c = all.find((x) => x.kind === 'circle');
       if (!p || !c) return { pending: all };
+      if (onCircle(model, p.name, c.ref)) {
+        return { pending: [], ops: [{ id: newOpId(), type: 'tangentLine', through: p.name, circle: c.ref }] };
+      }
       const C = model.circleOf(c.ref);
       const P = model.points[p.name]?.pos;
       const r = C && P ? tangentPoints(P, C, model.tol * 10) : null;
@@ -395,7 +477,9 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
       if (pts.length < 3) return { pending: [...pending, target] };
       const op = { id: newOpId(), type: 'angle', pts };
       if (opts.arcs > 1) op.arcs = opts.arcs;
-      if (opts.angleLabel?.trim()) {
+      if (opts.external) op.ext = true;
+      if (opts.angleLive) op.auto = 'exact';
+      else if (opts.angleLabel?.trim()) {
         const label = opts.angleLabel.trim();
         op.label = /^\d+(?:[.,]\d+)?$/.test(label) ? `${label}°` : label;
       }
@@ -411,13 +495,9 @@ export function toolClick(tool, pending, hit, model, opts = {}) {
       if (tool === 'tick') {
         return { pending: [], ops: [{ id: newOpId(), type: 'tick', segs: [seg], n: Math.min(3, Math.max(1, opts.ticks || 1)) }] };
       }
-      let text = (opts.measureText || '').trim();
-      if (!text) {
-        const A = model.points[seg[0]]?.pos;
-        const B = model.points[seg[1]]?.pos;
-        text = A && B ? String(Math.round(dist(A, B) * 100) / 100).replace('.', ',') : '?';
-      }
-      return { pending: [], ops: [{ id: newOpId(), type: 'measure', ref: seg, text }] };
+      // Без текста — живая подпись: настоящая длина, которая следит за чертежом.
+      const text = (opts.measureText || '').trim();
+      return { pending: [], ops: [{ id: newOpId(), type: 'measure', ref: seg, ...(text ? { text } : { auto: 'exact' }) }] };
     }
     case 'fill': {
       if (closing) {

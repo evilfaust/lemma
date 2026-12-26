@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Checkbox, InputNumber, Modal, Space } from 'antd';
-import { FIGURE_KINDS, figurePoints, normalizeFigureSpec } from '../../utils/planim';
+import { FIGURE_KINDS, FIGURE_IMPOSSIBLE, figurePoints, isAngleParam, normalizeFigureSpec } from '../../utils/planim';
 
 const W = 64;
 const H = 44;
@@ -89,8 +89,8 @@ export default function PlanimFigureModal({ open, onClose, onApply, canAdd = fal
               {p.label}
               <InputNumber
                 min={p.int ? p.min : 0.5}
-                max={p.int ? p.max : p.key === 'angle' ? 175 : 50}
-                step={p.int ? 1 : p.key === 'angle' ? 5 : 0.5}
+                max={p.int ? p.max : isAngleParam(p.key) ? 175 : 50}
+                step={p.int ? 1 : isAngleParam(p.key) ? 5 : 0.5}
                 value={spec[p.key]}
                 onChange={(v) => setParams((prev) => ({ ...prev, [p.key]: v }))}
                 aria-label={p.label}
@@ -100,7 +100,7 @@ export default function PlanimFigureModal({ open, onClose, onApply, canAdd = fal
         </Space>
       )}
       {impossible && (
-        <div className="stereo-cmd-error">Такого треугольника нет: сторона не меньше суммы двух других.</div>
+        <div className="stereo-cmd-error">{FIGURE_IMPOSSIBLE}.</div>
       )}
       <div className="stereo-cmd-help">
         Вершины потом можно двигать мышью; буквы — от левого нижнего угла по часовой

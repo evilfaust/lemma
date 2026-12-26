@@ -141,6 +141,7 @@
 .planim-contextbar .planim-toolopts { border: 0; padding: 0; background: transparent; flex-wrap: nowrap; }
 .planim-stage { overflow: hidden; }
 .planim-measure-hint { background: #ecfdf5; color: #065f46; font-size: 12px; padding: 3px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.planim-slider { display: flex; flex-direction: column; margin-bottom: 6px; }
 .planim-cmdline { display: flex; flex-direction: column; gap: 4px; }
 .planim-ctxmenu {
   position: absolute;

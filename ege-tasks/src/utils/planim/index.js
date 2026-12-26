@@ -9,4 +9,6 @@ export * from './tools';
 export * from './dsl';
 export * from './help';
 export * from './inline';
-export { intersectLines, lineCircle, circleCircle, circumcircle, incircle, tangentPoints, angleDeg } from './geometry';
+export { intersectLines, lineCircle, circleCircle, circumcircle, incircle, excircle, commonTangent, tangentPoints, angleDeg } from './geometry';
+export * from './live';
+export * from './slider';

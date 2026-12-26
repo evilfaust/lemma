@@ -12,21 +12,22 @@
 
 import { arcSweep, curvePoints } from './curves';
 import {
-  add, sub, mul, cross, len, dist, unit, rot90, paramOnLine, distToLine,
+  add, sub, mul, dot, cross, len, dist, unit, rot90, rotate, paramOnLine, distToLine,
 } from './vec2';
 import {
-  isPairRef, refNames, mapRefNames, lineRefPretty, lineRefText, circleRefPretty, circleRefKey,
+  isPairRef, refNames, mapRefNames, trNames, mapTrNames, lineRefPretty, lineRefText, circleRefPretty, circleRefKey,
   prettyName, NAME_RE,
 } from './refs';
 import {
-  intersectLines, lineCircle, circleCircle, circumcircle, incircle, tangentPoints, angleDeg,
+  intersectLines, lineCircle, circleCircle, circumcircle, incircle, excircle, commonTangent, tangentPoints, angleDeg,
 } from './geometry';
+import { liveNumber, liveAngle, polygonArea, polygonPerimeter, selfCrossing } from './live';
 
 export const OP_TYPES = [
   'point', 'pointOnLine', 'pointOnCircle', 'intersect', 'lineCircle', 'circleCircle',
-  'foot', 'center', 'tangent',
-  'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text', 'vector', 'axes',
+  'foot', 'center', 'tangent', 'commonTangent', 'centroid', 'image',
+  'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'tangentLine', 'polygon',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'parmark', 'measure', 'metric', 'text', 'vector', 'axes',
 ];
 
 /**
@@ -35,8 +36,8 @@ export const OP_TYPES = [
  * шаг, поставивший точку, сам ничего не рисует.
  */
 export const HIDEABLE_OPS = new Set([
-  'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'polygon',
-  'circle', 'arc', 'fill', 'angle', 'tick', 'measure', 'text', 'vector', 'axes',
+  'segment', 'line', 'ray', 'parallel', 'perp', 'bisector', 'tangentLine', 'polygon',
+  'circle', 'arc', 'fill', 'angle', 'tick', 'parmark', 'measure', 'metric', 'text', 'vector', 'axes',
 ]);
 
 let idSeq = 0;
@@ -128,6 +129,19 @@ export function evaluateScene(scene, opts = {}) {
     switch (ref?.k) {
       case 'par': return { p: pointPos(ref.p), u: lineOf(ref.ref).u };
       case 'perp': return { p: pointPos(ref.p), u: rot90(lineOf(ref.ref).u) };
+      case 'tan': {
+        const C = circleOf(ref.circle);
+        const A = pointPos(ref.p);
+        // Точка могла прийти из текста с округлёнными координатами.
+        if (Math.abs(dist(A, C.c) - C.r) > Math.max(tol * 10, 1e-3 * C.r)) {
+          fail(`Точка ${P(ref.p)} не лежит на окружности — касательной в ней нет`);
+        }
+        return { p: A, u: rot90(sub(A, C.c)) };
+      }
+      case 'bisx': {
+        const L = lineOf({ k: 'bis', pts: ref.pts });
+        return { p: L.p, u: rot90(L.u) };
+      }
       case 'bis': {
         if (!Array.isArray(ref.pts) || ref.pts.length !== 3) fail('Угол задаётся тремя точками');
         const [A, V, B] = ref.pts.map(pointPos);
@@ -155,14 +169,49 @@ export function evaluateScene(scene, opts = {}) {
         return { c: pointPos(ref.o), r };
       }
       case 'circum':
+      case 'ex':
       case 'in': {
         if (!Array.isArray(ref.pts) || ref.pts.length !== 3) fail('Окружность треугольника — по трём вершинам');
         const [A, B, C] = ref.pts.map(pointPos);
-        const res = ref.k === 'circum' ? circumcircle(A, B, C, tol) : incircle(A, B, C, tol);
+        const res = (ref.k === 'circum' ? circumcircle : ref.k === 'ex' ? excircle : incircle)(A, B, C, tol);
         if (!res) fail(`Точки ${ref.pts.map(P).join(', ')} лежат на одной прямой — треугольника нет`);
         return res;
       }
       default: return fail('Нет такой окружности');
+    }
+  };
+
+  const trianglePos = (pts) => {
+    if (!Array.isArray(pts) || pts.length !== 3) fail('Треугольник — по трём вершинам');
+    const pos = pts.map(pointPos);
+    if (Math.abs(cross(sub(pos[1], pos[0]), sub(pos[2], pos[0]))) <= tol * size0) {
+      fail(`Точки ${pts.map(P).join(', ')} лежат на одной прямой — треугольника нет`);
+    }
+    return pos;
+  };
+
+  /** Образ точки при преобразовании (refs.js, TRANSFORM_KINDS). */
+  const imageOf = (A, tr) => {
+    const about = (fn) => { const O = pointPos(tr.o); return add(O, fn(sub(A, O))); };
+    switch (tr?.k) {
+      case 'axis': {
+        const L = lineOf(tr.ref);
+        const foot = add(L.p, mul(L.u, paramOnLine(A, L.p, L.u)));
+        return sub(mul(foot, 2), A);
+      }
+      case 'center': return about((v) => mul(v, -1));
+      case 'rotate': {
+        const phi = (Number(tr.angle) * Math.PI) / 180;
+        if (!Number.isFinite(phi)) fail('Не задан угол поворота');
+        return about((v) => rotate(v, phi));
+      }
+      case 'scale': {
+        const k = Number(tr.ratio);
+        if (!Number.isFinite(k) || k === 0) fail('Коэффициент гомотетии — число, не равное нулю');
+        return about((v) => mul(v, k));
+      }
+      case 'shift': return add(A, lineOf(tr.ref).u);
+      default: return fail('Неизвестное преобразование');
     }
   };
 
@@ -316,6 +365,26 @@ export function evaluateScene(scene, opts = {}) {
           addPoint(op.name, r.points[op.k ? 1 : 0], stepIdx, created);
           break;
         }
+        case 'commonTangent': {
+          const pair = commonTangent(circleOf(op.c1), circleOf(op.c2), Number(op.k) || 0, tol);
+          if (!pair) fail(`Такой общей касательной нет: ${op.k >= 2 ? 'окружности пересекаются или касаются' : 'одна окружность внутри другой'}`);
+          addPoint(op.name, pair[op.on === 2 ? 1 : 0], stepIdx, created);
+          break;
+        }
+        case 'centroid': {
+          const [A, B, C] = trianglePos(op.pts);
+          addPoint(op.name, mul(add(add(A, B), C), 1 / 3), stepIdx, created);
+          break;
+        }
+        case 'image': {
+          addPoint(op.name, imageOf(pointPos(op.of), op.tr), stepIdx, created);
+          break;
+        }
+        case 'tangentLine': {
+          const ref = { k: 'tan', p: op.through, circle: op.circle };
+          pushLine(opId, 'line', ref, lineOf(ref), stepIdx, created);
+          break;
+        }
         case 'vector': {
           needPair(op.ref, 'Вектор задаётся двумя точками: начало и конец — «вектор AB»');
           pushLine(opId, 'vector', op.ref, lineOf(op.ref), stepIdx, created);
@@ -351,8 +420,8 @@ export function evaluateScene(scene, opts = {}) {
           break;
         }
         case 'bisector': {
-          const ref = { k: 'bis', pts: op.pts };
-          pushLine(opId, 'ray', ref, lineOf(ref), stepIdx, created);
+          const ref = { k: op.ext ? 'bisx' : 'bis', pts: op.pts };
+          pushLine(opId, op.ext ? 'line' : 'ray', ref, lineOf(ref), stepIdx, created);
           break;
         }
         case 'polygon': {
@@ -367,6 +436,11 @@ export function evaluateScene(scene, opts = {}) {
         case 'circle': {
           const C = circleOf(op.circle);
           const key = circleRefKey(op.circle);
+          // Вневписанная касается продолжений сторон — дорисовываем их.
+          if (op.circle.k === 'ex') {
+            const [A, V, B] = op.circle.pts;
+            for (const n of [A, B]) ensureCoverage(lineOf([V, n]), [V, n], C.reach / dist(pointPos(V), pointPos(n)), stepIdx, created);
+          }
           circles.push({
             id: opId, ref: op.circle, key, c: C.c, r: C.r, step: stepIdx,
             color: op.color || null, dash: !!op.dash,
@@ -396,11 +470,20 @@ export function evaluateScene(scene, opts = {}) {
           if (!Array.isArray(op.pts) || op.pts.length !== 3) fail('Угол задаётся тремя точками: «угол ABC» (вершина — средняя)');
           const [A, V, B] = op.pts.map(pointPos);
           if (dist(A, V) <= tol || dist(B, V) <= tol) fail(`Угол ${op.pts.map(P).join('')} вырожден`);
-          const deg = angleDeg(A, V, B);
+          // Внешний угол — между продолжением AV за вершину и стороной VB.
+          const A1 = op.ext ? sub(mul(V, 2), A) : A;
+          if (op.ext) {
+            const L = { p: V, u: mul(unit(sub(A1, V)), 0.45 * Math.min(dist(A, V), dist(B, V))) };
+            const covered = lines.some((o) => !o.hidden && sameLine(o.p, o.u, L.p, L.u, tol * 10) && (o.kind === 'line'
+              || (o.kind === 'ray' && dot(o.u, L.u) > 0)
+              || Math.max(paramOnLine(o.a, L.p, L.u), paramOnLine(o.b, L.p, L.u)) > 1e-6));
+            if (!covered) pushLine(`${opId}:ext`, 'ext', [op.pts[0], op.pts[1]], L, stepIdx, created);
+          }
+          const deg = angleDeg(A1, V, B);
           angles.push({
-            id: opId, names: op.pts, A, V, B, deg,
+            id: opId, names: op.pts, A: A1, V, B, deg,
             arcs: Math.min(3, Math.max(1, Math.round(Number(op.arcs) || 1))),
-            label: op.label ? String(op.label) : '',
+            label: op.auto ? liveAngle(deg) : op.label ? String(op.label) : '',
             right: !!op.right || Math.abs(deg - 90) < 0.01,
             at: markOffset(op.at),
             step: stepIdx,
@@ -408,13 +491,19 @@ export function evaluateScene(scene, opts = {}) {
           created.marks.push(opId);
           break;
         }
+        case 'parmark':
         case 'tick': {
           if (!Array.isArray(op.segs) || !op.segs.length) fail('Какие отрезки отметить: «равны AB CD»');
+          const lead = lineOf(op.segs[0]).u;
           op.segs.forEach((seg, i) => {
             needPair(seg, 'Отрезок — две точки');
             const L = lineOf(seg);
+            // Стрелки параллельных смотрят в одну сторону — как у первой.
+            const back = op.type === 'parmark' && dot(L.u, lead) < 0;
+            const ends = [L.p, add(L.p, L.u)];
             ticks.push({
-              id: `${opId}:${i}`, opId, names: seg, a: L.p, b: add(L.p, L.u),
+              id: `${opId}:${i}`, opId, names: seg, a: ends[back ? 1 : 0], b: ends[back ? 0 : 1],
+              arrow: op.type === 'parmark',
               n: Math.min(3, Math.max(1, Math.round(Number(op.n) || 1))), step: stepIdx,
             });
           });
@@ -424,10 +513,28 @@ export function evaluateScene(scene, opts = {}) {
         case 'measure': {
           needPair(op.ref, 'Отрезок — две точки: «длина AB 5»');
           const L = lineOf(op.ref);
-          const text = String(op.text ?? '').trim();
+          const text = op.auto ? liveNumber(len(L.u), { decimal: op.auto === 'dec' }).tex : String(op.text ?? '').trim();
           if (!text) fail('Нет подписи отрезка');
           measures.push({
             id: opId, names: op.ref, a: L.p, b: add(L.p, L.u), text, at: markOffset(op.at), step: stepIdx,
+          });
+          created.marks.push(opId);
+          break;
+        }
+        case 'metric': {
+          if (!Array.isArray(op.pts) || op.pts.length < 3 || new Set(op.pts).size !== op.pts.length) {
+            fail('Площадь и периметр — по вершинам: «площадь ABC»');
+          }
+          const pts = op.pts.map(pointPos);
+          if (selfCrossing(pts)) fail(`Стороны ${op.pts.map(P).join('')} пересекаются — назовите вершины по порядку обхода`);
+          const { area, center: anchor } = polygonArea(pts);
+          if (area <= tol * size0) fail(`Точки ${op.pts.map(P).join(', ')} лежат на одной прямой`);
+          const per = op.what === 'perimeter';
+          const v = liveNumber(per ? polygonPerimeter(pts) : area, { decimal: op.auto === 'dec' });
+          const at = markOffset(op.at);
+          texts.push({
+            id: opId, pos: at ? add(anchor, at) : anchor, anchor, dy: per && !at ? 20 : 0,
+            text: `${per ? 'P' : 'S'} ${v.exact ? '=' : '\\approx'} ${v.tex}`, step: stepIdx,
           });
           created.marks.push(opId);
           break;
@@ -637,11 +744,14 @@ export function opPointNames(op) {
     case 'foot': return [op.from, ...refNames(op.ref)];
     case 'center': return refNames(op.circle);
     case 'tangent': return [op.from, ...refNames(op.circle)];
+    case 'commonTangent': return [...refNames(op.c1), ...refNames(op.c2)];
+    case 'image': return [op.of, ...trNames(op.tr)];
+    case 'tangentLine': return [op.through, ...refNames(op.circle)];
     case 'segment': case 'line': case 'ray': case 'measure': case 'vector': return refNames(op.ref);
     case 'parallel': case 'perp': return [op.through, ...refNames(op.ref)];
-    case 'bisector': case 'polygon': case 'fill': case 'angle': return [...(op.pts || [])];
+    case 'bisector': case 'polygon': case 'fill': case 'angle': case 'metric': case 'centroid': return [...(op.pts || [])];
     case 'circle': case 'arc': return refNames(op.circle);
-    case 'tick': return (op.segs || []).flat();
+    case 'tick': case 'parmark': return (op.segs || []).flat();
     default: return [];
   }
 }
@@ -701,8 +811,9 @@ export function renamePoint(scene, from, to) {
   const swap = (n) => (n === from ? to : n);
   const ops = (scene?.ops || []).map((op) => {
     const o = { ...op };
-    for (const f of ['name', 'from', 'through']) if (o[f]) o[f] = swap(o[f]);
+    for (const f of ['name', 'from', 'through', 'of']) if (o[f]) o[f] = swap(o[f]);
     for (const f of ['ref', 'l1', 'l2', 'circle', 'c1', 'c2']) if (o[f]) o[f] = mapRefNames(o[f], swap);
+    if (o.tr) o.tr = mapTrNames(o.tr, swap);
     if (o.pts) o.pts = o.pts.map(swap);
     if (o.segs) o.segs = o.segs.map((s) => s.map(swap));
     return o;
@@ -807,6 +918,7 @@ export function markTextAnchor(model, op) {
     return m ? mul(add(m.a, m.b), 0.5) : null;
   }
   if (op?.type === 'angle') return model.angles.find((x) => x.id === op.id)?.V || null;
+  if (op?.type === 'metric') return model.texts.find((x) => x.id === op.id)?.anchor || null;
   if (op?.type === 'text') return { x: 0, y: 0 };
   return null;
 }
@@ -852,9 +964,10 @@ export function setMarkText(scene, opId, text) {
     ...scene,
     ops: scene.ops.map((op) => {
       if (op.id !== opId) return op;
-      if (op.type === 'text' || op.type === 'measure') return { ...op, text: value };
+      if (op.type === 'text' || op.type === 'measure') { const next = { ...op, text: value }; delete next.auto; return next; }
       if (op.type === 'angle') {
         const next = { ...op };
+        delete next.auto;
         if (value) next.label = /^\d+(?:[.,]\d+)?$/.test(value) ? `${value}°` : value;
         else { delete next.label; delete next.at; }
         return next;

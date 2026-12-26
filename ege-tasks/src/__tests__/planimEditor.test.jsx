@@ -596,3 +596,38 @@ describe('строка над холстом не прыгает', () => {
     expect(css).toMatch(/\.planim-contextbar__status > \*\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
   });
 });
+
+describe('живые числа и ползунок в редакторе (3.9.614)', () => {
+  const SPEC = 'треугольник ABC AB=5 AC=7 A=60\nдлина AC\nплощадь ABC';
+  const open = () => {
+    const onApply = vi.fn();
+    render(<AntApp><PlanimEditor embedded initialScene={parsePlanimBlock(SPEC).scene} onApply={onApply} /></AntApp>);
+    const saved = () => { fireEvent.click(screen.getByRole('button', { name: /Вставить/ })); return JSON.stringify(onApply.mock.calls.at(-1)); };
+    return { saved };
+  };
+
+  it('ползунок меняет размер; одна отмена возвращает всё', () => {
+    const { saved } = open();
+    const start = saved();
+    fireEvent.click(screen.getByRole('button', { name: /Ползунок/ }));
+    const handle = screen.getByRole('slider');
+    const was = handle.getAttribute('aria-valuenow');
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(handle, { key: 'ArrowRight', keyCode: 39, which: 39 });
+    fireEvent.keyUp(handle, { key: 'ArrowRight', keyCode: 39, which: 39 });
+    expect(Number(screen.getByRole('slider').getAttribute('aria-valuenow'))).toBeGreaterThan(Number(was));
+    expect(saved()).not.toBe(start);
+    fireEvent.click(screen.getByRole('button', { name: /Отменить/ }));
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe(was);
+  });
+
+  it('команда преобразования строит образ точки', async () => {
+    const { saved } = open();
+    const input = screen.getByLabelText('Строка команд');
+    fireEvent.change(input, { target: { value: 'D = поворот B A 90' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
+      fireEvent.keyUp(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
+    });
+    expect(saved()).toContain('"tr":{"k":"rotate","o":"A","angle":90}');
+  });
+});

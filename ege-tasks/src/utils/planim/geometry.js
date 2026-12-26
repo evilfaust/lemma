@@ -89,6 +89,41 @@ export function incircle(A, B, C, tol = 1e-9) {
 }
 
 /**
+ * Вневписанная окружность: лежит в угле B, касается стороны AC и продолжений
+ * BA и BC. reach — расстояние от B до точек касания на сторонах угла.
+ */
+export function excircle(A, B, C, tol = 1e-9) {
+  const a = dist(B, C);
+  const b = dist(A, C);
+  const c = dist(A, B);
+  const w = a + c - b;
+  const area2 = Math.abs(cross(sub(B, A), sub(C, A)));
+  if (area2 <= tol * Math.max(a, b, c) || w <= tol) return null;
+  return {
+    c: { x: (a * A.x - b * B.x + c * C.x) / w, y: (a * A.y - b * B.y + c * C.y) / w },
+    r: area2 / w,
+    reach: (a + b + c) / 2,
+  };
+}
+
+/**
+ * Общая касательная двух окружностей: k = 0, 1 — внешние, 2, 3 — внутренние.
+ * @returns {[{x,y}, {x,y}] | null} точки касания на первой и второй окружности
+ */
+export function commonTangent(C1, C2, k, tol = 1e-9) {
+  const d = dist(C1.c, C2.c);
+  if (d <= tol) return null;
+  const s = k < 2 ? 1 : -1;
+  const cos = (C1.r - s * C2.r) / d;
+  // Окружности касаются — точки касания слились, отрезка между ними нет.
+  if (Math.abs(cos) >= 1 - 1e-9) return null;
+  const e = unit(sub(C2.c, C1.c));
+  const sin = Math.sqrt(1 - cos * cos) * (k % 2 ? -1 : 1);
+  const n = add(mul(e, cos), mul(rot90(e), sin));
+  return [add(C1.c, mul(n, C1.r)), add(C2.c, mul(n, s * C2.r))];
+}
+
+/**
  * Точки касания касательных из точки P: первая — против часовой от луча
  * «центр → P», вторая — по часовой.
  * @returns {{ kind: 'points', points } | { kind: 'inside' } | { kind: 'on' }}

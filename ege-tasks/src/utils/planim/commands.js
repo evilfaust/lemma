@@ -15,6 +15,10 @@
 //   прямая K || AB · прямая K ⊥ AB · биссектриса угла ABC
 //   окружность O A | окружность O 3 | O = описанная ABC | I = вписанная ABC
 //   X = AB ∩ окр(O,A)        пересечение с окружностью
+//   касательная в A окр(O,A) · общие касательные окр(O;3) окр(Q;1) · вневписанная ABC
+//   D = симметрия C AB · поворот ABC O 60 · гомотетия C O 2 · перенос C AB   образ
+//   внешний угол ABC · средняя линия AB BC · H = ортоцентр ABC
+//   длина AB · угол ABC = · площадь ABC   живые числа (≈ — десятичной)
 //   угол ABC 2 α · равны AB CD · длина AB 5   пометки
 //   пунктир CH · цвет отрезка AB красный · скрыть O   оформление (не шаги)
 //   скрыть отрезок AM · скрыть прямую AB · скрыть окр(O) · скрыть шаг 5 · показать всё
@@ -23,10 +27,10 @@ import {
   prettyName, splitNames, parseLineRef, parseCircleRef, isCircleTok, lineRefText, circleRefText,
   lineRefPretty, circleRefPretty,
 } from './refs';
-import { newOpId, evaluateScene, renamePoint } from './scene';
-import { nextFreeName, nextFreeNames } from './naming';
-import { figureOps, figureVertexCount } from './figures';
-import { lineCircle, circleCircle } from './geometry';
+import { newOpId, evaluateScene, renamePoint, segKey } from './scene';
+import { nextFreeName, nextFreeNames, imageName } from './naming';
+import { figureOps, figureVertexCount, solveTriangle } from './figures';
+import { lineCircle, circleCircle, commonTangent } from './geometry';
 import { dist } from './vec2';
 import { colorKeyFromWord } from '../stereo/render';
 import { parsePosition } from '../stereo/commands';
@@ -62,6 +66,9 @@ function stripParenSpaces(s) {
   }
   return out;
 }
+
+/** Слова через пробел или запятую; запятая внутри скобок — «окр(O,A)» — не делит. */
+const tokens = (text) => String(text).split(/[\s,]+(?![^()]*\))/).filter(Boolean);
 
 /**
  * Кириллица-двойник → латиница (только отдельно стоящие заглавные — начало
@@ -102,10 +109,9 @@ export function normalizePointName(text) {
 }
 
 const fmt = (x) => String(Math.round(Number(x) * 10000) / 10000).replace('.', ',');
-const fmt2 = (x) => String(Math.round(Number(x) * 100) / 100).replace('.', ',');
 
 const OP_RE = '(?:∩|×|\\^|(?<![A-Za-z0-9])[xх](?![A-Za-z0-9])|пересеч[а-яё]*(?:\\s+с)?)';
-const OPERAND = '((?:окр|впис)[а-яё]*\\([^\\s]*\\)|\\([^\\s]+\\)|[A-Z0-9\']+)';
+const OPERAND = '((?:окр|впис|вневпис)[а-яё]*\\([^\\s]*\\)|\\([^\\s]+\\)|[A-Z0-9\']+)';
 
 const COLOR_HINT = 'Цвета: красный, синий, зелёный, оранжевый, фиолетовый; «нет» — снять';
 
@@ -147,20 +153,28 @@ function takeAt(tail) {
 const atText = (at) => (at && Number.isFinite(Number(at.x)) && Number.isFinite(Number(at.y))
   ? ` @(${fmt(at.x)}; ${fmt(at.y)})` : '');
 
+/** Живая подпись: пусто или «=» — точное значение, «≈» — десятичной. */
+const liveMode = (rest) => (/^=?$/.test(rest) ? 'exact' : /^(?:≈|~|прибл[а-яё]*)$/i.test(rest) ? 'dec' : null);
+
 function parseLabeled(raw, model) {
   let m = /^(?:длина|подпись|length|label)\s+(\S+)(?:\s+(.+))?$/i.exec(raw);
   if (m) {
     const n = splitNames(normalizeCommand(m[1]));
-    if (!n || n.length !== 2) throw new Error('Подпись отрезка: «длина AB 5» (без числа — подставится его длина)');
+    if (!n || n.length !== 2) throw new Error('Подпись отрезка: «длина AB 5» (без числа — его настоящая длина)');
     const { rest, at } = takeAt(m[2]);
-    let text = rest;
-    if (!text) {
-      const A = model?.points?.[n[0]]?.pos;
-      const B = model?.points?.[n[1]]?.pos;
-      if (!A || !B) throw new Error(`Нет точки ${prettyName(A ? n[1] : n[0])}`);
-      text = fmt2(dist(A, B));
-    }
-    const op = { id: newOpId(), type: 'measure', ref: n, text };
+    const live = liveMode(rest);
+    const op = { id: newOpId(), type: 'measure', ref: n, ...(live ? { auto: live } : { text: rest }) };
+    if (at) op.at = at;
+    return { op };
+  }
+
+  m = /^(площадь|периметр|area|perimeter)\s+(\S+)(?:\s+(.+))?$/i.exec(raw);
+  if (m) {
+    const n = splitNames(normalizeCommand(m[2]));
+    const { rest, at } = takeAt(m[3]);
+    const live = liveMode(rest);
+    if (!n || n.length < 3 || !live) throw new Error('Площадь и периметр — по вершинам: «площадь ABC», «периметр ABCD»; «площадь ABC ≈» — десятичной');
+    const op = { id: newOpId(), type: 'metric', what: /^(пер|per)/i.test(m[1]) ? 'perimeter' : 'area', pts: n, auto: live };
     if (at) op.at = at;
     return { op };
   }
@@ -175,18 +189,20 @@ function parseLabeled(raw, model) {
     return { op: { id: newOpId(), type: 'text', x: toNum(q[1]), y: toNum(q[2]), text: q[3].trim() } };
   }
 
-  m = /^(прямой\s+угол|угол|angle)\s+(\S+)(?:\s+(.+))?$/i.exec(raw);
+  m = /^(прямой\s+угол|внешний\s+угол|угол|angle)\s+(\S+)(?:\s+(.+))?$/i.exec(raw);
   if (m) {
     const n = splitNames(normalizeCommand(m[2]));
     if (!n || n.length !== 3) throw new Error('Угол — тремя точками, вершина посередине: «угол ABC»');
     const op = { id: newOpId(), type: 'angle', pts: n };
     if (/^прямой/i.test(m[1])) op.right = true;
+    if (/^внешний/i.test(m[1])) op.ext = true;
     const { rest, at } = takeAt(m[3]);
     const words = rest.split(/\s+/).filter(Boolean);
     if (words.length && /^[123]$/.test(words[0])) op.arcs = Number(words.shift());
     let label = words.join(' ');
     if (/^\d+(?:[.,]\d+)?$/.test(label)) label += '°';
-    if (label) op.label = label;
+    if (label === '=') op.auto = 'exact';
+    else if (label) op.label = label;
     if (label && at) op.at = at;
     return { op };
   }
@@ -218,10 +234,44 @@ export function freeOrigin(model) {
   return { x: Math.ceil(b.x1 + 2), y: Math.floor(b.y0) };
 }
 
+/** «треугольник ABC AB=5 AC=7 A=60» → { names, spec } */
+function parseTriangleData(rest) {
+  const words = rest.replace(/\s*=\s*/g, '=').split(/\s+/).filter(Boolean);
+  const data = words.filter((w) => w.includes('='));
+  const heads = words.filter((w) => !w.includes('='));
+  const hint = 'Данные треугольника: «треугольник ABC AB=5 AC=7 A=60» — стороны и углы в градусах';
+  const parsed = data.map((w) => {
+    const q = new RegExp(`^(?:∠)?(\\S+?)=(${NUM})°?$`).exec(w);
+    const n = q && splitNames(q[1]);
+    if (!n || n.length > 2 || !(toNum(q[2]) > 0)) throw new Error(`Не понял «${w}». ${hint}`);
+    return { n, v: toNum(q[2]) };
+  });
+  const names = heads.length ? splitNames(heads.join('')) : [...new Set(parsed.flatMap((d) => d.n))].sort();
+  if (!names || names.length !== 3 || new Set(names).size !== 3) throw new Error(hint);
+  const given = {};
+  for (const { n, v } of parsed) {
+    const key = n.map((x) => names.indexOf(x)).sort().join('');
+    if (key.includes('-') || (n.length === 2 && n[0] === n[1])) throw new Error(`В треугольнике ${names.map(prettyName).join('')} нет «${n.join('')}»`);
+    if (given[key] != null) throw new Error(`${n.join('')} задано дважды`);
+    given[key] = v;
+  }
+  const spec = solveTriangle(names, given);
+  if (spec.error) throw new Error(spec.error);
+  return { names, spec };
+}
+
 function parseFigure(src, model) {
   const hit = FIGURE_WORDS.find(([re]) => re.test(src));
   if (!hit) return null;
   const [re, kind0, keys] = hit;
+  if (kind0 === 'triangle' && src.includes('=')) {
+    const { names, spec } = parseTriangleData(src.replace(re, '').trim());
+    const have = names.filter((n) => model?.points?.[n]);
+    if (have.length) throw new Error(`Точки ${have.map(prettyName).join(', ')} уже есть — фигура с размерами строится на новых буквах`);
+    const r = figureOps(spec, names, freeOrigin(model));
+    if (r.error) throw new Error(r.error);
+    return { ops: r.ops };
+  }
   const words = src.replace(re, '').trim().split(/\s+/).filter(Boolean);
   let names = null;
   const nums = [];
@@ -307,7 +357,7 @@ export function parseCommand(text, model) {
       const color = colorKeyFromWord(m[2]);
       if (color == null) throw new Error(COLOR_HINT);
       const kindWord = /^(точ|отрез|прям|сторон|лини|окружн)[а-яё]*\s+/i.exec(m[1]);
-      const toks = m[1].replace(/^[а-яё]+\s+/i, (w) => (kindWord ? '' : w)).split(/[\s,]+/).filter(Boolean);
+      const toks = tokens(m[1].replace(/^[а-яё]+\s+/i, (w) => (kindWord ? '' : w)));
       if (toks.some(isCircleTok)) {
         return { action: 'style', circles: toks.map((t) => parseCircleRef(t, model)), patch: { color } };
       }
@@ -326,7 +376,7 @@ export function parseCommand(text, model) {
     m = /^(пунктир[а-яё]*|dash|сплошн[а-яё]*|solid)\s+(.+)$/i.exec(src);
     if (m) {
       const dash = /^(пунктир|dash)/i.test(m[1]);
-      const toks = m[2].split(/[\s,]+/).filter(Boolean);
+      const toks = tokens(m[2]);
       const circles = toks.filter(isCircleTok).map((t) => parseCircleRef(t, model));
       const segments = toks.filter((t) => !isCircleTok(t))
         .map((t) => pair(t, 'Пунктир — для отрезка или окружности: «пунктир CH», «пунктир окр(O)»'));
@@ -379,12 +429,34 @@ export function parseCommand(text, model) {
 
     m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(?:основание|проекция|foot)\\s+(${NAME})\\s+(?:на\\s+)?(\\S+)$`, 'i').exec(src);
     if (m) {
-      return { op: { id: newOpId(), type: 'foot', name: auto(m[1], 'foot'), from: m[2], ref: parseLineRef(m[3]) } };
+      return { op: { id: newOpId(), type: 'foot', name: auto(m[1], 'foot'), from: m[2], ref: parseLineRef(m[3], undefined, model) } };
+    }
+
+    // --- преобразования -----------------------------------------------------------
+    m = new RegExp(`^(?:((?:${NAME})+)\\s*=\\s*)?(симметрия|отражение|поворот|перенос|гомотетия)\\s+(?:точки\\s+)?((?:${NAME})+)\\s+(.+)$`, 'i').exec(src);
+    if (m) return transformOps(splitNames(m[3]), parseTransform(m[2].toLowerCase(), m[4], model), m[1] ? splitNames(m[1]) : null, model);
+
+    m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(ортоцентр|центроид|(?:точка\\s+)?(?:пересечени[а-яё]*\\s+)?(?:медиан|высот))\\s+(\\S+)$`, 'i').exec(src);
+    if (m) {
+      const n = splitNames(m[3]);
+      if (!n || n.length !== 3) throw new Error('По трём вершинам: «ортоцентр ABC», «центроид ABC»');
+      const ortho = /ортоцентр|высот/i.test(m[2]);
+      return { op: trianglePointOp(ortho ? 'ortho' : 'centroid', auto(m[1], ortho ? 'foot' : 'cross'), n) };
+    }
+
+    m = new RegExp(`^(?:((?:${NAME})+)\\s*=\\s*)?средняя\\s+линия\\s+(?:(\\S+)\\s+(\\S+)|(\\S+))$`, 'i').exec(src);
+    if (m) {
+      const hint = 'Средняя линия — по двум сторонам: «средняя линия AB BC»; можно «средняя линия ABC» (∥ AC) или «средняя линия ABCD»';
+      const all = m[4] ? splitNames(m[4]) : null;
+      if (m[4] && ![3, 4].includes(all?.length)) throw new Error(hint);
+      const s1 = all ? all.slice(0, 2) : pair(m[2], hint);
+      const s2 = all ? all.slice(-2) : pair(m[3], hint);
+      return { ops: midlineOps(s1, s2, model, (i) => auto(m[1] ? splitNames(m[1])[i] : null, 'mid')) };
     }
 
     // Высота / перпендикуляр из точки: основание, отрезок и прямой угол.
     m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(?:высота|перпендикуляр|altitude|perp)\\s+(?:из\\s+)?(${NAME})\\s+(?:на\\s+|к\\s+)?(\\S+)$`, 'i').exec(src);
-    if (m) return { ops: altitudeOps(auto(m[1], 'foot'), m[2], parseLineRef(m[3]), model) };
+    if (m) return { ops: altitudeOps(auto(m[1], 'foot'), m[2], parseLineRef(m[3], undefined, model), model) };
 
     m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(?:медиана|median)\\s+(?:из\\s+)?(${NAME})\\s+(?:на\\s+|к\\s+)?(\\S+)$`, 'i').exec(src);
     if (m) {
@@ -396,6 +468,13 @@ export function parseCommand(text, model) {
           { id: newOpId(), type: 'segment', ref: [m[2], name] },
         ],
       };
+    }
+
+    m = /^(?:внешняя\s+биссектриса(?:\s+угла)?|биссектриса\s+внешнего\s+угла)\s+(\S+)$/i.exec(src);
+    if (m) {
+      const n = splitNames(m[1]);
+      if (!n || n.length !== 3) throw new Error('Угол — тремя точками, вершина посередине: «внешняя биссектриса ABC»');
+      return { op: { id: newOpId(), type: 'bisector', pts: n, ext: true } };
     }
 
     m = /^(?:биссектриса\s+угла|луч\s+биссектрис[а-яё]*|бис[а-яё]*\s+угла)\s+(\S+)$/i.exec(src);
@@ -420,6 +499,29 @@ export function parseCommand(text, model) {
       return wrapOps(ks.map((k, i) => ({
         id: newOpId(), type: 'tangent', name: auto(i === 0 ? m[1] : null, 'tangent'), from: m[2], circle, k,
       })));
+    }
+
+    // Общие касательные двух окружностей.
+    m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(?:точка\\s+)?обще[а-яё]*\\s+касани[а-яё]*\\s+(\\S+)\\s+(\\S+)\\s+([1-4])\\s+([12])$`, 'i').exec(src);
+    if (m) {
+      return {
+        op: {
+          id: newOpId(), type: 'commonTangent', name: auto(m[1], 'tangent'),
+          c1: parseCircleRef(m[2], model), c2: parseCircleRef(m[3], model), k: Number(m[4]) - 1, on: Number(m[5]),
+        },
+      };
+    }
+    m = /^общ[а-яё]*\s+(?:(внешн|внутр)[а-яё]*\s+)?касательн[а-яё]*\s+(\S+)\s+(\S+)$/i.exec(src);
+    if (m) {
+      const side = !m[1] ? null : /^внешн/i.test(m[1]) ? 'outer' : 'inner';
+      return { ops: commonTangentOps(parseCircleRef(m[2], model), parseCircleRef(m[3], model), model, () => auto(null, 'tangent'), side) };
+    }
+
+    // Касательная в точке самой окружности — прямая.
+    m = new RegExp(`^касательн[а-яё]*\\s+(в\\s+(?:точке\\s+)?)?(${NAME})\\s+(?:к\\s+)?(\\S+)$`, 'i').exec(src);
+    if (m) {
+      const circle = parseCircleRef(m[3], model);
+      if (m[1] || onCircle(model, m[2], circle)) return { op: { id: newOpId(), type: 'tangentLine', through: m[2], circle } };
     }
 
     m = new RegExp(`^касательн[а-яё]*\\s+(?:из\\s+)?(${NAME})\\s+(?:к\\s+)?(\\S+?)(?:\\s+([12]))?$`, 'i').exec(src);
@@ -457,7 +559,7 @@ export function parseCommand(text, model) {
     m = new RegExp(`^(?:(?:прямая|line)\\s+)?(?:через\\s+)?(${NAME})\\s*(\\|\\||⊥|параллельно|перпендикулярно|par)\\s*(\\S+)$`, 'i').exec(src);
     if (m) {
       const type = /^(⊥|перп)/i.test(m[2]) ? 'perp' : 'parallel';
-      return { op: { id: newOpId(), type, through: m[1], ref: parseLineRef(m[3]) } };
+      return { op: { id: newOpId(), type, through: m[1], ref: parseLineRef(m[3], undefined, model) } };
     }
 
     m = /^(прямая|line|луч|ray)\s+(\S+)$/i.exec(src);
@@ -480,11 +582,11 @@ export function parseCommand(text, model) {
       return { op: { id: newOpId(), type: 'circle', circle } };
     }
 
-    m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(описанная|вписанная|circumcircle|incircle)(?:\\s+окружность)?\\s+(\\S+)$`, 'i').exec(src);
+    m = new RegExp(`^(?:(${NAME})\\s*=\\s*)?(описанная|вписанная|вневписанная|circumcircle|incircle|excircle)(?:\\s+окружность)?\\s+(\\S+)$`, 'i').exec(src);
     if (m) {
       const n = splitNames(m[3]);
       if (!n || n.length !== 3) throw new Error('Окружность треугольника — по трём вершинам: «описанная ABC»');
-      const circle = { k: /^(описанная|circum)/i.test(m[2]) ? 'circum' : 'in', pts: n };
+      const circle = { k: /^(описанная|circum)/i.test(m[2]) ? 'circum' : /^(вневпис|ex)/i.test(m[2]) ? 'ex' : 'in', pts: n };
       const ops = [{ id: newOpId(), type: 'circle', circle }];
       if (m[1]) ops.push({ id: newOpId(), type: 'center', name: auto(m[1], 'center'), circle });
       return wrapOps(ops);
@@ -502,6 +604,13 @@ export function parseCommand(text, model) {
     }
 
     // --- пометки ----------------------------------------------------------------
+    m = /^(?:параллельны|параллельные|стрелки)\s+(.+?)(?:\s+([123]))?$/i.exec(src);
+    if (m) {
+      const segs = m[1].split(/\|\||[\s,]+/).filter(Boolean)
+        .map((t) => pair(t, 'Стрелки параллельных: «параллельны AB CD» (в конце можно число стрелок: 1–3)'));
+      return { op: { id: newOpId(), type: 'parmark', segs, n: m[2] ? Number(m[2]) : 1 } };
+    }
+
     m = /^(?:равны|равные|штрих[а-яё]*|tick)\s+(.+?)(?:\s+([123]))?$/i.exec(src);
     if (m) {
       const segs = m[1].split(/[\s,=]+/).filter(Boolean)
@@ -522,11 +631,11 @@ export function parseCommand(text, model) {
       const rc = isCircleTok(right);
       if (!lc && !rc) {
         return {
-          op: { id: newOpId(), type: 'intersect', name: auto(name, 'cross'), l1: parseLineRef(left), l2: parseLineRef(right) },
+          op: { id: newOpId(), type: 'intersect', name: auto(name, 'cross'), l1: parseLineRef(left, undefined, model), l2: parseLineRef(right, undefined, model) },
         };
       }
-      const A = lc ? { circle: parseCircleRef(left, model) } : { line: parseLineRef(left) };
-      const B = rc ? { circle: parseCircleRef(right, model) } : { line: parseLineRef(right) };
+      const A = lc ? { circle: parseCircleRef(left, model) } : { line: parseLineRef(left, undefined, model) };
+      const B = rc ? { circle: parseCircleRef(right, model) } : { line: parseLineRef(right, undefined, model) };
       return wrapOps(circleCrossOps(A, B, model, (i) => auto(i === 0 ? name : null, 'cross'), idx ? Number(idx) - 1 : null));
     }
 
@@ -543,7 +652,7 @@ export function parseCommand(text, model) {
           },
         };
       }
-      const ref = parseLineRef(m[2], 'Точка на отрезке из двух точек: «M на AB 1:2»');
+      const ref = parseLineRef(m[2], 'Точка на отрезке из двух точек: «M на AB 1:2»', model);
       const pos = parsePosition(m[3]);
       if (!pos) throw new Error('Положение: «1:2», «1/3», «0,25» или «середина»');
       const op = { id: newOpId(), type: 'pointOnLine', name: auto(m[1]), ref, t: pos.t };
@@ -628,6 +737,104 @@ export function bisectorOps(name, [a, v, b]) {
   ];
 }
 
+// --- преобразования и построения из нескольких шагов ------------------------------
+
+const TRANSFORM_HINT = 'Преобразования: «симметрия C AB» (относительно прямой) или «симметрия C O» (точки), «поворот C O 60», '
+  + '«перенос C AB» (на вектор), «гомотетия C O 2»; вместо точки можно фигуру: «поворот ABC O 60»';
+
+/** Хвост команды преобразования → { k, … } (refs.js, TRANSFORM_KINDS). */
+function parseTransform(word, rest, model) {
+  const toks = rest.replace(/\s+по\s+часовой(\s+стрелке)?$/i, ' cw')
+    .replace(/(^|\s)(?:и|относительно|вокруг|на|с|вектор[а-яё]*|прямой|точки|центр[а-яё]*|коэффициент[а-яё]*|угол)(?=\s)/gi, '$1')
+    .trim().split(/\s+/);
+  const single = splitNames(toks[0])?.length === 1 ? toks[0] : null;
+  if (/^(симметрия|отражение)$/.test(word)) {
+    if (toks.length !== 1) throw new Error(TRANSFORM_HINT);
+    return single ? { k: 'center', o: single } : { k: 'axis', ref: parseLineRef(toks[0], undefined, model) };
+  }
+  if (word === 'перенос') {
+    const n = splitNames(toks[0]);
+    if (toks.length !== 1 || n?.length !== 2) throw new Error(TRANSFORM_HINT);
+    return { k: 'shift', ref: n };
+  }
+  if (!single || toks.length < 2) throw new Error(TRANSFORM_HINT);
+  if (word === 'поворот') {
+    const q = new RegExp(`^(${NUM})°?$`).exec(toks[1]);
+    if (!q || toks.length > 3 || (toks[2] && toks[2] !== 'cw')) throw new Error(TRANSFORM_HINT);
+    return { k: 'rotate', o: single, angle: toNum(q[1]) * (toks[2] ? -1 : 1) };
+  }
+  const q = new RegExp(`^(${NUM})(?:/(\\d+))?$`).exec(toks[1]);
+  const ratio = q ? toNum(q[1]) / Number(q[2] || 1) : NaN;
+  if (toks.length !== 2 || !Number.isFinite(ratio) || !ratio) throw new Error(TRANSFORM_HINT);
+  return { k: 'scale', o: single, ratio };
+}
+
+/** Образ точки или фигуры: точки-образы и — для двух и более — отрезок или контур. */
+export function transformOps(of, tr, names, model) {
+  if (names && names.length !== of.length) throw new Error(`Имён образов должно быть ${of.length}, а не ${names.length}`);
+  if (new Set(of).size !== of.length) throw new Error('Точки фигуры не должны повторяться');
+  const used = new Set(Object.keys(model?.points || {}));
+  const images = of.map((n, i) => {
+    const name = names?.[i] || imageName(used, n);
+    used.add(name);
+    return name;
+  });
+  const ops = of.map((n, i) => ({ id: newOpId(), type: 'image', name: images[i], of: n, tr: { ...tr } }));
+  if (of.length === 2) ops.push({ id: newOpId(), type: 'segment', ref: images });
+  if (of.length > 2) ops.push({ id: newOpId(), type: 'polygon', pts: images });
+  return wrapOps(ops);
+}
+
+/** Ортоцентр — пересечение двух высот, центроид — пересечение медиан. */
+export function trianglePointOp(what, name, [a, b, c]) {
+  return what === 'ortho'
+    ? { id: newOpId(), type: 'intersect', name, l1: { k: 'perp', p: a, ref: [b, c] }, l2: { k: 'perp', p: b, ref: [a, c] } }
+    : { id: newOpId(), type: 'centroid', name, pts: [a, b, c] };
+}
+
+/** Средняя линия: середины двух сторон (уже стоящие берутся как есть) и отрезок. */
+export function midlineOps(s1, s2, model, nameOf) {
+  if (segKey(...s1) === segKey(...s2)) throw new Error('Средняя линия — между серединами двух разных сторон');
+  const ops = [];
+  const ends = [s1, s2].map((seg, i) => {
+    const [A, B] = seg.map((n) => model?.points?.[n]?.pos);
+    const there = A && B && Object.values(model.points).find((p) => !p.alias && dist(p.pos, { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }) <= model.tol * 10);
+    if (there) return there.name;
+    const name = nameOf(i);
+    ops.push({ id: newOpId(), type: 'pointOnLine', name, ref: seg, t: 0.5, ratio: [1, 1] });
+    return name;
+  });
+  return [...ops, { id: newOpId(), type: 'segment', ref: ends }];
+}
+
+/** Лежит ли точка на окружности (тогда касательная в ней — прямая). */
+export function onCircle(model, name, circle) {
+  const A = model?.points?.[name]?.pos;
+  const C = model?.circleOf?.(circle);
+  return !!A && !!C && Math.abs(dist(A, C.c) - C.r) <= Math.max(model.tol * 10, 1e-3 * C.r);
+}
+
+/**
+ * Общие касательные: у каждой — две точки касания и отрезок между ними.
+ * @param side — 'outer' | 'inner' | null (все, какие есть)
+ */
+export function commonTangentOps(c1, c2, model, nameOf, side = null) {
+  const C1 = model?.circleOf?.(c1);
+  const C2 = model?.circleOf?.(c2);
+  if (!C1 || !C2) throw new Error('Нет такой окружности');
+  const ks = (side === 'outer' ? [0, 1] : side === 'inner' ? [2, 3] : [0, 1, 2, 3])
+    .filter((k) => commonTangent(C1, C2, k, model.tol));
+  if (!ks.length) {
+    throw new Error(side === 'inner'
+      ? 'Внутренних общих касательных нет: окружности пересекаются или касаются (в точке касания — «касательная в A окр(…)»)'
+      : 'Общих касательных нет: одна окружность внутри другой');
+  }
+  return ks.flatMap((k) => {
+    const pts = [1, 2].map((on) => ({ id: newOpId(), type: 'commonTangent', name: nameOf(), c1, c2, k, on }));
+    return [...pts, { id: newOpId(), type: 'segment', ref: pts.map((p) => p.name) }];
+  });
+}
+
 const HIDE_HINT = 'Что скрыть: «скрыть O» (точку), «скрыть отрезок AM», «скрыть прямую AB», '
   + '«скрыть окр(O)», «скрыть угол ABC», «скрыть шаг 5»; вернуть — «показать …», «показать всё»';
 
@@ -646,7 +853,7 @@ function parseHide(hide, rest, model, pair) {
   if (m) return { ...out, step: m[1] ? Number(m[1]) : 'last' };
   m = /^([а-яё]+)\s+(.+)$/i.exec(rest);
   const word = m ? m[1].toLowerCase() : '';
-  const toks = (m ? m[2] : rest).split(/[\s,]+/).filter(Boolean);
+  const toks = tokens(m ? m[2] : rest);
   const triples = (what) => toks.map((t) => {
     const n = splitNames(t);
     if (!n || n.length < 3) throw new Error(what);
@@ -655,7 +862,7 @@ function parseHide(hide, rest, model, pair) {
   if (/^(отрез|сторон)/.test(word)) {
     return { ...out, segments: toks.map((t) => pair(t, 'Отрезок — двумя точками: «скрыть отрезок AM»')) };
   }
-  if (/^(прям|луч|лини)/.test(word)) return { ...out, lines: toks.map((t) => parseLineRef(t)) };
+  if (/^(прям|луч|лини)/.test(word)) return { ...out, lines: toks.map((t) => parseLineRef(t, undefined, model)) };
   if (/^окружн/.test(word) || (!word && toks.some(isCircleTok))) {
     return { ...out, circles: toks.map((t) => parseCircleRef(isCircleTok(t) ? t : `окр(${t})`, model)) };
   }
@@ -672,6 +879,32 @@ function parseHide(hide, rest, model, pair) {
   const names = splitNames(toks.join(''));
   if (!names) throw new Error(HIDE_HINT);
   return { ...out, names };
+}
+
+const fmtFull = (x) => String(Math.round(Number(x) * 1e6) / 1e6).replace('.', ',');
+
+/** Преобразование текстом команды: «поворот C O 60». */
+function trText(tr, of = '') {
+  switch (tr?.k) {
+    case 'axis': return lineRefText(tr.ref) && `симметрия ${of} ${lineRefText(tr.ref)}`;
+    case 'center': return `симметрия ${of} ${tr.o}`;
+    case 'rotate': return `поворот ${of} ${tr.o} ${fmt(tr.angle)}`;
+    case 'shift': return `перенос ${of} ${tr.ref.join('')}`;
+    case 'scale': return `гомотетия ${of} ${tr.o} ${fmtFull(tr.ratio)}`;
+    default: return '';
+  }
+}
+
+function trPretty(tr) {
+  const P = prettyName;
+  switch (tr?.k) {
+    case 'axis': return `симметрия относительно ${lineRefPretty(tr.ref)}`;
+    case 'center': return `симметрия относительно ${P(tr.o)}`;
+    case 'rotate': return `поворот вокруг ${P(tr.o)} на ${fmt(tr.angle)}°`;
+    case 'shift': return `перенос на вектор ${tr.ref.map(P).join('')}`;
+    case 'scale': return `гомотетия с центром ${P(tr.o)}, k = ${fmt(tr.ratio)}`;
+    default: return '?';
+  }
 }
 
 /** Человеческое описание шага журнала. */
@@ -698,6 +931,12 @@ export function describeOp(op) {
     case 'foot': return `${P(op.name)} — основание перпендикуляра из ${P(op.from)} на ${lineRefPretty(op.ref)}`;
     case 'center': return `${P(op.name)} — центр: ${circleRefPretty(op.circle)}`;
     case 'tangent': return `${P(op.name)} — точка касания из ${P(op.from)}`;
+    case 'commonTangent': return `${P(op.name)} — касание общей ${op.k >= 2 ? 'внутренней' : 'внешней'} касательной`;
+    case 'centroid': return `${P(op.name)} — точка пересечения медиан △${names(op.pts)}`;
+    case 'image': return `${P(op.name)} — образ ${P(op.of)}: ${trPretty(op.tr)}`;
+    case 'tangentLine': return `Касательная в точке ${P(op.through)}`;
+    case 'metric': return `${op.what === 'perimeter' ? 'Периметр' : 'Площадь'} ${names(op.pts)}`;
+    case 'parmark': return `Параллельны: ${(op.segs || []).map(names).join(' ∥ ')}`;
     case 'segment': return `Отрезок ${names(op.ref)}`;
     case 'vector': return `Вектор ${names(op.ref)}`;
     case 'axes': return `Координатные оси${op.step ? `, деления через ${fmt(op.step)}${op.numbers === false ? ' без чисел' : ''}` : ''}`;
@@ -705,7 +944,7 @@ export function describeOp(op) {
     case 'ray': return `Луч ${names(op.ref)}`;
     case 'parallel': return `Прямая через ${P(op.through)} ∥ ${lineRefPretty(op.ref)}`;
     case 'perp': return `Прямая через ${P(op.through)} ⊥ ${lineRefPretty(op.ref)}`;
-    case 'bisector': return `Биссектриса ∠${names(op.pts)}`;
+    case 'bisector': return `Биссектриса ${op.ext ? 'внешнего угла' : ''}∠${names(op.pts)}`.replace('угла∠', 'угла к ∠');
     case 'polygon': return `${op.pts?.length === 3 ? 'Треугольник' : op.pts?.length === 4 ? 'Четырёхугольник' : 'Многоугольник'} ${names(op.pts)}`;
     case 'circle': {
       const s = circleRefPretty(op.circle);
@@ -714,11 +953,11 @@ export function describeOp(op) {
     case 'arc': return `${({ arc: 'Дуга', sector: 'Сектор', segment: 'Круговой сегмент' })[op.region || 'arc']} ${circleRefPretty(op.circle)}: ${fmt(op.start)}° → ${fmt(op.end)}°`;
     case 'fill': return `Заливка ${names(op.pts)}`;
     case 'angle': {
-      const extra = [op.arcs > 1 ? `${op.arcs} дуги` : '', op.label || ''].filter(Boolean).join(', ');
-      return `${op.right ? 'Прямой угол' : 'Угол'} ${names(op.pts)}${extra ? ` (${extra})` : ''}`;
+      const extra = [op.arcs > 1 ? `${op.arcs} дуги` : '', op.auto ? 'величина' : op.label || ''].filter(Boolean).join(', ');
+      return `${op.right ? 'Прямой угол' : op.ext ? 'Внешний угол' : 'Угол'} ${names(op.pts)}${extra ? ` (${extra})` : ''}`;
     }
     case 'tick': return `Равные отрезки: ${(op.segs || []).map(names).join(' = ')}`;
-    case 'measure': return `${names(op.ref)} = ${op.text}`;
+    case 'measure': return op.auto ? `Длина ${names(op.ref)}` : `${names(op.ref)} = ${op.text}`;
     case 'text': return `Надпись «${op.text}»`;
     default: return String(op?.type || '?');
   }
@@ -743,6 +982,12 @@ export function opToCommand(op) {
     case 'foot': return L(op.ref) ? `${op.name} = основание ${op.from} ${L(op.ref)}` : '';
     case 'center': return C(op.circle) ? `${op.name} = центр ${C(op.circle)}` : '';
     case 'tangent': return C(op.circle) ? `${op.name} = касание ${op.from} ${C(op.circle)} ${op.k ? 2 : 1}` : '';
+    case 'commonTangent': return C(op.c1) && C(op.c2) ? `${op.name} = общее касание ${C(op.c1)} ${C(op.c2)} ${(op.k || 0) + 1} ${op.on}` : '';
+    case 'centroid': return `${op.name} = центроид ${n(op.pts)}`;
+    case 'image': return trText(op.tr) ? `${op.name} = ${trText(op.tr, op.of)}` : '';
+    case 'tangentLine': return C(op.circle) ? `касательная в ${op.through} ${C(op.circle)}` : '';
+    case 'metric': return `${op.what === 'perimeter' ? 'периметр' : 'площадь'} ${n(op.pts)}${op.auto === 'dec' ? ' ≈' : ''}${atText(op.at)}`;
+    case 'parmark': return `параллельны ${(op.segs || []).map(n).join(' ')} ${op.n || 1}`;
     case 'segment': return `отрезок ${n(op.ref)}`;
     case 'vector': return `вектор ${n(op.ref)}`;
     case 'axes': return `оси${op.step ? ` ${fmt(op.step)}${op.numbers === false ? ' без чисел' : ''}` : ''}`;
@@ -750,18 +995,18 @@ export function opToCommand(op) {
     case 'ray': return `луч ${n(op.ref)}`;
     case 'parallel': return L(op.ref) ? `прямая ${op.through} || ${L(op.ref)}` : '';
     case 'perp': return L(op.ref) ? `прямая ${op.through} ⊥ ${L(op.ref)}` : '';
-    case 'bisector': return `биссектриса угла ${n(op.pts)}`;
+    case 'bisector': return `${op.ext ? 'внешняя биссектриса' : 'биссектриса угла'} ${n(op.pts)}`;
     case 'polygon': return `многоугольник ${n(op.pts)}`;
     case 'circle': return C(op.circle) || '';
     case 'arc': return `${({ arc: 'дуга', sector: 'сектор', segment: 'сегмент' })[op.region || 'arc']} ${C(op.circle)} ${fmt(op.start)} ${fmt(op.end)}${op.clockwise ? ' по часовой' : ''}`;
     case 'fill': return `заливка ${n(op.pts)}`;
     case 'angle': {
-      const label = op.label ? String(op.label) : '';
+      const label = op.auto ? '=' : op.label ? String(op.label) : '';
       const arcs = op.arcs > 1 || /^[123]$/.test(label.split(/\s+/)[0] || '') ? ` ${op.arcs || 1}` : '';
-      return `${op.right ? 'прямой угол' : 'угол'} ${n(op.pts)}${arcs}${label ? ` ${label}${atText(op.at)}` : ''}`;
+      return `${op.right ? 'прямой угол' : op.ext ? 'внешний угол' : 'угол'} ${n(op.pts)}${arcs}${label ? ` ${label}${atText(op.at)}` : ''}`;
     }
     case 'tick': return `равны ${(op.segs || []).map(n).join(' ')} ${op.n || 1}`;
-    case 'measure': return `длина ${n(op.ref)} ${op.text}${atText(op.at)}`;
+    case 'measure': return `длина ${n(op.ref)}${op.auto ? (op.auto === 'dec' ? ' ≈' : '') : ` ${op.text}`}${atText(op.at)}`;
     case 'text': return `текст (${fmt(op.x)}; ${fmt(op.y)}) ${op.text}`;
     default: return '';
   }

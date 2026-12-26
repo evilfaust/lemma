@@ -20,6 +20,14 @@ export const FIGURE_KINDS = {
     label: 'Треугольник по трём сторонам', n: 3,
     params: [{ key: 'a', label: 'AB', def: 5 }, { key: 'b', label: 'BC', def: 6 }, { key: 'c', label: 'AC', def: 7 }],
   },
+  triangleSas: {
+    label: 'Две стороны и угол между ними', n: 3,
+    params: [{ key: 'a', label: 'AB', def: 5 }, { key: 'b', label: 'AC', def: 7 }, { key: 'angle', label: 'Угол A, °', def: 50 }],
+  },
+  triangleAsa: {
+    label: 'Сторона и два угла', n: 3,
+    params: [{ key: 'a', label: 'AC', def: 7 }, { key: 'angle', label: 'Угол A, °', def: 50 }, { key: 'angle2', label: 'Угол C, °', def: 60 }],
+  },
   rightTriangle: {
     label: 'Прямоугольный треугольник', n: 3,
     params: [{ key: 'a', label: 'Катет AC', def: 3 }, { key: 'b', label: 'Катет BC', def: 4 }],
@@ -81,6 +89,45 @@ export function figureVertexCount(specIn) {
   return FIGURE_KINDS[s.kind].n;
 }
 
+/** Параметр-угол (в градусах): при растяжении фигуры не меняется. */
+export const isAngleParam = (key) => /^angle/.test(key);
+
+export const FIGURE_IMPOSSIBLE = 'Такого треугольника нет: сторона не меньше суммы двух других или углы дают 180° и больше';
+
+/**
+ * Треугольник по трём данным с буквами: { AB: 5, BC: 6, B: 40 } → параметры
+ * готовой фигуры. Ключ стороны — буквы по алфавиту мест (0–1–2).
+ * @param names — буквы вершин; @returns spec или { error }
+ */
+export function solveTriangle(names, given) {
+  const side = (i, j) => given[`${i}${j}`] ?? given[`${j}${i}`];
+  const S = [side(1, 2), side(0, 2), side(0, 1)]; // сторона напротив вершины i
+  const G = [given[0], given[1], given[2]];
+  const sides = S.filter((v) => v != null).length;
+  const angles = G.filter((v) => v != null).length;
+  if (sides + angles !== 3 || !sides) {
+    return { error: `Треугольник — по трём данным, хотя бы одно из них сторона: «треугольник ABC AB=5 AC=7 A=60»` };
+  }
+  if (sides === 3) return { kind: 'triangleSss', a: S[2], b: S[0], c: S[1] };
+  if (sides === 2) {
+    const v = G.findIndex((x) => x != null);
+    if (S[v] != null) {
+      return { error: `Угол ${names[v]} лежит не между данными сторонами — треугольник не один. Дайте угол между ними` };
+    }
+    if (G[v] >= 180) return { error: FIGURE_IMPOSSIBLE };
+    if (v === 0) return { kind: 'triangleSas', a: S[2], b: S[1], angle: G[0] };
+    const [p, q] = [0, 1, 2].filter((i) => i !== v);
+    S[v] = Math.sqrt(S[p] ** 2 + S[q] ** 2 - 2 * S[p] * S[q] * Math.cos(G[v] * RAD));
+    return { kind: 'triangleSss', a: S[2], b: S[0], c: S[1] };
+  }
+  const third = G.findIndex((x) => x == null);
+  G[third] = 180 - G.reduce((sum, x) => sum + (x ?? 0), 0);
+  if (!(G[third] > 0.1)) return { error: FIGURE_IMPOSSIBLE };
+  const known = S.findIndex((x) => x != null);
+  const k = S[known] / Math.sin(G[known] * RAD);
+  return { kind: 'triangleAsa', a: known === 1 ? S[1] : k * Math.sin(G[1] * RAD), angle: G[0], angle2: G[2] };
+}
+
 /** Координаты вершин фигуры (левый нижний угол — в начале координат). */
 export function figurePoints(specIn) {
   const s = normalizeFigureSpec(specIn);
@@ -93,6 +140,14 @@ export function figurePoints(specIn) {
       if (a + b <= c || a + c <= b || b + c <= a) return null;
       const x = (a * a - b * b + c * c) / (2 * c);
       return [[0, 0], [x, Math.sqrt(Math.max(0, a * a - x * x))], [c, 0]];
+    }
+    case 'triangleSas':
+      if (s.angle >= 180) return null;
+      return [[0, 0], [s.a * Math.cos(s.angle * RAD), s.a * Math.sin(s.angle * RAD)], [s.b, 0]];
+    case 'triangleAsa': {
+      if (s.angle + s.angle2 >= 179.9) return null;
+      const c = (s.a * Math.sin(s.angle2 * RAD)) / Math.sin((s.angle + s.angle2) * RAD);
+      return [[0, 0], [c * Math.cos(s.angle * RAD), c * Math.sin(s.angle * RAD)], [s.a, 0]];
     }
     case 'rightTriangle': return [[0, s.a], [s.b, 0], [0, 0]]; // прямой угол C
     case 'isoTriangle': return [[0, 0], [s.a / 2, s.h], [s.a, 0]];
@@ -142,7 +197,7 @@ export function figureOps(specIn, names, origin = { x: 0, y: 0 }) {
   const s = normalizeFigureSpec(specIn);
   if (s.kind === 'empty') return { ops: [] };
   const pts = figurePoints(s);
-  if (!pts) return { error: 'Такого треугольника нет: сторона не меньше суммы двух других' };
+  if (!pts) return { error: FIGURE_IMPOSSIBLE };
   if (!Array.isArray(names) || names.length !== pts.length || new Set(names).size !== names.length) {
     return { error: `Нужно ${pts.length} разных имён вершин` };
   }
