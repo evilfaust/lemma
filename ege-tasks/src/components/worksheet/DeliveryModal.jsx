@@ -37,9 +37,7 @@ export default function DeliveryModal({ pending, setPending, busy, onOk, notice 
           <Radio key={c} value={c} className="lm-choice-item">
             <div className="lm-choice-label">{DELIVERIES[c].label}</div>
             <div className="lm-choice-hint">
-              {c === 'online' && pending.type !== 'geometry_work'
-                ? 'Выдача по ссылке, ответы проверяются сразу. Нет открытой выдачи — она создастся.'
-                : DELIVERIES[c].hint}
+              {DELIVERIES[c].hint}
             </div>
           </Radio>
         ))}

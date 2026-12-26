@@ -19,8 +19,9 @@ import { isTestOption, testIdOf, isGeoOption, geoIdOf, parseStudentLink } from '
 import { buildPickerItems } from '../../../utils/lessonWorkPicker';
 import {
   DELIVERIES, deliveryChoices, deliveryOf, defaultDelivery, withDelivery, hasItem, studentPreview,
-  studentSection, openTarget, pickOpenSession, resultSessionIds,
+  studentSection, openTarget, resultSessionIds, deliveryWithoutAsking,
 } from '../../../utils/lessonItems';
+import { ensureOpenSession } from '../../../utils/openSession';
 import './lessonMaterials.css';
 
 const dayLabel = (l) => (l?.date_plan ? dayjs(l.date_plan).format('D MMM, dd') : '');
@@ -139,21 +140,21 @@ export default function LessonMaterialsEditor({
   const patch = (idx, fn) => setItems((prev) => prev.map((x, i) => (i === idx ? fn(x) : x)));
   const remove = (idx) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
-  // «Решать онлайн»: открытая выдача работы/теста или новая (откроется по ссылке).
+  // «Решать онлайн»: открытая выдача работы/теста или новая. Пока список
+  // выдач не загрузился (или не прочитался), ensureOpenSession спросит сам.
   const ensureOnlineSession = async (type, id, title) => {
-    const open = pickOpenSession(type === 'mc_test' ? testSessions[id] : workSessions[id]);
-    if (open) return open.id;
-    const studentTitle = (title || '').trim() || defaultItemTitle('class');
-    if (type === 'mc_test') {
-      const rec = await api.createMCTestSession(id, { student_title: studentTitle });
-      setTestSessions((prev) => ({ ...prev, [id]: [rec, ...(prev[id] || [])] }));
-      message.success('Тест выдан: ученики откроют его из урока');
-      return rec.id;
+    const isTest = type === 'mc_test';
+    const { session, created } = await ensureOpenSession({
+      type, id, title, sessions: (isTest ? testSessions : workSessions)[id],
+    });
+    if (created) {
+      const add = (prev) => ({ ...prev, [id]: [session, ...(prev[id] || [])] });
+      if (isTest) setTestSessions(add); else setWorkSessions(add);
+      message.success(studentFacing
+        ? 'Приём открыт: ученики решат из урока'
+        : 'Приём открыт: ссылка и QR-код — в самой работе, «Выдача»');
     }
-    const rec = await api.createSession({ work: id, is_open: true, student_title: studentTitle });
-    setWorkSessions((prev) => ({ ...prev, [id]: [rec, ...(prev[id] || [])] }));
-    message.success('Работа выдана: ученики откроют её из урока');
-    return rec.id;
+    return session.id;
   };
 
   // «Только условия»: закрытой работе показ открывается — иначе ученик
@@ -197,6 +198,22 @@ export default function LessonMaterialsEditor({
   };
 
   // ── добавление ───────────────────────────────────────────────────────────
+  // Класс уроков не видит — спрашивать «как получат ученики» не о чем, но приём
+  // работы открываем: ссылку и QR учитель даёт сам. Не вышло — работа всё равно
+  // попадает в урок, как «Только мне».
+  const addWithoutAsking = async (item) => {
+    setBusy('pending');
+    let added = item;
+    try {
+      added = await deliver(item, deliveryWithoutAsking(item.type, group));
+    } catch (e) {
+      message.warning(`Работа добавлена, но приём не открылся: ${e?.message || 'ошибка'}`);
+    } finally {
+      setItems((prev) => (hasItem(prev, item.type, item.id) ? prev : [...prev, added]));
+      setBusy(null);
+    }
+  };
+
   const onPickWork = (value) => {
     let type = 'work';
     let id = value;
@@ -204,10 +221,7 @@ export default function LessonMaterialsEditor({
     if (isGeoOption(value)) { type = 'geometry_work'; id = geoIdOf(value); title = geoMap.get(id) || ''; }
     else if (isTestOption(value)) { type = 'mc_test'; id = testIdOf(value); title = testsMap.get(id) || ''; }
     if (hasItem(items, type, id)) { message.info('Эта работа уже в уроке'); return; }
-    if (!studentFacing) {
-      setItems((prev) => [...prev, { type, id, title }]);
-      return;
-    }
+    if (!studentFacing) { addWithoutAsking({ type, id, title }); return; }
     setPending({ type, id, title, deliver: defaultDelivery(type), mode: 'class', required: undefined });
   };
 

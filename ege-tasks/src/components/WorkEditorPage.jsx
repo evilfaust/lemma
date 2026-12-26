@@ -122,6 +122,14 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
     }
   }, [initialWorkId, loadWorkDetails]);
 
+  // Приём открыли в редакторе: список выдач в «Результатах» — сразу с ней.
+  const reloadSessions = useCallback(async () => {
+    if (!initialWorkId) return;
+    try {
+      setSessions(await api.getSessionsByWork(initialWorkId, { strict: true }));
+    } catch { /* старый список лучше пустого */ }
+  }, [initialWorkId]);
+
   const handleSave = async (values) => {
     if (!currentWork) return;
     try {
@@ -248,6 +256,7 @@ const WorkEditorPage = ({ initialWorkId = null }) => {
         compositionDirty={compositionDirty}
         attemptCount={attemptCount}
         sessions={sessions}
+        onSessionsChange={reloadSessions}
         dirty={dirty}
         onDirty={markParametersDirty}
         topics={topics}

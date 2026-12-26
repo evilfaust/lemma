@@ -476,11 +476,12 @@ export const worksheetsApi = {
 
   // --- mc_tests (тесты с выбором ответа) ---
 
-  async getMCTests() {
+  async getMCTests({ strict = false } = {}) {
     try {
       return await pb.collection('mc_tests').getFullList({ sort: '-created', filter: andOwner() });
     } catch (error) {
       console.error('Error fetching mc_tests:', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -584,7 +585,7 @@ export const worksheetsApi = {
     }
   },
 
-  async getSessionsByMCTest(mcTestId) {
+  async getSessionsByMCTest(mcTestId, { strict = false } = {}) {
     try {
       return await pb.collection('work_sessions').getFullList({
         filter: `mc_test = "${mcTestId}"`,
@@ -592,6 +593,7 @@ export const worksheetsApi = {
       });
     } catch (error) {
       console.error('Error fetching sessions by mc_test:', error);
+      if (strict) throw error;
       return [];
     }
   },

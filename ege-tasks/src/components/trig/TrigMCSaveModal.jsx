@@ -415,6 +415,7 @@ export default function TrigMCSaveModal({
   // раньше выдача жила только в разделе «Тесты с выбором», и найти её из
   // генератора было нельзя
   const [issueTest,  setIssueTest]  = useState(null);
+  const [sessionsVersion, setSessionsVersion] = useState(0);
 
   // Каждое открытие окна — с чистого листа: иначе после прошлой выдачи
   // кнопка «Тест A/B/C/D» открывала бы старый тест
@@ -481,11 +482,13 @@ export default function TrigMCSaveModal({
             </Button>
             <span style={{ fontWeight: 600 }}>Выдача: {issueTest.title}</span>
           </div>
-          <WorkLessonLinks workId={issueTest.id} workTitle={issueTest.title} materialType="mc_test" />
+          <WorkLessonLinks workId={issueTest.id} workTitle={issueTest.title} materialType="mc_test"
+            onSessionOpened={() => setSessionsVersion(v => v + 1)} />
           <SessionPanel
             key={issueTest.id}
             mcTestId={issueTest.id}
             defaultTitle={issueTest.title}
+            version={sessionsVersion}
           />
         </div>
       ) : (

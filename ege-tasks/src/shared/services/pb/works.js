@@ -4,6 +4,7 @@ import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { variantOrder } from '../../../utils/variantOrder';
 import { statsFromRecords, statsFromRows } from '../../../utils/workStats';
+import { normalizeCodeQuery, oldCodesOf } from '../../../utils/taskCode';
 
 // Название работы хранится копией в двух местах: в плане каникулярной программы
 // (study_program_items.title) и в заголовке выдачи (work_sessions.student_title).
@@ -35,6 +36,22 @@ async function syncWorkTitleSnapshots(workId, prevTitle, nextTitle) {
 // Скрытое поле PocketBase пишет через отдельный вход в серверном хуке.
 function withWorkClassMarker({ class_marker, ...data }) {
   return class_marker === undefined ? data : { ...data, classMarker: class_marker };
+}
+
+// Ответ GET /api/lemma/works ({ fields, rows, topicFields, topics }) → записи
+// в том же виде, что отдаёт коллекция: булевы поля и тема в expand.
+// Неожиданная форма → null, вызывающий читает по-старому.
+export function worksFromRows(data) {
+  if (!Array.isArray(data?.fields) || !data.fields.includes('id') || !Array.isArray(data.rows)) return null;
+  const toRecords = (fields, rows, booleans) => (rows || []).map(row => {
+    const record = {};
+    fields.forEach((name, i) => { record[name] = booleans.includes(name) ? Boolean(row[i]) : row[i]; });
+    return record;
+  });
+  const topics = new Map(toRecords(data.topicFields || [], data.topics, ['archived']).map(topic => [topic.id, topic]));
+  return toRecords(data.fields, data.rows, ['archived', 'is_pinned', 'show_open'])
+    .map(work => (topics.has(work.topic) ? { ...work, expand: { topic: topics.get(work.topic) } } : work))
+    .sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0));
 }
 
 export const worksApi = {
@@ -85,7 +102,11 @@ export const worksApi = {
     }
   },
 
-  // Получить все работы
+  // Получить все работы. Основной путь — хук works_list.pb.js (v3.9.620): один
+  // SQL вместо обработчика на каждую запись (2–6 с → доли секунды); отбор по
+  // архиву, теме и названию — здесь же. Без хука — прежний запрос коллекции.
+  // Полей import_meta и original_files в списке нет: они есть у getWork(id).
+  // strict — ошибку бросить: без него сбой связи неотличим от «Нет работ».
   async getWorks(options = {}) {
     const {
       includeArchived = false,
@@ -96,6 +117,22 @@ export const worksApi = {
     } = options;
 
     try {
+      let works = null;
+      try {
+        works = worksFromRows(await pb.send('/api/lemma/works', { method: 'GET', requestKey: null }));
+      } catch (error) {
+        // Нет связи (0) или кончился вход (401/403): прежний запрос не поможет,
+        // а гостю PocketBase ответит пустым списком — это не «Нет работ».
+        if (error?.status !== 404 && !(error?.status >= 500)) throw error;
+        console.warn('Список работ одним запросом недоступен, читаем по-старому:', error.status);
+      }
+      if (works) {
+        const query = search.toLowerCase();
+        return works.filter(work => (includeArchived || work.archived === Boolean(archived))
+          && (!topic || work.topic === topic)
+          && (!query || String(work.title || '').toLowerCase().includes(query)));
+      }
+
       const filterArr = [];
 
       if (!includeArchived) {
@@ -130,6 +167,28 @@ export const worksApi = {
     }
   },
 
+  // Где стоит задача с этим кодом (поиск «Моих работ»): { taskIds, workIds }.
+  // Находит и по прежнему коду со старой распечатки («12-034»). Запрос не похож
+  // на полный код → null.
+  async findWorksByTaskCode(query) {
+    const text = String(query || '').trim();
+    const code = normalizeCodeQuery(text) || (/^\d{1,3}-\d{3,}$/.test(text) ? text : '');
+    if (!code || code.endsWith('-')) return null;
+    const found = await pb.collection('tasks').getFullList({
+      filter: `code = "${escapeFilter(code)}" || old_codes ~ "${escapeFilter(code)}"`,
+      fields: 'id,code,old_codes',
+      requestKey: null,
+    });
+    const taskIds = found.filter(task => task.code === code || oldCodesOf(task).includes(code)).map(task => task.id);
+    if (!taskIds.length) return { taskIds, workIds: [] };
+    const variants = await pb.collection('variants').getFullList({
+      filter: taskIds.map(id => `tasks ~ "${id}"`).join(' || '),
+      fields: 'work',
+      requestKey: null,
+    });
+    return { taskIds, workIds: [...new Set(variants.map(variant => variant.work).filter(Boolean))] };
+  },
+
   // Сводка карточек «Моих работ» (v3.9.554): { [workId]: { sessions, attempts,
   // totalScore, totalMax, avgScore, session } } — utils/workStats.js.
   // Один SQL в хуке work_stats.pb.js; без хука (404, старый сервер) — прежний
@@ -156,7 +215,7 @@ export const worksApi = {
 
   // Общие работы всех учителей (вкладка «Общие работы»).
   // expand: owner → автор (teachers.viewRule открыт для учителей), topic → тема.
-  async getSharedWorks() {
+  async getSharedWorks({ strict = false } = {}) {
     try {
       return await pb.collection('works').getFullList({
         filter: 'visibility = "shared" && (archived = false || archived = null)',
@@ -165,6 +224,7 @@ export const worksApi = {
       });
     } catch (error) {
       console.error('Error fetching shared works:', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -417,7 +477,7 @@ export const worksApi = {
   },
 
   // Получить все варианты работы
-  async getVariantsByWork(workId) {
+  async getVariantsByWork(workId, { strict = false } = {}) {
     // Пустой id нашёл бы варианты без работы — остатки удалённых работ
     if (!workId) return [];
     try {
@@ -429,6 +489,7 @@ export const worksApi = {
       return records;
     } catch (error) {
       console.error('Error fetching variants:', error);
+      if (strict) throw error;
       return [];
     }
   },

@@ -28,7 +28,7 @@ export const WORK_TYPES = new Set(['work', 'mc_test', 'geometry_work']);
 
 /** Способы выдачи: подпись в окне и что это значит для ученика. */
 export const DELIVERIES = {
-  online: { label: 'Решать онлайн', hint: 'Выдача по ссылке, ответы проверяются сразу' },
+  online: { label: 'Решать онлайн', hint: 'Приём откроется сразу, ответы проверяются автоматически' },
   show: { label: 'Только условия', hint: 'Ученик видит условия без ответов, решает в тетради' },
   paper: { label: 'Писали на бумаге', hint: 'Результаты вносите вы — ученик увидит свой балл' },
   file: { label: 'Посмотреть', hint: 'Ученик открывает файл у себя' },
@@ -56,6 +56,15 @@ export function deliveryOf(item, isCourse) {
   if (item.type === 'session') return 'online';
   if (item.type === 'text') return 'text';
   return 'none';
+}
+
+/**
+ * Урок класса, которому уроки не показываются: способ выдачи не спрашиваем, но
+ * приём открываем — ссылку и QR учитель даёт на уроке сам (v3.9.620). Урок без
+ * класса и завершённый курс — без учеников, там работа «Только мне».
+ */
+export function deliveryWithoutAsking(type, group) {
+  return group && !group.completed && type !== 'geometry_work' ? 'online' : 'none';
 }
 
 /** Способ выдачи по умолчанию для только что выбранной работы. */

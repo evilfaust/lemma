@@ -91,9 +91,10 @@ describe('правка задачи из состава работы', () => {
     expect(updateVariant).not.toHaveBeenCalled();
   });
 
-  it('открывает полный редактор сразу после создания выдачи', async () => {
+  it('выдача — только по кнопке; полный редактор доступен сразу после неё', async () => {
     mockWork(0);
     vi.spyOn(api, 'getSessionByWork').mockResolvedValue(null);
+    vi.spyOn(api, 'getSessionsByWork').mockResolvedValue([]);
     const createSession = vi.spyOn(api, 'createSession').mockResolvedValue({
       id: 'session1', work: 'work1', is_open: true, groups: [],
     });
@@ -101,6 +102,9 @@ describe('правка задачи из состава работы', () => {
     render(<App><MemoryRouter><WorkEditorPage initialWorkId="work1" /></MemoryRouter></App>);
     expect(await screen.findByRole('button', { name: 'Редактировать задачу' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: 'Результаты' }));
+    const open = await screen.findByRole('button', { name: /Открыть приём/ });
+    expect(createSession).not.toHaveBeenCalled();
+    fireEvent.click(open);
     expect(await screen.findByText('Приём открыт')).toBeVisible();
     expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ work: 'work1' }));
 

@@ -108,13 +108,39 @@ describe('прикрепление работы из её карточки', () 
     expect(api.setWorkShowSharing).not.toHaveBeenCalled();
   });
 
-  it('урок без ученического расписания: привязка только учителю', async () => {
+  it('класс уроков не видит: без вопросов, но приём открыт', async () => {
     lesson.expand.group.student_schedule = false;
-    renderLinks();
+    api.getSessionsByWork.mockResolvedValue([]);
+    api.createSession.mockResolvedValue({ id: 'newSession' });
+    const onSessionOpened = vi.fn();
+    renderLinks({ onSessionOpened });
     await choose();
+    await waitFor(() => expect(api.updateLesson).toHaveBeenCalled());
+    expect(lesson.materials[1]).toMatchObject({ type: 'work', id: 'work1', deliver: 'online', session: 'newSession' });
+    expect(api.createSession).toHaveBeenCalledWith({ work: 'work1', is_open: true, student_title: 'Производные' });
+    expect(onSessionOpened).toHaveBeenCalledWith({ id: 'newSession' });
+  });
+
+  it('урок без класса — привязка только учителю, приём не открывается', async () => {
+    lesson.expand = {};
+    renderLinks();
+    const button = await screen.findByRole('button', { name: /Прикрепить к уроку/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: 'Прикрепить', exact: true }));
     await waitFor(() => expect(api.updateLesson).toHaveBeenCalled());
     expect(lesson.materials[1]).toEqual({ type: 'work', id: 'work1', title: 'Производные' });
     expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it('выдачи не прочитались — урок не меняется и вторая выдача не создаётся', async () => {
+    api.getSessionsByWork.mockRejectedValue(new Error('Нет связи'));
+    renderLinks();
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить в урок' }));
+    await screen.findByText(/Не удалось прикрепить работу к уроку: Нет связи/);
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(api.updateLesson).not.toHaveBeenCalled();
   });
 
   it('не дублирует работу, прикреплённую в календаре после открытия окна', async () => {

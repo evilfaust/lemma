@@ -5,7 +5,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import { App as AntApp } from 'antd';
 import {
   normalizeLessonItems, deliveryChoices, deliveryOf, withDelivery, studentSection, studentPreview,
-  pickOpenSession, resultSessionIds, hasItem,
+  pickOpenSession, resultSessionIds, hasItem, deliveryWithoutAsking,
 } from '../utils/lessonItems';
 import { itemResult, resultLabel, itemRequired, itemSection } from '../utils/lessonResults';
 import { todoList } from '../utils/studentHome';
@@ -24,6 +24,7 @@ const mockApi = vi.hoisted(() => ({
   getProgramWorkIds: vi.fn(),
   getSessionsByWorks: vi.fn(),
   getSessionsByMCTests: vi.fn(),
+  getSessionsByWork: vi.fn(),
   getLessonNote: vi.fn(),
   getWork: vi.fn(),
   setWorkShowSharing: vi.fn(),
@@ -108,6 +109,14 @@ describe('окно урока: пункты единого списка', () => 
     expect(studentPreview(paper)).toMatch(/«Результаты».*внесёте результаты/);
     expect(studentPreview({ ...hwShow, due: 'next' })).toMatch(/«Обязательно» · ДЗ к следующему уроку · условия/);
     expect(studentPreview(online, { studentFacing: false })).toBe('');
+  });
+
+  it('класс уроков не видит: приём открываем без вопроса — кроме геометрии и уроков без учеников', () => {
+    expect(deliveryWithoutAsking('work', { id: 'g' })).toBe('online');
+    expect(deliveryWithoutAsking('mc_test', { id: 'g' })).toBe('online');
+    expect(deliveryWithoutAsking('geometry_work', { id: 'g' })).toBe('none');
+    expect(deliveryWithoutAsking('work', { id: 'g', completed: true })).toBe('none');
+    expect(deliveryWithoutAsking('work', null)).toBe('none');
   });
 
   it('выдача для «онлайн» — только открытая; выдачи результатов пункта', () => {
@@ -208,7 +217,7 @@ describe('окно урока: строка материала', () => {
   });
   afterEach(() => cleanup());
 
-  function Harness({ initial, onItems }) {
+  function Harness({ initial, onItems, studentFacing = true }) {
     const [items, setItems] = useState(initial);
     onItems?.(items);
     return (
@@ -218,7 +227,7 @@ describe('окно урока: строка материала', () => {
           setItems={setItems}
           works={[{ id: 'w1', title: 'Субботний тест' }]}
           canEdit
-          studentFacing
+          studentFacing={studentFacing}
           isCourse={false}
           group={{ id: 'g', grade: '11' }}
           visibleToStudents
@@ -226,6 +235,19 @@ describe('окно урока: строка материала', () => {
       </AntApp>
     );
   }
+
+  it('класс уроков не видит: добавленная работа получает открытый приём', async () => {
+    let latest = [];
+    mockApi.getSessionsByWork.mockResolvedValue([]);
+    mockApi.createSession.mockResolvedValue({ id: 'new1', work: 'w1', is_open: true });
+    render(<Harness initial={[]} studentFacing={false} onItems={(x) => { latest = x; }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Работа или тест/ }));
+    fireEvent.click(await screen.findByText('Субботний тест'));
+    await waitFor(() => expect(latest).toEqual([
+      { type: 'work', id: 'w1', title: 'Субботний тест', deliver: 'online', session: 'new1' },
+    ]));
+    expect(mockApi.createSession).toHaveBeenCalledWith({ work: 'w1', is_open: true, student_title: 'Субботний тест' });
+  });
 
   it('«Только мне» видно сразу; «Писали на бумаге» — в «Результаты», выключатель результатов', async () => {
     let latest = [];

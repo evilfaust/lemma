@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Switch, Input, InputNumber, Button, Typography, Spin, Alert, Divider, Modal, App, Tag, Tooltip, DatePicker } from 'antd';
+import { Switch, Input, InputNumber, Button, Typography, Spin, Alert, Divider, Empty, Modal, App, Tag, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
 import {
   CopyOutlined,
@@ -10,9 +10,12 @@ import {
   CheckCircleOutlined,
   StopOutlined,
   TrophyOutlined,
+  SendOutlined,
 } from '@ant-design/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../services/pocketbase';
+import { useOptionalAuth } from '../../contexts/AuthContext';
+import { ensureOpenSession } from '../../utils/openSession';
 import ResultWorkspace from '../results/ResultWorkspace';
 import AttemptsSetting from './AttemptsSetting';
 import RemediationSetting from './RemediationSetting';
@@ -22,10 +25,24 @@ import { isGenericTitle } from '../../utils/studentWorkTitle';
 
 const { Text, Title } = Typography;
 
-const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
+/**
+ * Выдача работы или теста: ссылка, QR, приём, результаты.
+ *
+ * 🚨 Открытие панели выдачу НЕ создаёт (v3.9.620): раньше простой просмотр
+ * карточки заводил открытую выдачу, и таких пустых набралось больше трёхсот.
+ * Выдача появляется по кнопке «Открыть приём» или когда работу добавляют к
+ * уроку. Ошибка чтения — тоже не «выдачи нет».
+ *
+ * version — сменить, чтобы панель перечитала выдачу (работу прикрепили к уроку).
+ * onSessionChange — выдачу создали или изменили здесь (для бейджа снаружи).
+ */
+const SessionPanel = ({ workId, mcTestId, defaultTitle, version = 0, onSessionChange }) => {
   const { message } = App.useApp();
+  const canEdit = useOptionalAuth()?.canEdit !== false;
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [studentTitle, setStudentTitle] = useState('Самостоятельная работа');
   const [qrFullscreen, setQrFullscreen] = useState(false);
   const qrRef = useRef();
@@ -37,50 +54,48 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
     return `${studentDomain}/${sessionId}`;
   }, []);
 
-  useEffect(() => {
+  const request = useRef(0);
+  const load = useCallback(async () => {
     if (!workId && !mcTestId) return;
-    const init = async () => {
-      setLoading(true);
-      try {
-        let existing;
-        if (mcTestId) {
-          const sessions = await api.getSessionsByMCTest(mcTestId);
-          existing = sessions[0] || null;
-          if (!existing) {
-            // Ученик видит название теста (у тренировки из генератора — то, что
-            // учитель вписал при сохранении), а не безликое «Тест с выбором»
-            const title = defaultTitle?.trim() || 'Тест с выбором ответа';
-            existing = await api.createMCTestSession(mcTestId, { student_title: title });
-            setStudentTitle(title);
-          } else {
-            setStudentTitle(existing.student_title || 'Тест с выбором ответа');
-          }
-        } else {
-          existing = await api.getSessionByWork(workId);
-          if (!existing) {
-            // Ученик видит название работы, а не безликое «Самостоятельная
-            // работа»: таких в его ленте результатов набиралось по три подряд.
-            const work = await api.getWork(workId);
-            const title = work?.title?.trim() || 'Самостоятельная работа';
-            existing = await api.createSession({
-              work: workId,
-              is_open: true,
-              student_title: title,
-            });
-            setStudentTitle(title);
-          } else {
-            setStudentTitle(existing.student_title || 'Самостоятельная работа');
-          }
-        }
-        setSession(existing);
-      } catch (err) {
-        console.error('Error loading session:', err);
-        message.error('Ошибка загрузки сессии выдачи');
-      }
-      setLoading(false);
-    };
-    init();
-  }, [workId, mcTestId, defaultTitle, message]);
+    const current = ++request.current;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const existing = mcTestId
+        ? (await api.getSessionsByMCTest(mcTestId, { strict: true }))[0] || null
+        : await api.getSessionByWork(workId);
+      if (current !== request.current) return;
+      setSession(existing);
+      if (existing) setStudentTitle(existing.student_title || (mcTestId ? 'Тест с выбором ответа' : 'Самостоятельная работа'));
+    } catch (err) {
+      console.error('Error loading session:', err);
+      if (current !== request.current) return;
+      setSession(null);
+      setFailed(true);
+    }
+    setLoading(false);
+  }, [workId, mcTestId]);
+
+  useEffect(() => { load(); }, [load, version]);
+
+  const openSession = async () => {
+    setCreating(true);
+    try {
+      const title = defaultTitle?.trim() || (mcTestId ? '' : (await api.getWork(workId))?.title);
+      const { session: opened } = await ensureOpenSession({
+        type: mcTestId ? 'mc_test' : 'work', id: mcTestId || workId, title,
+      });
+      setSession(opened);
+      setStudentTitle(opened.student_title || title || '');
+      onSessionChange?.(opened);
+      message.success('Приём открыт: ссылка и QR-код готовы');
+    } catch (err) {
+      console.error('Error creating session:', err);
+      message.error('Не удалось открыть приём');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const studentUrl = session ? buildStudentUrl(session.id) : '';
 
@@ -89,6 +104,7 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
     try {
       const updated = await api.updateSession(session.id, { is_open: checked });
       setSession({ ...session, ...updated });
+      onSessionChange?.({ ...session, ...updated });
       message.success(checked ? 'Приём открыт' : 'Приём закрыт');
     } catch {
       message.error('Ошибка обновления сессии');
@@ -203,8 +219,39 @@ const SessionPanel = ({ workId, mcTestId, defaultTitle }) => {
     return <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>;
   }
 
+  if (failed) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="Не удалось загрузить выдачу"
+        description="Проверьте связь и попробуйте ещё раз. Новая выдача не создана."
+        action={<Button size="small" onClick={load}>Повторить</Button>}
+      />
+    );
+  }
+
   if (!session) {
-    return <Alert type="error" message="Не удалось создать сессию выдачи" />;
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={(
+          <>
+            <div>{mcTestId ? 'Тест ещё не выдан' : 'Работа ещё не выдана'}</div>
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              Откройте приём, чтобы получить ссылку и QR-код. Если добавить {mcTestId ? 'тест' : 'работу'} к
+              уроку, приём откроется сам.
+            </Text>
+          </>
+        )}
+      >
+        {canEdit && (
+          <Button type="primary" icon={<SendOutlined />} loading={creating} onClick={openSession}>
+            Открыть приём
+          </Button>
+        )}
+      </Empty>
+    );
   }
 
   return (

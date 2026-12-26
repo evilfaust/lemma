@@ -145,36 +145,17 @@ export const sessionsApi = {
     }
   },
 
+  // Главная выдача работы: где больше попыток, затем самая новая; null — работу
+  // не выдавали. 🚨 Ошибку чтения бросает: «не прочиталось» нельзя принимать за
+  // «выдачи нет» — вызывающий создал бы вторую.
   async getSessionByWork(workId) {
-    try {
-      const records = await pb.collection('work_sessions').getFullList({
-        filter: `work = "${escapeFilter(workId)}"`,
-        sort: '-created',
-      });
-      if (records.length === 0) return null;
-      if (records.length === 1) return records[0];
-
-      // Если есть дубликаты сессий для одной работы, выбираем сессию
-      // с наибольшим числом попыток, затем самую новую.
-      const sessionIds = records.map(r => r.id);
-      const attempts = await this.getAttemptsBySessions(sessionIds);
-      const attemptsBySession = attempts.reduce((acc, attempt) => {
-        acc[attempt.session] = (acc[attempt.session] || 0) + 1;
-        return acc;
-      }, {});
-
-      const sorted = [...records].sort((a, b) => {
-        const attemptsA = attemptsBySession[a.id] || 0;
-        const attemptsB = attemptsBySession[b.id] || 0;
-        if (attemptsA !== attemptsB) return attemptsB - attemptsA;
-        return new Date(b.created) - new Date(a.created);
-      });
-
-      return sorted[0];
-    } catch (error) {
-      console.error('Error fetching session by work:', error);
-      return null;
-    }
+    const records = await this.getSessionsByWork(workId, { strict: true });
+    if (records.length < 2) return records[0] || null;
+    const attempts = await this.getAttemptsBySessions(records.map(r => r.id));
+    const count = {};
+    for (const attempt of attempts) count[attempt.session] = (count[attempt.session] || 0) + 1;
+    return [...records].sort((x, y) => (count[y.id] || 0) - (count[x.id] || 0)
+      || new Date(y.created) - new Date(x.created))[0];
   },
 
   async getSessionsByWork(workId, { strict = false } = {}) {

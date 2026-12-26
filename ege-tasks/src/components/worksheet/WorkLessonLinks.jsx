@@ -4,7 +4,8 @@ import { PaperClipOutlined, CloseOutlined, CalendarOutlined } from '@ant-design/
 import dayjs from 'dayjs';
 import { api } from '../../services/pocketbase';
 import { useOptionalAuth } from '../../contexts/AuthContext';
-import { defaultDelivery, DELIVERIES, normalizeLessonItems, pickOpenSession, withDelivery } from '../../utils/lessonItems';
+import { defaultDelivery, deliveryWithoutAsking, DELIVERIES, normalizeLessonItems, withDelivery } from '../../utils/lessonItems';
+import { ensureOpenSession } from '../../utils/openSession';
 import { studentFacing, withMode } from '../../utils/homework';
 import DeliveryModal from './DeliveryModal';
 import './WorkLessonLinks.css';
@@ -26,8 +27,12 @@ async function readLessonItems(lesson) {
   return { materials, byId, items: normalizeLessonItems(materials, byId) };
 }
 
-/** Общая привязка работы к урокам: редактор, «Мои работы», тесты и геометрия. */
-export default function WorkLessonLinks({ workId, workTitle, materialType = 'work', onWorkChange }) {
+/**
+ * Общая привязка работы к урокам: редактор, «Мои работы», тесты и геометрия.
+ * onSessionOpened(session) — вместе с уроком открыт приём (панели выдачи рядом
+ * пора перечитать выдачу).
+ */
+export default function WorkLessonLinks({ workId, workTitle, materialType = 'work', onWorkChange, onSessionOpened }) {
   const { message } = App.useApp();
   const canEdit = !!useOptionalAuth()?.canEdit;
   const isTest = materialType === 'mc_test';
@@ -95,15 +100,9 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
         let item = { type: materialType, id: workId, title: workTitle || '' };
         let session;
         if (draft.deliver === 'online') {
-          const sessions = isTest ? await api.getSessionsByMCTest(workId) : await api.getSessionsByWork(workId);
-          session = pickOpenSession(sessions)?.id;
-          if (!session) {
-            const title = workTitle?.trim() || noun;
-            const created = isTest
-              ? await api.createMCTestSession(workId, { student_title: title })
-              : await api.createSession({ work: workId, is_open: true, student_title: title });
-            session = created.id;
-          }
+          const opened = await ensureOpenSession({ type: materialType, id: workId, title: workTitle });
+          session = opened.session.id;
+          if (opened.created) onSessionOpened?.(opened.session);
         } else if (draft.deliver === 'show') {
           if (materialType === 'geometry_work') {
             const work = await api.getGeometryWork(workId);
@@ -122,7 +121,7 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
         }
         item = withDelivery(item, draft.deliver, { session });
         await api.updateLesson(lesson.id, { materials: [...materials, item] });
-        message.success(`${noun} прикреплен${isTest ? '' : 'а'} к уроку ${fmtLessonLabel(lesson)}`);
+        message.success(`${noun} прикреплен${isTest ? '' : 'а'} к уроку ${fmtLessonLabel(lesson)}${session ? ', приём открыт' : ''}`);
       }
       setPending(null);
       setPickerOpen(false);
@@ -141,7 +140,7 @@ export default function WorkLessonLinks({ workId, workTitle, materialType = 'wor
       deliver: defaultDelivery(materialType), mode: 'class',
     };
     if (!studentFacing(lesson.expand?.group)) {
-      attach({ ...draft, deliver: 'none' });
+      attach({ ...draft, deliver: deliveryWithoutAsking(materialType, lesson.expand?.group) });
     } else {
       setPickerOpen(false);
       setPending(draft);

@@ -12,6 +12,7 @@ import {
 import { api } from '../services/pocketbase';
 import { useQRWorksheet } from '../hooks/useQRWorksheet';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
+import { ensureOpenSession } from '../utils/openSession';
 import TaskEditModal from './TaskEditModal';
 import QRTaskPanel from './qr-worksheet/QRTaskPanel';
 import QRGridPreview from './qr-worksheet/QRGridPreview';
@@ -167,10 +168,9 @@ const QRWorksheetGenerator = () => {
   const handleWorkSelect = async (workId) => {
     try {
       const studentDomain = import.meta.env.VITE_STUDENT_URL || `${window.location.origin}/student`;
-      let session = await api.getSessionByWork(workId);
-      if (!session) {
-        session = await api.createSession({ work: workId, is_open: true });
-      }
+      const title = works.find((w) => w.id === workId)?.title;
+      const session = await api.getSessionByWork(workId)
+        || (await ensureOpenSession({ type: 'work', id: workId, title })).session;
       setQrUrl(`${studentDomain}/${session.id}`);
     } catch {
       message.error('Не удалось получить ссылку на работу');

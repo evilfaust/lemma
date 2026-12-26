@@ -72,6 +72,7 @@ const WorkEditor = ({
   compositionDirty = false,
   attemptCount = 0,
   sessions = [],
+  onSessionsChange,
   dirty = false,
   onDirty,
   topics = [],
@@ -98,6 +99,7 @@ const WorkEditor = ({
   const [worksheetPrintOpen, setWorksheetPrintOpen] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
   const [resultsSessionId, setResultsSessionId] = useState(null);
+  const [sessionsVersion, setSessionsVersion] = useState(0); // приём открыли, прикрепив работу к уроку
   const [sessionStudents, setSessionStudents] = useState({}); // session id → { id, name }
 
   const dragDropHandlers = useTaskDragDrop(variants, setVariants);
@@ -472,7 +474,8 @@ const WorkEditor = ({
         />
       )}
 
-      <WorkLessonLinks workId={work.id} workTitle={work.title} />
+      <WorkLessonLinks workId={work.id} workTitle={work.title}
+        onSessionOpened={() => { setSessionsVersion(v => v + 1); onSessionsChange?.(); }} />
 
       <Tabs
         items={[
@@ -729,7 +732,7 @@ const WorkEditor = ({
             children: (
               <div>
                 <Card size="small" title="Выдача" style={{ marginBottom: 12 }}>
-                  <SessionPanel workId={work.id} />
+                  <SessionPanel workId={work.id} version={sessionsVersion} onSessionChange={onSessionsChange} />
                 </Card>
                 <Card
                   size="small"
@@ -761,7 +764,7 @@ const WorkEditor = ({
                   ) : resultsSessionId ? (
                     <TeacherResultsDashboard key={resultsSessionId} sessionId={resultsSessionId} />
                   ) : (
-                    <Empty description="Нет активной сессии" />
+                    <Empty description="Работа ещё не выдана — результатов нет" />
                   )}
                 </Card>
               </div>

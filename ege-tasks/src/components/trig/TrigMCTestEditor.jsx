@@ -30,6 +30,7 @@ export default function TrigMCTestEditor({ testId, open, onClose, onSaved }) {
   const [loading,  setLoading]  = useState(false);
   const [saving,   setSaving]   = useState(false);
   const [test,     setTest]     = useState(null);
+  const [sessionsVersion, setSessionsVersion] = useState(0);
   // variants: [{number, tasks: [{task_id, question, answer, options, _taskRecord}]}]
   const [variants, setVariants] = useState([]);
 
@@ -299,8 +300,9 @@ export default function TrigMCTestEditor({ testId, open, onClose, onSaved }) {
       label: 'Выдача',
       children: testId ? (
         <>
-          <WorkLessonLinks workId={testId} workTitle={test?.title} materialType="mc_test" />
-          <SessionPanel mcTestId={testId} defaultTitle={test?.title} />
+          <WorkLessonLinks workId={testId} workTitle={test?.title} materialType="mc_test"
+            onSessionOpened={() => setSessionsVersion(v => v + 1)} />
+          <SessionPanel mcTestId={testId} defaultTitle={test?.title} version={sessionsVersion} />
         </>
       ) : null,
     },

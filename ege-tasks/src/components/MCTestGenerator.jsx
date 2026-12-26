@@ -256,7 +256,7 @@ const MCTestGenerator = ({ initialMcTestId = null } = {}) => {
 
                     {isIssueOpen && (
                       <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
-                        <SessionPanel mcTestId={t.id} />
+                        <SessionPanel mcTestId={t.id} defaultTitle={t.title} />
                       </div>
                     )}
 
@@ -428,7 +428,7 @@ const MCTestGenerator = ({ initialMcTestId = null } = {}) => {
       disabled: !mc.savedId,
       children: mc.savedId ? (
         <Card title={<Space><FileTextOutlined /> Выдача ученикам</Space>} size="small">
-          <SessionPanel mcTestId={mc.savedId} />
+          <SessionPanel mcTestId={mc.savedId} defaultTitle={mc.title} />
         </Card>
       ) : null,
     },
