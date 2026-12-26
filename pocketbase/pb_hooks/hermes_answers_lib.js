@@ -242,4 +242,4 @@ function analyzeAnswers(app, owner, query) {
   };
 }
 
-module.exports = { analyzeAnswers, variantPositions, firstTry, pick };
+module.exports = { analyzeAnswers, variantPositions, firstTry, pick, latestRows, mcVariant, mcPositions, parse, percent };

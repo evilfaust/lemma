@@ -235,4 +235,4 @@ function readJournal(app, owner, query) {
   return { group: groupInfo, topic: selected, whole_group: wholeGroup === '1', tests, students };
 }
 
-module.exports = { readJournal, loadTopic, byIds, normalize };
+module.exports = { readJournal, loadTopic, byIds, normalize, currentRoster };

@@ -346,4 +346,4 @@ function archiveWorks(app, owner, { save, works }) {
   return { saved: save, owner: owner.id, works: result };
 }
 
-module.exports = { addVariant, replaceTask, cloneWork, archiveWorks, orderIds };
+module.exports = { addVariant, replaceTask, cloneWork, archiveWorks, orderIds, ownedWork };

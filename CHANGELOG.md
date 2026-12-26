@@ -50,6 +50,22 @@
   (`A ⊥ A1A`), ронял чертёж — теперь подсказка указать плоскость.
 - Тесты: `stereoNewTools.test.jsx`, `stereoLiveQueue.test.jsx`.
 
+## Интеграция с Гермесом — 2026-12-26
+
+- **Сводки дня и карточка ученика** (`hermes_digest.pb.js`, `hermes_digest_lib.js`),
+  только чтение: `GET /api/lemma/hermes-training/digest?mode=morning|evening&day=`
+  и `GET …/student?name=&from=&to=`. Сутки — по Москве, вечернее окно — с 20:00
+  до 20:00: соседние сводки не теряют и не повторяют сдачи. Трудные номера и темы —
+  по первой сдаче до РНО. Выдача общей ссылкой без класса — `expected_known: false`,
+  список несдавших неизвестен.
+- **Выдача, отметки, тренажёры** (`hermes_class.pb.js`, `hermes_class_lib.js`):
+  `GET …/class?mode=issues|columns|trainers`, `POST …/class` с `action`
+  `issue`, `update-issue`, `marks`, `trainer`. `save=false` — проверка без записи,
+  повтор плана ничего не дублирует, записи — в `audit_log`, только свои работы и классы.
+  Одна работа выдаётся классу один раз; правка выдачи сверяет `updated`. Уже стоящая
+  отметка меняется только с прежним значением в `before`; колонки онлайн-работ закрыты.
+- Тест: `pocketbase/tests/hermes-class.integration.mjs`.
+
 ## Интеграция с Гермесом — 2026-12-22
 
 - Варианты и копии своих работ для Гермеса:
