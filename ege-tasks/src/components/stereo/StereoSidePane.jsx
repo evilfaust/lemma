@@ -18,7 +18,9 @@ const stopKeys = (e) => e.stopPropagation(); // буквы не должны в�
 /** Плоскость отдельно, в натуральной форме: крутится только в своей плоскости. */
 function FlatPane({ model, target, onTarget, ...canvas }) {
   const targets = useMemo(() => flatTargets(model), [model]);
-  const flat = useMemo(() => flatModel(model, target), [model, target]);
+  const [whole, setWhole] = useState(true); // вся плоскость или только сама грань
+  const full = useMemo(() => flatModel(model, target), [model, target]);
+  const flat = useMemo(() => (whole ? full : flatModel(model, target, { whole: false })), [whole, full, model, target]);
   const [camera, setCamera] = useState(FLAT_CAMERA);
   useEffect(() => setCamera(FLAT_CAMERA), [target]);
   const turn = useCallback((c) => setCamera({ ...c, pitch: 90 }), []);
@@ -46,6 +48,12 @@ function FlatPane({ model, target, onTarget, ...canvas }) {
             </optgroup>
           ))}
         </select>
+        {full?.outside && (
+          <label className="stereo-side__check">
+            <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+            Вся плоскость
+          </label>
+        )}
       </div>
     </>
   );

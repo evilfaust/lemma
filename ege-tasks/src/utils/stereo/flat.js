@@ -94,18 +94,19 @@ const cutRanges = (ranges, t0, t1) => (ranges || [])
  * Всё, что нарисовано на куске плоскости { pts, n, d }: точки, линии (по его
  * границам), следы других сечений, закраски, пометки. Координаты — прежние.
  * @param skipBase — id сечения, которое само и есть этот кусок
+ * @param whole — вся плоскость: без обрезки по границам куска
  */
-export function tracesOn(model, piece, { tol, skipBase = null } = {}) {
+export function tracesOn(model, piece, { tol, skipBase = null, whole = false } = {}) {
   const { pts, n, d } = piece;
   const to2 = planeBasis(piece);
   const poly = pts.map(to2);
   const onPlane = (P) => Math.abs(dot(n, P) - d) <= tol;
-  const has = (P) => onPlane(P) && insidePolygon(to2(P), poly, tol);
+  const has = (P) => onPlane(P) && (whole || insidePolygon(to2(P), poly, tol));
   const flatDir = (u) => Math.abs(dot(n, norm(u))) <= 1e-6;
   const lines = [];
   const pushLine = (o, a, b) => {
     if (!onPlane(a) || !onPlane(b)) return;
-    clipToPolygon(to2(a), to2(b), poly, tol).forEach(([t0, t1], i) => {
+    (whole ? [[0, 1]] : clipToPolygon(to2(a), to2(b), poly, tol)).forEach(([t0, t1], i) => {
       lines.push({
         ...o, id: i ? `${o.id}~${i}` : o.id, a: lerp(a, b, t0), b: lerp(a, b, t1), noPick: true,
         colorRanges: cutRanges(o.colorRanges, t0, t1), hideRanges: cutRanges(o.hideRanges, t0, t1),
@@ -227,8 +228,12 @@ function piecesOf(model, key) {
  * Верх листа — вверх по самой плоскости: ребро основания ложится вниз, как
  * рисуют выносной чертёж в тетради. Грань видна снаружи, сечение — с той
  * стороны, с какой его видно «как в учебнике», горизонтальное — сверху.
+ *
+ * whole — вся плоскость: точки и прямые, которые лежат в ней за пределами
+ * грани (пересечения продолжений, следы), — на них и держатся построения.
+ * outside в ответе — за гранью что-то есть (вся плоскость ≠ одна грань).
  */
-export function flatModel(model, key) {
+export function flatModel(model, key, { whole = true } = {}) {
   const pieces = key ? piecesOf(model, key) : [];
   if (!pieces.length) return null;
   const { size } = model.body;
@@ -252,8 +257,18 @@ export function flatModel(model, key) {
     all.push(...flat);
     const piece = { pts, n: polygonNormal(pts) };
     piece.d = dot(piece.n, pts[0]);
-    const tr = tracesOn(model, piece, { tol, skipBase: pg ? pg.base || pg.id : null });
-    const moved = moveTraces(tr, pos, dir);
+    // Вся плоскость у кусков общая — собираем её один раз
+    if (!whole || i === 0) {
+      const tr = tracesOn(model, piece, { tol, whole, skipBase: pg ? pg.base || pg.id : null });
+      const moved = moveTraces(tr, pos, dir);
+      parts.polys.push(...moved.fills);
+      for (const k of ['lines', 'lengthMarks', 'marks', 'arcs']) parts[k].push(...moved[k]);
+      for (const name of tr.points) {
+        if (parts.points[name]) continue;
+        parts.points[name] = { ...model.points[name], pos: pos(model.points[name].pos), part: undefined };
+        parts.pointOrder.push(name);
+      }
+    }
     if (pg) parts.polys.push({ ...pg, kind: 'section', color: pg.color || (pg.kind === 'plane' ? STEREO_COLORS.plane : pg.kind === 'sheet' ? STEREO_COLORS.sheet : undefined), pts: flat });
     else {
       flat.forEach((a, k) => {
@@ -261,13 +276,20 @@ export function flatModel(model, key) {
         parts.lines.push({ id: `${face.id}:${i}:${k}`, kind: 'edge', a, b, p: a, u: sub(b, a), step: -1, noPick: true });
       });
     }
-    parts.polys.push(...moved.fills);
-    for (const k of ['lines', 'lengthMarks', 'marks', 'arcs']) parts[k].push(...moved[k]);
-    for (const name of tr.points) {
-      if (parts.points[name]) continue;
-      parts.points[name] = { ...model.points[name], pos: pos(model.points[name].pos), part: undefined };
-      parts.pointOrder.push(name);
-    }
   });
-  return looseModel(parts, all, size);
+  // Что нарисовано за гранью — в кадр; скрытое место не занимает
+  const drawn = [
+    ...parts.lines.filter((l) => !l.concealed).flatMap((l) => [l.a, l.b]),
+    ...parts.polys.flatMap((p) => p.pts),
+    ...parts.pointOrder.map((k) => parts.points[k]).filter((p) => !p.concealed).map((p) => p.pos),
+  ];
+  const outlines = pieces.map(({ pts }) => pts.map(pos));
+  const out = drawn.filter((p) => !outlines.some((o2) => insidePolygon(p, o2, tol * 10)));
+  if (out.length) {
+    // Саму грань слегка тонируем: видно, где кончается тело и начинается плоскость
+    pieces.forEach(({ face }, i) => {
+      if (face) parts.polys.unshift({ id: `${face.id}:fill${i}`, kind: 'net', pts: outlines[i], step: -1 });
+    });
+  }
+  return { ...looseModel(parts, [...all, ...drawn], size), outside: out.length > 0 };
 }

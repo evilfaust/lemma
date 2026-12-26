@@ -69,9 +69,30 @@ describe('вынос плоскости', () => {
     expect(front.points.A1.pos.y).toBeGreaterThan(front.points.A.pos.y);
     expect(front.points.B.pos.x).toBeGreaterThan(front.points.A.pos.x);
   });
-  it('линия, выходящая за грань, обрезается по ней', () => {
+  it('вся плоскость: точки и прямые за гранью остаются', () => {
+    const m = modelOf('куб 4\nK на BC 3:1\nL на B1C1 1:5\nM на BB1 1:1\nпрямая LK\nпрямая BB1\nP = LK ∩ BB1\nN на AB 1:1');
+    const key = flatTargets(m).find((t) => t.label === 'Грань BCC₁B₁').key;
+    const flat = flatModel(m, key);
+    expect(flat.outside).toBe(true);
+    expect(flat.pointOrder).toContain('P');
+    expect(flat.pointOrder).not.toContain('N'); // не в этой плоскости
+    expect(between(flat, 'P', 'K')).toBeCloseTo(between(m, 'P', 'K'), 9);
+    expect(between(flat, 'P', 'B')).toBeCloseTo(between(m, 'P', 'B'), 9);
+    const frame = renderStereo(flat, FLAT_CAMERA, { width: 500, height: 500 });
+    const p = frame.dots.find((d) => d.name === 'P');
+    expect(p.y).toBeGreaterThan(0); // влезает в кадр
+    for (const s of frame.strokes) for (const y of [s.y1, s.y2]) { expect(y).toBeGreaterThan(-1); expect(y).toBeLessThan(501); }
+    const only = flatModel(m, key, { whole: false });
+    expect(only.pointOrder).not.toContain('P');
+    expect(only.outside).toBe(false);
+  });
+  it('ничего за гранью нет — галочка не нужна', () => {
+    const m = modelOf('куб 4\nM на AA1 1:1\nMB');
+    expect(flatModel(m, flatTargets(m)[2].key).outside).toBe(false);
+  });
+  it('«только грань»: линия, выходящая за неё, обрезается', () => {
     const m = modelOf('куб 4\nK на AB 1,5\nM на AA1 1:1\nMK');
-    const face = flatModel(m, flatTargets(m).find((t) => t.label === 'Грань ABB₁A₁').key);
+    const face = flatModel(m, flatTargets(m).find((t) => t.label === 'Грань ABB₁A₁').key, { whole: false });
     const seg = face.lines.filter((l) => l.kind === 'segment');
     expect(seg).toHaveLength(1);
     expect(dist(seg[0].a, seg[0].b)).toBeCloseTo((between(m, 'M', 'K') * 2) / 3, 9);
