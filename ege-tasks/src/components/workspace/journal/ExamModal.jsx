@@ -11,7 +11,10 @@ import {
   BLOCK_KIND_LABELS, EXAM_PART_PRESETS, PART_FORMAT_LABELS, WEIGHT_OPTIONS,
   blockKind, dayOf, lessonDay, toStoredDate,
 } from '../../../utils/classJournal';
+import { canSumPart, cutsError, normalizeCuts } from '../../../utils/examRating';
 import { lessonOptionLabel } from './JournalColumnModal';
+import ExamRatingFields from './ExamRatingFields';
+import './examRating.css';
 
 const { Text } = Typography;
 
@@ -32,6 +35,7 @@ const TOTAL_SCALES = [
   { value: 'grade', label: 'Оценка 2–5' },
   { value: 'pass', label: 'Зачёт / незачёт' },
 ];
+const NO_RATING = { on: false, skip: [], cuts: {} };
 const weightOptions = WEIGHT_OPTIONS.map((w) => ({ value: w, label: `×${String(w).replace('.', ',')}` }));
 
 let partSeq = 0;
@@ -71,17 +75,22 @@ export function partsErrors(parts) {
  * потом из меню над колонками; настройки части — как у любой колонки.
  *
  * onSave(data, plan) — plan только у нового: { parts: [{ title, format,
- * scale, max_score, weight, note }], lessonId, total: { scale, weight } }.
+ * scale, max_score, weight, note }], lessonId, total: { scale, weight },
+ * rating: null | { cuts, skipParts: [номера частей] } }.
+ * Рейтинг (v3.9.618) у готового экзамена уходит в data.rating; blockColumns —
+ * его колонки, ratingOn — открыли пунктом «Включить рейтинг».
  */
 export default function ExamModal({
   open, block, lessons = [], columnsCount = 0, saving = false, canDelete = false,
-  defaultKind = 'credit', onCancel, onSave, onDelete,
+  defaultKind = 'credit', onCancel, onSave, onDelete, blockColumns = [], ratingOn = false, linkedNames = [],
 }) {
   const [form] = Form.useForm();
   const isNew = !block;
   const [parts, setParts] = useState([]);
   const [errors, setErrors] = useState({});
   const [withColumns, setWithColumns] = useState(false);
+  const [rating, setRating] = useState(NO_RATING);
+  const [ratingError, setRatingError] = useState('');
   // Урок подставлен по дате сам — при смене даты переподбираем.
   const lessonAuto = useRef(false);
 
@@ -102,6 +111,12 @@ export default function ExamModal({
     setParts([]);
     setErrors({});
     setWithColumns(false);
+    setRating({
+      on: ratingOn || !!block?.rating?.on,
+      skip: Array.isArray(block?.rating?.skip) ? block.rating.skip : [],
+      cuts: normalizeCuts(block?.rating?.cuts) || {},
+    });
+    setRatingError('');
   // Только на открытие: уроки догружаются вместе с журналом.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, block]);
@@ -133,6 +148,10 @@ export default function ExamModal({
     return next;
   });
   const removePart = (key) => setParts((list) => list.filter((x) => x.key !== key));
+  // Части для настройки суммы: у нового — из списка окна, у готового — колонки.
+  const ratingParts = isNew
+    ? parts.map((p) => ({ id: p.key, title: p.title, summable: p.scale !== 'pass' }))
+    : blockColumns.filter((c) => c.role === 'work').map((c) => ({ id: c.id, title: c.title, summable: canSumPart(c) }));
   const addPart = (preset) => setParts((list) => [...list, newPart(preset)]);
 
   const submit = async () => {
@@ -145,6 +164,19 @@ export default function ExamModal({
       date_to: toStoredDate(d),
       note: (v.note || '').trim(),
     };
+    const wrong = rating.on ? cutsError(rating.cuts) : '';
+    setRatingError(wrong);
+    if (wrong) return;
+    const cuts = normalizeCuts(rating.cuts);
+    // Рейтинга не было и не включили — поле не трогаем.
+    if (!isNew && (rating.on || block.rating?.on)) {
+      const { key = '', classes = [] } = block.rating || {};
+      data.rating = {
+        on: rating.on, skip: rating.skip, cuts,
+        // Выключенный рейтинг выходит из общего списка классов.
+        key: rating.on ? key : '', classes: rating.on ? classes : [],
+      };
+    }
     let plan = null;
     if (isNew) {
       const errs = partsErrors(parts);
@@ -163,6 +195,8 @@ export default function ExamModal({
         })),
         lessonId: v.lesson || '',
         total: { scale: v.totalScale || 'grade', weight: v.totalWeight || 1 },
+        rating: rating.on
+          ? { cuts, skipParts: parts.flatMap((p, i) => (rating.skip.includes(p.key) ? [i] : [])) } : null,
       };
     }
     await onSave(data, plan);
@@ -367,6 +401,14 @@ export default function ExamModal({
             части — в её настройках. Дата {kindGen} переносится и на его колонки.
           </Text>
         )}
+
+        <ExamRatingFields
+          value={rating}
+          onChange={(next) => { setRating(next); setRatingError(''); }}
+          parts={ratingParts}
+          error={ratingError}
+          linkedNames={linkedNames}
+        />
 
         <Form.Item name="note" label="Заметка" style={{ marginBottom: 0 }}>
           <Input.TextArea rows={2} maxLength={2000} placeholder="Пары 2–3, кабинет 31" />

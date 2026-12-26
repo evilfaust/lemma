@@ -33,6 +33,7 @@ const apiMock = vi.hoisted(() => ({
   saveFeedbackExamples: vi.fn(),
   updateStudentProfile: vi.fn(),
   getGroupVacationJournal: vi.fn(),
+  getLinkedExams: vi.fn(),
 }));
 
 // Сценарии с окнами antd (Form, DatePicker) под нагрузкой полного прогона
@@ -930,6 +931,192 @@ describe('ClassJournal — зачёт', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Создать' }));
     expect(await within(dialog).findByText('Назовите часть')).toBeInTheDocument();
     expect(apiMock.createJournalBlock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ClassJournal — рейтинг экзамена', () => {
+  const d9 = '2026-10-09 12:00:00.000Z';
+  const cuts = { 5: 13, 4: 10, 3: 5 };
+  const rating = { on: true, key: 'K1', skip: [], cuts, classes: [{ group: 'g1', name: '9А' }, { group: 'g2', name: '9 юг' }] };
+  const exam = (id, group, extra) => ({ id, group, owner: 't1', kind: 'exam', title: 'Геометрия', date_from: d9, date_to: d9, ...extra });
+  const colsOf = (id, group) => [
+    { id: `${id}p1`, title: 'Практика', role: 'work', scale: 'points', max_score: 10, created: '1' },
+    { id: `${id}p2`, title: 'Билет', role: 'work', format: 'oral', scale: 'grade', created: '2' },
+    { id: `${id}t`, title: 'Итог', role: 'total', scale: 'grade', created: '3' },
+  ].map((c) => ({ ...c, group, owner: 't1', source: 'manual', block: id, date: d9, category: 'Экзамен' }));
+  const linkedExam = {
+    block: exam('E2', 'g2', { rating }), group: { id: 'g2', name: '9 юг' }, columns: colsOf('E2', 'g2'),
+    marks: [{ id: 'x1', col: 'E2p1', student: 's9', value: '10' }, { id: 'x2', col: 'E2p2', student: 's9', value: '5' }],
+  };
+  const titles = (c) => [...c.querySelectorAll('.cj-colh__title')].map((el) => el.textContent);
+  const cell = (c, r, i) => c.querySelector(`td[data-r="${r}"][data-c="${i}"]`);
+  const setup = (blockExtra) => {
+    downloadXlsx.mockClear();
+    apiMock.getJournalAttempts.mockResolvedValue([]);
+    apiMock.getJournalBlocks.mockResolvedValue([exam('E1', 'g1', blockExtra)]);
+    apiMock.getJournalColumns.mockResolvedValue(colsOf('E1', 'g1'));
+    // Мария: 9 + 4,5 = 13,5; Илья: 6 + 3 = 9.
+    apiMock.getJournalMarks.mockResolvedValue([
+      { id: 'm1', col: 'E1p1', student: 's1', value: '9' }, { id: 'm2', col: 'E1p2', student: 's1', value: '4+' },
+      { id: 'm3', col: 'E1p1', student: 's2', value: '6' }, { id: 'm4', col: 'E1p2', student: 's2', value: '3' },
+    ]);
+    apiMock.getLinkedExams.mockReset().mockResolvedValue([linkedExam]);
+    apiMock.updateJournalBlock.mockReset()
+      .mockImplementation(async (id, patch) => ({ ...exam(id, id === 'E1' ? 'g1' : 'g2', blockExtra), ...patch }));
+    const roster = apiMock.getStudentsByGroup.getMockImplementation();
+    apiMock.getStudentsByGroup.mockImplementation(async (id) => (id === 'g2' ? [{ id: 's9', name: 'Южный Пётр' }] : roster(id)));
+  };
+
+  it('сумма, место среди двух классов и подсказка итога; клетки не правятся', async () => {
+    setup({ rating });
+    const { container } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    expect(titles(container)).toEqual(['Практика', 'Билет', 'Сумма', 'Место', 'Итог']);
+    await waitFor(() => expect(cell(container, 0, 3).textContent).toBe('2'));
+    expect([2, 3, 4].map((i) => cell(container, 0, i).textContent)).toEqual(['13,5', '2', '≈5']);
+    expect([2, 3, 4].map((i) => cell(container, 1, i).textContent)).toEqual(['9', '3', '≈3']);
+    expect(apiMock.getLinkedExams).toHaveBeenCalledWith(['K1'], 'g1');
+    fireEvent.mouseDown(cell(container, 0, 2));
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '5' });
+    expect(cell(container, 0, 2).querySelector('input')).toBeNull();
+    expect(apiMock.saveJournalMark).not.toHaveBeenCalled();
+  });
+
+  it('правка части сразу меняет сумму и место', async () => {
+    setup({ rating });
+    const { container } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    await waitFor(() => expect(cell(container, 1, 3).textContent).toBe('3'));
+    fireEvent.mouseDown(cell(container, 1, 1));
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '5' });
+    const input = cell(container, 1, 1).querySelector('input');
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    await waitFor(() => expect(cell(container, 1, 2).textContent).toBe('11'));
+    expect(cell(container, 1, 4).textContent).toBe('≈4');
+  });
+
+  it('окно «Рейтинг»: порядок по сумме, один класс, Excel', async () => {
+    setup({ rating });
+    const { container } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    await waitFor(() => expect(cell(container, 0, 3).textContent).toBe('2'));
+    fireEvent.click(screen.getByRole('button', { name: /Сумма/ }));
+    const dialog = await screen.findByRole('dialog');
+    const names = () => [...dialog.querySelectorAll('tbody .cjr-name')].map((el) => el.textContent);
+    await waitFor(() => expect(names()).toEqual(['Южный Пётр', 'Алексеева Мария', 'Борисов Илья']));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Excel/ })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: /Excel/ }));
+    await waitFor(() => expect(downloadXlsx).toHaveBeenCalledTimes(1));
+    const rows = downloadXlsx.mock.calls[0][0][0].rows;
+    expect(rows[3].map((c) => c.v)).toEqual(['Место', 'Место в классе', 'Ученик', 'Класс', 'Практика', 'Билет', 'Сумма', 'Итог', 'По сумме']);
+    expect(rows[5].map((c) => c.v)).toEqual([2, 1, 'Алексеева Мария', expect.any(String), 9, '4+', 13.5, '', 5]);
+    fireEvent.click(within(dialog).getByText('9 юг', { selector: '.ant-segmented-item-label' }));
+    expect(names()).toEqual(['Южный Пётр']);
+  });
+
+  it('второй класс закрыт или не загрузился — это сказано, а не выдано за общий рейтинг', async () => {
+    setup({ rating });
+    apiMock.getLinkedExams.mockResolvedValue([]);
+    const { container, unmount } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    await waitFor(() => expect(cell(container, 0, 3).textContent).toBe('1'));
+    fireEvent.click(screen.getByRole('button', { name: /Сумма/ }));
+    expect(await screen.findByText(/Нет экзамена: 9 юг/)).toBeInTheDocument();
+    unmount();
+    apiMock.getLinkedExams.mockRejectedValue(new Error('Нет связи'));
+    renderScreen();
+    await screen.findByText('Алексеева Мария');
+    fireEvent.click(await screen.findByRole('button', { name: /Сумма/ }));
+    expect(await screen.findByText(/Второй класс не загрузился/)).toBeInTheDocument();
+  });
+
+  it('включение рейтинга: части и границы уходят в блок; без поля на сервере — ошибка', async () => {
+    setup({});
+    const { container } = renderScreen();
+    await screen.findByText('Алексеева Мария');
+    expect(titles(container)).toEqual(['Практика', 'Билет', 'Итог']);
+    fireEvent.click(screen.getByText('Экзамен · Геометрия · 09.10'));
+    fireEvent.click(await screen.findByText('Включить рейтинг…'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Билет' }));
+    [[5, '9'], [4, '7']].forEach(([g, v]) => fireEvent.change(within(dialog).getByLabelText(`Оценка ${g} — от какой суммы`), { target: { value: v } }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    expect(await within(dialog).findByText(/Заполните все три/)).toBeInTheDocument();
+    expect(apiMock.updateJournalBlock).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText('Оценка 3 — от какой суммы'), { target: { value: '4' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(apiMock.updateJournalBlock).toHaveBeenCalled());
+    expect(apiMock.updateJournalBlock.mock.calls[0][1].rating).toEqual({
+      on: true, key: '', classes: [], skip: ['E1p2'], cuts: { 5: 9, 4: 7, 3: 4 },
+    });
+    await waitFor(() => expect(titles(container)).toEqual(['Практика', 'Билет', 'Сумма', 'Место', 'Итог']));
+    expect(cell(container, 0, 2).textContent).toBe('9');
+  });
+
+  it('без миграции рейтинг не притворяется сохранённым', async () => {
+    setup({});
+    apiMock.updateJournalBlock.mockImplementation(async (id, { rating: _dropped, ...patch }) => ({ ...exam(id, 'g1'), ...patch }));
+    renderScreen();
+    await screen.findByText('Алексеева Мария');
+    fireEvent.click(screen.getByText('Экзамен · Геометрия · 09.10'));
+    fireEvent.click(await screen.findByText('Включить рейтинг…'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
+    expect(await screen.findByText(/Рейтинг не сохранился/)).toBeInTheDocument();
+  });
+
+  const openLink = async (groupsExtra) => {
+    const base = await apiMock.getTeachingGroups();
+    apiMock.getTeachingGroups.mockResolvedValue([...base, { ...base.find((g) => g.id === 'g1'), id: 'g2', name: '9 юг', ...groupsExtra }]);
+    renderScreen();
+    await screen.findByText('Алексеева Мария');
+    fireEvent.click(await screen.findByRole('button', { name: /Сумма/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Добавить класс/ }));
+    const select = await screen.findByRole('combobox', { name: 'Класс для рейтинга' });
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByText('9 юг', { selector: '.ant-select-item-option-content' }));
+  };
+
+  it('такой же экзамен в другом классе: части скопированы, ключ общий', async () => {
+    setup({ rating: { on: true, key: '', skip: ['E1p2'], cuts, classes: [] } });
+    const own = apiMock.getJournalBlocks.getMockImplementation();
+    apiMock.getJournalBlocks.mockImplementation(async (id) => (id === 'g2' ? [] : own(id)));
+    apiMock.createJournalBlock.mockReset().mockImplementation(async (data) => ({ id: 'E2', ...data }));
+    let n = 0;
+    apiMock.createJournalColumn.mockReset().mockImplementation(async (data) => ({ id: `new${n += 1}`, ...data }));
+    await openLink();
+    const button = await screen.findByRole('button', { name: 'Завести экзамен' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(apiMock.createJournalColumn).toHaveBeenCalledTimes(3));
+    const made = apiMock.createJournalBlock.mock.calls[0][0];
+    expect(made).toMatchObject({ group: 'g2', kind: 'exam', title: 'Геометрия' });
+    expect(apiMock.createJournalColumn.mock.calls.map(([c]) => [c.group, c.block, c.title])).toEqual([
+      ['g2', 'E2', 'Практика'], ['g2', 'E2', 'Билет'], ['g2', 'E2', 'Итог'],
+    ]);
+    await waitFor(() => expect(apiMock.updateJournalBlock).toHaveBeenCalledTimes(2));
+    const [[a, pa], [b, pb]] = apiMock.updateJournalBlock.mock.calls;
+    expect([a, pa.rating.skip, b, pb.rating.skip]).toEqual(['E2', ['new2'], 'E1', ['E1p2']]);
+    expect(pa.rating.key).toMatch(/^[a-z0-9]{10,}$/);
+    expect(pb.rating.key).toBe(pa.rating.key);
+    expect(pb.rating.classes.map((c) => c.group)).toEqual(['g1', 'g2']);
+    expect(apiMock.saveJournalMark).not.toHaveBeenCalled();
+  });
+
+  it('сбой посреди копирования убирает недоделанный экзамен', async () => {
+    setup({ rating: { on: true, key: '', skip: [], cuts, classes: [] } });
+    const own = apiMock.getJournalBlocks.getMockImplementation();
+    apiMock.getJournalBlocks.mockImplementation(async (id) => (id === 'g2' ? [] : own(id)));
+    apiMock.createJournalBlock.mockReset().mockImplementation(async (data) => ({ id: 'E2', ...data }));
+    apiMock.deleteJournalBlock.mockReset().mockResolvedValue();
+    apiMock.deleteJournalColumn.mockReset().mockResolvedValue();
+    apiMock.createJournalColumn.mockReset().mockResolvedValueOnce({ id: 'new1' }).mockRejectedValueOnce(new Error('сеть'));
+    await openLink();
+    const button = await screen.findByRole('button', { name: 'Завести экзамен' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(apiMock.deleteJournalBlock).toHaveBeenCalledWith('E2'));
+    expect(apiMock.deleteJournalColumn.mock.calls).toEqual([['new1']]);
+    expect(apiMock.updateJournalBlock).not.toHaveBeenCalled();
   });
 });
 

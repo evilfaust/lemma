@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dropdown } from 'antd';
 import {
   CalendarOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, EyeInvisibleOutlined, FlagOutlined, MobileOutlined,
-  MoreOutlined, RightOutlined,
+  MoreOutlined, RightOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import {
   shortDay, headerSpans, formatAvg, formatNumber, GRADE_TONE, columnWeight, editText,
@@ -30,6 +30,8 @@ const TOPIC_W = 153;
 const SUM_W = 56;
 
 function baseScaleLabel(col) {
+  if (col.computed === 'place') return col.commonWith > 1 ? `классов: ${col.commonWith}` : 'в классе';
+  if (col.computed) return 'баллы';
   if (col.vacationId) return 'каникулы';
   if (col.online) return 'онлайн';
   switch (col.scale) {
@@ -52,6 +54,13 @@ function blockKindLabelLower(block) {
 }
 
 function columnTip(col, block) {
+  if (col.computed) {
+    return [
+      col.computed === 'sum' ? 'Сумма баллов по частям — считается сама' : 'Место по сумме — считается само',
+      col.commonWith > 1 ? `общий рейтинг: классов — ${col.commonWith}` : 'рейтинг одного класса',
+      'клик — открыть рейтинг',
+    ].join('\n');
+  }
   return [
     col.title,
     col.period ? `аттестация за ${periodLabel(col.period)}: в пустой клетке — средний за период; в средний за год не входит` : null,
@@ -405,7 +414,7 @@ export default function JournalGrid({
     boundaryClass(columns, c),
     col.blockId ? 'cj-inblock' : '',
     col.topicId ? 'cj-intopic' : '',
-    col.role === 'total' || col.period ? 'cj-role-total' : '',
+    col.role === 'total' || col.period || col.computed ? 'cj-role-total' : '',
   ].filter(Boolean).join(' ')), [columns]);
   const tableWidth = NAME_W + nCols * COL_W + singleColumnTopics.size * (TOPIC_W - COL_W) + 2 * SUM_W;
 
@@ -500,18 +509,23 @@ export default function JournalGrid({
                 const cat = col.category ? groupHex(col.category).base : 'transparent';
                 const w = columnWeight(col);
                 const head = (
-                  <button type="button" className="cj-colh__btn" title={columnTip(col, col.blockId ? blocks.get(col.blockId) : null)}>
+                  <button
+                    type="button"
+                    className="cj-colh__btn"
+                    title={columnTip(col, col.blockId ? blocks.get(col.blockId) : null)}
+                    onClick={col.computed ? () => onMenu('open-rating', col) : undefined}
+                  >
                     <span className="cj-colh__date">{shortDay(col.day) || '—'}</span>
                     <span className="cj-colh__title">{col.title}</span>
                     {col.period ? (
                       <span className="cj-colh__meta"><FlagOutlined /> {periodLabel(col.period)}</span>
                     ) : (
                       <span className="cj-colh__meta">
-                        {col.online ? <MobileOutlined /> : <EditOutlined />}
+                        {col.computed ? <TrophyOutlined /> : col.online ? <MobileOutlined /> : <EditOutlined />}
                         {col.blockId && col.format === 'oral' && <span>устно ·</span>}
                         {scaleLabel(col)}
                         {col.lessonId && <CalendarOutlined aria-label="колонка урока" />}
-                        {w === 0 && <span>· вне ср.</span>}
+                        {w === 0 && !col.computed && <span>· вне ср.</span>}
                         {w > 0 && w !== 1 && <span>· ×{formatNumber(w)}</span>}
                         {col.hidden && <EyeInvisibleOutlined />}
                       </span>
@@ -557,17 +571,17 @@ export default function JournalGrid({
             <tr>
               <td className="cj-name">Средний по классу</td>
               {columns.map((col, c) => {
-                if (col.topicSummary) return <td key={col.key} className={colClass[c]} />;
+                if (col.topicSummary || col.computed === 'place') return <td key={col.key} className={colClass[c]} />;
                 const st = colStats[c];
                 const gap = st.total - st.filled;
                 return (
                   <td
                     key={col.key}
                     className={colClass[c] || undefined}
-                    title={[gap ? `не внесено: ${gap}` : 'внесено у всех', st.retaken ? `пересдали: ${st.retaken}` : null].filter(Boolean).join(' · ')}
+                    title={col.computed ? `средняя сумма; сдавали: ${st.filled} из ${st.total}` : [gap ? `не внесено: ${gap}` : 'внесено у всех', st.retaken ? `пересдали: ${st.retaken}` : null].filter(Boolean).join(' · ')}
                   >
                     <span className="cj-foot__avg">{st.avg != null ? formatAvg(st.avg) : '—'}</span>
-                    <span className={`cj-foot__fill${gap && !col.online ? ' is-gap' : ''}`}>
+                    <span className={`cj-foot__fill${gap && !col.online && !col.computed ? ' is-gap' : ''}`}>
                       {st.filled}/{st.total}
                       {st.retaken > 0 && <span className="cj-foot__retaken"> · ↻{st.retaken}</span>}
                     </span>

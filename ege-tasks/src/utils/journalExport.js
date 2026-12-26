@@ -1,4 +1,5 @@
-import { blockKindLabel, columnScale, columnView, formatAvg, journalColumnGroup, shortDay, SCALE_LABELS } from './classJournal';
+import { blockKindLabel, columnScale, columnView, dayOf, formatAvg, journalColumnGroup, shortDay, SCALE_LABELS } from './classJournal';
+import { cutsText, placeText } from './examRating';
 import { columnLetter } from './xlsxWriter';
 
 const cell = (v, s = 'cellCenter') => ({ v, s });
@@ -26,6 +27,7 @@ export function journalSheets(grid, columns, { groupName = '', block = null, blo
     [],
     ['№', 'Ученик', ...columns.map((col) => {
       if (col.topicSummary) return `${col.title}\nСдано работ · средний результат`;
+      if (col.computed) return col.title;
       const owner = byId.get(journalColumnGroup(col));
       const label = !block && owner ? `${blockKindLabel(owner)} · ${owner.title}\n` : '';
       const view = columnView(col, mode) || columnScale(col);
@@ -39,14 +41,15 @@ export function journalSheets(grid, columns, { groupName = '', block = null, blo
     rows.push([
       cell(index + 1),
       cell(`${row.student.name || ''}${row.student.former ? ' (выбыл)' : ''}`, 'cell'),
-      ...row.cells.map((entry, i) => cell(valueOf(entry), columns[i].role === 'total' ? 'totalCenter' : 'cellCenter')),
+      ...row.cells.map((entry, i) => cell(valueOf(entry), columns[i].role === 'total' || columns[i].computed ? 'totalCenter' : 'cellCenter')),
       ...(withAverage ? [cell(average(row.summary.avg))] : []),
     ]);
   });
   const endRow = rows.length;
   rows.push([
     cell('', 'total'), cell('Средняя оценка', 'total'),
-    ...grid.colStats.map((stat) => cell(average(stat.avg), 'totalCenter')),
+    // Средняя сумма — не оценка: в строке «Средняя оценка» её нет.
+    ...grid.colStats.map((stat, i) => cell(columns[i].computed ? '' : average(stat.avg), 'totalCenter')),
     ...(withAverage ? [cell('', 'totalCenter')] : []),
   ]);
   return [{
@@ -55,5 +58,37 @@ export function journalSheets(grid, columns, { groupName = '', block = null, blo
     freeze: { row: headerRow, col: 2 },
     merges: [`A1:${last}1`, `A2:${last}2`],
     autoFilter: `A${headerRow}:${last}${endRow}`,
+  }];
+}
+
+/** Рейтинг экзамена (v3.9.618) — лист «как в ведомости»: места, части, сумма, итог. */
+export function ratingSheets({ block, merged, rows, cuts = null, names = '', note = '' }) {
+  const common = merged.classes.length > 1;
+  const head = [
+    'Место', ...(common ? ['Место в классе'] : []), 'Ученик', ...(common ? ['Класс'] : []),
+    ...merged.parts.map((p) => p.title), 'Сумма', 'Итог', 'По сумме',
+  ];
+  const last = columnLetter(head.length - 1);
+  const place = (p) => { const t = placeText(p); return /^\d+$/.test(t) ? Number(t) : t; };
+  const info = [names, dayOf(block.date_from)?.split('-').reverse().join('.'), cutsText(cuts), note];
+  const body = rows.map((r) => [
+    cell(place(r.place), 'totalCenter'), ...(common ? [cell(place(r.classPlace))] : []),
+    cell(r.student.name || '', 'cell'), ...(common ? [cell(r.group?.name || '')] : []),
+    ...merged.parts.map((_, i) => cell(valueOf(r.cells[i]))),
+    cell(r.sum ?? '', 'totalCenter'), cell(r.total?.stored ? valueOf(r.total) : '', 'totalCenter'), cell(r.grade ?? ''),
+  ]);
+  return [{
+    name: 'Рейтинг',
+    rows: [
+      [cell(`${blockKindLabel(block)} · ${block.title || ''}`, 'title')],
+      [cell(info.filter(Boolean).join(' · '), 'muted')],
+      [],
+      head.map((v) => cell(v, 'header')),
+      ...body,
+    ],
+    cols: [9, ...(common ? [10] : []), 34, ...(common ? [16] : []), ...merged.parts.map(() => 16), 10, 10, 10],
+    freeze: { row: 4, col: common ? 3 : 2 },
+    merges: [`A1:${last}1`, `A2:${last}2`],
+    autoFilter: `A4:${last}${4 + body.length}`,
   }];
 }

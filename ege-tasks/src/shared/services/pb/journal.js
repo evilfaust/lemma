@@ -74,6 +74,29 @@ export const journalApi = {
     _logAudit('delete', BLOCKS, id, summary);
   },
 
+  // ── Рейтинг экзамена (v3.9.618, миграция 1796700000) ────────────────────
+  // Экзамены разных классов с одним `rating.key` — один рейтинг. Чужой класс
+  // правила PocketBase не отдают: его экзамена в ответе просто нет, и экран
+  // говорит об этом сам (`missingClasses`).
+  // → [{ block, group, columns, marks }]
+  async getLinkedExams(keys = [], exceptGroupId = '') {
+    const blocks = (await getFullListByOr(BLOCKS, 'rating.key', keys.filter(Boolean), {
+      expand: 'group', requestKey: null,
+    })).filter((b) => b.group !== exceptGroupId);
+    if (!blocks.length) return [];
+    const columns = await getFullListByOr(COLS, 'block', blocks.map((b) => b.id), {
+      sort: 'date,created', requestKey: null,
+    });
+    const marks = await getFullListByOr(MARKS, 'col', columns.map((c) => c.id), { requestKey: null });
+    const blockOf = new Map(columns.map((c) => [c.id, c.block]));
+    return blocks.map(({ expand, ...block }) => ({
+      block,
+      group: expand?.group || { id: block.group, name: '' },
+      columns: columns.filter((c) => c.block === block.id),
+      marks: marks.filter((m) => blockOf.get(m.col) === block.id),
+    }));
+  },
+
   async saveJournalTopic(group, topic, { title, members }) {
     const response = await pb.send('/api/lemma/journal-topics', {
       method: 'POST', requestKey: null,

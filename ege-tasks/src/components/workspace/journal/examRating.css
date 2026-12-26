@@ -1,0 +1,71 @@
+/* Рейтинг экзамена (v3.9.618): настройка, окно, печать. */
+
+.cjr-fields { margin-bottom: 16px; }
+.cjr-fields__switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.cjr-fields__label { margin: 12px 0 6px; font-size: 13px; font-weight: 500; }
+.cjr-fields__parts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.cjr-fields__parts .ant-checkbox-wrapper { margin: 0; }
+.cjr-fields__cuts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cjr-fields__cuts .ant-input-number-affix-wrapper { width: 136px; }
+.cjr-fields .cjr-fields__hint { display: block; margin-top: 6px; font-size: 12.5px; }
+.cjr-fields__err { margin-top: 4px; font-size: 12.5px; color: var(--c-rose); }
+
+.cjr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.cjr-bar__info { font-size: 13px; color: var(--ink-3); }
+.cjr-alert { margin-bottom: 12px; }
+.cjr-foot { margin-top: 10px; font-size: 12.5px; color: var(--ink-3); }
+.cjr-scroll { overflow: auto; max-height: calc(100vh - 260px); border: 1px solid var(--rule); border-radius: 10px; }
+
+.cjr-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.cjr-table th,
+.cjr-table td { padding: 5px 8px; text-align: center; border-bottom: 1px solid var(--rule-soft); }
+.cjr-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  vertical-align: bottom; font-size: 12px; font-weight: 600; color: var(--ink-2);
+  background: var(--bg-sunken); border-bottom-color: var(--rule);
+}
+.cjr-table .cjr-name { text-align: left; white-space: nowrap; }
+.cjr-table .cjr-class { white-space: nowrap; color: var(--ink-3); }
+.cjr-table .cjr-part { max-width: 110px; font-weight: 500; line-height: 1.2; overflow-wrap: break-word; }
+.cjr-table .cjr-sum {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--c-teal) var(--cjr-heat, 0%), transparent);
+}
+.cjr-table .is-out td { color: var(--ink-4); }
+.cjr-table .cjr-hint { color: var(--ink-4); font-style: italic; }
+.cjr-table .cjr-t-teal { color: #0f766e; }
+.cjr-table .cjr-t-blue { color: var(--accent-ink); }
+.cjr-table .cjr-t-amber { color: #b45309; }
+.cjr-table .cjr-t-rose { color: #be123c; }
+
+.cjr-link { display: grid; gap: 14px; }
+.cjr-link__label { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
+.cjr-link .ant-radio-group { display: grid; gap: 6px; }
+
+/* ── Печать: копия таблицы прямо в body, остальное не печатается ── */
+.cjr-print-root { display: none; }
+@media print {
+  html:has(> body > .cjr-print-root),
+  body:has(> .cjr-print-root) {
+    width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important;
+    overflow: visible !important; background: #fff !important;
+  }
+  body:has(> .cjr-print-root) > *:not(.cjr-print-root) { display: none !important; }
+  /* Поля рисует сам лист (@page margin 0): поля @page отменяет «Поля: Нет» в
+     диалоге Chrome. clone повторяет их на каждой странице длинного списка. */
+  .cjr-print-root {
+    display: block !important; box-sizing: border-box; padding: 10mm;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    color: #000; font-family: Arial, sans-serif;
+  }
+  .cjr-print-root,
+  .cjr-print-root * { visibility: visible !important; color: #000 !important; }
+  .cjr-print-root h1 { margin: 0 0 1mm; font-size: 14pt; }
+  .cjr-print-root p { margin: 0 0 2mm; font-size: 10pt; }
+  .cjr-print-root .cjr-table { border-collapse: collapse; font-size: 10pt; }
+  .cjr-print-root .cjr-table th,
+  .cjr-print-root .cjr-table td { position: static; padding: 1mm 1.2mm; border: 0.25mm solid #000; background: none; }
+  .cjr-print-root .cjr-table thead { display: table-header-group; }
+  .cjr-print-root .cjr-table tr { break-inside: avoid; }
+  .cjr-print-root .cjr-table .cjr-part { max-width: none; font-size: 8pt; }
+}

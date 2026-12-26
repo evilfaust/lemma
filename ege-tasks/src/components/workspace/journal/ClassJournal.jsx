@@ -25,6 +25,7 @@ import {
   suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
   shortDay, journalColumnGroup,
 } from '../../../utils/classJournal';
+import { mapSkip, projectExamRatings, ratingOf, targetGroups } from '../../../utils/examRating';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
 import { collectDailyJournal } from '../../../utils/dailyTestJournal';
 import { collectVacationJournal } from '../../../utils/vacationJournal';
@@ -38,6 +39,9 @@ import JournalColumnEntry from './JournalColumnEntry';
 import WorkColumnModal from './WorkColumnModal';
 import IntensiveModal from './IntensiveModal';
 import ExamModal from './ExamModal';
+import ExamRatingModal from './ExamRatingModal';
+import ExamLinkModal from './ExamLinkModal';
+import useExamRatings from './useExamRatings';
 import IntensiveFeedbackModal from './IntensiveFeedbackModal';
 import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
@@ -54,6 +58,7 @@ const LS_MODE = 'journal.mode';
 const LS_COLLAPSED = 'journal.collapsedBlocks';
 const LS_EXPANDED_TOPICS = 'journal.expandedTopics';
 const RANGE = 'range';
+const NO_RATING_FIELD = 'Рейтинг не сохранился: на сервере ещё нет поля (миграция 1796700000)';
 
 // Готовые промежутки у выбора дат; «с 1 сентября» — начало учебного года.
 const rangePresets = [
@@ -140,6 +145,8 @@ export default function ClassJournal() {
   const [blockSaving, setBlockSaving] = useState(false);
   // Зачёт / экзамен (v3.9.334): { block } — правка, { block: null, kind } — новый.
   const [examModal, setExamModal] = useState(null);
+  const [ratingId, setRatingId] = useState(null); // блок, чей рейтинг открыт (v3.9.618)
+  const [ratingLink, setRatingLink] = useState(false);
   const [topicModal, setTopicModal] = useState(null);
   const [topicSaving, setTopicSaving] = useState(false);
   const [topicStudent, setTopicStudent] = useState(null);
@@ -357,10 +364,13 @@ export default function ClassJournal() {
     }),
     [data?.students, sourceColumns, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns],
   );
-  const { columns, grid } = useMemo(
-    () => projectJournalTopics(sourceColumns, sourceGrid, blocksById, expandedTopics),
-    [sourceColumns, sourceGrid, blocksById, expandedTopics],
-  );
+  const { ratings, reload: reloadRatings } = useExamRatings({
+    data, allColumns, marksIndex, attendance: attendanceIndex,
+  });
+  const { columns, grid } = useMemo(() => {
+    const shown = projectJournalTopics(sourceColumns, sourceGrid, blocksById, expandedTopics);
+    return projectExamRatings(shown.columns, shown.grid, ratings);
+  }, [sourceColumns, sourceGrid, blocksById, expandedTopics, ratings]);
   const group = data?.group || groups.find((g) => g.id === groupId) || null;
   const topicStudentRow = topicStudent && sourceGrid.rows.find((row) => row.student.id === topicStudent.studentId);
   const topicStudentBlock = topicStudent && blocksById.get(topicStudent.topicId);
@@ -518,6 +528,7 @@ export default function ClassJournal() {
     const col = columns[c];
     const row = grid.rows[r];
     if (!col || col.topicSummary || !row) return null;
+    if (col.computed) return 'Считается само — по отметкам за части';
     if (col.readOnly) return 'Колонка считается сама — правится на странице кампании';
     if (!canEdit) return 'Нет прав на правку журнала';
     const cell = row.cells[c];
@@ -997,6 +1008,30 @@ export default function ClassJournal() {
   // Новый: запись блока (kind credit|exam) + колонка на каждую часть и «Итог».
   // Правка: поля блока; сменилась дата — переносим и колонки (мероприятие
   // одного дня), сменился вид — категория колонок «Зачёт» ⇄ «Экзамен».
+  // Рейтинг на несколько классов (v3.9.618): части и границы у связанных
+  // экзаменов общие; выключенный или удалённый экзамен выходит из списка.
+  const syncLinkedRatings = async (before, after) => {
+    const linked = ratings.get(before.id)?.linked || [];
+    if (!linked.length) return;
+    const next = ratingOf(after);
+    const own = (dataRef.current?.columns || []).filter((c) => c.block === before.id);
+    const failed = [];
+    for (const exam of linked) {
+      const theirs = exam.block.rating;
+      const rating = next
+        ? { ...theirs, cuts: next.cuts, skip: mapSkip(next.skip, own, exam.columns) }
+        : { ...theirs, classes: (theirs.classes || []).filter((c) => c.group !== before.group) };
+      try {
+        await api.updateJournalBlock(exam.block.id, { rating });
+      } catch (e) {
+        console.error('linked exam update failed', e);
+        failed.push(exam.group.name);
+      }
+    }
+    if (failed.length) message.warning(`Не обновился связанный экзамен: ${failed.join(', ')}. Его настраивает ведущий класса`);
+    reloadRatings();
+  };
+
   const saveExam = async (values, plan) => {
     const gid = data?.groupId;
     const block = examModal?.block;
@@ -1005,6 +1040,7 @@ export default function ClassJournal() {
     try {
       if (block) {
         const rec = await api.updateJournalBlock(block.id, values);
+        if (values.rating?.on && !rec.rating?.on) message.error(NO_RATING_FIELD);
         const newDay = dayOf(rec.date_from);
         const oldLabel = blockKindLabel(block);
         const newLabel = blockKindLabel(rec);
@@ -1022,6 +1058,7 @@ export default function ClassJournal() {
           blocks: d.blocks.map((b) => (b.id === rec.id ? rec : b)),
           columns: byId.size ? d.columns.map((c) => byId.get(c.id) || c) : d.columns,
         }));
+        if (values.rating) await syncLinkedRatings(block, rec);
         setExamModal(null);
         return;
       }
@@ -1059,6 +1096,14 @@ export default function ClassJournal() {
         if (created.length) patchData(gid, (d) => ({ ...d, columns: [...d.columns, ...created] }));
       }
       if (plan.lessonId) loadLessonAttendance(gid, plan.lessonId);
+      if (plan.rating) {
+        // Исключённые части известны по id только теперь.
+        const withRating = await api.updateJournalBlock(rec.id, {
+          rating: { on: true, key: '', classes: [], cuts: plan.rating.cuts, skip: plan.rating.skipParts.map((i) => created[i].id) },
+        });
+        if (!withRating.rating?.on) message.error(NO_RATING_FIELD);
+        patchData(gid, (d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === rec.id ? withRating : b)) }));
+      }
       setPeriod('all');
       setExamModal(null);
       message.success(`${label} «${rec.title}» заведён — частей: ${plan.parts.length}`);
@@ -1078,6 +1123,7 @@ export default function ClassJournal() {
         for (const col of own) await api.deleteJournalColumn(col.id);
       }
       await api.deleteJournalBlock(block.id);
+      if (ratingOf(block)) await syncLinkedRatings(block, null);
       const ownIds = new Set(own.map((c) => c.id));
       patchData(gid, (d) => ({
         ...d,
@@ -1194,6 +1240,10 @@ export default function ClassJournal() {
       items.push({ key: 'block-add', icon: <PlusOutlined />, label: exam ? 'Добавить часть' : 'Добавить работу дня' });
     }
     if (exam) {
+      if (ratings.has(block.id)) items.push({ key: 'block-rating', icon: <TrophyOutlined />, label: 'Рейтинг: сумма и места' });
+      else if (canEdit && !data?.missing && canManageBlock(block)) {
+        items.push({ key: 'block-rating-on', icon: <TrophyOutlined />, label: 'Включить рейтинг…' });
+      }
       items.push(collapsed.has(block.id)
         ? { key: 'block-expand', icon: <ArrowsAltOutlined />, label: 'Показать части' }
         : { key: 'block-collapse', icon: <ShrinkOutlined />, label: 'Свернуть до итога' });
@@ -1213,11 +1263,13 @@ export default function ClassJournal() {
       });
     }
     return items;
-  }, [canEdit, canManageTopics, data?.missing, collapsed, canManageBlock]);
+  }, [canEdit, canManageTopics, data?.missing, collapsed, canManageBlock, ratings]);
 
   const onBlockMenu = (key, block) => {
     if (key === 'block-excel') exportExcel(block);
     else if (key === 'topic-edit') setTopicModal({ topicId: block.id });
+    else if (key === 'block-rating') setRatingId(block.id);
+    else if (key === 'block-rating-on') setExamModal({ block, ratingOn: true });
     else if (key === 'block-add') setColModal({ column: null, presetBlock: block });
     else if (key === 'block-collapse' || key === 'block-expand') toggleCollapsed(block.id);
     else if (key === 'block-edit') {
@@ -1357,6 +1409,7 @@ export default function ClassJournal() {
       case 'open-test': openTest(col); break;
       case 'open-daily-test': navigate(`/app/daily-tests${col.dailySeriesId ? `?series=${encodeURIComponent(col.dailySeriesId)}` : ''}`); break;
       case 'open-sheet': openSheet(col.ref); break;
+      case 'open-rating': setRatingId(col.blockId); break;
       case 'open-campaign': navigate(`/app/summer/campaign/${col.vacationId}`); break;
       case 'open-geometry-work': navigate(`/app/geometry/works/${col.ref.id}`); break;
       case 'hide': setHidden(col, true); break;
@@ -1373,6 +1426,7 @@ export default function ClassJournal() {
   const writable = canEdit && !data?.missing;
 
   const menuFor = useCallback((col) => {
+    if (col.computed) return []; // клик по «Сумме» и «Месту» открывает рейтинг
     // Каникулы считаются сами: ни ввода, ни настроек — только страница кампании.
     if (col.vacationId) return [{ key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть кампанию' }];
     const items = [];
@@ -1448,12 +1502,16 @@ export default function ClassJournal() {
     try {
       // Свёрнутый блок выгружается со всеми частями. Фильтр скрытых колонок
       // тот же, что на экране; выбранный период не обрезает отдельную работу.
-      const cols = block
+      const blockCols = block
         ? allColumns.filter((c) => journalColumnGroup(c) === block.id && (showHidden || !c.hidden))
         : columns;
-      const exportGrid = block ? buildGrid(data?.students || [], cols, marksIndex, online.cells, {
-        mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
-      }) : grid;
+      const { columns: cols, grid: exportGrid } = block ? projectExamRatings(
+        blockCols,
+        buildGrid(data?.students || [], blockCols, marksIndex, online.cells, {
+          mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
+        }),
+        ratings,
+      ) : { columns: blockCols, grid };
       const [{ journalSheets }, { downloadXlsx }] = await Promise.all([
         import('../../../utils/journalExport'), import('../../../utils/xlsxWriter'),
       ]);
@@ -1509,6 +1567,25 @@ export default function ClassJournal() {
     setEntryKey(null);
     setTopicModal(null);
     setTopicStudent(null);
+  };
+  // Экзамен другого класса связан — свой блок обновляем, второй класс дочитает хук.
+  const onExamLinked = ({ block, target, created, students, skipped }) => {
+    patchData(data?.groupId, (d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === block.id ? block : b)) }));
+    setRatingLink(false);
+    reloadRatings();
+    if (skipped.length) message.warning(`Онлайн-работы не скопированы: ${skipped.join(', ')}`);
+    if (!created) { message.success(`Экзамен класса «${target.name}» — в общем рейтинге`); return; }
+    modal.confirm({
+      title: `Экзамен заведён в «${target.name}»`,
+      content: students ? 'Отметки ставятся в журнале этого класса.' : 'В классе пока нет учеников — впишите их, и можно ставить отметки.',
+      okText: students ? 'Открыть его журнал' : 'Открыть класс',
+      cancelText: 'Остаться здесь',
+      onOk: () => {
+        setRatingId(null);
+        if (students) selectGroup(target.id);
+        else navigate(`/app/groups/${target.id}?tab=students`);
+      },
+    });
   };
   const changeYear = (y) => {
     setYear(y);
@@ -1743,6 +1820,7 @@ export default function ClassJournal() {
                 : 'интенсива'}, оценку ставите вы
             </span>
           )}
+          {ratings.size > 0 && <span><TrophyOutlined /> сумма и место считаются сами, клик по заголовку — рейтинг</span>}
           <span>
             <span className="cj-swatch cj-swatch--teal">5</span>{' '}
             <span className="cj-swatch cj-swatch--blue">4</span>{' '}
@@ -1854,8 +1932,30 @@ export default function ClassJournal() {
         onSave={saveBlock}
         onDelete={(withColumns) => deleteBlock(blockModal.block, withColumns)}
       />
+      <ExamRatingModal
+        open={!!ratingId && ratings.has(ratingId)}
+        entry={ratings.get(ratingId)}
+        canManage={canEdit && !data?.missing && canManageBlock(blocksById.get(ratingId))}
+        onClose={() => setRatingId(null)}
+        onReload={reloadRatings}
+        onLink={() => setRatingLink(true)}
+        onSettings={() => { setExamModal({ block: blocksById.get(ratingId) }); setRatingId(null); }}
+        onOpenStudent={(s) => navigate(`/app/students/${s.id}`)}
+      />
+      <ExamLinkModal
+        open={ratingLink && ratings.has(ratingId)}
+        entry={ratings.get(ratingId)}
+        group={group}
+        groups={targetGroups(groups, group, (g) => journalGroupYear(g, currentYear))}
+        columns={allColumns.filter((c) => c.blockId === ratingId && c.id).map((c) => c.record)}
+        onCancel={() => setRatingLink(false)}
+        onDone={onExamLinked}
+      />
       <ExamModal
         open={!!examModal}
+        ratingOn={!!examModal?.ratingOn}
+        blockColumns={examModal?.block ? allColumns.filter((c) => c.blockId === examModal.block.id) : []}
+        linkedNames={(ratings.get(examModal?.block?.id)?.linked || []).map((e) => e.group.name)}
         block={examModal?.block || null}
         defaultKind={examModal?.kind || 'credit'}
         lessons={data?.lessons || []}

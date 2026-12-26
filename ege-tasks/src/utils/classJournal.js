@@ -32,7 +32,8 @@
 // Зачёт / экзамен (v3.9.334) — тот же блок колонок с `kind` credit|exam:
 // контрольное мероприятие одного дня, части (role work) письменные и устные
 // (`journal_columns.format`), итог (total). Подсказку итога считает
-// `examSummary`.
+// `examSummary`. Сумма баллов и место, в том числе по двум классам, —
+// `utils/examRating.js` (v3.9.618): накладываются поверх готовой сетки.
 // Числовое поле PocketBase не отличает «пусто» от нуля, а 0 баллов — законная
 // отметка, поэтому текст.
 
@@ -1213,7 +1214,8 @@ export function startsBlockSection(columns, index) {
   const col = columns[index];
   const prev = columns[index - 1];
   if (!col?.blockId || !prev || prev.blockId !== col.blockId) return false;
-  const section = (c) => (TAIL_ROLES.has(c.role) ? 'tail' : c.day);
+  // «Сумма» и «Место» (v3.9.618, col.computed) стоят вместе с итогом.
+  const section = (c) => (TAIL_ROLES.has(c.role) || c.computed ? 'tail' : c.day);
   return section(col) !== section(prev);
 }
 
