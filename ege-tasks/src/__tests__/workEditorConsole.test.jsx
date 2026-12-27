@@ -19,8 +19,7 @@ vi.mock('../contexts/AuthContext', async (importOriginal) => ({
   ...await importOriginal(),
   useAuth: () => ({ aiEnabled: false, canEdit: true }),
 }));
-vi.mock('../components/worksheet/oral-generator/WorksheetVectorTools', () => ({ default: () => null }));
-vi.mock('../components/worksheet/TeacherResultsDashboard', () => ({ default: () => null }));
+vi.mock('../utils/similarService', () => ({ postSimilar: async () => ({ pairs: [] }), similarVariant: vi.fn() }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -63,27 +62,29 @@ describe('консоль редактора работ', () => {
     expect(consoleWarnings(errors)).toEqual([]);
   });
 
-  it('открывает состав, параметры, правку и печать без предупреждений об API и неподключённой форме', async () => {
+  it('открывает состав, тему, правку и печать без предупреждений об API и неподключённой форме', async () => {
     mockWork(0);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<StrictMode><App><MemoryRouter><WorkEditorPage initialWorkId="work1" /></MemoryRouter></App></StrictMode>);
-    await screen.findByRole('button', { name: 'Редактировать задачу' });
+    await screen.findByRole('button', { name: 'Изменить задачу 1' });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(consoleWarnings(errors)).toEqual([]);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Параметры' }));
-    expect(screen.getByPlaceholderText('Например: Контрольная — тригонометрия')).toHaveValue('Контрольная');
-    fireEvent.mouseDown(screen.getByLabelText('Основная тема'));
+    expect(screen.getByLabelText('Название работы')).toHaveValue('Контрольная');
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё действия с работой' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Основная тема/ }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Основная тема' }));
     expect(document.querySelector('.topic-select-popup')).not.toBeNull();
-    fireEvent.click(screen.getByText('Арифметика'));
-    fireEvent.click(screen.getByRole('tab', { name: 'Состав' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Редактировать задачу' }));
+    fireEvent.click(await screen.findByText('Арифметика'));
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Сохранить' })[0]).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить задачу 1' }));
     const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи/ });
     expect(within(dialog).getByPlaceholderText('Введите ответ...')).toHaveValue('5');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: /Печать \/ PDF/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Печать' }));
     await waitFor(() => expect(document.querySelector('.ps-root')).not.toBeNull());
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(consoleWarnings(errors)).toEqual([]);

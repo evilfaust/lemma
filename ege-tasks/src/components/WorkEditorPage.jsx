@@ -1,272 +1,282 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Spin, App } from 'antd';
-import { ArrowLeftOutlined } from '@ant-design/icons';
+import { App, Button, Empty, Modal, Result, Spin } from 'antd';
 import WorkEditor from './WorkEditor';
 import { api } from '../services/pocketbase';
+import { useOptionalAuth } from '../contexts/AuthContext';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
+import useLeaveGuard from '../hooks/useLeaveGuard';
+import useVariantHistory from '../hooks/useVariantHistory';
 import { getWorkClass, workClassFields } from '../utils/workClass';
-import { variantOrder, withOrderExtras } from '../utils/variantOrder';
+import { copyWorkFolder } from '../utils/workFolders';
+import { variantOrder } from '../utils/variantOrder';
+import { composition, metaPatch, readVariant, workMeta } from '../utils/workEditor';
 
-function compositionSnapshot(variants) {
-  return JSON.stringify(variants.map(variant => [variant.number, variantOrder(variant.tasks)]));
+const variantRecord = (workId, { number, tasks }) => ({
+  work: workId, number, tasks: tasks.map(t => t.id), order: variantOrder(tasks),
+});
+
+/**
+ * Работа со всеми задачами вариантов. Любой сбой — исключение: недогруженный
+ * вариант нельзя ни показать полным, ни тем более сохранить. `lost` — сколько
+ * задач удалили из самого банка: их уже нет нигде.
+ */
+async function readWork(workId) {
+  const [work, records, attemptCount, sessions] = await Promise.all([
+    api.getWork(workId, { strict: true }),
+    api.getVariantsByWork(workId, { strict: true }),
+    api.getAttemptsCountByWork(workId),
+    api.getSessionsByWork(workId, { strict: true }),
+  ]);
+  if (!work) return null;
+  const missing = [...new Set(records.flatMap(r => readVariant(r).missing))];
+  const extra = missing.length ? await api.getTasksByIds(missing, { strict: true }) : [];
+  const byId = new Map(extra.map(t => [t.id, t]));
+  const read = records.map(r => readVariant(r, byId));
+  return {
+    work,
+    variants: read.map(({ number, tasks }) => ({ number, tasks })),
+    lost: read.filter(v => v.missing.length).map(v => ({ number: v.number, count: v.missing.length })),
+    attemptCount,
+    sessions: sessions || [],
+  };
 }
 
 /**
- * Страница редактора работы: грузит работу по workId и рендерит WorkEditor
- * во всю ширину. Список работ — единственный, в «Мои работы» (WorkManager);
- * без workId страница редиректит туда (v3.9.70, левая панель-дубль удалена).
+ * Страница редактора работы: загрузка, сохранение и вопрос перед уходом;
+ * сам экран — WorkEditor. Без workId ведёт в «Мои работы».
  */
-const WorkEditorPage = ({ initialWorkId = null }) => {
-  const { message, modal } = App.useApp();
+export default function WorkEditorPage({ initialWorkId = null }) {
+  const { message } = App.useApp();
   const navigate = useNavigate();
+  const teacherId = useOptionalAuth()?.teacher?.id;
   const { topics, tags, subtopics, years, sources } = useReferenceData();
-  const [workLoading, setWorkLoading] = useState(false);
-  const [currentWork, setCurrentWork] = useState(null);
-  const [variants, setVariants] = useState([]);
+  const [status, setStatus] = useState('loading'); // loading | ready | missing | failed
+  const [work, setWork] = useState(null);
+  const [meta, setMeta] = useState(null);
+  const [saved, setSaved] = useState([]);
+  const [lost, setLost] = useState([]);
   const [attemptCount, setAttemptCount] = useState(0);
   const [sessions, setSessions] = useState([]);
-  const [parametersDirty, setParametersDirty] = useState(false);
-  const [savedComposition, setSavedComposition] = useState('[]');
-  const composition = useMemo(() => compositionSnapshot(variants), [variants]);
-  const compositionDirty = composition !== savedComposition;
-  const dirty = parametersDirty || compositionDirty;
+  const [saving, setSaving] = useState(false);
+  const { variants, canUndo, change, undo, patch, reset } = useVariantHistory();
+  const request = useRef(0);
 
-  // Без выбранной работы редактору нечего показывать — ведём в список.
+  const parametersDirty = useMemo(() => Boolean(work && meta && Object.keys(metaPatch(work, meta)).length), [work, meta]);
+  const compositionDirty = useMemo(() => composition(variants) !== composition(saved), [variants, saved]);
+  const dirty = status === 'ready' && (parametersDirty || compositionDirty);
+  const hasAttempts = attemptCount > 0;
+  const guard = useLeaveGuard(dirty);
+
   useEffect(() => {
     if (!initialWorkId) navigate('/app/works', { replace: true });
   }, [initialWorkId, navigate]);
 
-  const markParametersDirty = useCallback(() => setParametersDirty(true), []);
-
-  // Защита от закрытия/перезагрузки вкладки с несохранёнными правками.
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [dirty]);
-
-  const goToList = useCallback(() => {
-    if (dirty) {
-      modal.confirm({
-        title: 'Несохранённые изменения',
-        content: 'В работе есть несохранённые правки. Перейти к списку без сохранения? Изменения будут потеряны.',
-        okText: 'Перейти без сохранения',
-        okButtonProps: { danger: true },
-        cancelText: 'Остаться',
-        onOk: () => navigate('/app/works'),
-      });
-    } else {
-      navigate('/app/works');
-    }
-  }, [dirty, modal, navigate]);
-
-  const loadWorkDetails = useCallback(async (workId) => {
-    if (!workId) return;
-    setWorkLoading(true);
+  const load = useCallback(async (workId) => {
+    const current = ++request.current;
+    setStatus('loading');
     try {
-      const work = await api.getWork(workId);
-      const variantsData = await api.getVariantsByWork(workId);
-
-      const normalizedVariants = await Promise.all(variantsData.map(async (variant) => {
-        let tasks = variant.expand?.tasks || [];
-        if (tasks.length === 0 && Array.isArray(variant.tasks) && variant.tasks.length > 0) {
-          const loaded = await Promise.all(variant.tasks.map(id => api.getTask(id)));
-          tasks = loaded.filter(Boolean);
-        }
-
-        if (Array.isArray(variant.order) && variant.order.length > 0) {
-          const entryById = new Map(variant.order.map(o => [o.taskId, o]));
-          tasks = tasks
-            .map(t => withOrderExtras(t, entryById.get(t.id)))
-            .sort((a, b) => (entryById.get(a.id)?.position ?? 999) - (entryById.get(b.id)?.position ?? 999));
-        }
-
-        return {
-          number: variant.number,
-          tasks,
-        };
-      }));
-
-      const attempts = await api.getAttemptsCountByWork(workId);
-      const workSessions = await api.getSessionsByWork(workId);
-
-      setCurrentWork(work);
-      setVariants(normalizedVariants);
-      setAttemptCount(attempts);
-      setSessions(workSessions || []);
-      setSavedComposition(compositionSnapshot(normalizedVariants));
-      setParametersDirty(false);
+      const data = await readWork(workId);
+      if (current !== request.current) return;
+      if (!data) { setStatus('missing'); return; }
+      setWork(data.work);
+      setMeta(workMeta(data.work));
+      reset(data.variants);
+      setSaved(data.variants);
+      setLost(data.lost);
+      setAttemptCount(data.attemptCount);
+      setSessions(data.sessions);
+      setStatus('ready');
     } catch (error) {
       console.error('Error loading work details:', error);
-      message.error('Ошибка загрузки работы');
-    } finally {
-      setWorkLoading(false);
+      if (current === request.current) setStatus('failed');
     }
-  }, []);
+  }, [reset]);
 
-  useEffect(() => {
-    if (initialWorkId) {
-      loadWorkDetails(initialWorkId);
-    } else {
-      setCurrentWork(null);
-      setVariants([]);
-      setSavedComposition('[]');
-      setParametersDirty(false);
-      setAttemptCount(0);
-      setSessions([]);
-    }
-  }, [initialWorkId, loadWorkDetails]);
+  useEffect(() => { if (initialWorkId) load(initialWorkId); }, [initialWorkId, load]);
 
-  // Приём открыли в редакторе: список выдач в «Результатах» — сразу с ней.
+  // Приём открыли в редакторе — список выдач уже другой.
   const reloadSessions = useCallback(async () => {
-    if (!initialWorkId) return;
     try {
-      setSessions(await api.getSessionsByWork(initialWorkId, { strict: true }));
+      setSessions(await api.getSessionsByWork(initialWorkId, { strict: true }) || []);
     } catch { /* старый список лучше пустого */ }
   }, [initialWorkId]);
 
-  const handleSave = async (values) => {
-    if (!currentWork) return;
+  // Задачу поправили или удалили в самом банке: это не правка состава работы.
+  const patchTasks = useCallback((fn) => { patch(fn); setSaved(fn); }, [patch]);
+
+  const checked = () => {
+    if (!meta.title.trim()) {
+      message.warning('Введите название работы');
+      return false;
+    }
+    const { workClass } = meta;
+    if (workClass && typeof workClass === 'object' && !workClass.label.trim()) {
+      message.warning('Введите название метки класса');
+      return false;
+    }
+    return true;
+  };
+
+  /** Записать в эту же работу: true — записано. */
+  const saveHere = async () => {
+    // Пока редактор открыт, ученики могли начать первую попытку.
+    if (compositionDirty) {
+      const attempts = attemptCount || await api.getAttemptsCountByWork(work.id);
+      if (attempts > 0) {
+        setAttemptCount(attempts);
+        message.warning('У работы есть попытки. Сохраните изменённый состав как новую работу.');
+        return false;
+      }
+    }
+
+    const data = metaPatch(work, meta);
+    if (Object.keys(data).length) {
+      const updated = await api.updateWork(work.id, data);
+      const topic = meta.topic === (work.topic || null) ? work.expand?.topic : topics.find(t => t.id === meta.topic);
+      setWork({ ...work, ...data, ...updated, expand: { ...work.expand, topic } });
+    }
+
+    if (compositionDirty) {
+      const existing = await api.getVariantsByWorks([work.id], { fields: 'id,number', strict: true });
+      const byNumber = new Map(existing.map(v => [v.number, v]));
+      // Сначала записываем всё новое, и только потом убираем лишнее: сбой
+      // посередине не оставит работу без варианта.
+      await Promise.all(variants.map((variant) => {
+        const record = variantRecord(work.id, variant);
+        const old = byNumber.get(variant.number);
+        return old ? api.updateVariant(old.id, record) : api.createVariant(record);
+      }));
+      const kept = new Set(variants.map(v => v.number));
+      await Promise.all(existing.filter(v => !kept.has(v.number)).map(v => api.deleteVariant(v.id)));
+      setSaved(variants);
+      setLost([]);
+    }
+    return true;
+  };
+
+  /** Новая работа из того, что на экране, в той же папке. Возвращает её id. */
+  const saveNew = async (title) => {
+    const created = await api.createWork({
+      title,
+      ...workClassFields(meta.workClass ?? getWorkClass(work)),
+      topic: meta.topic,
+      time_limit: meta.timeLimit,
+      archived: false,
+      ...copyWorkFolder(work, teacherId),
+    });
     try {
-      if (compositionDirty) {
-        // Пока редактор открыт, ученики могли начать первую попытку.
-        const latestAttemptCount = attemptCount || await api.getAttemptsCountByWork(currentWork.id);
-        if (latestAttemptCount > 0) {
-          setAttemptCount(latestAttemptCount);
-          message.warning('У работы есть попытки. Сохраните изменённый состав как новую работу.');
-          return;
-        }
-      }
+      await Promise.all(variants.map(variant => api.createVariant(variantRecord(created.id, variant))));
+    } catch (error) {
+      // Работа без части вариантов хуже, чем никакой.
+      await api.deleteWork(created.id).catch(() => {});
+      throw error;
+    }
+    return created.id;
+  };
 
-      const currentClass = workClassFields(getWorkClass(currentWork));
-      const nextClass = workClassFields(values.workClass);
-      const nextTimeLimit = values.timeLimit || null;
-      const nextTopic = values.topic || null;
-      const patch = {
-        ...(values.title !== (currentWork.title || 'Контрольная работа') ? { title: values.title } : {}),
-        ...(nextTopic !== (currentWork.topic || null) ? { topic: nextTopic } : {}),
-        ...(nextTimeLimit !== (currentWork.time_limit || null) ? { time_limit: nextTimeLimit } : {}),
-        ...(JSON.stringify(nextClass) !== JSON.stringify(currentClass) ? nextClass : {}),
-      };
-
-      if (Object.keys(patch).length) {
-        const updated = await api.updateWork(currentWork.id, patch);
-        setCurrentWork({
-          ...currentWork,
-          ...updated,
-          expand: { ...currentWork.expand, topic: nextTopic === currentWork.topic ? currentWork.expand?.topic : topics.find(topic => topic.id === nextTopic) },
-        });
-      }
-      setParametersDirty(false);
-
-      if (!compositionDirty) {
-        message.success('Параметры сохранены');
-        return;
-      }
-
-      // Для записи нужны только id и номера — полный список с expand задач
-      // (сотни килобайт) здесь ни к чему.
-      const existingVariants = await api.getVariantsByWorks([currentWork.id], { fields: 'id,number' });
-      const existingByNumber = new Map(existingVariants.map(v => [v.number, v]));
-      const incomingNumbers = new Set(variants.map(v => v.number));
-
-      // Варианты независимы друг от друга — пишем их разом, а не по очереди.
-      await Promise.all([
-        ...variants.map((variant) => {
-          const payload = {
-            work: currentWork.id,
-            number: variant.number,
-            tasks: variant.tasks.map(t => t.id),
-            order: variantOrder(variant.tasks),
-          };
-          const existing = existingByNumber.get(variant.number);
-          return existing
-            ? api.updateVariant(existing.id, payload)
-            : api.createVariant(payload);
-        }),
-        ...existingVariants
-          .filter(v => !incomingNumbers.has(v.number))
-          .map(v => api.deleteVariant(v.id)),
-      ]);
-
-      message.success('Работа сохранена');
-      setSavedComposition(composition);
-      await loadWorkDetails(currentWork.id);
+  const guarded = async (action) => {
+    if (saving || !checked()) return false;
+    setSaving(true);
+    try {
+      return await action();
     } catch (error) {
       console.error('Error saving work:', error);
-      message.error('Ошибка при сохранении работы');
+      message.error('Не удалось сохранить. Правки остались на экране — попробуйте ещё раз');
+      return false;
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleSaveAsNew = async (values) => {
-    if (!currentWork) return;
-    try {
-      const newWork = await api.createWork({
-        title: values.title || currentWork.title || 'Контрольная работа',
-        ...workClassFields(values.workClass),
-        topic: values.topic || null,
-        time_limit: values.timeLimit || null,
-        archived: false,
-      });
-
-      await Promise.all(variants.map((variant) => api.createVariant({
-        work: newWork.id,
-        number: variant.number,
-        tasks: variant.tasks.map(t => t.id),
-        order: variantOrder(variant.tasks),
-      })));
-
-      message.success('Работа сохранена как новая');
-      setParametersDirty(false);
-      setSavedComposition(composition);
-      navigate(`/app/works/${newWork.id}/edit`);
-    } catch (error) {
-      console.error('Error saving work as new:', error);
-      message.error('Ошибка при сохранении работы');
-    }
+  const openWork = (id) => {
+    guard.allow();
+    navigate(`/app/works/${id}/edit`);
   };
 
-  if (workLoading) {
+  // Работу уже сдавали и состав изменён — правки идут в новую работу.
+  const requiresCopy = hasAttempts && compositionDirty;
+  const save = () => guarded(async () => {
+    if (!requiresCopy) {
+      const ok = await saveHere();
+      if (ok) message.success('Сохранено');
+      return ok;
+    }
+    const id = await saveNew(meta.title.trim());
+    message.success('Правки сохранены новой работой, прежняя и её результаты не изменились');
+    openWork(id);
+    return false; // дальше — уже другая работа
+  });
+
+  const makeCopy = () => guarded(async () => {
+    const id = await saveNew(`${meta.title.trim()} (копия)`);
+    message.success(dirty ? 'Копия создана вместе с правками, исходная работа не изменилась' : 'Копия создана — вы в ней');
+    openWork(id);
+    return true;
+  });
+
+  const saveAndLeave = async () => {
+    const ok = await guarded(async () => (requiresCopy ? Boolean(await saveNew(meta.title.trim())) : saveHere()));
+    if (ok) guard.leave();
+    else guard.stay();
+  };
+
+  if (status === 'missing') return <Empty description="Работа не найдена. Откройте её из списка «Мои работы»." />;
+  if (status === 'failed') {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 320 }}>
-        <Spin size="large" />
-      </div>
+      <Result status="warning" title="Работа не загрузилась"
+        subTitle="Нет связи с сервером. Сама работа на месте."
+        extra={<Button type="primary" onClick={() => load(initialWorkId)}>Повторить</Button>} />
     );
+  }
+  if (status === 'loading' || !work) {
+    return <div style={{ display: 'grid', placeItems: 'center', minHeight: 320 }}><Spin size="large" /></div>;
   }
 
   return (
-    <div>
-      <div style={{ marginBottom: 12 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={goToList}>
-          К списку работ
-        </Button>
-      </div>
+    <>
       <WorkEditor
-        work={currentWork}
+        key={work.id}
+        work={work}
+        meta={meta}
+        onMeta={next => setMeta(prev => ({ ...prev, ...next }))}
         variants={variants}
-        setVariants={setVariants}
-        onSave={handleSave}
-        onSaveAsNew={handleSaveAsNew}
-        hasAttempts={attemptCount > 0}
-        compositionDirty={compositionDirty}
+        setVariants={change}
+        patchTasks={patchTasks}
+        canUndo={canUndo}
+        onUndo={undo}
+        lost={lost}
+        hasAttempts={hasAttempts}
         attemptCount={attemptCount}
+        compositionDirty={compositionDirty}
+        dirty={dirty}
+        saving={saving}
+        onSave={save}
+        onCopy={makeCopy}
+        onWorkChange={next => setWork(prev => ({ ...prev, ...next }))}
         sessions={sessions}
         onSessionsChange={reloadSessions}
-        dirty={dirty}
-        onDirty={markParametersDirty}
         topics={topics}
         tags={tags}
         subtopics={subtopics}
         years={years}
         sources={sources}
       />
-    </div>
+      <Modal
+        open={guard.pending}
+        title="Сохранить правки в работе?"
+        onCancel={guard.stay}
+        width={460}
+        footer={[
+          <Button key="stay" onClick={guard.stay} disabled={saving}>Остаться</Button>,
+          <Button key="drop" danger onClick={guard.leave} disabled={saving}>Не сохранять</Button>,
+          <Button key="save" type="primary" onClick={saveAndLeave} loading={saving}>{requiresCopy ? 'Сохранить как новую' : 'Сохранить'}</Button>,
+        ]}
+      >
+        {requiresCopy
+          ? 'Работу уже сдавали, поэтому изменённый состав сохранится новой работой в той же папке.'
+          : 'Без сохранения они пропадут.'}
+      </Modal>
+    </>
   );
-};
-
-export default WorkEditorPage;
+}

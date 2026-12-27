@@ -5,19 +5,9 @@ import MathRenderer from './MathRenderer';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
+import { EXAM_TYPE_OPTIONS } from '../utils/examTypes';
 
 const { Option } = Select;
-
-const EXAM_TYPE_OPTIONS = [
-  { value: 'ege_base',    label: 'ЕГЭ базовый' },
-  { value: 'ege_profile', label: 'ЕГЭ профильный' },
-  { value: 'oge',         label: 'ОГЭ (9 кл.)' },
-  { value: 'mordkovich',  label: 'Мордкович' },
-  { value: 'oral',        label: 'Устный счёт' },
-  { value: 'vpr',         label: 'ВПР' },
-  { value: 'trig',        label: 'Тригонометрия' },
-  { value: 'other',       label: 'Прочее' },
-];
 
 const TaskSelectModal = ({
   visible,

@@ -1,10 +1,11 @@
-import { pb, _logAudit, withOwner, andOwner } from './client.js';
+import { pb, _logAudit, withOwner, andOwner, currentTeacher } from './client.js';
 import { getFullListByOr } from './chunked.js';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { variantOrder } from '../../../utils/variantOrder';
 import { fateFromRows, statsFromRecords, statsFromRows, withFate } from '../../../utils/workStats';
 import { normalizeCodeQuery, oldCodesOf } from '../../../utils/taskCode';
+import { copyWorkFolder } from '../../../utils/workFolders';
 
 // Название работы хранится копией в двух местах: в плане каникулярной программы
 // (study_program_items.title) и в заголовке выдачи (work_sessions.student_title).
@@ -320,7 +321,8 @@ export const worksApi = {
   },
 
   // Клонировать работу себе (свою или общую чужую): копия работы + всех
-  // вариантов (задачи и порядок). Выдачи/попытки/папки/пин не копируются.
+  // вариантов (задачи и порядок). Своя копия встаёт в ту же папку, что исходная;
+  // выдачи, попытки и закрепление не копируются.
   async cloneWork(workId) {
     const src = await pb.collection('works').getOne(workId);
     const variants = await pb.collection('variants').getFullList({
@@ -333,6 +335,7 @@ export const worksApi = {
       ...(src.exam_level ? { exam_level: src.exam_level } : {}),
       ...(src.class_marker ? { class_marker: src.class_marker } : {}),
       time_limit: src.time_limit,
+      ...copyWorkFolder(src, currentTeacher()?.id),
     };
     if (src.topic) data.topic = src.topic;
     const rec = await pb.collection('works').create(withOwner(withWorkClassMarker(data)));
@@ -348,14 +351,16 @@ export const worksApi = {
     return rec;
   },
 
-  // Получить работу по ID
-  async getWork(id) {
+  // Получить работу по ID. strict — сбой связи отличается от «нет такой работы»:
+  // null только при 404, остальное — исключение.
+  async getWork(id, { strict = false } = {}) {
     try {
       return await pb.collection('works').getOne(id, {
         expand: 'topic',
       });
     } catch (error) {
       console.error('Error fetching work:', error);
+      if (strict && error?.status !== 404) throw error;
       return null;
     }
   },
@@ -455,7 +460,7 @@ export const worksApi = {
     }
   },
 
-  async getVariantsContainingTasks(taskIds = [], excludeWorkId = null) {
+  async getVariantsContainingTasks(taskIds = [], excludeWorkId = null, { strict = false } = {}) {
     try {
       return await getFullListByOr(
         'variants',
@@ -472,6 +477,7 @@ export const worksApi = {
       );
     } catch (error) {
       console.error('Error fetching variants containing tasks:', error);
+      if (strict) throw error;
       return [];
     }
   },

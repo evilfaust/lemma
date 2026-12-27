@@ -22,7 +22,7 @@ const work = { id: 'w1', title: 'Логарифмы' };
 const open = (search, props) => render(
   <App><MemoryRouter initialEntries={[`/app/works/w1/edit${search}`]}><Routes>
     <Route path="/app/works" element={<p>Список работ</p>} />
-    <Route path="*" element={<WorkEditor work={work} variants={[]} setVariants={() => {}} sessions={[]} {...props} />} />
+    <Route path="*" element={<WorkEditor work={work} meta={{ title: work.title, workClass: null, topic: null, timeLimit: null }} variants={[]} setVariants={() => {}} sessions={[]} {...props} />} />
   </Routes></MemoryRouter></App>,
 );
 afterEach(cleanup);

@@ -4,6 +4,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import MathRenderer from '../../MathRenderer';
 import { api } from '../../../services/pocketbase';
 import { PB_BASE_URL } from '../../../shared/services/pocketbaseUrl';
+import { withoutCopies } from '../../../utils/workEditor';
 
 const PDF_SERVICE_URL = import.meta.env.VITE_PDF_SERVICE_URL || 'http://localhost:3001';
 
@@ -39,10 +40,11 @@ async function getFullTask(id) {
  * @param {function} onClose
  * @param {Array} variants - [{ number, tasks: [{id, code, ...}] }]
  * @param {function} setVariants - сеттер вариантов генератора
+ * @param {number} initialIndex - вариант, выбранный при открытии
  */
-export default function FillSimilarModal({ open, onClose, variants = [], setVariants }) {
+export default function FillSimilarModal({ open, onClose, variants = [], setVariants, initialIndex = 0 }) {
   const { message } = App.useApp();
-  const [variantIdx, setVariantIdx] = useState(0);
+  const [variantIdx, setVariantIdx] = useState(initialIndex);
   const [sameTopicOnly, setSameTopicOnly] = useState(true);
   const [perTask, setPerTask] = useState(3);
   const [loading, setLoading] = useState(false);
@@ -75,8 +77,15 @@ export default function FillSimilarModal({ open, onClose, variants = [], setVari
       if (!res.ok) throw new Error(`Сервис ответил ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      // Среди похожих много копий тех же задач другой записью банка — их не
+      // предлагаем. Полные записи не дочитались — показываем список как есть.
+      const found = (data.groups || []).flatMap((g) => (g.items || []).map((it) => it.task_id));
+      const full = found.length ? await api.getTasksByIds(found) : [];
+      const kept = new Set(withoutCopies(full, tasks).map((t) => t.id));
+      const known = new Set(full.map((t) => t.id));
       const out = (data.groups || [])
-        .filter((g) => g.items?.length)
+        .map((g) => ({ ...g, items: (g.items || []).filter((it) => kept.has(it.task_id) || !known.has(it.task_id)) }))
+        .filter((g) => g.items.length)
         .map((g) => ({ base: { id: g.task_id, code: codeById.get(g.task_id) }, items: g.items }));
       setGroups(out);
       if (out.length === 0) {

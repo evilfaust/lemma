@@ -9,6 +9,7 @@ import { dailyLocalTask } from '../../utils/dailyTestEditor';
 import { api } from '../../services/pocketbase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useReferenceData } from '../../contexts/ReferenceDataContext';
+import useDeleteTask from '../../hooks/useDeleteTask';
 
 const PDF_SERVICE_URL = import.meta.env.VITE_PDF_SERVICE_URL || 'http://localhost:3001';
 
@@ -183,7 +184,8 @@ function ParallelCandidatesModal({ target, onCancel, onChoose, onBrowse }) {
  *        (остальные варианты той же работы — иначе «дубль» повторит вариант 2 оригинала)
  */
 export default function ParallelVariantsModal({ open, onClose, baseTasks = [], baseWorkId = null, baseTitle = '', classNumber = null, examLevel, classMarker, excludeTaskIds = [], onOpenWork, onApply }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
+  const deleteFromBank = useDeleteTask();
   const { canEdit } = useAuth();
   const { topics, tags, subtopics, years, sources } = useReferenceData();
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
@@ -261,22 +263,10 @@ export default function ParallelVariantsModal({ open, onClose, baseTasks = [], b
 
   // Удалить задачу из базы; в семействе ячейка станет «нет замены».
   const handleDeleteEdit = async (taskId) => {
-    const finish = () => { patchFamilyTask(taskId, { missing: true, task_id: null }); setEditTask(null); message.success('Задача удалена'); };
-    try {
-      await api.deleteTask(taskId);
-      finish();
-    } catch (error) {
-      if (error?.status === 400) {
-        modal.confirm({
-          title: 'Задача используется в работах',
-          content: 'Задача входит в варианты или другие работы. Удалить её отовсюду и убрать из базы?',
-          okText: 'Удалить', okButtonProps: { danger: true }, cancelText: 'Отмена',
-          onOk: async () => { await api.forceDeleteTask(taskId); finish(); },
-        });
-      } else {
-        message.error('Ошибка при удалении задачи');
-      }
-    }
+    if (!await deleteFromBank(taskId)) return false;
+    patchFamilyTask(taskId, { missing: true, task_id: null });
+    setEditTask(null);
+    return true;
   };
 
   // все задачи, уже занятые в семействе (образец + все параллели) — чтобы не повторять

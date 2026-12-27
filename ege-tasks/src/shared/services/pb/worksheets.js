@@ -159,15 +159,6 @@ export const worksheetsApi = {
     }
   },
 
-  async getTasksByIds(ids) {
-    try {
-      return await getFullListByOr('tasks', 'id', ids);
-    } catch (error) {
-      console.error('Error fetching tasks by ids:', error);
-      return [];
-    }
-  },
-
   async createPixelArtTeamSet(data) {
     try {
       return await pb.collection('pixel_art_team_sets').create(withOwner(data));
@@ -547,11 +538,13 @@ export const worksheetsApi = {
   },
 
   // Получить task-записи по списку id (для рендера mc_test, т.к. task_id хранится в variants.json)
-  async getTasksByIds(ids) {
+  // strict — сбой чтения бросается: «задач нет» и «не загрузилось» — разное.
+  async getTasksByIds(ids, { strict = false } = {}) {
     try {
       return await getFullListByOr('tasks', 'id', ids, { batch: 500 });
     } catch (error) {
       console.error('Error fetching tasks by ids:', error);
+      if (strict) throw error;
       return [];
     }
   },

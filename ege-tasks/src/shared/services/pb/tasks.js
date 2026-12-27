@@ -134,7 +134,8 @@ export const tasksApi = {
     }
   },
 
-  async getTasksPage({ page = 1, perPage = 20, filters = {} } = {}) {
+  // strict — сбой бросается: иначе он выглядит как «Нет задач».
+  async getTasksPage({ page = 1, perPage = 20, filters = {}, strict = false } = {}) {
     try {
       const filterString = this._buildTasksFilter(filters);
       const sort = this._buildTasksSort(filters.sortBy, filters);
@@ -148,6 +149,7 @@ export const tasksApi = {
       return result;
     } catch (error) {
       console.error('Error fetching tasks page:', error);
+      if (strict) throw error;
       return {
         items: [],
         page,
@@ -511,8 +513,19 @@ export const tasksApi = {
     return usage;
   },
 
-  // Удалить задачу принудительно: сначала убрать из всех связанных записей
+  // Удалить задачу принудительно: сначала убрать из всех связанных записей.
+  // 🚨 Задачу, которую решали ученики, PocketBase не удалит (ответы на неё
+  // ссылаются), поэтому проверяем ДО правок: раньше она успевала пропасть из
+  // всех работ, а сама оставалась (3.9.625).
   async forceDeleteTask(taskId) {
+    const answered = await pb.collection('attempt_answers').getList(1, 1, {
+      filter: `task = "${escapeFilter(taskId)}"`, fields: 'id', skipTotal: true, requestKey: null,
+    });
+    if (answered.items.length) {
+      const error = new Error('Задачу решали ученики');
+      error.code = 'has_answers';
+      throw error;
+    }
     const refs = [
       'variants',
       'cards',

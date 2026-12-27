@@ -106,6 +106,21 @@ export const answersApi = {
   },
 
   // Внутренняя статистика решаемости по каждой задаче (для колонки «Успеваемость»).
+  /**
+   * Кто и когда уже решал эти задачи: ответы с учеником, датой попытки и
+   * работой (разбор — utils/workEditor.solvedByClass). Ошибка — исключение:
+   * «не узнали» ≠ «никто не решал».
+   */
+  async getTaskAnswerHistory(taskIds) {
+    return getFullListByOr('attempt_answers', 'task', taskIds, {
+      expand: 'attempt.session',
+      fields: ['id', 'task', 'is_correct',
+        ...['student', 'session', 'status', 'created', 'expand.session.id', 'expand.session.work', 'expand.session.student_title']
+          .map(field => `expand.attempt.${field}`)].join(','),
+      requestKey: null,
+    });
+  },
+
   // Один лёгкий проход по всем attempt_answers (fields task,is_correct) →
   // { [taskId]: { c: верных, n: всего } }. Задачи без ответов в карту не попадают
   // (на фронте это трактуется как «нет данных», в отличие от фейкового success_rate=0).

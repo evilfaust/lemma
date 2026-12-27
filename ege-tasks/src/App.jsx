@@ -295,7 +295,9 @@ const ROUTE_META = [
     parent: { label: 'Мои работы', path: '/app/works' } },
   { re: /^\/app\/works\/(tests\/)?[^/]+\/results$/, menuKey: 'work-manager', title: 'Результаты',
     parent: { label: 'Мои работы', path: '/app/works' } },
-  { re: /^\/app\/works\/[^/]+\/edit/, menuKey: 'work-editor',        title: 'Редактор работ' },
+  // Ключ «Моих работ»: у них оболочка с overflow: clip, без неё не липнут панели редактора.
+  { re: /^\/app\/works\/[^/]+\/edit/, menuKey: 'work-manager', title: 'Редактор работы',
+    parent: { label: 'Мои работы', path: '/app/works' } },
   // ТДФ (detail)
   { re: /^\/app\/tdf\/sets\/[^/]+\/edit/,      menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Редактор конспекта' },
   { re: /^\/app\/tdf\/sets\/[^/]+\/variants/,  menuKey: 'tdf',           menuGroup: 'tdf-group', title: 'ТДФ — Варианты' },
@@ -444,7 +446,6 @@ const GROUP_META = {
 
 // Явные родители для страниц без menuGroup
 const PARENT_META = {
-  'work-editor': { label: 'Мои работы', path: R.WORKS },
   'geometry-work': { label: 'Работы по геометрии', path: R.GEOMETRY_WORKS },
   'work-import': { label: 'Мои работы', path: R.WORKS },
 };

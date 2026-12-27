@@ -487,7 +487,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     if (!onDelete) return;
     try {
       setDeleting(true);
-      await onDelete(task.id);
+      // false — задачу не удалили (решали ученики, передумали): окно остаётся.
+      if (await onDelete(task.id) === false) return;
       message.success('Задача удалена');
       onClose();
     } catch (error) {

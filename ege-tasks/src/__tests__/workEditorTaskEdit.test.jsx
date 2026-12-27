@@ -17,8 +17,7 @@ vi.mock('../contexts/AuthContext', async (importOriginal) => ({
   ...await importOriginal(),
   useAuth: () => ({ aiEnabled: false, canEdit: true }),
 }));
-vi.mock('../components/worksheet/oral-generator/WorksheetVectorTools', () => ({ default: () => null }));
-vi.mock('../components/worksheet/TeacherResultsDashboard', () => ({ default: () => null }));
+vi.mock('../utils/similarService', () => ({ postSimilar: async () => ({ pairs: [] }), similarVariant: vi.fn() }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -39,6 +38,7 @@ function mockWork(attemptCount) {
   vi.spyOn(api, 'getLessonsByMaterialId').mockResolvedValue([]);
   vi.spyOn(api, 'getTeachingGroups').mockResolvedValue([]);
   vi.spyOn(api, 'getVariantsContainingTasks').mockResolvedValue([]);
+  vi.spyOn(api, 'getWorkStats').mockResolvedValue({ work1: { fate: { done: 8 } } });
   vi.spyOn(api, 'getTaskImages').mockResolvedValue({ condition: [], solution: [], criteria: [] });
 }
 
@@ -55,7 +55,8 @@ describe('правка задачи из состава работы', () => {
 
     render(<App><MemoryRouter><WorkEditorPage initialWorkId="work1" /></MemoryRouter></App>);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Редактировать задачу' }));
+    expect(await screen.findByRole('button', { name: 'сдали 8' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Изменить задачу 1' }));
     const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи Б1-001/ });
     const editor = within(dialog);
     const input = editor.getByPlaceholderText('Введите текст задания...');
@@ -79,37 +80,35 @@ describe('правка задачи из состава работы', () => {
       statement_md: statement, answer: '9', solution_md: 'Подставим число 3.',
     }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    const firstVariant = within(screen.getByRole('tabpanel', { name: 'Вариант 1' }));
-    expect(firstVariant.getByText(/Уточнённое условие/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Вариант 1' })).getByText(/Уточнённое условие/)).toBeVisible();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Вариант 2' }));
-    const secondVariant = within(screen.getByRole('tabpanel', { name: 'Вариант 2' }));
-    expect(secondVariant.getByText(/Уточнённое условие/)).toBeVisible();
-    expect(screen.queryByText('Сохранить как новую')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Сохранить параметры$/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Вариант 2/ }));
+    expect(within(screen.getByRole('region', { name: 'Вариант 2' })).getByText(/Уточнённое условие/)).toBeVisible();
+    // Правка самой задачи — не правка состава: сохранять в работе нечего.
+    expect(screen.getAllByRole('button', { name: 'Сохранено' })[0]).toBeDisabled();
     expect(createWork).not.toHaveBeenCalled();
     expect(updateVariant).not.toHaveBeenCalled();
   });
 
   it('выдача — только по кнопке; полный редактор доступен сразу после неё', async () => {
     mockWork(0);
-    vi.spyOn(api, 'getSessionByWork').mockResolvedValue(null);
+    const session = { id: 'session1', work: 'work1', is_open: true, groups: [] };
     vi.spyOn(api, 'getSessionsByWork').mockResolvedValue([]);
-    const createSession = vi.spyOn(api, 'createSession').mockResolvedValue({
-      id: 'session1', work: 'work1', is_open: true, groups: [],
+    const createSession = vi.spyOn(api, 'createSession').mockImplementation(async () => {
+      api.getSessionsByWork.mockResolvedValue([session]);
+      return session;
     });
+    vi.spyOn(api, 'getSessionByWork').mockImplementation(async () => (createSession.mock.calls.length ? session : null));
 
     render(<App><MemoryRouter><WorkEditorPage initialWorkId="work1" /></MemoryRouter></App>);
-    expect(await screen.findByRole('button', { name: 'Редактировать задачу' })).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: 'Результаты' }));
-    const open = await screen.findByRole('button', { name: /Открыть приём/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Выдать' }));
     expect(createSession).not.toHaveBeenCalled();
-    fireEvent.click(open);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Ссылкой ученикам/ }));
     expect(await screen.findByText('Приём открыт')).toBeVisible();
     expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ work: 'work1' }));
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Состав' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Редактировать задачу' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить задачу 1' }));
     const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи Б1-001/ });
     expect(within(dialog).getByPlaceholderText('Введите ответ...')).toBeVisible();
   });

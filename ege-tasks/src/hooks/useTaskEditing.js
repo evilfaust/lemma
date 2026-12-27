@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { App } from 'antd';
 import { api } from '../services/pocketbase';
+import useDeleteTask from './useDeleteTask';
 
 /**
  * Хук для управления заменой и редактированием задач в вариантах.
@@ -8,10 +9,13 @@ import { api } from '../services/pocketbase';
  *
  * @param {Array} variants - массив вариантов
  * @param {Function} setVariants - сеттер вариантов
+ * @param {Function} [patchVariants] - куда писать правку или удаление задачи в
+ *   самом банке: у редактора работы она идёт и в историю «Отменить»
  * @returns {Object} обработчики и состояния для модалок замены/редактирования
  */
-export const useTaskEditing = (variants, setVariants) => {
-  const { message, modal } = App.useApp();
+export const useTaskEditing = (variants, setVariants, patchVariants = setVariants) => {
+  const { message } = App.useApp();
+  const deleteFromBank = useDeleteTask();
   // Замена задачи
   const [replaceModalVisible, setReplaceModalVisible] = useState(false);
   const [taskToReplace, setTaskToReplace] = useState(null);
@@ -33,9 +37,9 @@ export const useTaskEditing = (variants, setVariants) => {
    */
   const handleConfirmReplace = (newTask) => {
     const { variantIndex, taskIndex } = taskToReplace;
-    const newVariants = [...variants];
-    newVariants[variantIndex].tasks[taskIndex] = newTask;
-    setVariants(newVariants);
+    setVariants(variants.map((v, i) => (i !== variantIndex ? v : {
+      ...v, tasks: v.tasks.map((t, j) => (j === taskIndex ? newTask : t)),
+    })));
     setReplaceModalVisible(false);
     message.success('Задача успешно заменена');
   };
@@ -62,7 +66,7 @@ export const useTaskEditing = (variants, setVariants) => {
   const handleSaveEdit = async (taskId, values) => {
     try {
       const savedTask = await api.updateTask(taskId, values);
-      setVariants(prev => prev.map(variant => ({
+      patchVariants(prev => prev.map(variant => ({
         ...variant,
         tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...savedTask } : t)),
       })));
@@ -75,43 +79,16 @@ export const useTaskEditing = (variants, setVariants) => {
     }
   };
 
-  /**
-   * Удалить задачу из БД и из всех вариантов.
-   * При 400 (задача используется) — спрашиваем и удаляем каскадно.
-   */
+  /** Удалить задачу из банка и из всех вариантов (false — не удалили). */
   const handleDeleteEdit = async (taskId) => {
-    const doDelete = async (force = false) => {
-      if (force) {
-        await api.forceDeleteTask(taskId);
-      } else {
-        await api.deleteTask(taskId);
-      }
-      const newVariants = variants.map(variant => ({
-        ...variant,
-        tasks: variant.tasks.filter(t => t.id !== taskId),
-      }));
-      setVariants(newVariants);
-      setEditModalVisible(false);
-      setTaskToEdit(null);
-      message.success('Задача удалена');
-    };
-
-    try {
-      await doDelete(false);
-    } catch (error) {
-      if (error?.status === 400) {
-        modal.confirm({
-          title: 'Задача используется в работах',
-          content: 'Задача входит в варианты, карточки или другие работы. Удалить её отовсюду и убрать из базы?',
-          okText: 'Удалить',
-          okButtonProps: { danger: true },
-          cancelText: 'Отмена',
-          onOk: () => doDelete(true),
-        });
-      } else {
-        message.error('Ошибка при удалении задачи');
-      }
-    }
+    if (!await deleteFromBank(taskId)) return false;
+    patchVariants(prev => prev.map(variant => ({
+      ...variant,
+      tasks: variant.tasks.filter(t => t.id !== taskId),
+    })));
+    setEditModalVisible(false);
+    setTaskToEdit(null);
+    return true;
   };
 
   return {

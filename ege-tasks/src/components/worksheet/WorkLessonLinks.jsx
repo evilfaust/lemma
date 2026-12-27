@@ -12,7 +12,7 @@ import './WorkLessonLinks.css';
 
 const { Text } = Typography;
 
-function fmtLessonLabel(lesson) {
+export function fmtLessonLabel(lesson) {
   const date = lesson.date_plan ? dayjs(lesson.date_plan).format('DD.MM.YYYY HH:mm') : '—';
   const group = lesson.expand?.group?.name;
   return `${date}${group ? ` · ${group}` : ''}${lesson.title ? ` · ${lesson.title}` : ''}`;
@@ -32,9 +32,11 @@ async function readLessonItems(lesson) {
  * onSessionOpened(session) — вместе с уроком открыт приём (панели выдачи рядом
  * пора перечитать выдачу). onLinksChange() — работу прикрепили или открепили.
  * pick — сменить на новое значение, чтобы сразу открыть выбор урока.
+ * render({ linked, loading, openPicker, detach, busy }) — своя строка вместо
+ * готовой (шапка редактора); окна выбора урока и выдачи остаются здесь.
  */
 export default function WorkLessonLinks({
-  workId, workTitle, materialType = 'work', pick, onWorkChange, onSessionOpened, onLinksChange,
+  workId, workTitle, materialType = 'work', pick, onWorkChange, onSessionOpened, onLinksChange, render,
 }) {
   const { message } = App.useApp();
   const canEdit = !!useOptionalAuth()?.canEdit;
@@ -178,7 +180,7 @@ export default function WorkLessonLinks({
   const linkedIds = new Set(linked.map(e => e.lesson.id));
   const visibleCandidates = candidates.filter(l => !linkedIds.has(l.id) && fmtLessonLabel(l).toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
 
-  return (
+  const line = render ? render({ linked, loading, openPicker, detach, busy: !!busyId }) : (
     <div className="work-lesson-links">
       <Text className="work-lesson-links-label"><PaperClipOutlined /> Уроки</Text>
       {loading && <Spin size="small" />}
@@ -200,6 +202,12 @@ export default function WorkLessonLinks({
           </Button>
         </Tooltip>
       )}
+    </div>
+  );
+
+  return (
+    <>
+      {line}
       <Modal className="work-lesson-picker" title="Прикрепить к уроку" open={pickerOpen}
         onCancel={() => { if (!busyId) setPickerOpen(false); }} closable={!busyId} maskClosable={!busyId}
         footer={[<Button key="close" disabled={!!busyId} onClick={() => setPickerOpen(false)}>Закрыть</Button>]} width={600}
@@ -229,6 +237,6 @@ export default function WorkLessonLinks({
       </Modal>
       <DeliveryModal pending={pending} setPending={setPending} busy={!!busyId} onOk={() => attach(pending)}
         notice={pending?.lesson.hidden_from_students ? 'Урок скрыт от учеников. Работа появится у них, когда вы откроете урок в календаре.' : undefined} />
-    </div>
+    </>
   );
 }

@@ -281,11 +281,10 @@ const TaskList = ({
             try {
               await api.deleteTask(taskId);
             } catch (e) {
-              if (e?.status === 400) {
-                await api.forceDeleteTask(taskId);
-              } else {
-                failed++;
-              }
+              // 400 — на задачу ссылаются. Ту, что решали ученики, не удалить:
+              // одна такая не должна останавливать остальные.
+              if (e?.status !== 400) { failed++; continue; }
+              try { await api.forceDeleteTask(taskId); } catch { failed++; }
             }
           }
           if (failed > 0) {

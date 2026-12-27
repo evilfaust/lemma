@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Segmented, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined, TableOutlined } from '@ant-design/icons';
-import { api } from '../../services/pocketbase';
+import useStatementImages from '../../hooks/useStatementImages';
 import { printPaged } from '../../utils/printPage';
 import { rewriteImageUrls } from '../TaskStatementRenderer';
 import PrintSheet from '../print-sheet/PrintSheet';
@@ -130,39 +130,6 @@ function saveSettings(cfg) {
   } catch { /* приватное окно — оформление просто не запомнится */ }
 }
 
-// Картинка «Решу» вшита в условие внешней ссылкой, а sdamgia за DDoS-guard
-// браузеру её не отдаёт — подменяем на свои файлы task_images (как в составе
-// работы). Запрашиваем только для задач, где такая ссылка есть.
-const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*https?:/i;
-
-function useLocalStatementImages(variants, enabled = true) {
-  const ids = useMemo(() => {
-    const set = new Set();
-    if (!enabled) return [];
-    variants.forEach((v) => (v.tasks || []).forEach((t) => {
-      if (t?.id && EXTERNAL_IMAGE.test(t.statement_md || '')) set.add(t.id);
-    }));
-    return [...set].sort();
-  }, [variants, enabled]);
-  const key = ids.join(',');
-  const [byTask, setByTask] = useState(() => new Map());
-
-  useEffect(() => {
-    if (!ids.length) return undefined;
-    let alive = true;
-    api.getShownTaskImages(ids).then((list) => {
-      if (!alive) return;
-      const map = new Map();
-      list.forEach((r) => map.set(r.task, [...(map.get(r.task) || []), r]));
-      setByTask(map);
-    }).catch(() => {});
-    return () => { alive = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-
-  return byTask;
-}
-
 /**
  * Печать сохранённой работы из редактора — лист Генератора (движок
  * print-sheet) с той же панелью «Оформление»: пагинация по реальной высоте,
@@ -211,7 +178,8 @@ export default function WorkPrintPreview({
     ...(value === 'half' && cfg.headerMode === 'full' ? { headerMode: 'compact' } : {}),
   });
 
-  const imagesByTask = useLocalStatementImages(variants, loadStatementImages);
+  const allTasks = useMemo(() => variants.flatMap(v => v.tasks || []), [variants]);
+  const imagesByTask = useStatementImages(allTasks, loadStatementImages);
   const sheetVariants = useMemo(() => variants.map((v, vi) => ({
     number: v.number || vi + 1,
     tasks: (v.tasks || []).map((t) => {
