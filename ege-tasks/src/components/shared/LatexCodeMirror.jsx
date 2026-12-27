@@ -61,7 +61,7 @@ export default function LatexCodeMirror({
       placeholder={placeholder}
       extensions={extensions}
       minHeight={`${minRows * lineHeightPx}px`}
-      maxHeight={`${maxRows * lineHeightPx}px`}
+      maxHeight={maxRows ? `${maxRows * lineHeightPx}px` : undefined}
       basicSetup={{
         lineNumbers: false,
         foldGutter: false,

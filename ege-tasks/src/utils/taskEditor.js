@@ -130,3 +130,19 @@ export function saveErrorText(error) {
   const bad = Object.keys(fields).map((key) => names[key] || key);
   return bad.length ? `Сервер не принял: ${bad.join(', ')}.` : 'Сервер не ответил как нужно.';
 }
+
+/**
+ * Перед удалением нескольких задач: свободные, стоящие где-то и решённые
+ * учениками (их удалять нельзя — пропали бы ответы).
+ * @param usage — Map(id → места) из api.getTasksUsage
+ */
+export function splitByUsage(tasks, usage) {
+  const plan = { free: [], used: [], answered: [] };
+  for (const task of tasks) {
+    const places = usage.get(task.id) || [];
+    if (places.includes('ответы учеников')) plan.answered.push(task);
+    else if (places.length) plan.used.push({ task, places });
+    else plan.free.push(task);
+  }
+  return plan;
+}

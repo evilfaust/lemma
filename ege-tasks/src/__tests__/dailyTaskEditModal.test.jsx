@@ -14,8 +14,8 @@ it('полный редактор локального снимка сохран
     allTopics={[{ id: 'topic1', title: 'Числа', exam_type: 'ege_base', ege_number: 1 }]} allTags={[]} allSubtopics={[]} allYears={[]} allSources={[]} onClose={onClose} onSave={onSave} /></App>);
   const dialog = await screen.findByRole('dialog'); const editor = within(dialog);
   expect(editor.getByText('Изменения сохранятся только в черновике домашнего теста.')).toBeVisible();
-  expect(editor.queryByText('Изменения будут применены ко всем работам, где используется эта задача.')).not.toBeInTheDocument();
-  expect(editor.queryByRole('button', { name: /В геометрию|Перепарсить с Решу ЕГЭ|Удалить$/ })).not.toBeInTheDocument();
+  expect(editor.queryByText(/Правка дойдёт до всех работ/)).not.toBeInTheDocument();
+  expect(editor.queryByRole('button', { name: /В геометрию|Сверить с «Решу»|Удалить$/ })).not.toBeInTheDocument();
   fireEvent.change(editor.getByPlaceholderText('Введите текст задания...'), { target: { value: 'Вычислите $\\frac{1}{2}$' } });
   fireEvent.change(editor.getByPlaceholderText('Введите ответ...'), { target: { value: '0,5' } });
   expect(dialog.querySelector('.katex')).toBeInTheDocument();

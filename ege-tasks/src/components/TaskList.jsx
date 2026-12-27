@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Row, Col, Spin, Empty, Pagination, Skeleton, Card, Space, Button,
-  Select, Checkbox, Modal, App, Drawer, Divider,
+  Select, Checkbox, App, Drawer, Divider,
   Tag, Typography, Radio, Tooltip,
 } from 'antd';
 import {
@@ -22,8 +22,34 @@ import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
+import { splitByUsage } from '../utils/taskEditor';
 
 const { Text, Title } = Typography;
+
+const LISTED = 8; // столько задач называем по коду, остальные — числом
+
+/** Что случится с отмеченными: свободные, стоящие в работах, решённые учениками. */
+function BulkDeleteSummary({ free, used, answered, onWithUsed }) {
+  return (
+    <>
+      {free.length > 0 && <p>Нигде не стоят, будут удалены: {free.length}.</p>}
+      {used.length > 0 && (
+        <>
+          <p>Стоят в работах и на листах: {used.length}.</p>
+          <ul style={{ paddingLeft: 18, margin: '0 0 12px' }}>
+            {used.slice(0, LISTED).map(({ task, places }) => <li key={task.id}>{task.code || 'без кода'}: {places.join(', ')}</li>)}
+            {used.length > LISTED && <li>и ещё {used.length - LISTED}</li>}
+          </ul>
+          {onWithUsed
+            ? <Checkbox onChange={(e) => onWithUsed(e.target.checked)}>Удалить и их: исчезнут отовсюду, где стоят</Checkbox>
+            : <p>Они исчезнут отовсюду, где стоят.</p>}
+        </>
+      )}
+      {answered.length > 0 && <p style={{ marginTop: 12 }}>Решали ученики, останутся: {answered.length}.</p>}
+      <p style={{ marginTop: 12 }}>Удаление нельзя отменить.</p>
+    </>
+  );
+}
 
 const TaskList = ({
   initialFilters = null,
@@ -32,7 +58,7 @@ const TaskList = ({
 }) => {
   const { topics, tags, years, sources, subtopics, loading: initialLoading } = useReferenceData();
   const { canEdit, canDelete, hasSection, aiEnabled } = useAuth();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [tasks, setTasks] = useState([]);
   const [totalTasks, setTotalTasks] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -259,43 +285,71 @@ const TaskList = ({
     });
   };
 
-  const handleBulkDelete = () => {
+  // База сама не остановит: удалённая задача молча пропадает из работ. Поэтому
+  // сначала смотрим, где стоят отмеченные, и лишь потом спрашиваем.
+  const handleBulkDelete = async () => {
     if (selCount === 0) { message.warning('Выберите задачи'); return; }
-    Modal.confirm({
-      title: 'Удалить выбранные задачи?',
-      content: `Будет удалено ${selCount} задач(и). Это действие нельзя отменить.`,
-      okText: 'Удалить',
-      okType: 'danger',
+    setBulkLoading(true);
+    let plan;
+    try {
+      plan = splitByUsage([...selection.values()], await api.getTasksUsage([...selection.keys()]));
+    } catch (error) {
+      console.error('Error checking tasks usage:', error);
+      message.error('Не удалось проверить, где стоят задачи. Ничего не удалено, попробуйте ещё раз.');
+      return;
+    } finally {
+      setBulkLoading(false);
+    }
+
+    const { free, used, answered } = plan;
+    if (!free.length && !used.length) {
+      modal.info({
+        title: 'Удалить нельзя', okText: 'Понятно',
+        content: 'Все отмеченные задачи решали ученики: вместе с задачами пропали бы их ответы.',
+      });
+      return;
+    }
+    let withUsed = !free.length;
+    modal.confirm({
+      title: free.length ? 'Удалить отмеченные задачи?' : 'Удалить задачи отовсюду?',
+      width: 520,
+      content: (
+        <BulkDeleteSummary
+          free={free} used={used} answered={answered}
+          onWithUsed={free.length ? (checked) => { withUsed = checked; } : null}
+        />
+      ),
+      okText: free.length ? 'Удалить' : 'Удалить отовсюду',
+      okButtonProps: { danger: true },
       cancelText: 'Отмена',
-      onOk: async () => {
-        setBulkLoading(true);
-        message.loading({ content: 'Удаляем задачи…', key: 'bulk', duration: 0 });
-        try {
-          let failed = 0;
-          for (const taskId of selection.keys()) {
-            try {
-              await api.deleteTask(taskId);
-            } catch (e) {
-              // 400 — на задачу ссылаются. Ту, что решали ученики, не удалить:
-              // одна такая не должна останавливать остальные.
-              if (e?.status !== 400) { failed++; continue; }
-              try { await api.forceDeleteTask(taskId); } catch { failed++; }
-            }
-          }
-          if (failed > 0) {
-            message.warning({ content: `Удалено с ошибками: ${failed} не удалось`, key: 'bulk', duration: 3 });
-          } else {
-            message.success({ content: `Удалено: ${selCount}`, key: 'bulk', duration: 2 });
-          }
-          setSelection(new Map());
-          await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize });
-        } catch (error) {
-          message.error({ content: 'Ошибка при удалении', key: 'bulk', duration: 2 });
-        } finally {
-          setBulkLoading(false);
-        }
-      },
+      onOk: () => runBulkDelete(free, withUsed ? used.map(({ task }) => task) : []),
     });
+  };
+
+  const runBulkDelete = async (free, used) => {
+    setBulkLoading(true);
+    message.loading({ content: 'Удаляем задачи…', key: 'bulk', duration: 0 });
+    const left = new Map(selection);
+    let failed = 0;
+    for (const [tasksToDelete, remove] of [[free, 'deleteTask'], [used, 'forceDeleteTask']]) {
+      for (const { id } of tasksToDelete) {
+        try {
+          await api[remove](id);
+          left.delete(id);
+        } catch {
+          failed += 1; // причину уже записал сам метод; задача остаётся отмеченной
+        }
+      }
+    }
+    const done = selection.size - left.size;
+    const kept = left.size - failed;
+    const rest = [kept && `оставлено: ${kept}`, failed && `не удалось: ${failed}`].filter(Boolean).join(', ');
+    message[failed ? 'warning' : 'success']({
+      content: `Удалено: ${done}${rest ? `, ${rest}` : ''}`, key: 'bulk', duration: rest ? 5 : 2,
+    });
+    setSelection(left);
+    await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize, clearSelection: false });
+    setBulkLoading(false);
   };
 
   if (initialLoading) {

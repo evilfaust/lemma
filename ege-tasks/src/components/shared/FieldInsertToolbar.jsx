@@ -22,6 +22,8 @@ export default function FieldInsertToolbar({
 }) {
   const has = (k) => items.includes(k);
   const buttonType = compact ? 'text' : 'default';
+  // В узкой панели CSS прячет подписи — имя кнопки остаётся в aria-label.
+  const look = (name) => ({ size: 'small', type: buttonType, style: btn, 'aria-label': compact ? name : undefined });
   return (
     <>
       {has('roots') && (
@@ -40,63 +42,63 @@ export default function FieldInsertToolbar({
       {has('table') && (
         <>
           <Dropdown menu={tools.tableMenu(field)} trigger={['click']}>
-            <Button size="small" type={buttonType} icon={<TableOutlined />} style={btn}>Таблица ▾</Button>
+            <Button {...look('Таблица')} title={compact ? 'Таблица' : undefined} icon={<TableOutlined />}>Таблица ▾</Button>
           </Dropdown>
           {!compact && <TableModifiersHelp onInsert={(md) => tools.insertSnippet(field, md)} />}
         </>
       )}
       {has('image') && tools.openImage && (
         <Tooltip title="Картинка из Библиотеки или с компьютера (файл сохранится в Библиотеке). Скриншот можно просто вставить в поле Ctrl+V или перетащить файл. Курсор в строке таблицы — картинка встанет в ячейку. Несколько картинок сразу — друг под другом или в ряд">
-          <Button size="small" type={buttonType} icon={<PictureOutlined />} onClick={() => tools.openImage(field)} style={btn}>
+          <Button {...look('Картинка')} icon={<PictureOutlined />} onClick={() => tools.openImage(field)}>
             Картинка
           </Button>
         </Tooltip>
       )}
       {has('numline') && (
         <Tooltip title="Конструктор числовой прямой. Курсор внутри готовой прямой — откроется её правка">
-          <Button size="small" type={buttonType} icon={<DashOutlined />} onClick={() => tools.openNumline(field)} style={btn}>
+          <Button {...look('Числовая прямая')} icon={<DashOutlined />} onClick={() => tools.openNumline(field)}>
             Числовая прямая
           </Button>
         </Tooltip>
       )}
       {has('plot') && (
         <Tooltip title="Конструктор графика функции. Курсор внутри готового чертежа — откроется его правка">
-          <Button size="small" type={buttonType} icon={<LineChartOutlined />} onClick={() => tools.openPlot(field, 'function')} style={btn}>
+          <Button {...look('График')} icon={<LineChartOutlined />} onClick={() => tools.openPlot(field, 'function')}>
             График
           </Button>
         </Tooltip>
       )}
       {has('chart') && tools.openChart && (
         <Tooltip title="График или диаграмма по таблице значений: осадки по дням, температура по часам, столбики по месяцам. У каждой оси свой масштаб и подпись. Курсор внутри готового графика — откроется его правка">
-          <Button size="small" type={buttonType} icon={<BarChartOutlined />} onClick={() => tools.openChart(field)} style={btn}>
+          <Button {...look('Диаграмма')} icon={<BarChartOutlined />} onClick={() => tools.openChart(field)}>
             Диаграмма
           </Button>
         </Tooltip>
       )}
       {has('vectors') && (
         <Tooltip title="Конструктор векторов. Курсор внутри готового чертежа — откроется его правка">
-          <Button size="small" type={buttonType} icon={<RiseOutlined />} onClick={() => tools.openPlot(field, 'vectors')} style={btn}>
+          <Button {...look('Векторы')} icon={<RiseOutlined />} onClick={() => tools.openPlot(field, 'vectors')}>
             Векторы
           </Button>
         </Tooltip>
       )}
       {has('grid') && (
         <Tooltip title="Место для записи решения: поле в клетку, в линейку или чистое">
-          <Button size="small" type={buttonType} icon={<BorderOuterOutlined />} onClick={() => tools.openGrid(field)} style={btn}>
+          <Button {...look('Клетка')} icon={<BorderOuterOutlined />} onClick={() => tools.openGrid(field)}>
             Клетка
           </Button>
         </Tooltip>
       )}
       {has('planim') && tools.openPlanim && (
         <Tooltip title="Планиметрический чертёж: треугольники, четырёхугольники, окружности, дуги, секторы, высоты, углы, равные отрезки. Курсор внутри готового чертежа — откроется его правка">
-          <Button size="small" type={buttonType} icon={<RadiusSettingOutlined />} onClick={() => tools.openPlanim(field)} style={btn}>
+          <Button {...look('Планиметрия')} icon={<RadiusSettingOutlined />} onClick={() => tools.openPlanim(field)}>
             Планиметрия
           </Button>
         </Tooltip>
       )}
       {has('stereo') && (
         <Tooltip title="Стереочертёж: куб, призма, пирамида, сечения, пунктир невидимых линий. Курсор внутри готового чертежа — откроется его правка">
-          <Button size="small" type={buttonType} icon={<CodeSandboxOutlined />} onClick={() => tools.openStereo(field)} style={btn}>
+          <Button {...look('Стерео')} icon={<CodeSandboxOutlined />} onClick={() => tools.openStereo(field)}>
             Стерео
           </Button>
         </Tooltip>

@@ -81,7 +81,7 @@ describe('консоль редактора работ', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Сохранить' })[0]).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Изменить задачу 1' }));
-    const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи/ });
+    const dialog = await screen.findByRole('dialog', { name: /^Задача / });
     expect(within(dialog).getByPlaceholderText('Введите ответ...')).toHaveValue('5');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

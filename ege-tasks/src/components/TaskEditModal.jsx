@@ -1,20 +1,20 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Modal, Form, Select, Input, InputNumber, Button, Space, Popconfirm, Spin, Divider, Alert, Segmented, Upload, App, Tooltip, Tag, Collapse, Row, Col } from 'antd';
-import { EditOutlined, SaveOutlined, DeleteOutlined, ExclamationCircleOutlined, PlusOutlined, LinkOutlined, HighlightOutlined, UploadOutlined, ScissorOutlined, CloseCircleOutlined, ExportOutlined, TableOutlined, ReloadOutlined, ClearOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined } from '@ant-design/icons';
-import TaskStatementRenderer from './TaskStatementRenderer';
-import TaskEditorPreview from './task-editor/TaskEditorPreview';
+import { Modal, Form, Input, Button, Space, Popconfirm, Spin, Alert, App, Tooltip, Tag, Collapse } from 'antd';
+import { SaveOutlined, DeleteOutlined, ExclamationCircleOutlined, PlusOutlined, ExportOutlined, ReloadOutlined } from '@ant-design/icons';
+import TaskEditorPreview, { scoreText } from './task-editor/TaskEditorPreview';
+import TaskPicture from './task-editor/TaskPicture';
+import TaskProperties, { EXAM_TYPES } from './task-editor/TaskProperties';
 import TaskEditorToolbar from './task-editor/TaskEditorToolbar';
 import './task-editor/taskEditor.css';
 import RefreshFromSdamgiaModal from './RefreshFromSdamgiaModal';
 import SimilarTasksPanel from './SimilarTasksPanel';
 import TaskBasketButton from './task-basket/TaskBasketButton';
-import GeoGebraDrawingPanel from './GeoGebraDrawingPanel';
 import CropModal from './shared/CropModal';
 import LatexField from './shared/LatexField';
 import useFieldInserts from '../hooks/useFieldInserts';
 import { generateTaskCode } from '../utils/taskCodeGenerator';
 import { oldCodesOf } from '../utils/taskCode';
-import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
+import { topicOptionLabel } from './shared/topicSelect';
 import { dataUrlToFile } from '../utils/cropImage';
 import { api, aiHeaders } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
@@ -23,7 +23,7 @@ import useEditorWindow from '../hooks/useEditorWindow';
 import { parseMatchingTask } from '../utils/parseMatchingTask';
 import { taskToGeometryRecord } from '../utils/taskToGeometry';
 import {
-  hasPicture, hasTaskChanges, imagePatch, pickSource, saveErrorText, taskFormValues, taskPatch, withCreated,
+  hasPicture, hasTaskChanges, imagePatch, saveErrorText, taskFormValues, taskPatch, withCreated,
 } from '../utils/taskEditor';
 
 const DEFINE_API_BASE = import.meta.env.VITE_DEFINE_API_URL?.replace('/define', '') || 'https://l.oipav.ru';
@@ -41,8 +41,6 @@ const PDF_SERVICE_URL = (() => {
   return 'http://localhost:3001';
 })();
 
-const { Option } = Select;
-
 const NO_IMAGES = { condition: [], solution: [], criteria: [] };
 // Одна и та же пустая ссылка на все рендеры: новый [] каждый раз — новый список.
 const NONE = [];
@@ -58,7 +56,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const [previewSolution, setPreviewSolution] = useState('');
   const [generatedCode, setGeneratedCode] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
-  const [creatingTag, setCreatingTag] = useState(false);
   // Справочники — из пропсов, плюс созданное прямо в окне. Они обновляются в
   // фоне, поэтому форму от них не заполняем (раньше это сбрасывало правки).
   const [created, setCreated] = useState({ tags: [], topics: [], subtopics: [] });
@@ -66,20 +63,14 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const topics = useMemo(() => withCreated(allTopics, created.topics), [allTopics, created.topics]);
   const subtopics = useMemo(() => withCreated(allSubtopics, created.subtopics), [allSubtopics, created.subtopics]);
   const addCreated = (kind, record) => setCreated((prev) => ({ ...prev, [kind]: [...prev[kind], record] }));
-  const [creatingTopic, setCreatingTopic] = useState(false);
-  const [creatingSubtopic, setCreatingSubtopic] = useState(false);
-  const [newTopicNumber, setNewTopicNumber] = useState(null);
-  const [newTopicTitle, setNewTopicTitle] = useState('');
-  const [newSubtopicName, setNewSubtopicName] = useState('');
 
-  // Контекст: undefined — не выбирали, берём по теме задачи; null — «Все темы».
+  // Экзамен: undefined — не выбирали, берём по теме задачи; null — «Все темы».
   const [pickedExamType, setPickedExamType] = useState(undefined);
-  const [parametersOpen, setParametersOpen] = useState(false);
+  const [activeField, setActiveField] = useState('statement_md'); // куда вставляет панель инструментов
   // Все поля, и те, что сейчас не на экране (ссылка на рисунок).
   const formValues = Form.useWatch([], { form, preserve: true });
   const selectedTopicId = formValues?.topic;
   const selectedTopic = topics.find((topic) => topic.id === selectedTopicId) || null;
-  const filteredSubtopics = subtopics.filter((item) => item.topic === selectedTopicId);
   const selectedExamType = pickedExamType !== undefined ? pickedExamType
     : (task && topics.find((topic) => topic.id === task.topic)?.exam_type) || null;
 
@@ -97,10 +88,11 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   }, []);
   const fieldMode = codeEditor ? 'code' : 'plain';
 
-  const img = useImageUpload('url');
+  const img = useImageUpload();
   // Что сделали с рисунком: null — ничего, 'upload' | 'drawing' | 'url' — новый,
-  // 'removed' — убрали. Вкладка (img.imageSource) — только выбор инструмента.
+  // 'removed' — убрали. Раскрытый инструмент (imageTool) — ещё не правка.
   const [imageChange, setImageChange] = useState(null);
+  const [imageTool, setImageTool] = useState(null);
   const [convertingTable, setConvertingTable] = useState(false);
   const statementTextAreaRef = useRef(null);
   const solutionTextAreaRef = useRef(null);
@@ -131,7 +123,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const [latexFixLoading, setLatexFixLoading] = useState(false);
   const { aiEnabled, canEdit } = useAuth(); // ИИ-тумблер: гейт LLM-кнопок
   const [criteriaOverride, setCriteriaOverride] = useState(null);
-  // Модал «Перепарсить с Решу ЕГЭ» (Уровень 2). Он подставляет выбранное в
+  // Окно «Сверить с «Решу»». Оно подставляет выбранное в
   // форму; балл и флаг «⚠ Проверить LaTeX» не в форме — держим их тут, как
   // критерии, и отдаём при сохранении.
   const [refreshModalOpen, setRefreshModalOpen] = useState(false);
@@ -227,34 +219,18 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       if (busyCount) {
         message.warning('Текст изменили, пока ИИ отвечал: ваши правки оставлены. Запустите ещё раз.');
       } else if (changedCount === 0) {
-        message.info('LLM не нашёл что исправить — поля уже корректны');
+        message.info('ИИ не нашёл, что исправить');
       } else {
-        message.success(`Поля обновлены (${changedCount}). Не забудь «Сохранить».`);
+        message.success(`ИИ исправил полей: ${changedCount}. Проверьте и сохраните задачу.`);
       }
     } catch (e) {
-      if (openingRef.current === opening) message.error(`Ошибка LLM-fix: ${e.message}`);
+      if (openingRef.current === opening) message.error(`Не получилось исправить LaTeX: ${e.message}`);
     } finally {
       setLatexFixLoading(false);
     }
   };
 
   const isCreateMode = !task;
-
-  const EXAM_TYPE_OPTIONS = [
-    { value: 'ege_base',    label: 'ЕГЭ базовый' },
-    { value: 'ege_profile', label: 'ЕГЭ профильный' },
-    { value: 'oge',         label: 'ОГЭ (9 кл.)' },
-    { value: 'mordkovich',  label: 'Мордкович' },
-    { value: 'oral',        label: 'Устный счёт' },
-    { value: 'vpr',         label: 'ВПР' },
-    { value: 'trig',        label: 'Тригонометрия' },
-    { value: 'other',       label: 'Прочее' },
-  ];
-
-  const filteredTopicsList = useMemo(() => {
-    if (!selectedExamType) return topics;
-    return topics.filter(t => t.exam_type === selectedExamType);
-  }, [topics, selectedExamType]);
 
   // Функция генерации кода задачи
   const handleGenerateCode = async (topicId) => {
@@ -269,33 +245,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       message.error(`Ошибка при генерации кода: ${error.message}`);
     } finally {
       setGeneratingCode(false);
-    }
-  };
-
-  const normalizeTitle = (value) => (value || '').trim().toLowerCase();
-
-  const handleCreateTag = async (newTagTitle) => {
-    if (!newTagTitle?.trim()) return;
-    const trimmedTitle = newTagTitle.trim();
-    const existingTag = tags.find(t => t.title.toLowerCase() === trimmedTitle.toLowerCase());
-    if (existingTag) {
-      message.warning(`Тег "${trimmedTitle}" уже существует`);
-      return existingTag.id;
-    }
-    setCreatingTag(true);
-    try {
-      const colors = ['#f50', '#2db7f5', '#87d068', '#108ee9', '#faad14', '#722ed1', '#eb2f96', '#52c41a'];
-      const randomColor = colors[Math.floor(Math.random() * colors.length)];
-      const newTag = await api.createTag({ title: trimmedTitle, color: randomColor });
-      addCreated('tags', newTag);
-      message.success(`Тег "${trimmedTitle}" создан`);
-      return newTag.id;
-    } catch (error) {
-      console.error('Error creating tag:', error);
-      message.error('Ошибка при создании тега');
-      return null;
-    } finally {
-      setCreatingTag(false);
     }
   };
 
@@ -316,8 +265,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     setPreviewAnswer(next.answer);
     setPreviewSolution(next.solution_md);
     img.resetImage();
-    if (task?.image && !task.image_url) img.setImageSource('upload');
     setImageChange(null);
+    setImageTool(null);
     setCriteriaOverride(null);
     setMaxScoreOverride(null);
     setReviewOverride(null);
@@ -326,7 +275,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       openingRef.current += 1;
       inserts.resetCarets();
       setPickedExamType(undefined);
-      setParametersOpen(!task);
+      setActiveField('statement_md');
       setGeneratedCode('');
       setTaskImages(NO_IMAGES);
       // Картинки task_images — для подмены адресов в предпросмотре.
@@ -339,83 +288,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const handleTopicChange = (topicId) => {
     form.setFieldValue('subtopic', undefined);
     if (isCreateMode) handleGenerateCode(topicId);
-  };
-
-  const handleCreateTopic = async () => {
-    const trimmedTitle = (newTopicTitle || '').trim();
-    if (!trimmedTitle) { message.warning('Введите название темы'); return; }
-
-    const isEgeType = selectedExamType === 'ege_base' || selectedExamType === 'ege_profile';
-    if (isEgeType && (newTopicNumber == null || newTopicNumber === '')) {
-      message.warning('Укажите номер ЕГЭ'); return;
-    }
-
-    if (newTopicNumber != null && newTopicNumber !== '') {
-      const existingByNumber = topics.find(t => String(t.ege_number) === String(newTopicNumber));
-      if (existingByNumber) {
-        message.warning(`Тема с номером ${newTopicNumber} уже существует`);
-        form.setFieldValue('topic', existingByNumber.id);
-        handleTopicChange(existingByNumber.id);
-        return;
-      }
-    }
-    const existingByTitle = topics.find(t => normalizeTitle(t.title) === normalizeTitle(trimmedTitle));
-    if (existingByTitle) {
-      message.warning(`Тема "${trimmedTitle}" уже существует`);
-      form.setFieldValue('topic', existingByTitle.id);
-      handleTopicChange(existingByTitle.id);
-      return;
-    }
-
-    setCreatingTopic(true);
-    try {
-      const topicPayload = { title: trimmedTitle };
-      if (newTopicNumber != null && newTopicNumber !== '') {
-        topicPayload.ege_number = Number(newTopicNumber);
-        topicPayload.order = Number(newTopicNumber);
-      }
-      if (selectedExamType) topicPayload.exam_type = selectedExamType;
-      const newTopic = await api.createTopic(topicPayload);
-      addCreated('topics', newTopic);
-      message.success(`Тема "${trimmedTitle}" создана`);
-      setNewTopicTitle('');
-      setNewTopicNumber(null);
-      form.setFieldValue('topic', newTopic.id);
-      handleTopicChange(newTopic.id);
-    } catch (error) {
-      console.error('Error creating topic:', error);
-      message.error('Ошибка при создании темы');
-    } finally {
-      setCreatingTopic(false);
-    }
-  };
-
-  const handleCreateSubtopic = async () => {
-    const topicId = form.getFieldValue('topic');
-    if (!topicId) { message.warning('Сначала выберите тему'); return; }
-    const trimmedName = (newSubtopicName || '').trim();
-    if (!trimmedName) { message.warning('Введите название подтемы'); return; }
-
-    const existing = subtopics.find(st => st.topic === topicId && normalizeTitle(st.name) === normalizeTitle(trimmedName));
-    if (existing) {
-      message.warning(`Подтема "${trimmedName}" уже существует`);
-      form.setFieldValue('subtopic', existing.id);
-      return;
-    }
-
-    setCreatingSubtopic(true);
-    try {
-      const newSubtopic = await api.createSubtopic({ name: trimmedName, topic: topicId });
-      addCreated('subtopics', newSubtopic);
-      message.success(`Подтема "${trimmedName}" создана`);
-      setNewSubtopicName('');
-      form.setFieldValue('subtopic', newSubtopic.id);
-    } catch (error) {
-      console.error('Error creating subtopic:', error);
-      message.error('Ошибка при создании подтемы');
-    } finally {
-      setCreatingSubtopic(false);
-    }
   };
 
   /** true — сохранено (окно закрылось). Сбой виден в окне, правки остаются. */
@@ -437,9 +309,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       return true;
     } catch (error) {
       if (error?.errorFields) {
-        // Поля параметров остаются в форме, даже когда панель свёрнута.
-        // При ошибке раскрываем её, чтобы обязательные поля были доступны.
-        if (error.errorFields.some(({ name }) => ['topic', 'difficulty'].includes(name[0]))) setParametersOpen(true);
+        form.scrollToField(error.errorFields[0]?.name, { block: 'center' });
         setSaveError('Заполните отмеченные поля.');
       } else {
         console.error('Error saving task:', error);
@@ -509,7 +379,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       applyConversionResult(result, ctx);
       message.success('Таблица построена');
     } else {
-      message.warning('Не удалось распознать структуру — попробуйте кнопку «AI»');
+      message.warning('Не удалось распознать структуру — попробуйте «Починить → Таблица с ИИ»');
     }
   }, [getSourceText, applyConversionResult, message]);
 
@@ -534,13 +404,13 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         return;
       }
       if (!result) {
-        message.warning('AI не смог распознать структуру задачи.');
+        message.warning('ИИ не смог распознать структуру задачи.');
         return;
       }
       applyConversionResult(result, ctx);
-      message.success('Таблица построена через AI');
+      message.success('Таблица построена с ИИ');
     } catch {
-      message.error('Ошибка при обращении к AI. Проверьте подключение.');
+      message.error('Ошибка при обращении к ИИ. Проверьте подключение.');
     } finally {
       setConvertingTable(false);
     }
@@ -621,68 +491,74 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     : api.getTaskImageUrl(task && { ...task, image_url: imageChange === 'url' ? formValues?.image_url?.trim() : task.image_url })
       || (!task && formValues?.image_url) || '';
 
+  const pickFile = (file) => {
+    changeImage('upload');
+    img.setUploadedFile(file);
+    const reader = new FileReader();
+    reader.onload = (e) => img.setUploadPreviewUrl(e.target.result);
+    reader.readAsDataURL(file);
+  };
+  const pictureName = imageChange === 'upload' ? img.uploadedFile?.name
+    : imageChange === 'drawing' ? 'чертёж из GeoGebra'
+    : imageChange === 'url' || !task?.image ? 'по ссылке' : 'прикреплён';
+
+  const criteria = criteriaOverride ?? task?.criteria_md;
+  const maxScore = maxScoreOverride ?? task?.max_score;
+  const exam = EXAM_TYPES.find((item) => item.value === selectedExamType);
+
+  // «Починить» — всё, что правит уже набранный текст.
+  const repairs = [
+    {
+      key: 'roots', label: 'Битые корни', hint: 'Условие, ответ и решение. Мгновенно, без сети',
+      onClick: () => inserts.fixRootsIn(['statement_md', 'answer', 'solution_md'], 'условие, ответ, решение'),
+    },
+    {
+      key: 'table', label: 'Текст в таблицу', hint: 'Выделенное в условии или всё условие. Мгновенно, без сети',
+      onClick: handleConvertHeuristic,
+    },
+    aiEnabled && {
+      key: 'table-ai', label: 'Таблица с ИИ', hint: 'Если обычный способ не распознал таблицу', onClick: handleConvertAI,
+    },
+    aiEnabled && !isCreateMode && {
+      key: 'latex-ai', label: 'Исправить LaTeX с ИИ', hint: 'Условие, решение и критерии', onClick: handleLatexFix,
+    },
+  ].filter(Boolean);
+
+  const fieldProps = (name) => ({
+    className: `task-editor-field${activeField === name ? ' is-active' : ''}`,
+    onFocusCapture: () => setActiveField(name),
+  });
+
   return (
     <>
     <Modal
       className="task-edit-modal"
       title={
-        <Space wrap>
-          {isCreateMode ? <PlusOutlined /> : <EditOutlined />}
-          <span>
-            {isCreateMode
-              ? `Создание новой задачи${generatedCode ? ` — будет ≈ ${generatedCode}` : ''}`
-              : `Редактирование задачи ${task?.code}`
-            }
-          </span>
+        <div className="task-editor-head">
+          <span>{isCreateMode ? 'Новая задача' : `Задача ${task?.code || ''}`}</span>
+          {isCreateMode && generatedCode && <span className="task-editor-muted">код будет ≈ {generatedCode}</span>}
           {isCreateMode && generatingCode && <Spin size="small" />}
           {!isCreateMode && oldCodesOf(task).length > 0 && (
             <Tooltip title="Прежние коды задачи — по ним её находит поиск (старые распечатки)">
-              <Tag>прежде: {oldCodesOf(task).join(', ')}</Tag>
+              <span className="task-editor-muted">прежде {oldCodesOf(task).join(', ')}</span>
             </Tooltip>
           )}
-          {/* Бейджи и ссылки для задач из «Решу ЕГЭ» (часть 2) */}
-          {task?.exam_part === 2 && <Tag color="purple">Часть 2</Tag>}
-          {(maxScoreOverride ?? task?.max_score) != null && <Tag color="gold">{maxScoreOverride ?? task.max_score} б.</Tag>}
-          {(reviewOverride ?? task?.latex_needs_review) && <Tag color="warning">⚠ Проверить LaTeX</Tag>}
+          {task?.exam_part === 2 && <Tag color="purple">Часть 2{maxScore ? ` · ${scoreText(maxScore)}` : ''}</Tag>}
+          {(reviewOverride ?? task?.latex_needs_review) && <Tag color="warning">Проверить LaTeX</Tag>}
           {task?.sdamgia_url && (
-            <Button
-              type="link"
-              size="small"
-              icon={<ExportOutlined />}
-              href={task.sdamgia_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Решу ЕГЭ (id {task.sdamgia_id})
-            </Button>
+            <span className="task-editor-head-actions">
+              <Button type="link" size="small" icon={<ExportOutlined />} href={task.sdamgia_url} target="_blank" rel="noopener noreferrer">
+                Решу ЕГЭ, id {task.sdamgia_id}
+              </Button>
+              {!localOnly && (
+                <Button size="small" icon={<ReloadOutlined />} onClick={openRefresh}
+                  title="Скачать задачу с «Решу ЕГЭ» заново, сравнить с формой и подставить выбранное">
+                  Сверить с «Решу»
+                </Button>
+              )}
+            </span>
           )}
-          {/* Кнопка LLM-fix LaTeX — для уже сохранённых задач.
-              Берёт текущее из формы, прогоняет через /latex-fix, подставляет
-              результат в форму. Учитель сохраняет обычной кнопкой Save. */}
-          {!isCreateMode && aiEnabled && (
-            <Button
-              size="small"
-              type="default"
-              icon={<ToolOutlined />}
-              loading={latexFixLoading}
-              onClick={handleLatexFix}
-              title="Прогнать текст задачи через LLM, чтобы починить разметку LaTeX"
-            >
-              Исправить LaTeX
-            </Button>
-          )}
-          {!localOnly && !isCreateMode && task?.sdamgia_url && (
-            <Button
-              size="small"
-              type="default"
-              icon={<ReloadOutlined />}
-              onClick={openRefresh}
-              title="Скачать задачу с «Решу ЕГЭ» заново, сравнить с формой и подставить выбранное"
-            >
-              Перепарсить с Решу ЕГЭ
-            </Button>
-          )}
-        </Space>
+        </div>
       }
       open={visible}
       onCancel={requestClose}
@@ -696,6 +572,11 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
           {!localOnly && !isCreateMode ? (
             <Space wrap>
               {canEdit && visible && <TaskBasketButton task={task} />}
+              <Tooltip title="Скопировать задачу в базу геометрических задач">
+                <Button icon={<ExportOutlined />} loading={copyingToGeo} onClick={handleCopyToGeometry}>
+                  В геометрию
+                </Button>
+              </Tooltip>
               {onDelete && (
                 <Popconfirm
                   title="Удаление задачи"
@@ -706,18 +587,16 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                   okButtonProps={{ danger: true }}
                   icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
                 >
-                  <Button danger icon={<DeleteOutlined />} loading={deleting}>Удалить</Button>
+                  <Button type="text" danger icon={<DeleteOutlined />} loading={deleting}>Удалить</Button>
                 </Popconfirm>
               )}
-              <Tooltip title="Скопировать задачу в базу геометрических задач">
-                <Button icon={<ExportOutlined />} loading={copyingToGeo} onClick={handleCopyToGeometry}>
-                  В геометрию
-                </Button>
-              </Tooltip>
             </Space>
           ) : <div />}
-          <Space>
-            {dirty && !saveError && <span className="task-editor-unsaved">Есть несохранённые правки</span>}
+          <Space wrap>
+            {dirty && !saveError ? <span className="task-editor-unsaved">Есть несохранённые правки</span>
+              : !isCreateMode && !localOnly && !saveError && (
+                <span className="task-editor-muted">Правка дойдёт до всех работ с этой задачей</span>
+              )}
             <Button onClick={requestClose} disabled={loading}>Отмена</Button>
             <Button type="primary" icon={isCreateMode ? <PlusOutlined /> : <SaveOutlined />} loading={loading}
               onClick={handleSave} title="Ctrl+S, на Mac ⌘S">
@@ -727,426 +606,101 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         </div>
       }
     >
-      {!isCreateMode && (
+      {!isCreateMode && (localOnly || editDescription) && (
         <Alert
           className="task-editor-warning"
           type="warning"
           showIcon
-          message={localOnly ? "Изменения сохранятся только в черновике домашнего теста." : "Изменения будут применены ко всем работам, где используется эта задача."}
+          message={localOnly ? 'Изменения сохранятся только в черновике домашнего теста.' : 'Правка дойдёт до всех работ с этой задачей.'}
           description={editDescription}
         />
       )}
       <Form form={form} layout="vertical" className="task-editor-form">
-        <div className="task-editor-parameters-bar">
-          <Form.Item noStyle shouldUpdate>
-            {() => {
-              const { subtopic, difficulty } = form.getFieldsValue();
-              const chosen = subtopics.filter(item => [subtopic].flat().includes(item.id));
-              const context = EXAM_TYPE_OPTIONS.find(item => item.value === selectedExamType);
-              return (
-                <div className="task-editor-summary">
-                  {context && <Tag color="blue">{context.label}</Tag>}
-                  {selectedTopic ? <Tag>{topicOptionLabel(selectedTopic)}</Tag> : <span className="task-editor-muted">Выберите тему задачи</span>}
-                  {chosen.map(item => <Tag key={item.id}>{item.name}</Tag>)}
-                  {difficulty && <Tag>Сложность {difficulty}</Tag>}
-                </div>
-              );
-            }}
-          </Form.Item>
-          <Button hidden={localOnly} icon={<SettingOutlined />} onClick={() => setParametersOpen(open => !open)}
-            aria-expanded={parametersOpen} aria-controls="task-editor-parameters">
-            Параметры
-          </Button>
-        </div>
-        <div id="task-editor-parameters" className="task-editor-parameters" hidden={localOnly || !parametersOpen}>
-          <Row gutter={[16, 0]}>
-            {/* Уровень сложности */}
-            <Col xs={24} sm={12} lg={6}>
-            <Form.Item name="difficulty" label="Уровень сложности" rules={[{ required: true, message: 'Выберите уровень сложности' }]}>
-              <Select>
-                <Option value="1">1 - Базовый</Option>
-                <Option value="2">2 - Средний</Option>
-                <Option value="3">3 - Повышенный</Option>
-                <Option value="4">4 - Высокий</Option>
-                <Option value="5">5 - Олимпиадный</Option>
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Контекст */}
-            <Col xs={24} sm={12} lg={6}>
-            <Form.Item label="Контекст">
-              <Select
-                placeholder="Все темы"
-                allowClear
-                value={selectedExamType}
-                onChange={(val) => {
-                  setPickedExamType(val || null);
-                  form.setFieldsValue({ topic: undefined, subtopic: undefined });
-                }}
-              >
-                {EXAM_TYPE_OPTIONS.map(o => (
-                  <Option key={o.value} value={o.value}>{o.label}</Option>
-                ))}
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Тема — широкая колонка: длинные названия (v3.9.399) */}
-            <Col xs={24} lg={12}>
-            <Form.Item name="topic" label="Тема" rules={[{ required: true, message: 'Выберите тему' }]}>
-              <Select
-                placeholder="Выберите тему"
-                optionFilterProp="children"
-                onChange={handleTopicChange}
-                {...TOPIC_SELECT}
-                popupRender={(menu) => (
-                  <>
-                    {menu}
-                    <Divider style={{ margin: '8px 0' }} />
-                    <div style={{ padding: '0 8px 8px' }}>
-                      <Space style={{ display: 'flex' }}>
-                        {(selectedExamType === 'ege_base' || selectedExamType === 'ege_profile' || !selectedExamType) && (
-                          <InputNumber placeholder="№ ЕГЭ" min={0} style={{ width: 100 }} value={newTopicNumber} onChange={setNewTopicNumber} />
-                        )}
-                        <Input placeholder="Новая тема" value={newTopicTitle} onChange={(e) => setNewTopicTitle(e.target.value)} />
-                        <Button type="text" icon={<PlusOutlined />} loading={creatingTopic} onClick={handleCreateTopic}>Добавить</Button>
-                      </Space>
-                    </div>
-                  </>
-                )}
-              >
-                {filteredTopicsList.map(topic => (
-                  <Option key={topic.id} value={topic.id}>{topicOptionLabel(topic)}</Option>
-                ))}
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Подтема */}
-            <Col xs={24} lg={12}>
-            <Form.Item name="subtopic" label="Подтема">
-              <Select
-                placeholder="Выберите подтему"
-                allowClear
-                optionFilterProp="children"
-                disabled={!selectedTopicId}
-                {...TOPIC_SELECT}
-                popupRender={(menu) => (
-                  <>
-                    {menu}
-                    <Divider style={{ margin: '8px 0' }} />
-                    <div style={{ padding: '0 8px 8px' }}>
-                      <Space style={{ display: 'flex' }}>
-                        <Input placeholder="Новая подтема" value={newSubtopicName} onChange={(e) => setNewSubtopicName(e.target.value)} />
-                        <Button type="text" icon={<PlusOutlined />} loading={creatingSubtopic} onClick={handleCreateSubtopic} disabled={!selectedTopicId}>Добавить</Button>
-                      </Space>
-                    </div>
-                  </>
-                )}
-              >
-                {filteredSubtopics.map(st => (
-                  <Option key={st.id} value={st.id}>{st.name}</Option>
-                ))}
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Источник */}
-            <Col xs={24} sm={12} lg={8}>
-            <Form.Item name="source" label="Источник" getValueFromEvent={pickSource}
-              getValueProps={value => ({ value: value ? [value] : [] })}>
-              <Select placeholder="Выберите или введите источник" allowClear showSearch mode="tags" maxTagCount={1}>
-                {allSources.map(s => (<Option key={s} value={s}>{s}</Option>))}
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Год */}
-            <Col xs={24} sm={12} lg={4}>
-            <Form.Item name="year" label="Год">
-              <Select placeholder="Выберите год" allowClear showSearch>
-                {allYears.map(y => (<Option key={y} value={y}>{y}</Option>))}
-              </Select>
-            </Form.Item>
-            </Col>
-
-            {/* Теги */}
-            <Col xs={24} sm={24} lg={12}>
-            <Form.Item name="tags" label="Теги" help="Введите название нового тега и нажмите Enter для создания">
-              <Select
-                mode="tags"
-                placeholder="Выберите или создайте теги"
-                allowClear
-                showSearch
-                loading={creatingTag}
-                optionFilterProp="children"
-                onSelect={async (value) => {
-                  const isExistingTag = tags.some(t => t.id === value);
-                  if (!isExistingTag) {
-                    const newTagId = await handleCreateTag(value);
-                    const currentTags = form.getFieldValue('tags') || [];
-                    if (newTagId) {
-                      form.setFieldValue('tags', currentTags.map(t => t === value ? newTagId : t));
-                    } else {
-                      form.setFieldValue('tags', currentTags.filter(t => t !== value));
-                    }
-                  }
-                }}
-              >
-                {tags.map(tag => (<Option key={tag.id} value={tag.id}>{tag.title}</Option>))}
-              </Select>
-            </Form.Item>
-            </Col>
-          </Row>
-        </div>
+        {localOnly ? (
+          <div className="task-props">
+            {exam && <Tag>{exam.label}</Tag>}
+            {selectedTopic && <Tag>{topicOptionLabel(selectedTopic)}</Tag>}
+            {subtopics.filter((item) => [task?.subtopic].flat().includes(item.id)).map((item) => <Tag key={item.id}>{item.name}</Tag>)}
+            {task?.difficulty && <Tag>Сложность {task.difficulty}</Tag>}
+          </div>
+        ) : (
+          <TaskProperties
+            form={form} topics={topics} subtopics={subtopics} tags={tags} sources={allSources} years={allYears}
+            examType={selectedExamType} onExamType={setPickedExamType} onTopic={handleTopicChange} onCreated={addCreated}
+          />
+        )}
         <div className="task-editor-columns">
           <section className="task-editor-content" aria-label="Редактирование содержимого">
-            <div className="task-editor-section-heading">
-              <h3>Содержание</h3>
-              <Tooltip title="Код — подсветка LaTeX/markdown, поиск и замена Ctrl+F / Ctrl+H">
-                <Segmented
-                  value={fieldMode}
-                  onChange={toggleCodeEditor}
-                  options={[{ value: 'plain', label: 'Текст' }, { value: 'code', label: 'Код' }]}
-                />
-              </Tooltip>
-            </div>
-            {/* Текст задания */}
-            <Form.Item
-              name="statement_md"
-              label={
-                <span className="task-editor-field-label">
-                  <span className="task-editor-field-title">Условие</span>
-                  <TaskEditorToolbar
-                    tools={inserts} field="statement_md" rootsLabel="условие" label="Инструменты условия"
-                    conversions={(
-                      <>
-                        <Tooltip title="Распознать таблицу из выделенного текста или всего условия. Мгновенно, без сети">
-                          <Button size="small" type="text" icon={<TableOutlined />} onClick={handleConvertHeuristic}>
-                            Текст в таблицу
-                          </Button>
-                        </Tooltip>
-                        {aiEnabled && (
-                          <Tooltip title="Распознать таблицу из текста с помощью ИИ — для нестандартных форматов">
-                            <Button size="small" type="text" className="task-editor-tool-ai" icon={<ThunderboltOutlined />}
-                              loading={convertingTable} onClick={handleConvertAI}>
-                              Таблица с ИИ
-                            </Button>
-                          </Tooltip>
-                        )}
-                      </>
-                    )}
-                    extraProcessing={(
-                      <Tooltip title="Исправить разметку корней сразу в ответе и решении. Мгновенно, без сети">
-                        <Button size="small" type="text" icon={<ClearOutlined />}
-                          onClick={() => inserts.fixRootsIn(['answer', 'solution_md'], 'ответ+решение')}>
-                          Корни: ответ и решение
-                        </Button>
-                      </Tooltip>
-                    )}
+            <TaskEditorToolbar
+              tools={inserts} field={activeField} onField={setActiveField}
+              repairs={repairs} repairing={latexFixLoading || convertingTable}
+              mode={fieldMode} onMode={toggleCodeEditor}
+            />
+            <div className="task-editor-fields">
+              <div {...fieldProps('statement_md')}>
+                <Form.Item name="statement_md" label="Условие"
+                  rules={[{ required: isCreateMode, message: 'Введите текст задания' }]}>
+                  <LatexField
+                    ref={statementTextAreaRef}
+                    mode={fieldMode}
+                    rows={4}
+                    grow
+                    placeholder="Введите текст задания..."
+                    onTextChange={setPreviewStatement}
+                    onCaret={inserts.onCaret('statement_md')}
+                    onImageFiles={inserts.onImageFiles('statement_md')}
                   />
-                </span>
-              }
-              rules={[{ required: isCreateMode, message: 'Введите текст задания' }]}
-            >
-              <LatexField
-                ref={statementTextAreaRef}
-                mode={fieldMode}
-                rows={4}
-                placeholder="Введите текст задания..."
-                onTextChange={setPreviewStatement}
-                onCaret={inserts.onCaret('statement_md')}
-                onImageFiles={inserts.onImageFiles('statement_md')}
-              />
-            </Form.Item>
-
-            {/* Изображение */}
-            <Form.Item label="Рисунок к условию" className="task-editor-image-field">
-              {attachedImageUrl && (
-                <div className="task-editor-attachment">
-                  <img src={attachedImageUrl} alt="Прикреплённый рисунок" />
-                  <span className="task-editor-attachment-name">
-                    {img.uploadedFile?.name || 'Изображение прикреплено'}
-                  </span>
-                  {imageChanged && hasPicture(task) && (
-                    <Button size="small" onClick={() => changeImage(null)}>Вернуть прежний</Button>
-                  )}
-                  <Tooltip title="Удалить изображение из задачи">
-                    <Button size="small" danger icon={<CloseCircleOutlined />}
-                      onClick={() => changeImage(hasPicture(task) ? 'removed' : null)}>Удалить</Button>
-                  </Tooltip>
-                </div>
-              )}
-
-              {/* Уведомление о том, что изображение будет удалено */}
-              {imageChange === 'removed' && (
-                <div style={{
-                  display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
-                  padding: '6px 10px', background: '#fff1f0', borderRadius: 6,
-                  border: '1px solid #ffa39e', fontSize: 12,
-                }}>
-                  <span style={{ color: '#ff4d4f', flex: 1 }}>
-                    ✕ Изображение будет удалено при сохранении
-                  </span>
-                  <Button size="small" onClick={() => changeImage(null)}>Отменить</Button>
-                </div>
-              )}
-
-              <Segmented
-                value={img.imageSource}
-                onChange={img.setImageSource}
-                options={[
-                  { value: 'url', label: 'По ссылке', icon: <LinkOutlined /> },
-                  { value: 'upload', label: 'Загрузить', icon: <UploadOutlined /> },
-                  { value: 'drawing', label: 'Нарисовать', icon: <HighlightOutlined /> },
-                ]}
-                style={{ marginBottom: 12 }}
-              />
-
-              {img.imageSource === 'url' && (
-                <Form.Item name="image_url" noStyle>
-                  <Input placeholder="https://example.com/image.png" onChange={() => changeImage('url')} />
                 </Form.Item>
-              )}
+              </div>
 
-              {img.imageSource === 'upload' && (
-                <div>
-                  <Space wrap>
-                    <Upload
-                      accept="image/*"
-                      maxCount={1}
-                      showUploadList={false}
-                      beforeUpload={(file) => {
-                        changeImage('upload');
-                        img.setUploadedFile(file);
-                        const reader = new FileReader();
-                        reader.onload = (e) => img.setUploadPreviewUrl(e.target.result);
-                        reader.readAsDataURL(file);
-                        return false;
-                      }}
-                    >
-                      <Button icon={<UploadOutlined />}>Выбрать файл</Button>
-                    </Upload>
-                    <Button
-                      icon={<ScissorOutlined />}
-                      disabled={!img.uploadPreviewUrl}
-                      onClick={() => img.setCropModalOpen(true)}
-                    >
-                      Обрезать
-                    </Button>
-                  </Space>
-                  {img.uploadedFile && (
-                    <div style={{ marginTop: 4, fontSize: 12, color: '#888' }}>{img.uploadedFile.name}</div>
-                  )}
-                </div>
-              )}
-
-              {img.imageSource === 'drawing' && (
-                <GeoGebraDrawingPanel
-                  imageDataUrl={img.drawingImageDataUrl}
-                  onImageChange={(data) => { changeImage(data ? 'drawing' : null); img.setDrawingImageDataUrl(data); }}
-                />
-              )}
-            </Form.Item>
-
-            {/* Ответ */}
-            <Form.Item
-              name="answer"
-              label={
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  Ответ
-                  <Tooltip title="Чинит битые корни в этом поле. Мгновенно, без сети.">
-                    <Button
-                      size="small"
-                      type="text"
-                      className="task-editor-answer-tool"
-                      icon={<ClearOutlined />}
-                      onClick={() => inserts.fixRootsIn(['answer'], 'ответ')}
-                      style={{ fontWeight: 400 }}
-                    >
-                      Исправить корни
-                    </Button>
-                  </Tooltip>
-                </span>
-              }
-            >
-              <Input placeholder="Введите ответ..." onChange={(e) => setPreviewAnswer(e.target.value)} />
-            </Form.Item>
-
-            {/* Решение */}
-            <Form.Item
-              name="solution_md"
-              label={
-                <span className="task-editor-field-label">
-                  <span className="task-editor-field-title">Решение <span className="task-editor-optional">необязательно</span></span>
-                  <TaskEditorToolbar tools={inserts} field="solution_md" rootsLabel="решение" label="Инструменты решения" />
-                </span>
-              }
-            >
-              <LatexField
-                ref={solutionTextAreaRef}
-                mode={fieldMode}
-                rows={5}
-                placeholder="Введите решение задачи..."
-                onTextChange={setPreviewSolution}
-                onCaret={inserts.onCaret('solution_md')}
-                onImageFiles={inserts.onImageFiles('solution_md')}
+              <TaskPicture
+                url={attachedImageUrl} name={pictureName} change={imageChange} changed={imageChanged} had={hasPicture(task)}
+                tool={imageTool} onTool={setImageTool} onChange={changeImage} onFile={pickFile}
+                onCrop={img.uploadPreviewUrl ? () => img.setCropModalOpen(true) : null}
+                drawing={img.drawingImageDataUrl}
+                onDrawing={(data) => { changeImage(data ? 'drawing' : null); img.setDrawingImageDataUrl(data); }}
               />
-            </Form.Item>
 
-            {/* Критерии оценивания + max_score — только для задач части 2.
-                После LLM-fix используем criteriaOverride, до сохранения task
-                не меняется, но превью обновлено. */}
-            {(() => {
-              const currentCriteria = criteriaOverride ?? task?.criteria_md;
-              if (!currentCriteria && task?.exam_part !== 2) return null;
-              return (
+              <Form.Item name="answer" label="Ответ">
+                <Input placeholder="Введите ответ..." onChange={(e) => setPreviewAnswer(e.target.value)} />
+              </Form.Item>
+
+              <div {...fieldProps('solution_md')}>
+                <Form.Item name="solution_md" label="Решение">
+                  <LatexField
+                    ref={solutionTextAreaRef}
+                    mode={fieldMode}
+                    rows={5}
+                    grow
+                    placeholder="Введите решение задачи..."
+                    onTextChange={setPreviewSolution}
+                    onCaret={inserts.onCaret('solution_md')}
+                    onImageFiles={inserts.onImageFiles('solution_md')}
+                  />
+                </Form.Item>
+              </div>
+
+              {/* Похожие задачи (sqlite-vec) — только для сохранённых задач */}
+              {!isCreateMode && task?.id && (
                 <Collapse
                   ghost
-                  style={{ marginBottom: 16 }}
                   items={[{
-                    key: 'criteria',
-                    label: (
-                      <Space>
-                        <strong>Критерии оценивания</strong>
-                        {(maxScoreOverride ?? task?.max_score) != null && <Tag color="gold">{maxScoreOverride ?? task.max_score} б.</Tag>}
-                        {task?.exam_part === 2 && <Tag color="purple">Часть 2</Tag>}
-                        {criteriaOverride != null && criteriaOverride !== task?.criteria_md && (
-                          <Tag color="processing">⚡ Изменено — сохраните</Tag>
-                        )}
-                      </Space>
-                    ),
-                    children: currentCriteria ? (
-                      <div style={{ padding: 12, background: '#fffbe6', borderRadius: 4, border: '1px solid #ffe58f' }}>
-                        <TaskStatementRenderer text={currentCriteria} images={taskImages.criteria} />
-                      </div>
-                    ) : (
-                      <Alert type="info" message="Критерии не загружены" />
-                    ),
+                    key: 'similar',
+                    label: 'Похожие задачи',
+                    children: visible && <SimilarTasksPanel key={task.id} taskId={task.id} allowBasket={canEdit && !task.isDraft} />,
                   }]}
                 />
-              );
-            })()}
-
-            {/* Похожие задачи (sqlite-vec) — только для сохранённых задач */}
-            {!isCreateMode && task?.id && (
-              <Collapse
-                ghost
-                style={{ marginBottom: 16 }}
-                items={[{
-                  key: 'similar',
-                  label: <strong>🔎 Похожие задачи</strong>,
-                  children: visible && <SimilarTasksPanel key={task.id} taskId={task.id} allowBasket={canEdit && !task.isDraft} />,
-                }]}
-              />
-            )}
+              )}
+            </div>
           </section>
           <TaskEditorPreview
             code={task?.code || generatedCode}
             statement={previewStatement}
             answer={previewAnswer}
             solution={previewSolution}
+            criteria={criteria}
+            maxScore={maxScore}
+            part2={task?.exam_part === 2}
             imageUrl={attachedImageUrl}
             images={taskImages}
           />
@@ -1163,7 +717,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       />
     </Modal>
 
-    {/* Модал «Перепарсить с Решу ЕГЭ» — вне основного Modal чтобы избежать
+    {/* Окно «Сверить с «Решу»» — вне основного Modal чтобы избежать
         конфликтов z-index и focus-trap. */}
     {task && task.sdamgia_url && (
       <RefreshFromSdamgiaModal

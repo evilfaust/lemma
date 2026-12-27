@@ -30,9 +30,11 @@ const LatexCodeMirror = lazy(() => import('./LatexCodeMirror'));
  * `onImageFiles(files)` — картинку вставили из буфера (скриншот, Ctrl+V) или
  * бросили на поле: браузер сам её не вставит, поэтому поле отдаёт файлы наружу
  * (useFieldInserts грузит их в Библиотеку и вставляет ссылку).
+ *
+ * `grow` — поле растёт под текст без своей прокрутки (rows — наименьшая высота).
  */
 const LatexField = forwardRef(function LatexField(
-  { mode = 'plain', value, onChange, onTextChange, onCaret, onImageFiles, rows = 4, placeholder = '' },
+  { mode = 'plain', value, onChange, onTextChange, onCaret, onImageFiles, rows = 4, grow = false, placeholder = '' },
   ref,
 ) {
   if (mode === 'code') {
@@ -52,6 +54,7 @@ const LatexField = forwardRef(function LatexField(
           onImageFiles={onImageFiles}
           placeholder={placeholder}
           minRows={rows}
+          maxRows={grow ? null : undefined}
         />
       </Suspense>
     );
@@ -75,6 +78,7 @@ const LatexField = forwardRef(function LatexField(
     <TextArea
       ref={ref}
       rows={rows}
+      autoSize={grow ? { minRows: rows } : undefined}
       value={value}
       placeholder={placeholder}
       onChange={(e) => {

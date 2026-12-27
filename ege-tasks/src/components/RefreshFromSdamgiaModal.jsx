@@ -298,7 +298,7 @@ export default function RefreshFromSdamgiaModal({ task, current, images, open, o
       title={(
         <Space wrap>
           <ReloadOutlined />
-          <span>Перепарсить с «Решу ЕГЭ»</span>
+          <span>Сверить с «Решу ЕГЭ»</span>
           {task?.sdamgia_id && <Tag color="green">id {task.sdamgia_id}</Tag>}
           {task?.sdamgia_url && (
             <Button type="link" size="small" icon={<ExportOutlined />} href={task.sdamgia_url} target="_blank" rel="noopener noreferrer">

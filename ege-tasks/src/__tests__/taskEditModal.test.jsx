@@ -22,6 +22,10 @@ const press = (key, target = document.body, more = {}) => fireEvent.keyDown(targ
 const saveKey = (more = {}) => press('ы', document.body, { code: 'KeyS', ctrlKey: true, ...more });
 const saveButton = () => screen.getByRole('button', { name: /Сохранить$/ });
 const question = () => screen.findByText('Сохранить правки в задаче?');
+const repair = async (name) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Починить' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
 
 let onClose; let onSave;
 const element = (props) => (
@@ -164,19 +168,21 @@ describe('форма не сбрасывается сама', () => {
 
   it('справочники пришли позже — тема и подтема подписаны', async () => {
     const { again } = await open({ allTopics: [], allSubtopics: [] });
-    expect(screen.getByText('Выберите тему задачи')).toBeInTheDocument();
+    const props = screen.getByRole('group', { name: 'Свойства задачи' });
+    expect(props).not.toHaveTextContent('Числа');
     again({ allTopics: topics, allSubtopics: subtopics });
-    const summary = document.querySelector('.task-editor-summary');
-    expect(summary).toHaveTextContent('ЕГЭ базовый');
-    expect(summary).toHaveTextContent('Числа');
-    expect(summary).toHaveTextContent('Дроби');
+    expect(props).toHaveTextContent('ЕГЭ базовый');
+    expect(props).toHaveTextContent('Числа');
+    expect(props).toHaveTextContent('Дроби');
+    expect(props).toHaveTextContent('1 · базовый');
+    expect(screen.queryByText('Есть несохранённые правки')).toBeNull();
   });
 
   it('ответ ИИ не затирает набранное, пока он думал, и не попадает в другую задачу', async () => {
     let answer;
     vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { answer = (text) => resolve({ ok: true, json: async () => ({ text }) }); })));
     const { again } = await open();
-    fireEvent.click(screen.getByRole('button', { name: /Исправить LaTeX/ }));
+    await repair(/Исправить LaTeX с ИИ/);
     await waitFor(() => expect(answer).toBeTruthy());
     type('Стало');
     await act(async () => { answer('От ИИ'); });
@@ -184,7 +190,8 @@ describe('форма не сбрасывается сама', () => {
     expect(await screen.findByText(/ваши правки оставлены/)).toBeVisible();
 
     answer = null;
-    fireEvent.click(await screen.findByRole('button', { name: /Исправить LaTeX/ }));
+    await waitFor(() => expect(document.querySelector('.task-editor-toolbar .ant-btn-loading')).toBeNull());
+    await repair(/Исправить LaTeX с ИИ/);
     await waitFor(() => expect(answer).toBeTruthy());
     again({ task: { ...task, id: 'task2', statement_md: 'Стало' } });
     await act(async () => { answer('От ИИ'); });
@@ -224,7 +231,6 @@ describe('сохранение', () => {
 
   it('новый источник заменяет старый и уходит строкой', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: /Параметры/ }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Источник' }));
     fireEvent.click(await screen.findByText('Новый', { selector: '.ant-select-item-option-content' }));
     fireEvent.click(saveButton());
@@ -242,7 +248,7 @@ describe('сохранение', () => {
 });
 
 describe('рисунок', () => {
-  const tab = (name) => fireEvent.click(screen.getByText(name));
+  const tool = (name) => fireEvent.click(screen.getByRole('button', { name }));
   const save = async () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -250,44 +256,141 @@ describe('рисунок', () => {
   };
 
   it.each([
-    ['файл', { image: 'a.png', has_image: true }, 'По ссылке'],
-    ['ссылка', { image_url: 'https://x/a.png', has_image: true }, 'Загрузить'],
-    ['только признак', { has_image: true }, 'Загрузить'],
-  ])('%s: переключение вкладки ничего не меняет', async (_, fields, name) => {
+    ['файл', { image: 'a.png', has_image: true }],
+    ['ссылка', { image_url: 'https://x/a.png', has_image: true }],
+    ['только признак', { has_image: true }],
+  ])('%s: открыли инструмент — рисунок не изменился', async (_, fields) => {
     await open({ task: { ...task, ...fields } });
-    tab(name);
+    tool(/По ссылке/);
+    expect(screen.getByLabelText('Ссылка на рисунок')).toBeVisible();
+    tool(/По ссылке/);
     expect(screen.queryByText('Есть несохранённые правки')).toBeNull();
     const patch = await save();
     expect(Object.keys(patch).filter((key) => key.includes('image'))).toEqual([]);
   });
 
-  it('загруженный файл не теряется от перехода на другую вкладку', async () => {
+  it('загруженный файл не теряется, если открыть другой инструмент', async () => {
     await open({ task: { ...task, image_url: 'https://x/a.png', has_image: true } });
-    tab('Загрузить');
     const file = new File(['x'], 'new.png', { type: 'image/png' });
     fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
     await screen.findAllByText('new.png');
-    tab('По ссылке');
+    tool(/По ссылке/);
     expect(await save()).toMatchObject({ image: expect.any(File), image_url: '', has_image: true });
   });
 
   it('удалить, вернуть, удалить и сохранить', async () => {
     await open({ task: { ...task, image: 'a.png', has_image: true } });
-    const remove = () => fireEvent.click(within(document.querySelector('.task-editor-image-field')).getByRole('button', { name: /Удалить/ }));
+    const remove = () => tool(/Убрать/);
     remove();
-    expect(screen.getByText(/будет удалено при сохранении/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
+    expect(screen.getByText('будет убран при сохранении')).toBeVisible();
+    tool(/Вернуть прежний/);
     expect(screen.queryByText('Есть несохранённые правки')).toBeNull();
     remove();
     expect(await save()).toMatchObject({ image: null, image_url: '', has_image: false });
   });
 });
 
-it('ответ и решение остаются в предпросмотре', async () => {
-  await open({ task: { ...task, exam_part: 2, solution_md: 'Разложим на множители' } });
-  const preview = document.querySelector('.task-editor-preview');
-  expect(preview).toHaveTextContent('Разложим на множители');
-  expect(preview).toHaveTextContent('5');
+describe('предпросмотр', () => {
+  const preview = () => screen.getByRole('complementary', { name: 'Предпросмотр задачи' });
+
+  it('вторая часть: ответ, решение, критерии и балл', async () => {
+    await open({ task: { ...task, exam_part: 2, solution_md: 'Разложим на множители', criteria_md: 'Обоснованно получен ответ', max_score: 2 } });
+    expect(preview()).toHaveTextContent('Ответ5');
+    expect(preview()).toHaveTextContent('Разложим на множители');
+    expect(preview()).toHaveTextContent('Критерии · максимум 2 балла');
+    expect(preview()).toHaveTextContent('Обоснованно получен ответ');
+  });
+
+  it('первая часть: ответ и решение на месте, про критерии ни слова', async () => {
+    await open({ task: { ...task, solution_md: 'Сложим' } });
+    expect(preview()).toHaveTextContent('Ответ5');
+    expect(preview()).toHaveTextContent('Сложим');
+    expect(preview()).not.toHaveTextContent('Критерии');
+  });
+});
+
+describe('одна панель инструментов', () => {
+  const target = (name) => within(screen.getByRole('toolbar')).getByRole('radio', { name });
+  // В тестах antd даёт всем переключателям одно имя, и checked врёт — смотрим на вид.
+  const chosen = () => screen.getByRole('radiogroup', { name: 'Куда вставлять' }).querySelector('.ant-segmented-item-selected').textContent;
+  const solution = () => screen.getByPlaceholderText('Введите решение задачи...');
+  const insertTable = async () => {
+    fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Таблица' }));
+    fireEvent.click((await screen.findAllByRole('menuitem'))[0]);
+  };
+
+  it('вставляет в то поле, где стоял курсор', async () => {
+    await open();
+    expect(chosen()).toBe('Условие');
+    fireEvent.focus(solution());
+    expect(chosen()).toBe('Решение');
+    await insertTable();
+    await waitFor(() => expect(solution().value).toContain('|'));
+    expect(statement()).toHaveValue('Было');
+  });
+
+  it('поле можно выбрать и на самой панели; у другой задачи — снова условие', async () => {
+    const { again } = await open();
+    fireEvent.click(target('Решение'));
+    await insertTable();
+    await waitFor(() => expect(solution().value).toContain('|'));
+    again({ task: { ...task, id: 'task2' } });
+    expect(chosen()).toBe('Условие');
+  });
+
+  it('«Битые корни» чинит условие, ответ и решение разом', async () => {
+    const broken = '\\sqrt: начало аргумента: 5 конец аргумента';
+    await open({ task: { ...task, statement_md: broken, answer: broken, solution_md: broken } });
+    await repair(/Битые корни/);
+    await waitFor(() => expect(statement()).toHaveValue('\\sqrt{5}'));
+    expect(solution()).toHaveValue('\\sqrt{5}');
+    expect(screen.getByPlaceholderText('Введите ответ...')).toHaveValue('\\sqrt{5}');
+  });
+});
+
+describe('свойства', () => {
+  const pick = async (name, option) => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name }));
+    fireEvent.click(await screen.findByText(option, { selector: '.ant-select-item-option-content' }));
+  };
+
+  it('меняются щелчком и уходят в сохранение', async () => {
+    await open({ allTags: [{ id: 'tag1', title: 'Повторить' }], allYears: [2026] });
+    await pick('Сложность', '3 · повышенный');
+    await pick('Год', '2026');
+    await pick('Теги', 'Повторить');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(sent()).toMatchObject({ difficulty: '3', year: 2026, tags: ['tag1'], topic: 'topic1', subtopic: ['sub1'] }));
+  });
+
+  it('другой экзамен сбрасывает тему — без неё не сохранить', async () => {
+    await open();
+    await pick('Экзамен', 'ЕГЭ профильный');
+    fireEvent.click(saveButton());
+    expect(await screen.findByText('Выберите тему')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('новый тег создаётся и ставится вместо набранного текста', async () => {
+    vi.spyOn(api, 'createTag').mockResolvedValue({ id: 'tag9', title: 'Свой' });
+    await open();
+    const input = screen.getByRole('combobox', { name: 'Теги' });
+    fireEvent.change(input, { target: { value: 'Свой' } });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    await waitFor(() => expect(api.createTag).toHaveBeenCalledTimes(1));
+    await waitFor(() => { fireEvent.click(saveButton()); expect(sent().tags).toEqual(['tag9']); });
+  });
+
+  it('тема с тем же номером другого экзамена новой не мешает', async () => {
+    vi.spyOn(api, 'createTopic').mockResolvedValue({ id: 'topic9', title: 'Планиметрия', exam_type: 'ege_profile', ege_number: 1 });
+    await open();
+    await pick('Экзамен', 'ЕГЭ профильный');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Тема' }));
+    fireEvent.change(await screen.findByPlaceholderText('№'), { target: { value: '1' } });
+    fireEvent.change(screen.getByPlaceholderText('Новая тема'), { target: { value: 'Планиметрия' } });
+    fireEvent.click(screen.getByRole('button', { name: /Добавить/ }));
+    await waitFor(() => expect(api.createTopic).toHaveBeenCalledWith({ title: 'Планиметрия', ege_number: 1, order: 1, exam_type: 'ege_profile' }));
+  });
 });
 
 describe('карточка в «Все задачи»', () => {

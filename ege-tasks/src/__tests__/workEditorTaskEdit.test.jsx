@@ -57,7 +57,7 @@ describe('правка задачи из состава работы', () => {
 
     expect(await screen.findByRole('button', { name: 'сдали 8' })).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Изменить задачу 1' }));
-    const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи Б1-001/ });
+    const dialog = await screen.findByRole('dialog', { name: /Задача Б1-001/ });
     const editor = within(dialog);
     const input = editor.getByPlaceholderText('Введите текст задания...');
     const save = editor.getByRole('button', { name: /Сохранить$/ });
@@ -109,7 +109,7 @@ describe('правка задачи из состава работы', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Изменить задачу 1' }));
-    const dialog = await screen.findByRole('dialog', { name: /Редактирование задачи Б1-001/ });
+    const dialog = await screen.findByRole('dialog', { name: /Задача Б1-001/ });
     expect(within(dialog).getByPlaceholderText('Введите ответ...')).toBeVisible();
   });
 });
