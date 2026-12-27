@@ -215,7 +215,7 @@ function coordsTex(name, coords) {
 }
 
 /** Подписи точек: 8 позиций вокруг точки, выбирается наименее занятая. */
-function placeLabels(dots, strokes, center, busy = []) {
+function placeLabels(dots, strokes, center, busy = [], school = false) {
   const placed = dots.some((d) => d.coords) ? [...busy] : [];
   const out = [];
   const ordered = [...dots].sort((a, b) => (!!b.coords - !!a.coords) || (a.vertex === b.vertex ? 0 : a.vertex ? -1 : 1));
@@ -223,6 +223,7 @@ function placeLabels(dots, strokes, center, busy = []) {
     // С координатами буква — одна длинная подпись; линии проверяем по всей её ширине
     const tex = d.coords ? coordsTex(d.name, d.coords.text) : null;
     const box = tex ? texBox(tex, 0, 0, LENGTH_SIZE) : labelBox(d.label || d.name);
+    const index = !tex && !!splitLabel(d.label || d.name).sub;
     const probes = tex ? [-0.4, -0.2, 0, 0.2, 0.4] : [0];
     const out2 = { x: d.x - center.x, y: d.y - center.y };
     const ol = Math.hypot(out2.x, out2.y) || 1;
@@ -241,6 +242,8 @@ function placeLabels(dots, strokes, center, busy = []) {
         const dd = Math.min(...probes.map((k) => segDist(cx + k * box.w, cy, s.x1, s.y1, s.x2, s.y2)));
         const lim = Math.min(box.w, box.h) / 2 + 2;
         if (dd < lim) score += (s.hidden ? 3 : 6) * (1 + (lim - dd) / lim);
+        // В школьном виде рёбра вглубь идут под 45° и попадают на индекс у D₁
+        else if (school && index && segDist(cx + box.w / 2 - 4, cy + 6, s.x1, s.y1, s.x2, s.y2) < 5) score += 4;
       }
       for (const o of dots) {
         if (o === d) continue;
@@ -588,7 +591,7 @@ export function renderStereo(model, camera, viewport, opts = {}) {
       color: pointColorHex(pt.color), ghost: !!pt.concealed, ...(pt.coords && !pt.concealed ? { coords: pt.coords } : {}),
     });
   }
-  const placed = placeLabels(dots, strokes, c2, angleTexts);
+  const placed = placeLabels(dots, strokes, c2, angleTexts, !!camera?.school);
   const labels = placed.filter((l) => !l.coords);
   for (const l of placed) {
     if (l.coords) angleTexts.push({ id: `${l.name}:xyz`, x: l.x, y: l.y, w: l.w, h: l.h, by: l.by, size: l.size, text: l.tex, step: l.step, color: l.color, halo: true });

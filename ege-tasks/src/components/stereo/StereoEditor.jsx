@@ -18,7 +18,7 @@ import useStereoLive from '../../hooks/useStereoLive';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
   evaluateScene, tryAppendOp, removeOpCascade,
-  parseCommand, describeOp, DEFAULT_CAMERA, DEFAULT_BODY, BODY_KINDS, bodyTitle,
+  parseCommand, describeOp, DEFAULT_CAMERA, SCHOOL_CAMERA, DEFAULT_BODY, BODY_KINDS, bodyTitle,
   TOOLS, toolHint, toolClick, finishPending,
   chooseHit, lineHitParam, snapPosition, pickPoint, pickLine, pickFace, pickPoly, pickCircle, pickCircleTarget, cameraFacing,
   renderStereo, stereoSvgString, isTeachingNotice,
@@ -65,6 +65,7 @@ function loadDraft() {
 
 const CAMERA_PRESETS = [
   { key: 'book', label: 'Как в учебнике', cam: DEFAULT_CAMERA },
+  { key: 'school', label: 'Школьный', cam: SCHOOL_CAMERA, hint: 'Передняя грань — ровный квадрат, как рисуют в тетради' },
   { key: 'front', label: 'Спереди', cam: { yaw: 0, pitch: 0, zoom: 1 } },
   { key: 'top', label: 'Сверху', cam: { yaw: 0, pitch: 90, zoom: 1 } },
 ];
@@ -776,7 +777,7 @@ export default function StereoEditor({
                 </div>
                 <div className="stereo-editor__camera">
                   {CAMERA_PRESETS.map((p) => (
-                    <Button key={p.key} size="small" onClick={() => setCamera(p.cam)}>{p.label}</Button>
+                    <Button key={p.key} size="small" title={p.hint} onClick={() => setCamera(p.cam)}>{p.label}</Button>
                   ))}
                   <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
                     <Button

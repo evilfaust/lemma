@@ -1,0 +1,128 @@
+/* «Двусторонний лист»: вариант — лицо и оборот одного A4. Печатный канон — от
+   print-sheet (.ps-root): только чёрная краска и миллиметры. Поля страницы и
+   ширина колонок продублированы в WorkTwoSidedPrint.jsx (BODY_MM, CELL_GAP_MM). */
+
+.tss-measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tss-set { display: contents; }
+
+.tss-page {
+  width: 210mm;
+  /* min-height: не поместившееся видно, а не обрезано молча; 296, а не 297 —
+     округления печати выдавливали пустую страницу */
+  min-height: 296mm;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  padding: 10mm 12mm 8mm;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--ps-ink);
+  box-shadow: 0 6px 28px rgb(17 24 39 / 10%);
+}
+.tss-page--measure { min-height: 0; box-shadow: none; }
+
+/* ── Шапка и подвал ───────────────────────────────────────────────────────── */
+.tss-header {
+  border-bottom: 0.5mm solid var(--ps-rule);
+  padding-bottom: 3mm;
+  margin-bottom: 4mm;
+}
+.tss-head-row { display: flex; align-items: center; justify-content: space-between; gap: 5mm; }
+.tss-title { font-size: 4.5mm; font-weight: 700; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.tss-variant {
+  flex: 0 0 auto;
+  border: 0.3mm solid var(--ps-rule);
+  padding: 0.7mm 3mm;
+  font-size: 3.4mm;
+  font-weight: 700;
+}
+.tss-key-mark { margin-top: 1.5mm; font-size: 3.4mm; font-weight: 700; }
+.tss-fields { display: flex; gap: 5mm; margin-top: 4mm; font-size: 3.2mm; line-height: 1.2; }
+.tss-field { display: flex; align-items: baseline; gap: 1.5mm; white-space: nowrap; }
+.tss-field i { flex: 1 1 auto; height: 3mm; border-bottom: 0.25mm solid var(--ps-rule); }
+.tss-field--name { flex: 1 1 auto; }
+.tss-field--class { flex: 0 0 26mm; }
+.tss-field--date { flex: 0 0 36mm; }
+.tss-footer {
+  display: flex;
+  justify-content: space-between;
+  border-top: 0.25mm solid var(--ps-rule);
+  margin-top: 2mm;
+  padding-top: 1.5mm;
+  font-size: 2.8mm;
+}
+
+/* ── Разделы ──────────────────────────────────────────────────────────────── */
+.tss-body { flex: 1 1 auto; display: flex; flex-direction: column; }
+.tss-intro { margin-bottom: 4mm; }
+.tss-lead, .tss-note { margin-bottom: 2.5mm; }
+.tss-section { display: flex; flex-direction: column; flex: 0 0 auto; }
+.tss-section + .tss-section { border-top: 0.25mm solid var(--ps-rule); margin-top: 3mm; padding-top: 3mm; }
+.tss-section--work, .tss-section--each { flex: var(--tss-grow, 1) 0 auto; }
+.tss-section-title { margin: 0 0 3mm; font-weight: 700; }
+.tss-root .tss-section-title .tss-text { font-weight: 700; }
+.tss-list-row { display: flex; gap: 5mm; align-items: flex-start; }
+.tss-list { flex: 1 1 0; min-width: 0; }
+.tss-entry { margin-bottom: 3.6mm; }
+.tss-item { display: flex; gap: 2mm; align-items: baseline; }
+.tss-item > .tss-text { flex: 0 1 auto; min-width: 0; }
+.tss-no { flex: 0 0 auto; font-size: calc(3.9mm * var(--ps-scale)); line-height: 1.45; }
+
+/* Линейка для ответа: справа от условия, а у длинного — под ним */
+.tss-item--line { flex-wrap: wrap; }
+.tss-item--line > .tss-text { max-width: calc(100% - 9mm); }
+.tss-line {
+  flex: 1 1 32mm;
+  max-width: 70mm;
+  min-height: 6.5mm;
+  margin-left: 1mm;
+  padding-left: 2mm;
+  border-bottom: 0.3mm solid var(--ps-rule);
+}
+.tss-root .tss-line .tss-text { font-weight: 600; }
+
+/* Место для решения */
+.tss-room { flex: 1 1 24mm; min-height: 24mm; }
+.tss-section--each .tss-list-row { flex: 1 1 auto; align-items: stretch; }
+.tss-section--each .tss-list { display: flex; flex-direction: column; }
+.tss-section--each .tss-entry { flex: 1 1 auto; display: flex; flex-direction: column; }
+
+/* Сетка: у каждого пункта своя копия чертежа */
+.tss-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6mm; }
+.tss-cell { display: flex; flex-direction: column; min-width: 0; }
+.tss-cell--wide { grid-column: 1 / -1; }
+.tss-cell-figure { margin-top: auto; display: flex; align-items: center; justify-content: center; }
+
+.tss-figure { flex: 0 0 auto; width: var(--tss-w); max-width: 100%; --ps-fig-w: 100%; }
+.tss-figure > img { display: block; max-width: var(--tss-w); max-height: var(--tss-h); margin: 0 auto; }
+.tss-entry > .tss-figure { margin: 1.5mm 0 0 6mm; }
+.tss-figure .mr-figure { margin: 0; }
+
+.tss-answer { display: flex; gap: 1.5mm; align-items: baseline; margin: 0.5mm 0 0 6mm; font-size: calc(3.9mm * var(--ps-scale)); line-height: 1.45; }
+.tss-root .tss-answer .tss-text { font-weight: 600; }
+
+@media print {
+  .tss-measure { display: none !important; }
+  .tss-page {
+    width: 100%;
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+  /* Последняя страница документа — без разрыва, иначе за ней выйдет пустая.
+     Последним бывает любой из трёх наборов: ключ, копии или сами листы. */
+  .tss-set:last-child > .tss-page:last-child,
+  .tss-set:has(+ .tss-set:last-child:empty) > .tss-page:last-child,
+  .tss-set:has(+ .tss-set:empty + .tss-set:last-child:empty) > .tss-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

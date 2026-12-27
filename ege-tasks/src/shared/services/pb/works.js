@@ -336,6 +336,7 @@ export const worksApi = {
       ...(src.class_marker ? { class_marker: src.class_marker } : {}),
       time_limit: src.time_limit,
       ...copyWorkFolder(src, currentTeacher()?.id),
+      ...(src.print_layout ? { print_layout: src.print_layout } : {}),
     };
     if (src.topic) data.topic = src.topic;
     const rec = await pb.collection('works').create(withOwner(withWorkClassMarker(data)));

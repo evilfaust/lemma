@@ -113,7 +113,7 @@ describe('«Домашние тесты»: действия', () => {
   });
 
   it('сданный тест по умолчанию отменяется, а не стирается', async () => {
-    api.getDailyTestsOverview.mockResolvedValue(overview([test('l', 'b11', 0, { opens_at: new Date(Date.now() - 3600000).toISOString(), submitted: 1, assigned: 2 })]));
+    api.getDailyTestsOverview.mockResolvedValue(overview([test('l', 'b11', 0, { opens_at: new Date(Date.now() - 60000).toISOString(), submitted: 1, assigned: 2 })]));
     mount();
     await menu(title(0), 'Убрать тест');
     expect(await screen.findByRole('radio', { name: /Отменить/ })).toBeChecked();

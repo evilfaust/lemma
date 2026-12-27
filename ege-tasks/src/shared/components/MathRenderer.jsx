@@ -11,6 +11,7 @@ import PlanimSVG from '../../components/shared/PlanimSVG';
 import { stereoSpecFromInline, STEREO_INLINE_WIDTH } from '../../utils/stereo/inline';
 import { planimSpecFromInline, PLANIM_INLINE_WIDTH } from '../../utils/planim/inline';
 import { prepareMarkdownTables } from '../../utils/markdownTables';
+import { keepListNumbers } from '../../utils/listNumbers';
 import remarkTableModifiers, { rehypeTableTitles } from '../../utils/remarkTableModifiers';
 import remarkImageSize from '../../utils/remarkImageSize';
 import './markdownTables.css';
@@ -93,7 +94,7 @@ const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => 
   const sourceText = text ?? content;
   if (!sourceText) return null;
 
-  const processedText = preprocessLatex(prepareMarkdownTables(sourceText));
+  const processedText = preprocessLatex(keepListNumbers(prepareMarkdownTables(sourceText)));
 
   // Кастомные компоненты для react-markdown
   const components = {

@@ -14,7 +14,7 @@
 // «статично» оставляет его картинкой. Печать и PDF — всегда картинка.
 //
 // Первая строка — тело, дальше — команды строки редактора (commands.js),
-// служебные: «вид yaw pitch [масштаб]», «размер ширина [высота]», «цвет»
+// служебные: «вид yaw pitch [масштаб]», «вид школьный [поворот] [масштаб]», «размер ширина [высота]», «цвет»
 // (по умолчанию чертёж ч/б — печатный стек Lemma печатает только чёрным).
 // Строки с «#» — комментарии. Ошибка строки не рушит чертёж: шаг пропускается,
 // ошибка возвращается с номером строки.
@@ -29,7 +29,9 @@ import {
   parseCommand, opToCommand, splitNames, planeRefText,
 } from './commands';
 import { buildBody } from './bodies';
-import { DEFAULT_CAMERA, clampCamera } from './camera';
+import {
+  DEFAULT_CAMERA, SCHOOL_CAMERA, clampCamera, schoolTurn,
+} from './camera';
 import {
   renderStereo, stereoSvgString, contentBox, POINT_COLORS, LABEL_SIZE,
 } from './render';
@@ -527,6 +529,14 @@ export function parseStereoBlock(text) {
       } else scene = { ...scene, body: normalizeBodySpec({ ...scene.body, names }) };
       return;
     }
+    // «вид школьный [поворот] [масштаб]» — передняя грань без искажений
+    m = /^(?:вид|view)\s+(?:школьный|school)(?:\s+(-?\d+))?(?:\s+(\d+(?:[.,]\d+)?))?$/i.exec(cmd);
+    if (m) {
+      camera = clampCamera({
+        ...SCHOOL_CAMERA, yaw: SCHOOL_CAMERA.yaw + (m[1] ? schoolTurn({ yaw: num(m[1]) }) : 0), zoom: m[2] ? num(m[2]) : 1,
+      });
+      return;
+    }
     m = /^(?:вид|view)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)(?:\s+(\d+(?:[.,]\d+)?))?$/i.exec(cmd);
     if (m) {
       camera = clampCamera({ yaw: num(m[1]), pitch: num(m[2]), zoom: m[3] ? num(m[3]) : 1 });
@@ -648,7 +658,10 @@ export function buildStereoBlock(scene, camera = DEFAULT_CAMERA, { color = false
   if (hs.length) out.push(`скрыть ${hs.length > 1 ? 'отрезки' : 'отрезок'} ${hs.join(', ')}`);
   for (const part of scene?.hiddenBodies || []) out.push(`скрыть тело ${part + 1}`);
   const c = clampCamera(camera);
-  out.push(`вид ${fmt(c.yaw)} ${fmt(c.pitch)}${Math.abs(c.zoom - 1) > 0.01 ? ` ${fmt(c.zoom)}` : ''}`);
+  const zoomed = Math.abs(c.zoom - 1) > 0.01;
+  const turn = schoolTurn(c);
+  const angle = c.school ? `школьный${turn || zoomed ? ` ${turn}` : ''}` : `${fmt(c.yaw)} ${fmt(c.pitch)}`;
+  out.push(`вид ${angle}${zoomed ? ` ${fmt(c.zoom)}` : ''}`);
   if (color) out.push('цвет');
   return { text: out.join('\n'), skipped };
 }

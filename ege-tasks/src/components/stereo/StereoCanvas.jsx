@@ -133,6 +133,7 @@ export default function StereoCanvas({
       g.mode = 'rotate';
       onCameraChange?.(clampCamera({
         ...camRef.current,
+        school: false, // из школьного вида вращение уходит в обычный
         yaw: g.start.yaw - dx * YAW_PER_PX,
         pitch: g.start.pitch + dy * PITCH_PER_PX,
       }, { allowBelow }));

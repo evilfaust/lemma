@@ -405,6 +405,13 @@ export default function WorkEditor({
     [work, meta],
   );
 
+  // Раскладка двустороннего листа пишется сразу: состав работы она не меняет.
+  const saveLayout = async (print_layout) => {
+    const rec = await api.updateWork(work.id, { print_layout });
+    if (!rec?.print_layout) throw new Error('В базе нет поля works.print_layout');
+    onWorkChange?.({ print_layout });
+  };
+
   // Окна правки и замены — общие для редактора и печатного листа.
   const taskModals = (
     <Suspense fallback={null}>
@@ -454,6 +461,7 @@ export default function WorkEditor({
           onEditTask={canEdit ? editing.handleEditTask : undefined}
           onReplaceTask={editing.handleReplaceTask}
           onSetTaskOption={(vi, ti, key, value) => setVariants(v => setTaskOption(v, vi, ti, key, value))}
+          onSaveLayout={canEdit && work?.id ? saveLayout : undefined}
         />
         {taskModals}
       </Suspense>

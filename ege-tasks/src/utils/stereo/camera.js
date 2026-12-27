@@ -4,8 +4,14 @@
 //
 // yaw — поворот вокруг вертикали (градусы), pitch — наклон «сверху» (градусы).
 // При yaw = 0, pitch = 0 зритель смотрит со стороны −y (спереди).
+//
+// school: true — «школьный» вид (косоугольная проекция): передняя грань в
+// натуральную величину, у куба — ровный квадрат, рёбра вглубь — под углом и
+// короче. Он тоже параллельный, поэтому пунктир и построения считаются тем же
+// направлением взгляда. yaw выбирает переднюю грань (по четвертям оборота),
+// а вместе с pitch хранит обычный ракурс, с которого начнётся вращение.
 
-import { dot } from './vec3';
+import { add, dot, mul, norm, sub } from './vec3';
 
 export const PITCH_MIN = -10;
 export const PITCH_MAX = 90;
@@ -15,7 +21,17 @@ export const ZOOM_MAX = 3;
 /** Ракурс «как в учебнике»: видны передняя, правая боковая и верхняя грани. */
 export const DEFAULT_CAMERA = Object.freeze({ yaw: 22, pitch: 22, zoom: 1 });
 
+/** Школьный вид: передняя грань — квадрат, как в тетради. */
+export const SCHOOL_CAMERA = Object.freeze({ yaw: 22, pitch: 22, zoom: 1, school: true });
+
+// Куда на экране уходит единица глубины: вправо и вверх (как на листах
+// школьных работ: угол около 40°, длина чуть больше половины ребра).
+const SCHOOL_DEPTH = { x: 0.48, y: 0.4 };
+
 const RAD = Math.PI / 180;
+
+/** Поворот школьного вида — целые четверти: 0, 90, 180, 270. */
+export const schoolTurn = (cam) => ((Math.round((Number(cam?.yaw) || 0) / 90) * 90) % 360 + 360) % 360;
 
 /**
  * Ракурс, при котором взгляд перпендикулярен плоскости с нормалью n
@@ -43,13 +59,36 @@ export function clampCamera(cam, { allowBelow = false } = {}) {
   const pitch = Math.min(PITCH_MAX, Math.max(allowBelow ? -90 : PITCH_MIN, Number(cam?.pitch) || 0));
   const zoomRaw = Number(cam?.zoom);
   const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number.isFinite(zoomRaw) && zoomRaw > 0 ? zoomRaw : 1));
-  return { yaw, pitch, zoom };
+  return cam?.school ? { yaw, pitch, zoom, school: true } : { yaw, pitch, zoom };
+}
+
+/**
+ * Базис школьного вида. right и up здесь — строки проекции (не единичные):
+ * x экрана = right·P, y = up·P; planeRight и planeUp — оси передней грани, по
+ * ним точка экрана возвращается в пространство.
+ */
+function schoolBasis(cam) {
+  const psi = schoolTurn(cam) * RAD;
+  const c = Math.round(Math.cos(psi));
+  const s = Math.round(Math.sin(psi));
+  const planeRight = { x: c, y: s, z: 0 };
+  const planeUp = { x: 0, y: 0, z: 1 };
+  const back = { x: -s, y: c, z: 0 }; // вглубь, от зрителя
+  const { x: kx, y: ky } = SCHOOL_DEPTH;
+  return {
+    right: add(planeRight, mul(back, kx)),
+    up: add(planeUp, mul(back, ky)),
+    toViewer: norm(sub(add(mul(planeRight, kx), mul(planeUp, ky)), back)),
+    planeRight,
+    planeUp,
+  };
 }
 
 /**
  * Базис камеры: right — вправо по экрану, up — вверх, toViewer — к зрителю.
  */
 export function cameraBasis(cam) {
+  if (cam?.school) return schoolBasis(cam);
   const psi = (Number(cam?.yaw) || 0) * RAD;
   const th = (Number(cam?.pitch) || 0) * RAD;
   const fwd = { x: Math.sin(psi), y: -Math.cos(psi), z: 0 }; // горизонталь к зрителю
@@ -87,15 +126,12 @@ export function makeProjector(cam, { width, height, center, radius, padding = 28
     depth: dot(P, b.toViewer),
   });
   // Обратно: точка экрана → прямая в пространстве вдоль взгляда { p, u }.
+  const { planeRight = b.right, planeUp = b.up } = b;
   const unproject = (x, y) => {
     const r = (x - cx) / scale + c0.x;
     const u = -(y - cy) / scale + c0.y;
     return {
-      p: {
-        x: b.right.x * r + b.up.x * u,
-        y: b.right.y * r + b.up.y * u,
-        z: b.right.z * r + b.up.z * u,
-      },
+      p: add(mul(planeRight, r), mul(planeUp, u)),
       u: b.toViewer,
     };
   };

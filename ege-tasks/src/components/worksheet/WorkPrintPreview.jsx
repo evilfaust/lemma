@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Segmented, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined, TableOutlined } from '@ant-design/icons';
 import useStatementImages from '../../hooks/useStatementImages';
@@ -8,6 +8,8 @@ import PrintSheet from '../print-sheet/PrintSheet';
 import AppearanceSection from './oral-generator/AppearanceSection';
 import WorkSideBySidePrint from './WorkSideBySidePrint';
 import WorkCopiesPrint from './WorkCopiesPrint';
+import WorkTwoSidedMode from './WorkTwoSidedMode';
+import { isTwoSided, savedLayout } from '../../utils/twoSidedSheet';
 import { COPIES_FONT_OPTIONS, COPIES_PER_PAGE_OPTIONS, normalizePerPage, normalizeVariantMode } from '../../utils/workCopies';
 import { SheetLineSpacingControl, sheetOptions } from '../trig/sheetOptions';
 import { SIDE_PAIRINGS, normalizePairing, sidePagesHint } from '../../utils/workSideLayout';
@@ -149,9 +151,12 @@ function saveSettings(cfg) {
  * @param {Function} [onEditTask] — (task) => void
  * @param {Function} [onReplaceTask] — (variantIndex, taskIndex, task) => void
  * @param {Function} [onSetTaskOption] — (variantIndex, taskIndex, key, value) => void
+ * @param {Function} [onSaveLayout] — (print_layout) => Promise: раскладка двустороннего
+ *   листа — своя у работы (works.print_layout), а не в браузере
  */
 export default function WorkPrintPreview({
   work, variants = [], loadStatementImages = true, onClose, onOpenWorksheet, onEditTask, onReplaceTask, onSetTaskOption,
+  onSaveLayout,
 }) {
   const workTitle = work?.title || 'Контрольная работа';
   const [cfg, setCfg] = useState(() => {
@@ -187,6 +192,38 @@ export default function WorkPrintPreview({
       return images ? { ...t, statement_md: rewriteImageUrls(t.statement_md, images) } : t;
     }),
   })), [variants, imagesByTask]);
+
+  // ── Двусторонний лист: режим и раскладка живут в самой работе ─────────────
+  const [layout, setLayout] = useState(() => work?.print_layout || null);
+  const twoSided = isTwoSided(layout);
+  const [saveState, setSaveState] = useState('');
+  const pending = useRef({ timer: null, value: null });
+  const saveLayoutRef = useRef(onSaveLayout);
+  saveLayoutRef.current = onSaveLayout;
+  const mounted = useRef(true);
+  const flushLayout = useCallback(async () => {
+    const { timer, value } = pending.current;
+    clearTimeout(timer);
+    pending.current = { timer: null, value: null };
+    if (!value || !saveLayoutRef.current) return;
+    let state = 'saved';
+    try { await saveLayoutRef.current(value); } catch { state = 'failed'; }
+    if (mounted.current && !pending.current.value) setSaveState(state);
+  }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; flushLayout(); }; }, [flushLayout]);
+  const changeLayout = (next, on = true) => {
+    const value = savedLayout(next || {}, on);
+    setLayout(value);
+    if (!onSaveLayout) return;
+    setSaveState('saving');
+    clearTimeout(pending.current.timer);
+    pending.current = { value, timer: setTimeout(flushLayout, 700) };
+  };
+  const setMode = (value) => {
+    if (value === 'twoSided') { changeLayout(layout); return; }
+    if (twoSided) changeLayout(layout, false);
+    patch({ printLayout: value });
+  };
 
   const [copiesPlan, setCopiesPlan] = useState(null);
   const copiesVariant = normalizeVariantMode(cfg.copiesVariant, variants.length);
@@ -230,17 +267,18 @@ export default function WorkPrintPreview({
           <Text>Режим печати:</Text>
           <Segmented
             aria-label="Режим печати"
-            value={cfg.printLayout}
-            onChange={setter('printLayout')}
+            value={twoSided ? 'twoSided' : cfg.printLayout}
+            onChange={setMode}
             options={[
               { value: 'sheet', label: 'Обычный лист' },
+              { value: 'twoSided', label: 'Двусторонний лист' },
               { value: 'side', label: 'Вертикальные полосы' },
               { value: 'copies', label: 'Копии на листе' },
             ]}
           />
         </Space>
 
-        {cfg.printLayout === 'copies' ? (
+        {twoSided ? null : cfg.printLayout === 'copies' ? (
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">
               Вариант несколько раз на А4 полосами одной высоты — линии отреза на всех листах в одних местах.
@@ -490,6 +528,17 @@ export default function WorkPrintPreview({
 
       {empty ? (
         <Text type="secondary">В работе нет задач для печати.</Text>
+      ) : twoSided ? (
+        <WorkTwoSidedMode
+          variants={sheetVariants}
+          workTitle={workTitle}
+          classLabel={work?.class ? String(work.class) : ''}
+          raw={layout}
+          onChange={changeLayout}
+          saveState={onSaveLayout ? saveState : ''}
+          showKey={cfg.showAnswersPage}
+          onShowKey={setter('showAnswersPage')}
+        />
       ) : cfg.printLayout === 'copies' ? (
         <WorkCopiesPrint
           variants={sheetVariants}

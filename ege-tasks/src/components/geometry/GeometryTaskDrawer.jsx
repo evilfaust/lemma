@@ -52,6 +52,7 @@ function LiveStereo({ spec }) {
   if (!parsed?.model) return null;
   const turned = camera && parsed.camera && (
     camera.yaw !== parsed.camera.yaw || camera.pitch !== parsed.camera.pitch || camera.zoom !== parsed.camera.zoom
+    || !!camera.school !== !!parsed.camera.school
   );
   return (
     <div style={{ position: 'relative' }}>

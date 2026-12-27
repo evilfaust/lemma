@@ -164,6 +164,7 @@ export default function WorkEditorPage({ initialWorkId = null }) {
       time_limit: meta.timeLimit,
       archived: false,
       ...copyWorkFolder(work, teacherId),
+      ...(work.print_layout ? { print_layout: work.print_layout } : {}),
     });
     try {
       await Promise.all(variants.map(variant => api.createVariant(variantRecord(created.id, variant))));

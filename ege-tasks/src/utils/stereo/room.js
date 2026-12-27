@@ -114,6 +114,8 @@ export function interpolateCamera(a, b, k) {
     yaw: a.yaw + dy * k,
     pitch: a.pitch + (b.pitch - a.pitch) * k,
     zoom: (a.zoom || 1) + ((b.zoom || 1) - (a.zoom || 1)) * k,
+    // Между школьным и обычным видом промежуточного нет — он встаёт в конце
+    school: k >= 1 ? b.school : a.school && b.school,
   });
 }
 
