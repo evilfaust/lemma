@@ -426,6 +426,8 @@ export default function WorkEditor({
           task={editing.taskToEdit}
           onClose={editing.handleCancelEdit}
           onSave={editing.handleSaveEdit}
+          onCopied={editing.handleCopied}
+          nav={editing.editNav()}
           onDelete={hasAttempts ? undefined : editing.handleDeleteEdit}
           editDescription={hasAttempts ? 'Баллы в сохранённых попытках автоматически не пересчитываются.' : undefined}
           allTags={tags}

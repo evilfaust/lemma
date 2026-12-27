@@ -28,6 +28,12 @@ async function withTopicExpand(records) {
   return records;
 }
 
+// Что переходит в копию задачи (рисунки — отдельно, в copyTask).
+const COPIED_FIELDS = [
+  'topic', 'subtopic', 'tags', 'difficulty', 'statement_md', 'answer', 'solution_md', 'explanation_md',
+  'criteria_md', 'max_score', 'exam_part', 'source', 'year', 'image_url', 'latex_needs_review',
+];
+
 export const tasksApi = {
   _buildTasksFilter(filters = {}) {
     const filterArr = [];
@@ -389,6 +395,105 @@ export const tasksApi = {
       console.error('Error creating task:', error);
       throw error;
     }
+  },
+
+  /**
+   * Новая задача из готовой; patch — правки поверх неё (как у updateTask).
+   * Код присвоит сервер. Номер и ссылка «Решу» не переносятся: это уже другая
+   * задача, и «Сверить с «Решу»» затёрло бы её правки.
+   *
+   * Рисунки скачиваются ДО создания: не скачались — копии нет. Файлы копии
+   * свои, поэтому прежнюю задачу потом можно удалить.
+   * @returns {Promise<{ task: object, lost: number }>} lost — рисунков не
+   *   удалось сохранить (задача при этом уже создана)
+   */
+  async copyTask(task, patch = {}) {
+    const load = async (url, name) => {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      return new File([blob], name, { type: blob.type });
+    };
+
+    const data = { has_image: Boolean(task.has_image) };
+    COPIED_FIELDS.forEach((key) => { if (task[key]) data[key] = task[key]; });
+    Object.assign(data, patch);
+    if (data.image === null) delete data.image; // рисунок убрали
+    const keepsFile = task.image && !('image' in patch) && !patch.image_url;
+    let images;
+    try {
+      const records = await pb.collection('task_images').getFullList({ filter: `task = "${escapeFilter(task.id)}"`, sort: 'role,order' });
+      if (keepsFile) data.image = await load(pb.files.getUrl(task, task.image), task.image);
+      images = await Promise.all(records.map(async (record) => ({
+        record, file: await load(this.getTaskImageRecordUrl(record), record.file),
+      })));
+    } catch (error) {
+      console.error('Error loading images for a task copy:', error);
+      error.userText = 'Не удалось скачать рисунки задачи, копия не создана.';
+      throw error;
+    }
+
+    let copy = await this.createTask(data);
+    let lost = 0;
+    const texts = {};
+    for (const { record, file } of images) {
+      try {
+        const own = await this.createTaskImage({
+          task: copy.id, role: record.role, order: record.order, fileBlob: file,
+          sdamgia_file_id: record.sdamgia_file_id, original_url: record.original_url,
+          width: record.width, height: record.height,
+        });
+        // В тексте стоят ссылки на файлы прежней задачи — у копии они свои.
+        for (const key of ['statement_md', 'solution_md', 'criteria_md']) {
+          const text = texts[key] ?? copy[key] ?? '';
+          const next = text.replaceAll(`/${record.id}/${record.file}`, `/${own.id}/${own.file}`);
+          if (next !== text) texts[key] = next;
+        }
+      } catch {
+        lost += 1; // причину уже записал createTaskImage
+      }
+    }
+    // Копия уже есть: сбой здесь — не повод предлагать создать её ещё раз.
+    if (Object.keys(texts).length) {
+      try { copy = await this.updateTask(copy.id, texts); } catch { lost = images.length; }
+    }
+    return { task: copy, lost };
+  },
+
+  /**
+   * Где стоит задача и как её решают — для окна правки. Работы — те, что видит
+   * учитель; hidden — сколько ещё работ у коллег. Ответы: ученики Lemma (own) и
+   * журнал «Решу» (reshu), { c: верных, n: всего }.
+   * Ошибка — исключение: «не узнали» ≠ «нигде не стоит».
+   */
+  async getTaskStanding(task) {
+    const count = async (collection, filter) => (
+      await pb.collection(collection).getList(1, 1, { filter, fields: 'id', requestKey: null })
+    ).totalItems;
+    const score = async (collection, filter) => {
+      const [n, c] = await Promise.all([count(collection, filter), count(collection, `${filter} && is_correct = true`)]);
+      return { c, n };
+    };
+    const [variants, own, reshu] = await Promise.all([
+      pb.collection('variants').getFullList({
+        filter: `tasks ~ "${escapeFilter(task.id)}"`, fields: 'work,number', requestKey: null,
+      }),
+      score('attempt_answers', `task = "${escapeFilter(task.id)}"`),
+      task.sdamgia_id ? score('ext_journal_task_results', `problem_id = "${escapeFilter(task.sdamgia_id)}"`) : { c: 0, n: 0 },
+    ]);
+    const ids = [...new Set(variants.map((variant) => variant.work).filter(Boolean))];
+    const works = await getFullListByOr('works', 'id', ids, { fields: 'id,title,created,archived', requestKey: null });
+    return {
+      works: works
+        .map((work) => ({
+          ...work,
+          variants: variants.filter((variant) => variant.work === work.id).map((variant) => variant.number).sort((a, b) => a - b),
+        }))
+        .sort((a, b) => String(b.created).localeCompare(String(a.created))),
+      hidden: ids.length - works.length,
+      own,
+      reshu,
+    };
   },
 
   // Лёгкий индекс задач темы для поиска дублей при импорте работы целиком

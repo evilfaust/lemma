@@ -62,15 +62,19 @@ const readImageBatch = () => {
  * @param form   — antd Form instance
  * @param fields — { [name]: { ref?, setPreview? } }: ref — LatexField (для
  *                 живой каретки), setPreview — обновить предпросмотр поля
+ * @param onEdit — (before, after, label): инструмент сам изменил поля. before и
+ *                 after — { поле: текст } только по изменённым; для «Отменить».
  *
  * Вставка — на место курсора (позиция помнится и после клика по кнопке
  * тулбара); курсор внутри готового блока — конструктор открывается на правку.
  */
-export default function useFieldInserts({ form, fields = {} }) {
+export default function useFieldInserts({ form, fields = {}, onEdit }) {
   const { message } = App.useApp();
   const caretRef = useRef({});
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
   const [numlineTarget, setNumlineTarget] = useState(null);
   const [plotTarget, setPlotTarget] = useState(null);
   const [chartTarget, setChartTarget] = useState(null);
@@ -108,30 +112,36 @@ export default function useFieldInserts({ form, fields = {} }) {
   /** Открыли другую запись: каретка прошлой ей не подходит. */
   const resetCarets = useCallback(() => { caretRef.current = {}; }, []);
 
-  const setField = useCallback((field, text) => {
-    form.setFieldValue(field, text);
-    fieldsRef.current[field]?.setPreview?.(text);
+  /** changes — { поле: новый текст }; всё вместе — одна правка для «Отменить». */
+  const write = useCallback((changes, label) => {
+    const before = {};
+    Object.entries(changes).forEach(([field, text]) => {
+      before[field] = form.getFieldValue(field) || '';
+      form.setFieldValue(field, text);
+      fieldsRef.current[field]?.setPreview?.(text);
+    });
+    onEditRef.current?.(before, changes, label);
   }, [form]);
 
   const insertSnippet = useCallback((field, snippet) => {
     if (!field) return;
     const cur = form.getFieldValue(field) || '';
     const { text, caret } = insertAtCaret(cur, fieldCaret(field), snippet);
-    setField(field, text);
+    write({ [field]: text }, 'вставка');
     // Курсор — за вставленным куском: следующий чертёж не ляжет поверх этого.
     caretRef.current[field] = { start: caret, end: caret };
     const el = textAreaOf(field);
     if (el) setTimeout(() => { el.focus(); el.setSelectionRange(caret, caret); }, 0);
-  }, [form, fieldCaret, setField]);
+  }, [form, fieldCaret, write]);
 
   // Замена куска поля (правка уже вставленного чертежа). Обрамляющие переводы
   // строки у блочного сниппета срезаем — они уже есть вокруг найденного блока.
   const replaceRange = useCallback((field, [from, to], snippet) => {
     const cur = form.getFieldValue(field) || '';
     const body = snippet.replace(/^\n+/, '').replace(/\n+$/, '');
-    setField(field, cur.slice(0, from) + body + cur.slice(to));
+    write({ [field]: cur.slice(0, from) + body + cur.slice(to) }, 'правка чертежа');
     caretRef.current[field] = { start: from + body.length, end: from + body.length };
-  }, [form, setField]);
+  }, [form, write]);
 
   const findAt = useCallback((field, finder) => {
     const pos = fieldCaret(field)?.start;
@@ -283,22 +293,20 @@ export default function useFieldInserts({ form, fields = {} }) {
   // Битые корни после разбора sdamgia (\sqrt: начало аргумента: X конец
   // аргумента → \sqrt{X}): мгновенно, без сети.
   const fixRootsIn = useCallback((fieldKeys, label) => {
-    let changed = 0;
+    const fixes = {};
     let hadContent = false;
     fieldKeys.forEach((key) => {
       const current = form.getFieldValue(key) || '';
       if (!current.trim()) return;
       hadContent = true;
       const fixed = fixLatexRoots(current);
-      if (fixed !== current) {
-        setField(key, fixed);
-        changed++;
-      }
+      if (fixed !== current) fixes[key] = fixed;
     });
-    if (!hadContent) message.info(`Нечего чинить (${label} пусто)`);
-    else if (changed === 0) message.info('Битых корней не найдено');
-    else message.success(`Корни починены (${label}). Не забудьте «Сохранить».`);
-  }, [form, message, setField]);
+    if (!hadContent) { message.info(`Нечего чинить (${label} пусто)`); return; }
+    if (!Object.keys(fixes).length) { message.info('Битых корней не найдено'); return; }
+    write(fixes, 'битые корни');
+    message.success(`Корни починены (${label}). Не забудьте «Сохранить».`);
+  }, [form, message, write]);
 
   // Конструкторы — снаружи основного Modal (focus-trap, z-index).
   const modals = (

@@ -1,10 +1,13 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Modal, Form, Input, Button, Space, Popconfirm, Spin, Alert, App, Tooltip, Tag, Collapse } from 'antd';
-import { SaveOutlined, DeleteOutlined, ExclamationCircleOutlined, PlusOutlined, ExportOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Modal, Form, Input, InputNumber, Button, Space, Popconfirm, Spin, Alert, App, Tooltip, Tag, Collapse } from 'antd';
+import {
+  CopyOutlined, SaveOutlined, DeleteOutlined, ExclamationCircleOutlined, PlusOutlined, ExportOutlined, LeftOutlined, ReloadOutlined, RightOutlined,
+} from '@ant-design/icons';
 import TaskEditorPreview, { scoreText } from './task-editor/TaskEditorPreview';
 import TaskPicture from './task-editor/TaskPicture';
 import TaskProperties, { EXAM_TYPES } from './task-editor/TaskProperties';
 import TaskEditorToolbar from './task-editor/TaskEditorToolbar';
+import TaskStanding from './task-editor/TaskStanding';
 import './task-editor/taskEditor.css';
 import RefreshFromSdamgiaModal from './RefreshFromSdamgiaModal';
 import SimilarTasksPanel from './SimilarTasksPanel';
@@ -16,44 +19,35 @@ import { generateTaskCode } from '../utils/taskCodeGenerator';
 import { oldCodesOf } from '../utils/taskCode';
 import { topicOptionLabel } from './shared/topicSelect';
 import { dataUrlToFile } from '../utils/cropImage';
-import { api, aiHeaders } from '../services/pocketbase';
+import { api } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
 import { useImageUpload } from '../hooks';
 import useEditorWindow from '../hooks/useEditorWindow';
-import { parseMatchingTask } from '../utils/parseMatchingTask';
+import useTaskRepairs from '../hooks/useTaskRepairs';
+import useToolUndo from '../hooks/useToolUndo';
+import { answerHint } from '../utils/answerHint';
 import { taskToGeometryRecord } from '../utils/taskToGeometry';
 import {
-  hasPicture, hasTaskChanges, imagePatch, saveErrorText, taskFormValues, taskPatch, withCreated,
+  hasPicture, hasTaskChanges, imagePatch, saveErrorText, taskFormValues, taskPatch, toolValues, withCreated,
 } from '../utils/taskEditor';
-
-const DEFINE_API_BASE = import.meta.env.VITE_DEFINE_API_URL?.replace('/define', '') || 'https://l.oipav.ru';
-
-// URL pdf-service (та же логика, что в TaskImporter): VITE override или
-// production-домен через window.location.hostname, fallback на localhost:3001.
-const PDF_SERVICE_URL = (() => {
-  const envUrl = import.meta.env.VITE_PDF_SERVICE_URL;
-  if (envUrl) return envUrl;
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    if (window.location.hostname.includes('localhost')) return 'http://localhost:3001';
-    // Прод через nginx proxy /pdf на тот же домен
-    return `${window.location.protocol}//${window.location.hostname}/pdf`;
-  }
-  return 'http://localhost:3001';
-})();
 
 const NO_IMAGES = { condition: [], solution: [], criteria: [] };
 // Одна и та же пустая ссылка на все рендеры: новый [] каждый раз — новый список.
 const NONE = [];
 
-const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescription, localOnly = false, allTags = NONE, allSources = NONE, allYears = NONE, allSubtopics = NONE, allTopics = NONE }) => {
+/**
+ * @param onSave — (id | null, данные): сбой пробросить, окно покажет его само
+ * @param onCopied — (копия): что делать с задачей из «Сохранить копией»; без него кнопки нет
+ * @param nav — { label, prev, next }: соседи в списке, из которого открыли окно
+ *   (taskNav). prev и next меняют task сами, могут вернуть промис
+ */
+const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, onCopied, nav, editDescription, localOnly = false, allTags = NONE, allSources = NONE, allYears = NONE, allSubtopics = NONE, allTopics = NONE }) => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
-  const [loading, setLoading] = useState(false);
+  // Чем занято окно: 'save' | 'next' | 'copy' | 'move'; null — свободно.
+  const [busy, setBusy] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [copyingToGeo, setCopyingToGeo] = useState(false);
-  const [previewStatement, setPreviewStatement] = useState('');
-  const [previewAnswer, setPreviewAnswer] = useState('');
-  const [previewSolution, setPreviewSolution] = useState('');
   const [generatedCode, setGeneratedCode] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
   // Справочники — из пропсов, плюс созданное прямо в окне. Они обновляются в
@@ -93,18 +87,31 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   // 'removed' — убрали. Раскрытый инструмент (imageTool) — ещё не правка.
   const [imageChange, setImageChange] = useState(null);
   const [imageTool, setImageTool] = useState(null);
-  const [convertingTable, setConvertingTable] = useState(false);
   const statementTextAreaRef = useRef(null);
   const solutionTextAreaRef = useRef(null);
+  const criteriaTextAreaRef = useRef(null);
+
+  // «Отменить» для правок, которые сделал не учитель, а инструмент или ИИ.
+  const history = useToolUndo({ now: toolValues(formValues), write: (values) => form.setFieldsValue(values) });
+  const applyTool = (changes, label) => {
+    const before = { ...form.getFieldsValue(true) };
+    form.setFieldsValue(changes);
+    history.record(before, changes, label);
+  };
+  const undoTool = () => {
+    if (history.undo()) message.info('Вместе с правкой ушло и набранное после неё. «Вернуть» восстановит всё.');
+  };
   // Вставка в поля: таблицы, числовая прямая, графики, клетка, стереочертёж,
   // починка корней — общий хук с редактором геометрических задач.
   const inserts = useFieldInserts({
     form,
     fields: {
-      statement_md: { ref: statementTextAreaRef, setPreview: setPreviewStatement },
-      solution_md: { ref: solutionTextAreaRef, setPreview: setPreviewSolution },
-      answer: { setPreview: setPreviewAnswer },
+      statement_md: { ref: statementTextAreaRef },
+      solution_md: { ref: solutionTextAreaRef },
+      criteria_md: { ref: criteriaTextAreaRef },
+      answer: {},
     },
+    onEdit: history.record,
   });
 
   // Картинки задачи из коллекции task_images, сгруппированы по ролям.
@@ -118,18 +125,17 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     });
   };
 
-  // LLM-fix состояние: loading + локальный override critериев (поле не в форме,
-  // а в task — после fix храним новую версию здесь, при handleSave передаём в API).
-  const [latexFixLoading, setLatexFixLoading] = useState(false);
   const { aiEnabled, canEdit } = useAuth(); // ИИ-тумблер: гейт LLM-кнопок
-  const [criteriaOverride, setCriteriaOverride] = useState(null);
-  // Окно «Сверить с «Решу»». Оно подставляет выбранное в
-  // форму; балл и флаг «⚠ Проверить LaTeX» не в форме — держим их тут, как
-  // критерии, и отдаём при сохранении.
+  const isCreateMode = !task;
+  // Критерии и балл — у задач второй части и там, где они уже есть.
+  const part2 = task?.exam_part === 2 || selectedTopic?.exam_part === 2;
+  const withCriteria = part2 || Boolean(task?.criteria_md || formValues?.criteria_md);
+  const maxScore = formValues?.max_score;
+  const targetField = activeField === 'criteria_md' && !withCriteria ? 'statement_md' : activeField;
+
+  // Окно «Сверить с «Решу»»: подставляет выбранное в форму.
   const [refreshModalOpen, setRefreshModalOpen] = useState(false);
   const [refreshCurrent, setRefreshCurrent] = useState(null);
-  const [maxScoreOverride, setMaxScoreOverride] = useState(null);
-  const [reviewOverride, setReviewOverride] = useState(null);
 
   // Задача, которой заполнена форма: с ней и сравниваем, есть ли правки.
   const [filled, setFilled] = useState(null);
@@ -137,100 +143,61 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     kind: imageChange === 'upload' || imageChange === 'drawing' ? 'file' : imageChange,
     url: formValues?.image_url,
   };
-  const extra = { criteria: criteriaOverride, maxScore: maxScoreOverride, review: reviewOverride };
   const dirty = Boolean(visible && filled && formValues)
-    && hasTaskChanges(filled.task, { values: formValues, picture, ...extra });
-  const [asking, setAsking] = useState(false); // вопрос «Сохранить правки?»
+    && hasTaskChanges(filled.task, { values: formValues, picture });
+  // Вопрос «Сохранить правки?»: { then } — куда шли, когда он возник.
+  const [asking, setAsking] = useState(null);
   const [saveError, setSaveError] = useState('');
   const savingRef = useRef(false);
   const footerRef = useRef(null);
+  const columnsRef = useRef(null);
   const openingRef = useRef(0); // номер открытия: ответ ИИ по прошлой задаче в эту не пишем
+  const { repairs, repairing } = useTaskRepairs({
+    form, inserts, openingRef, aiEnabled, isNew: isCreateMode, statementRef: statementTextAreaRef, apply: applyTool,
+    fields: ['statement_md', 'answer', 'solution_md', ...(withCriteria ? ['criteria_md'] : [])],
+  });
 
-  const requestClose = () => {
-    if (savingRef.current) return;
-    if (dirty) setAsking(true);
-    else onClose();
+  // Пока окно занято, поля закрыты (набранное за это время пропало бы), а
+  // потом курсор возвращается туда, где был.
+  const focusRef = useRef(null);
+  const occupy = (kind) => {
+    savingRef.current = Boolean(kind);
+    if (kind) focusRef.current = document.activeElement;
+    setBusy(kind);
   };
+  useEffect(() => {
+    if (busy) return;
+    if (visible && focusRef.current?.isConnected) focusRef.current.focus({ preventScroll: true });
+    focusRef.current = null;
+  }, [busy]);
+
+  /** Уйти из задачи: then закрывает окно или открывает соседнюю. */
+  const go = async (then) => {
+    const moving = then();
+    if (!moving?.then) return;
+    occupy('move');
+    try { await moving; } finally { occupy(null); }
+  };
+  const leave = (then) => {
+    if (savingRef.current) return;
+    if (dirty) setAsking({ then });
+    else go(then);
+  };
+  const requestClose = () => leave(onClose);
 
   const openRefresh = () => {
-    const values = form.getFieldsValue();
-    setRefreshCurrent({
-      statement_md: values.statement_md || '',
-      answer: values.answer || '',
-      solution_md: values.solution_md || '',
-      criteria_md: criteriaOverride ?? task?.criteria_md ?? '',
-      max_score: maxScoreOverride ?? task?.max_score ?? null,
-    });
+    const { statement_md, answer, solution_md, criteria_md, max_score } = form.getFieldsValue(true);
+    setRefreshCurrent({ statement_md, answer, solution_md, criteria_md, max_score });
     setRefreshModalOpen(true);
   };
 
   const applyRefresh = (fields, { needsReview, imagesReloaded }) => {
-    if ('statement_md' in fields) { form.setFieldValue('statement_md', fields.statement_md); setPreviewStatement(fields.statement_md); }
-    if ('solution_md' in fields) { form.setFieldValue('solution_md', fields.solution_md); setPreviewSolution(fields.solution_md); }
-    if ('answer' in fields) { form.setFieldValue('answer', fields.answer); setPreviewAnswer(fields.answer); }
-    if ('criteria_md' in fields) setCriteriaOverride(fields.criteria_md);
-    if ('max_score' in fields) setMaxScoreOverride(fields.max_score);
-    if (needsReview != null) setReviewOverride(needsReview);
+    applyTool({ ...fields, ...(needsReview != null ? { review: needsReview } : {}) }, 'сверка с «Решу»');
     if (imagesReloaded && task?.id) loadTaskImages(task.id);
     const n = Object.keys(fields).length;
     if (n) message.success(`С «Решу» подставлено полей: ${n}. Проверьте и сохраните задачу.`);
     else if (imagesReloaded) message.success('Картинки перезагружены');
   };
-
-  /**
-   * Прогнать текущие statement/solution/criteria через /latex-fix и
-   * автоматически подставить результат в форму. Сохранение делает учитель
-   * обычной кнопкой Save — это даёт ему возможность вручную доправить или
-   * откатить.
-   */
-  const handleLatexFix = async () => {
-    setLatexFixLoading(true);
-    const opening = openingRef.current;
-    try {
-      const values = form.getFieldsValue();
-      const fields = [
-        ['statement_md', values.statement_md, (v) => { form.setFieldValue('statement_md', v); setPreviewStatement(v); }],
-        ['solution_md',  values.solution_md,  (v) => { form.setFieldValue('solution_md', v);  setPreviewSolution(v); }],
-        ['criteria_md',  criteriaOverride ?? task?.criteria_md, (v) => setCriteriaOverride(v)],
-      ];
-      let changedCount = 0;
-      let busyCount = 0;
-      for (const [field, text, setter] of fields) {
-        if (!text || !String(text).trim()) continue;
-        const role = field.replace('_md', '');
-        const resp = await fetch(`${PDF_SERVICE_URL}/latex-fix`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...aiHeaders() },
-          body: JSON.stringify({ text, role }),
-        });
-        if (!resp.ok) {
-          const err = await resp.json().catch(() => ({}));
-          throw new Error(`${field}: ${err.error || resp.status}`);
-        }
-        const data = await resp.json();
-        if (openingRef.current !== opening) return;
-        if (data.text && data.text !== text) {
-          // Поле правили, пока ИИ отвечал, — набранное важнее его ответа.
-          if (field !== 'criteria_md' && form.getFieldValue(field) !== text) { busyCount++; continue; }
-          setter(data.text);
-          changedCount++;
-        }
-      }
-      if (busyCount) {
-        message.warning('Текст изменили, пока ИИ отвечал: ваши правки оставлены. Запустите ещё раз.');
-      } else if (changedCount === 0) {
-        message.info('ИИ не нашёл, что исправить');
-      } else {
-        message.success(`ИИ исправил полей: ${changedCount}. Проверьте и сохраните задачу.`);
-      }
-    } catch (e) {
-      if (openingRef.current === opening) message.error(`Не получилось исправить LaTeX: ${e.message}`);
-    } finally {
-      setLatexFixLoading(false);
-    }
-  };
-
-  const isCreateMode = !task;
 
   // Функция генерации кода задачи
   const handleGenerateCode = async (topicId) => {
@@ -254,22 +221,17 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     if (!visible) {
       openingRef.current += 1;
       setFilled(null);
-      setAsking(false);
+      setAsking(null);
       return;
     }
     if (dirty && filled.task?.id === task?.id) return;
     const next = taskFormValues(task);
     if (!task) form.resetFields();
     form.setFieldsValue(next);
-    setPreviewStatement(next.statement_md);
-    setPreviewAnswer(next.answer);
-    setPreviewSolution(next.solution_md);
+    history.reset();
     img.resetImage();
     setImageChange(null);
     setImageTool(null);
-    setCriteriaOverride(null);
-    setMaxScoreOverride(null);
-    setReviewOverride(null);
     setSaveError('');
     if (!filled || filled.task?.id !== task?.id) {
       openingRef.current += 1;
@@ -278,6 +240,9 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       setActiveField('statement_md');
       setGeneratedCode('');
       setTaskImages(NO_IMAGES);
+      // Соседнюю задачу читаем с начала, а не с места, где кончили прошлую.
+      [columnsRef.current?.closest('.ant-modal-body'), ...(columnsRef.current?.children || []), ...(columnsRef.current?.querySelectorAll('.task-editor-fields') || [])]
+        .forEach((el) => { if (el) el.scrollTop = 0; });
       // Картинки task_images — для подмены адресов в предпросмотре.
       if (task) loadTaskImages(task.id);
       else imagesOf.current = null;
@@ -290,23 +255,22 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     if (isCreateMode) handleGenerateCode(topicId);
   };
 
-  /** true — сохранено (окно закрылось). Сбой виден в окне, правки остаются. */
-  const handleSave = async () => {
-    if (savingRef.current) return false;
-    savingRef.current = true;
-    setLoading(true);
+  /**
+   * Проверить поля, записать и уйти. Сбой виден в окне, правки остаются.
+   * @param write — (данные) => Promise
+   */
+  const submit = async (kind, write, then) => {
+    if (savingRef.current) return;
+    occupy(kind);
     setSaveError('');
     try {
       // У снимка домашнего теста параметров на экране нет — проверять нечего.
       await form.validateFields(localOnly ? ['statement_md'] : undefined);
       const file = imageChange === 'drawing' ? dataUrlToFile(img.drawingImageDataUrl) : img.uploadedFile;
-      // Код присваивает сервер (хук task_codes.pb.js, v3.9.397): новая задача
-      // уходит без кода, при смене темы код меняется там же.
-      await onSave(task ? task.id : null, taskPatch(task, {
-        values: form.getFieldsValue(true), picture: { ...picture, file }, ...extra,
+      await write(taskPatch(task, {
+        values: form.getFieldsValue(true), picture: { ...picture, file }, part: selectedTopic?.exam_part,
       }));
-      onClose();
-      return true;
+      await then();
     } catch (error) {
       if (error?.errorFields) {
         form.scrollToField(error.errorFields[0]?.name, { block: 'center' });
@@ -315,16 +279,37 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         console.error('Error saving task:', error);
         setSaveError(`${saveErrorText(error)} Правки остались в окне, попробуйте ещё раз.`);
       }
-      return false;
     } finally {
-      savingRef.current = false;
-      setLoading(false);
+      occupy(null);
     }
   };
 
-  const saveAndClose = async () => {
-    await handleSave();
-    setAsking(false);
+  // Код присваивает сервер (хук task_codes.pb.js, v3.9.397): новая задача
+  // уходит без кода, при смене темы код меняется там же.
+  const save = (then = onClose, kind = 'save') => submit(kind, (patch) => onSave(task ? task.id : null, patch), then);
+
+  /** «Сохранить и дальше»; без правок просто открывает следующую. */
+  const saveAndNext = () => {
+    if (!nav?.next || savingRef.current) return;
+    if (dirty) save(nav.next, 'next');
+    else go(nav.next);
+  };
+
+  /** Правки — в новую задачу, прежняя остаётся как была. */
+  const saveCopy = () => submit('copy', async (patch) => {
+    const { task: copy, lost } = await api.copyTask(task, patch);
+    if (lost) message.warning(`Создана копия ${copy.code || ''}, но рисунков не перенеслось: ${lost}. Проверьте её.`, 8);
+    else message.success(`Создана копия ${copy.code || ''}, прежняя задача не изменилась`);
+    onCopied(copy);
+  }, onClose);
+
+  const saveFromQuestion = async () => {
+    await save(asking.then);
+    setAsking(null);
+  };
+  const dropFromQuestion = () => {
+    setAsking(null);
+    go(asking.then);
   };
 
   const handleDelete = async () => {
@@ -342,79 +327,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       setDeleting(false);
     }
   };
-
-  // Вспомогательная: достаёт выделенный текст условия (или весь)
-  const getSourceText = useCallback(() => {
-    const el = statementTextAreaRef.current?.resizableTextArea?.textArea;
-    const fullValue = form.getFieldValue('statement_md') || '';
-    // В режиме «Код» textarea нет — выделение сообщает сам редактор.
-    const caret = el ? null : inserts.fieldCaret('statement_md');
-    const selStart = el?.selectionStart ?? caret?.start ?? 0;
-    const selEnd = el?.selectionEnd ?? caret?.end ?? 0;
-    const hasSelection = selStart !== selEnd;
-    return {
-      fullValue,
-      selStart,
-      selEnd,
-      hasSelection,
-      sourceText: hasSelection ? fullValue.slice(selStart, selEnd) : fullValue,
-    };
-  }, [form, inserts.fieldCaret]);
-
-  // Применяет результат конвертации в поле
-  const applyConversionResult = useCallback((result, { fullValue, selStart, selEnd, hasSelection }) => {
-    const newValue = hasSelection
-      ? fullValue.slice(0, selStart) + result + fullValue.slice(selEnd)
-      : result;
-    form.setFieldValue('statement_md', newValue);
-    setPreviewStatement(newValue);
-  }, [form]);
-
-  // Кнопка 1: эвристика
-  const handleConvertHeuristic = useCallback(() => {
-    const ctx = getSourceText();
-    if (!ctx.sourceText.trim()) return;
-    const result = parseMatchingTask(ctx.sourceText);
-    if (result) {
-      applyConversionResult(result, ctx);
-      message.success('Таблица построена');
-    } else {
-      message.warning('Не удалось распознать структуру — попробуйте «Починить → Таблица с ИИ»');
-    }
-  }, [getSourceText, applyConversionResult, message]);
-
-  // Кнопка 2: LLM
-  const handleConvertAI = useCallback(async () => {
-    const ctx = getSourceText();
-    if (!ctx.sourceText.trim()) return;
-    const opening = openingRef.current;
-    setConvertingTable(true);
-    try {
-      const resp = await fetch(`${DEFINE_API_BASE}/parse-matching`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...aiHeaders() },
-        body: JSON.stringify({ text: ctx.sourceText }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      const result = data.markdown || '';
-      if (openingRef.current !== opening) return;
-      if ((form.getFieldValue('statement_md') || '') !== ctx.fullValue) {
-        message.warning('Условие изменили, пока ИИ отвечал: ваши правки оставлены. Запустите ещё раз.');
-        return;
-      }
-      if (!result) {
-        message.warning('ИИ не смог распознать структуру задачи.');
-        return;
-      }
-      applyConversionResult(result, ctx);
-      message.success('Таблица построена с ИИ');
-    } catch {
-      message.error('Ошибка при обращении к ИИ. Проверьте подключение.');
-    } finally {
-      setConvertingTable(false);
-    }
-  }, [form, getSourceText, applyConversionResult, message]);
 
   const handleCopyToGeometry = async () => {
     setCopyingToGeo(true);
@@ -475,7 +387,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     img.setCropModalOpen(false);
   };
 
-  useEditorWindow({ open: visible, dirty, anchor: footerRef, onClose: requestClose, onSave: handleSave });
+  useEditorWindow({ open: visible, dirty, anchor: footerRef, onClose: requestClose, onSave: () => save(), onNext: nav?.next && saveAndNext });
 
   /** Последнее действие с рисунком отменяет предыдущие; null — вернуть как было. */
   const changeImage = (kind) => {
@@ -502,31 +414,23 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     : imageChange === 'drawing' ? 'чертёж из GeoGebra'
     : imageChange === 'url' || !task?.image ? 'по ссылке' : 'прикреплён';
 
-  const criteria = criteriaOverride ?? task?.criteria_md;
-  const maxScore = maxScoreOverride ?? task?.max_score;
   const exam = EXAM_TYPES.find((item) => item.value === selectedExamType);
+  const review = formValues?.review ?? task?.latex_needs_review;
+  const hint = answerHint({ statement: formValues?.statement_md, answer: formValues?.answer, part2, homeTest: localOnly });
 
-  // «Починить» — всё, что правит уже набранный текст.
-  const repairs = [
-    {
-      key: 'roots', label: 'Битые корни', hint: 'Условие, ответ и решение. Мгновенно, без сети',
-      onClick: () => inserts.fixRootsIn(['statement_md', 'answer', 'solution_md'], 'условие, ответ, решение'),
-    },
-    {
-      key: 'table', label: 'Текст в таблицу', hint: 'Выделенное в условии или всё условие. Мгновенно, без сети',
-      onClick: handleConvertHeuristic,
-    },
-    aiEnabled && {
-      key: 'table-ai', label: 'Таблица с ИИ', hint: 'Если обычный способ не распознал таблицу', onClick: handleConvertAI,
-    },
-    aiEnabled && !isCreateMode && {
-      key: 'latex-ai', label: 'Исправить LaTeX с ИИ', hint: 'Условие, решение и критерии', onClick: handleLatexFix,
-    },
-  ].filter(Boolean);
-
+  // Ctrl+Z в поле, которое последним менял инструмент, — отмена его правки:
+  // сам браузер после подстановки текста отменять уже нечего. «Код» умеет сам.
+  const onFieldKey = (name) => (event) => {
+    if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.code !== 'KeyZ') return;
+    if (event.shiftKey ? !history.canRedoIn(name) : !history.canUndoIn(name)) return;
+    event.preventDefault();
+    if (event.shiftKey) history.redo();
+    else undoTool();
+  };
   const fieldProps = (name) => ({
-    className: `task-editor-field${activeField === name ? ' is-active' : ''}`,
+    className: `task-editor-field${targetField === name ? ' is-active' : ''}`,
     onFocusCapture: () => setActiveField(name),
+    onKeyDown: onFieldKey(name),
   });
 
   return (
@@ -536,6 +440,15 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       title={
         <div className="task-editor-head">
           <span>{isCreateMode ? 'Новая задача' : `Задача ${task?.code || ''}`}</span>
+          {nav && (
+            <span className="task-editor-nav">
+              <Button type="text" size="small" icon={<LeftOutlined />} aria-label="Предыдущая задача" title="Предыдущая задача"
+                disabled={!nav.prev || Boolean(busy)} onClick={() => leave(nav.prev)} />
+              <span className="task-editor-muted">{nav.label}</span>
+              <Button type="text" size="small" icon={<RightOutlined />} aria-label="Следующая задача" title="Следующая задача"
+                disabled={!nav.next || Boolean(busy)} onClick={() => leave(nav.next)} />
+            </span>
+          )}
           {isCreateMode && generatedCode && <span className="task-editor-muted">код будет ≈ {generatedCode}</span>}
           {isCreateMode && generatingCode && <Spin size="small" />}
           {!isCreateMode && oldCodesOf(task).length > 0 && (
@@ -543,8 +456,9 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
               <span className="task-editor-muted">прежде {oldCodesOf(task).join(', ')}</span>
             </Tooltip>
           )}
-          {task?.exam_part === 2 && <Tag color="purple">Часть 2{maxScore ? ` · ${scoreText(maxScore)}` : ''}</Tag>}
-          {(reviewOverride ?? task?.latex_needs_review) && <Tag color="warning">Проверить LaTeX</Tag>}
+          {part2 && <Tag color="purple">Часть 2{maxScore ? ` · ${scoreText(maxScore)}` : ''}</Tag>}
+          {review && <Tag color="warning">Проверить LaTeX</Tag>}
+          {visible && !isCreateMode && !localOnly && !task.isDraft && <TaskStanding key={task.id} task={task} />}
           {task?.sdamgia_url && (
             <span className="task-editor-head-actions">
               <Button type="link" size="small" icon={<ExportOutlined />} href={task.sdamgia_url} target="_blank" rel="noopener noreferrer">
@@ -577,6 +491,14 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                   В геометрию
                 </Button>
               </Tooltip>
+              {canEdit && onCopied && !task.isDraft && (
+                <Tooltip title={dirty ? 'Правки уйдут в новую задачу, прежняя останется как была'
+                  : 'Сначала измените задачу: правки уйдут в копию, а прежняя останется как была'}>
+                  <Button icon={<CopyOutlined />} loading={busy === 'copy'} disabled={!dirty || Boolean(busy)} onClick={saveCopy}>
+                    Сохранить копией
+                  </Button>
+                </Tooltip>
+              )}
               {onDelete && (
                 <Popconfirm
                   title="Удаление задачи"
@@ -597,9 +519,15 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
               : !isCreateMode && !localOnly && !saveError && (
                 <span className="task-editor-muted">Правка дойдёт до всех работ с этой задачей</span>
               )}
-            <Button onClick={requestClose} disabled={loading}>Отмена</Button>
-            <Button type="primary" icon={isCreateMode ? <PlusOutlined /> : <SaveOutlined />} loading={loading}
-              onClick={handleSave} title="Ctrl+S, на Mac ⌘S">
+            <Button onClick={requestClose} disabled={Boolean(busy)}>Отмена</Button>
+            {nav && (
+              <Button loading={busy === 'next'} disabled={!nav.next || Boolean(busy)} onClick={saveAndNext}
+                title={nav.next ? 'Ctrl+Enter, на Mac ⌘Enter' : 'Это последняя задача'}>
+                Сохранить и дальше
+              </Button>
+            )}
+            <Button type="primary" icon={isCreateMode ? <PlusOutlined /> : <SaveOutlined />} loading={busy === 'save'} disabled={Boolean(busy)}
+              onClick={() => save()} title="Ctrl+S, на Mac ⌘S">
               {isCreateMode ? 'Создать' : 'Сохранить'}
             </Button>
           </Space>
@@ -615,7 +543,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
           description={editDescription}
         />
       )}
-      <Form form={form} layout="vertical" className="task-editor-form">
+      <Form form={form} layout="vertical" className="task-editor-form" {...(busy ? { inert: '' } : {})}>
         {localOnly ? (
           <div className="task-props">
             {exam && <Tag>{exam.label}</Tag>}
@@ -629,11 +557,11 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
             examType={selectedExamType} onExamType={setPickedExamType} onTopic={handleTopicChange} onCreated={addCreated}
           />
         )}
-        <div className="task-editor-columns">
+        <div className="task-editor-columns" ref={columnsRef}>
           <section className="task-editor-content" aria-label="Редактирование содержимого">
             <TaskEditorToolbar
-              tools={inserts} field={activeField} onField={setActiveField}
-              repairs={repairs} repairing={latexFixLoading || convertingTable}
+              tools={inserts} field={targetField} onField={setActiveField} withCriteria={withCriteria}
+              repairs={repairs} repairing={repairing} history={history} onUndo={undoTool}
               mode={fieldMode} onMode={toggleCodeEditor}
             />
             <div className="task-editor-fields">
@@ -646,7 +574,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                     rows={4}
                     grow
                     placeholder="Введите текст задания..."
-                    onTextChange={setPreviewStatement}
                     onCaret={inserts.onCaret('statement_md')}
                     onImageFiles={inserts.onImageFiles('statement_md')}
                   />
@@ -661,9 +588,18 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                 onDrawing={(data) => { changeImage(data ? 'drawing' : null); img.setDrawingImageDataUrl(data); }}
               />
 
-              <Form.Item name="answer" label="Ответ">
-                <Input placeholder="Введите ответ..." onChange={(e) => setPreviewAnswer(e.target.value)} />
-              </Form.Item>
+              <div onKeyDown={onFieldKey('answer')}>
+                <Form.Item name="answer" label="Ответ" extra={hint && (
+                  <span className={hint.warn ? 'task-editor-hint is-warn' : 'task-editor-hint'}>
+                    {hint.text}
+                    {hint.fix && (
+                      <Button type="link" size="small" onClick={() => applyTool({ answer: hint.fix }, 'запись ответа')}>Исправить</Button>
+                    )}
+                  </span>
+                )}>
+                  <Input placeholder="Введите ответ..." />
+                </Form.Item>
+              </div>
 
               <div {...fieldProps('solution_md')}>
                 <Form.Item name="solution_md" label="Решение">
@@ -673,12 +609,34 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                     rows={5}
                     grow
                     placeholder="Введите решение задачи..."
-                    onTextChange={setPreviewSolution}
                     onCaret={inserts.onCaret('solution_md')}
                     onImageFiles={inserts.onImageFiles('solution_md')}
                   />
                 </Form.Item>
               </div>
+
+              {withCriteria && (
+                <>
+                  <div {...fieldProps('criteria_md')}>
+                    <Form.Item name="criteria_md" label="Критерии">
+                      <LatexField
+                        ref={criteriaTextAreaRef}
+                        mode={fieldMode}
+                        rows={3}
+                        grow
+                        placeholder="За что сколько баллов..."
+                        onCaret={inserts.onCaret('criteria_md')}
+                        onImageFiles={inserts.onImageFiles('criteria_md')}
+                      />
+                    </Form.Item>
+                  </div>
+                  {!localOnly && (
+                    <Form.Item name="max_score" label="Максимальный балл">
+                      <InputNumber min={1} max={20} precision={0} placeholder="Не указан" />
+                    </Form.Item>
+                  )}
+                </>
+              )}
 
               {/* Похожие задачи (sqlite-vec) — только для сохранённых задач */}
               {!isCreateMode && task?.id && (
@@ -695,12 +653,12 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
           </section>
           <TaskEditorPreview
             code={task?.code || generatedCode}
-            statement={previewStatement}
-            answer={previewAnswer}
-            solution={previewSolution}
-            criteria={criteria}
+            statement={formValues?.statement_md}
+            answer={formValues?.answer}
+            solution={formValues?.solution_md}
+            criteria={formValues?.criteria_md}
             maxScore={maxScore}
-            part2={task?.exam_part === 2}
+            part2={part2}
             imageUrl={attachedImageUrl}
             images={taskImages}
           />
@@ -731,14 +689,14 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     )}
 
     <Modal
-      open={asking}
+      open={Boolean(asking)}
       title={task ? 'Сохранить правки в задаче?' : 'Сохранить новую задачу?'}
-      onCancel={() => setAsking(false)}
+      onCancel={() => setAsking(null)}
       width={460}
       footer={[
-        <Button key="stay" onClick={() => setAsking(false)} disabled={loading}>Продолжить правку</Button>,
-        <Button key="drop" danger onClick={onClose} disabled={loading}>Не сохранять</Button>,
-        <Button key="save" type="primary" autoFocus onClick={saveAndClose} loading={loading}>Сохранить</Button>,
+        <Button key="stay" onClick={() => setAsking(null)} disabled={Boolean(busy)}>Продолжить правку</Button>,
+        <Button key="drop" danger onClick={dropFromQuestion} disabled={Boolean(busy)}>Не сохранять</Button>,
+        <Button key="save" type="primary" autoFocus onClick={saveFromQuestion} loading={Boolean(busy)}>Сохранить</Button>,
       ]}
     >
       Без сохранения они пропадут.

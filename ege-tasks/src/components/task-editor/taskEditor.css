@@ -38,6 +38,37 @@
   margin: 0;
 }
 
+.task-editor-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.task-editor-standing.ant-btn {
+  height: auto;
+  color: #596174;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.task-standing {
+  max-width: 420px;
+}
+
+.task-standing h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.task-standing ul {
+  padding-left: 18px;
+  margin: 0 0 12px;
+}
+
+.task-standing ul:last-child {
+  margin-bottom: 0;
+}
+
 .task-editor-head-actions {
   display: flex;
   flex-wrap: wrap;
@@ -231,6 +262,15 @@
 .task-editor-muted {
   color: #6b7280;
   font-weight: 400;
+}
+
+.task-editor-hint {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.task-editor-hint.is-warn {
+  color: #ad6800;
 }
 
 .task-editor-danger {

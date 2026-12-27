@@ -16,6 +16,7 @@ import TaskCard from './TaskCard';
 import TaskSearchModal from './bank/TaskSearchModal';
 import TaskEditModal from './TaskEditModal';
 import TaskBasketBar from './task-basket/TaskBasketBar';
+import useDeleteTask from '../hooks/useDeleteTask';
 import useTaskBasket from '../hooks/useTaskBasket';
 import BulkToGeometry from './geometry/BulkToGeometry';
 import { api } from '../services/pocketbase';
@@ -67,7 +68,9 @@ const TaskList = ({
   const [filters, setFilters] = useState({});
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchTask, setSearchTask] = useState(null);
+  // Открыта на правку: карточка списка или задача из поиска по смыслу.
+  const [editing, setEditing] = useState(null);
+  const deleteFromBank = useDeleteTask();
   const [selection, setSelection] = useState(new Map());
   const basket = useTaskBasket();
 
@@ -82,6 +85,9 @@ const TaskList = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const filtersRef = useRef({});
+  // Страница, которую прочитали последней, и чтение, которого ещё ждём.
+  const pageRef = useRef({ items: [], page: 1, perPage: 20, total: 0 });
+  const reloadRef = useRef(null);
 
   useEffect(() => {
     if (!initialFiltersToken) {
@@ -108,6 +114,7 @@ const TaskList = ({
         page,
         perPage,
         filters: newFilters,
+        strict: true, // сбой связи — не «Задачи не найдены»
       });
       if (seq !== loadSeqRef.current) return; // пришёл ответ на устаревший запрос
 
@@ -118,6 +125,9 @@ const TaskList = ({
         return;
       }
 
+      pageRef.current = {
+        items: pageData.items || [], page: pageData.page || page, perPage: pageData.perPage || perPage, total: pageData.totalItems || 0,
+      };
       setTasks(pageData.items || []);
       setTotalTasks(pageData.totalItems || 0);
       setCurrentPage(pageData.page || page);
@@ -160,7 +170,7 @@ const TaskList = ({
   };
 
   const handleTaskUpdate = () => {
-    loadTasks(filtersRef.current, {
+    reloadRef.current = loadTasks(filtersRef.current, {
       page: currentPage,
       perPage: pageSize,
       clearSelection: false,
@@ -180,6 +190,39 @@ const TaskList = ({
     }
     handleTaskUpdate();
   };
+
+  const handleTaskDelete = async (taskId) => {
+    if (!await deleteFromBank(taskId)) return false;
+    handleTaskUpdate();
+    return true;
+  };
+
+  // Место открытой задачи во всём списке: соседнюю берём по нему и тогда, когда
+  // правка убрала задачу из отбора (сменили тему) — на её месте уже следующая.
+  const editingAt = tasks.findIndex(({ id }) => id === editing?.id);
+  const placeRef = useRef(-1);
+  if (!editing) placeRef.current = -1;
+  else if (editingAt >= 0) placeRef.current = (currentPage - 1) * pageSize + editingAt;
+
+  const openNeighbour = async (step) => {
+    await reloadRef.current; // после сохранения список перечитывается
+    const place = placeRef.current;
+    let list = pageRef.current;
+    const at = list.items.findIndex(({ id }) => id === editing.id);
+    const target = at >= 0 ? (list.page - 1) * list.perPage + at + step : place + Math.min(step, 0);
+    const page = Math.floor(target / list.perPage) + 1;
+    if (target >= 0 && target < list.total && page !== list.page) {
+      await loadTasks(filtersRef.current, { page, perPage: list.perPage, clearSelection: false });
+      list = pageRef.current;
+    }
+    // Соседней нет: сохранили последнюю или страница не прочиталась.
+    setEditing((page === list.page && list.items[target - (page - 1) * list.perPage]) || null);
+  };
+  const editingNav = placeRef.current >= 0 && totalTasks > 1 ? {
+    label: `${placeRef.current + 1} из ${totalTasks}`,
+    prev: placeRef.current > 0 ? () => openNeighbour(-1) : null,
+    next: placeRef.current < totalTasks - 1 ? () => openNeighbour(1) : null,
+  } : undefined;
 
   const paginatedTasks = tasks;
 
@@ -483,12 +526,8 @@ const TaskList = ({
               <Col xs={24} sm={24} md={12} lg={8} key={task.id}>
                 <TaskCard
                   task={task}
-                  allTags={tags}
-                  allSources={sources}
-                  allYears={years}
-                  allSubtopics={subtopics}
-                  allTopics={topics}
                   onUpdate={handleTaskUpdate}
+                  onEdit={() => setEditing(task)}
                   selected={selection.has(task.id)}
                   onSelect={(_, checked) => handleSelectTask(task, checked)}
                 />
@@ -711,18 +750,20 @@ const TaskList = ({
           onClose={() => setSearchOpen(false)}
           allowBasket={canEdit}
           onEditTask={canEdit ? (task) => {
-            setSearchTask(task);
+            setEditing(task);
             setSearchOpen(false);
           } : null}
         />
       )}
-      {/* ── Модальное окно создания задачи ──────────────────────────────── */}
+      {/* ── Окно задачи: правка и создание ─────────────────────────────── */}
       <TaskEditModal
-        task={searchTask}
-        visible={createModalVisible || !!searchTask}
-        onClose={() => { setCreateModalVisible(false); setSearchTask(null); }}
+        task={editing}
+        visible={createModalVisible || !!editing}
+        onClose={() => { setCreateModalVisible(false); setEditing(null); }}
         onSave={handleTaskSave}
-        onDelete={null}
+        onDelete={handleTaskDelete}
+        onCopied={handleTaskUpdate}
+        nav={editingNav}
         allTags={tags || []}
         allSources={sources || []}
         allYears={years || []}

@@ -23,14 +23,14 @@ export function hasOverlayAbove(node, { popups = true } = {}) {
 
 /**
  * Полноэкранное окно с правками: Esc просит закрыть, Ctrl+S (⌘S) сохраняет,
- * а закрытие вкладки и «Назад» браузера не уносят несохранённое молча.
+ * Ctrl+Enter (⌘Enter) сохраняет и открывает следующую (если есть onNext), а закрытие вкладки и «Назад» браузера не уносят несохранённое молча.
  *
  * anchor — ref элемента внутри окна. Esc срабатывает, только если наше окно
  * верхнее: у чертежей, списков и поиска в поле «Код» свой Esc.
  */
-export default function useEditorWindow({ open, dirty, anchor, onClose, onSave }) {
+export default function useEditorWindow({ open, dirty, anchor, onClose, onSave, onNext }) {
   const handlers = useRef({});
-  handlers.current = { onClose, onSave };
+  handlers.current = { onClose, onSave, onNext };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -38,6 +38,14 @@ export default function useEditorWindow({ open, dirty, anchor, onClose, onSave }
     let popup = false;
     // Смотрим ДО остальных обработчиков: к нашему список уже может закрыться сам.
     const before = (event) => {
+      // Раньше поля «Код»: там Ctrl+Enter — пустая строка.
+      if ((event.ctrlKey || event.metaKey) && /^(Numpad)?Enter$/.test(event.code) && handlers.current.onNext
+        && !hasOverlayAbove(anchor.current)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) handlers.current.onNext();
+        return;
+      }
       if (event.key !== 'Escape' && event.code !== 'KeyS') return;
       covered = hasOverlayAbove(anchor.current, { popups: false });
       popup = !covered && hasOverlayAbove(anchor.current);

@@ -9,6 +9,7 @@ import MathRenderer from '../MathRenderer';
 import LatexField from '../shared/LatexField';
 import TaskSelectModal from '../TaskSelectModal';
 import TaskEditModal from '../TaskEditModal';
+import { taskNav } from '../../utils/taskEditor';
 import { api } from '../../shared/services/pocketbase';
 import { useReferenceData } from '../../contexts/ReferenceDataContext';
 import { R } from '../../App';
@@ -205,6 +206,7 @@ export default function ListokEditor() {
         visible={!!editingTask}
         onClose={() => setEditingTask(null)}
         onSave={saveTask}
+        nav={taskNav([...new Set(excludeIds)].map((id) => ({ id })), editingTask?.id, ({ id }) => openTaskEditor(id))}
         allTags={tags}
         allSources={sources}
         allYears={years}

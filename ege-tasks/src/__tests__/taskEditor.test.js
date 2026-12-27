@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  hasTaskChanges, imagePatch, pickSource, saveErrorText, sourceText, taskFormValues, taskPatch, withCreated,
+  hasTaskChanges, imagePatch, pickSource, saveErrorText, sourceText, taskFormValues, taskNav, taskPatch, variantTaskList, withCreated,
 } from '../utils/taskEditor';
 
 const task = {
@@ -48,15 +48,15 @@ describe('есть ли правки', () => {
   it('разная запись одного и того же — не правка', () => {
     expect(changed({})).toBe(false);
     expect(changed({ subtopic: 's1', year: '2024', tags: ['b', 'a'], solution_md: undefined })).toBe(false);
-    expect(changed({}, { criteria: 'К', maxScore: 2, review: false })).toBe(false);
+    expect(changed({ criteria_md: 'К', max_score: '2', review: false })).toBe(false);
   });
   it.each([
     [{ statement_md: 'Было ' }], [{ answer: '' }], [{ subtopic: undefined }], [{ tags: ['a'] }], [{ source: '' }], [{ topic: 'other' }],
   ])('правка поля %o', (patch) => expect(changed(patch)).toBe(true));
   it('критерии, балл, метка LaTeX и рисунок — тоже правки', () => {
-    expect(changed({}, { criteria: 'Новые' })).toBe(true);
-    expect(changed({}, { maxScore: 3 })).toBe(true);
-    expect(changed({}, { review: true })).toBe(true);
+    expect(changed({ criteria_md: 'Новые' })).toBe(true);
+    expect(changed({ max_score: 3 })).toBe(true);
+    expect(changed({ review: true })).toBe(true);
     expect(changed({}, { picture: { kind: 'file' } })).toBe(true);
   });
   it('у новой задачи выбор темы ещё не правка, а текст — да', () => {
@@ -69,14 +69,46 @@ describe('что уходит на сервер', () => {
   it('метку «Проверить LaTeX» снимает правка текста, но не правка тегов', () => {
     const marked = { ...task, latex_needs_review: true };
     expect(taskPatch(marked, { values: values({ statement_md: 'Стало' }) }).latex_needs_review).toBe(false);
-    expect(taskPatch(marked, { values: values({}), criteria: 'Новые' })).toMatchObject({ criteria_md: 'Новые', latex_needs_review: false });
+    expect(taskPatch(marked, { values: values({ criteria_md: 'Новые' }) })).toMatchObject({ criteria_md: 'Новые', latex_needs_review: false });
     expect(taskPatch(marked, { values: values({ tags: [] }) })).not.toHaveProperty('latex_needs_review');
-    expect(taskPatch(marked, { values: values({ statement_md: 'Стало' }), review: true })).not.toHaveProperty('latex_needs_review');
+    expect(taskPatch(marked, { values: values({ statement_md: 'Стало', review: true }) })).not.toHaveProperty('latex_needs_review');
+  });
+  it('критерии и балл — только когда их меняли; стёртый балл — ноль', () => {
+    const same = taskPatch(task, { values: values({ statement_md: 'Стало' }) });
+    expect(same).not.toHaveProperty('criteria_md');
+    expect(same).not.toHaveProperty('max_score');
+    expect(same).not.toHaveProperty('review');
+    expect(taskPatch(task, { values: values({ criteria_md: '', max_score: null }) })).toMatchObject({ criteria_md: '', max_score: 0 });
+  });
+  it('часть экзамена ставится новой задаче, а у готовой не меняется', () => {
+    expect(taskPatch(null, { values: { topic: 'top' }, part: 2 }).exam_part).toBe(2);
+    expect(taskPatch(task, { values: values({}), part: 2 })).not.toHaveProperty('exam_part');
   });
   it('пустые поля — пустые значения, а не undefined', () => {
     expect(taskPatch(null, { values: { topic: 'top', difficulty: '1', statement_md: 'Найдите' } })).toEqual({
       topic: 'top', difficulty: '1', statement_md: 'Найдите', subtopic: null, answer: '', solution_md: '', source: '', year: null, tags: [],
     });
+  });
+});
+
+describe('соседние задачи', () => {
+  const variants = [{ number: 1, tasks: [{ id: 'a' }, { id: 'b' }] }, { number: 2, tasks: [{ id: 'b' }, { id: 'c' }] }];
+
+  it('варианты подряд, повторы один раз, место — в своём варианте', () => {
+    expect(variantTaskList(variants).map(({ id, place }) => [id, place])).toEqual([
+      ['a', 'Вариант 1 · 1 из 2'], ['b', 'Вариант 1 · 2 из 2'], ['c', 'Вариант 2 · 2 из 2'],
+    ]);
+    expect(variantTaskList(variants.slice(0, 1))[1].place).toBe('2 из 2');
+  });
+  it('у крайних соседа нет, у чужой задачи и списка из одной — никого', () => {
+    const open = vi.fn();
+    const list = variantTaskList(variants);
+    expect(taskNav(list, 'a', open)).toMatchObject({ label: '1 из 3', prev: null });
+    expect(taskNav(list, 'c', open).next).toBeNull();
+    taskNav(list, 'b', open).next();
+    expect(open).toHaveBeenCalledWith(list[2]);
+    expect(taskNav(list, 'x', open)).toBeUndefined();
+    expect(taskNav(list.slice(0, 1), 'a', open)).toBeUndefined();
   });
 });
 

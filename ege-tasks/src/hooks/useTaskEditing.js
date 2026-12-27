@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { App } from 'antd';
 import { api } from '../services/pocketbase';
 import useDeleteTask from './useDeleteTask';
+import { taskNav, variantTaskList } from '../utils/taskEditor';
 
 /**
  * Хук для управления заменой и редактированием задач в вариантах.
@@ -62,7 +63,7 @@ export const useTaskEditing = (variants, setVariants, patchVariants = setVariant
 
   /**
    * Сохранить изменения задачи в БД и обновить варианты. Сбой показывает само
-   * окно правки — оно остаётся открытым.
+   * окно правки. Закрывается тоже оно: после «Сохранить и дальше» открыто.
    */
   const handleSaveEdit = async (taskId, values) => {
     const savedTask = await api.updateTask(taskId, values);
@@ -70,9 +71,25 @@ export const useTaskEditing = (variants, setVariants, patchVariants = setVariant
       ...variant,
       tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...savedTask } : t)),
     })));
-    setEditModalVisible(false);
-    setTaskToEdit(null);
     message.success('Задача успешно обновлена');
+  };
+
+  /** Копия с правками встаёт на место исходной: в банке та не изменилась. */
+  const handleCopied = (copy) => {
+    setVariants(prev => prev.map(variant => ({
+      ...variant,
+      tasks: variant.tasks.map(t => (t.id === taskToEdit.id ? { ...t, ...copy } : t)),
+    })));
+  };
+
+  /**
+   * Соседи открытой задачи — по всем вариантам подряд.
+   * @param open — чем открывать, если перед окном задачу готовят
+   * @param drafts — задачи генераторов (isDraft) тоже правят в этом окне
+   */
+  const editNav = (open = handleEditTask, { drafts = false } = {}) => {
+    const list = variantTaskList(variants).filter(({ task }) => drafts || !task.isDraft);
+    return taskNav(list, taskToEdit?.id, (item) => open(item.task), (at) => list[at].place);
   };
 
   /** Удалить задачу из банка и из всех вариантов (false — не удалили). */
@@ -100,6 +117,8 @@ export const useTaskEditing = (variants, setVariants, patchVariants = setVariant
     taskToEdit,
     handleEditTask,
     handleSaveEdit,
+    handleCopied,
+    editNav,
     handleDeleteEdit,
     handleCancelEdit: () => {
       setEditModalVisible(false);

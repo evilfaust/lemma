@@ -29,8 +29,16 @@ export function taskFormValues(task) {
     year: task?.year || undefined,
     tags: task?.tags || [],
     image_url: task?.image_url || '',
+    criteria_md: task?.criteria_md || '',
+    max_score: task?.max_score || null,
+    // Метка «Проверить LaTeX»: null — не трогали, иначе какой ей быть.
+    review: null,
   };
 }
+
+/** Что меняют инструменты и ИИ — это снимает и возвращает «Отменить». */
+export const TOOL_FIELDS = ['statement_md', 'answer', 'solution_md', 'criteria_md', 'max_score', 'review'];
+export const toolValues = (values) => Object.fromEntries(TOOL_FIELDS.map((key) => [key, values?.[key]]));
 
 // «Пусто» у разных полей пишется по-разному (undefined, null, '', []), одна
 // подтема приходит массивом, а из списка выбирается строкой, порядок тегов не важен.
@@ -63,29 +71,33 @@ export function imagePatch(task, { kind = null, file, url } = {}) {
   return {};
 }
 
-/** Критерии, балл и метка «Проверить LaTeX»: в форме их нет, null — не меняли. */
-function extraPatch(task, { criteria, maxScore, review }) {
+/**
+ * Критерии, балл и метка «Проверить LaTeX» уходят, только если их изменили:
+ * у большинства задач этих полей нет вовсе.
+ */
+function extraPatch(task, { review, ...values }) {
   const patch = {};
-  if (criteria != null && !same(criteria, task?.criteria_md)) patch.criteria_md = criteria;
-  if (maxScore != null && !same(maxScore, task?.max_score)) patch.max_score = maxScore;
+  if (!same(values.criteria_md, task?.criteria_md)) patch.criteria_md = values.criteria_md || '';
+  if (!same(values.max_score || null, task?.max_score || null)) patch.max_score = values.max_score || 0;
   if (review != null && review !== Boolean(task?.latex_needs_review)) patch.latex_needs_review = review;
   return patch;
 }
 
 /** Есть ли в окне правки, которые пропадут при закрытии. */
-export function hasTaskChanges(task, { values = {}, picture, ...extra } = {}) {
+export function hasTaskChanges(task, { values = {}, picture } = {}) {
   const was = taskFormValues(task);
-  // Адрес картинки меняет что-то, только если его ввёл учитель: это решает imagePatch.
-  const fields = Object.keys(was).filter((key) => key !== 'image_url'
+  // Адрес картинки меняет что-то, только если его ввёл учитель: это решает imagePatch,
+  // а критерии, балл и метку — extraPatch.
+  const fields = Object.keys(was).filter((key) => !['image_url', 'criteria_md', 'max_score', 'review'].includes(key)
     // У новой задачи выбор темы или сложности — ещё не работа, которую жалко потерять.
     && (task || ['statement_md', 'answer', 'solution_md', 'source', 'tags'].includes(key)));
   return fields.some((key) => !same(values[key], was[key]))
     || Object.keys(imagePatch(task, picture)).length > 0
-    || Object.keys(extraPatch(task, extra)).length > 0;
+    || Object.keys(extraPatch(task, values)).length > 0;
 }
 
-/** Данные задачи для сохранения. */
-export function taskPatch(task, { values, picture, ...extra }) {
+/** Данные задачи для сохранения. part — часть экзамена по теме, для новой задачи. */
+export function taskPatch(task, { values, picture, part }) {
   const patch = {
     topic: values.topic,
     subtopic: values.subtopic || null,
@@ -96,12 +108,13 @@ export function taskPatch(task, { values, picture, ...extra }) {
     source: sourceText(values.source),
     year: values.year || null,
     tags: values.tags || [],
-    ...extraPatch(task, extra),
+    ...extraPatch(task, values),
     ...imagePatch(task, picture),
+    ...(!task && part ? { exam_part: part } : {}),
   };
   // Текст поправили — метка «Проверить LaTeX» снята. После «Перепарсить» она
-  // выставлена по свежему тексту (extra.review), её не трогаем.
-  if (extra.review == null && task?.latex_needs_review
+  // выставлена по свежему тексту (values.review), её не трогаем.
+  if (values.review == null && task?.latex_needs_review
     && ('criteria_md' in patch || !same(patch.statement_md, task.statement_md) || !same(patch.solution_md, task.solution_md))) {
     patch.latex_needs_review = false;
   }
@@ -126,7 +139,8 @@ export function saveErrorText(error) {
   }
   const fields = error?.response?.data || error?.data?.data || {};
   const names = { image: 'рисунок', image_url: 'ссылка на рисунок', topic: 'тема', subtopic: 'подтема', difficulty: 'сложность',
-    statement_md: 'условие', answer: 'ответ', solution_md: 'решение', source: 'источник', year: 'год', tags: 'теги', criteria_md: 'критерии' };
+    statement_md: 'условие', answer: 'ответ', solution_md: 'решение', source: 'источник', year: 'год', tags: 'теги', criteria_md: 'критерии',
+    max_score: 'балл' };
   const bad = Object.keys(fields).map((key) => names[key] || key);
   return bad.length ? `Сервер не принял: ${bad.join(', ')}.` : 'Сервер не ответил как нужно.';
 }
@@ -145,4 +159,26 @@ export function splitByUsage(tasks, usage) {
     else plan.free.push(task);
   }
   return plan;
+}
+
+/**
+ * Соседи задачи в списке, из которого открыли окно: { label, prev, next } для
+ * TaskEditModal. Список из одной задачи или без неё — соседей нет.
+ * Повторов в списке быть не должно: соседом задачи стала бы она сама.
+ * @param open — (элемент списка) => void | Promise
+ */
+export function taskNav(list, id, open, label = (at) => `${at + 1} из ${list.length}`) {
+  const at = list.findIndex((item) => item.id === id);
+  if (at < 0 || list.length < 2) return undefined;
+  const go = (item) => (item ? () => open(item) : null);
+  return { label: label(at), prev: go(list[at - 1]), next: go(list[at + 1]) };
+}
+
+/** Задачи вариантов подряд, каждая один раз — для taskNav; place — где стоит. */
+export function variantTaskList(variants) {
+  const seen = new Set();
+  return variants.flatMap((variant, index) => variant.tasks.map((task, at) => ({
+    id: task.id, task,
+    place: `${variants.length > 1 ? `Вариант ${variant.number || index + 1} · ` : ''}${at + 1} из ${variant.tasks.length}`,
+  }))).filter(({ id }) => id && !seen.has(id) && seen.add(id));
 }

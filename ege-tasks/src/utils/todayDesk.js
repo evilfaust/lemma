@@ -2,7 +2,10 @@ import dayjs from 'dayjs';
 import { lessonStart, lessonStartEnd } from '../components/workspace/lessonTime';
 import { blockKindLabel, dayOf, isTopicBlock, missingCells } from './classJournal';
 import { currentScore } from './workRemediation';
+import { plural } from './plural';
 import { studentWorkTitle } from './studentWorkTitle';
+
+export { plural };
 
 /**
  * «Сегодня» учителя (v3.9.616) — чистая логика трёх вопросов страницы:
@@ -209,11 +212,4 @@ export function hardestTask(row, answers = []) {
     .filter((s) => s.total >= 3 && s.correct / s.total < 0.5)
     .sort((a, b) => a.correct / a.total - b.correct / b.total || b.total - a.total);
   return hard[0] || null;
-}
-
-export function plural(n, one, few, many) {
-  const m10 = n % 10; const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
 }

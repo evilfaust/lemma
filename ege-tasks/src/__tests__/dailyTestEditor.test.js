@@ -47,6 +47,10 @@ describe('редактируемый снимок ЕДТ', () => {
     expect(dailyBankPatch(task, { image: file })).toMatchObject({ image: file, image_url: '', has_image: true });
     expect(dailyBankPatch(task, { image: null })).toMatchObject({ image: null, image_url: '', has_image: false });
     expect(dailyBankPatch(task, { image_url: 'https://example.test/b.png' })).toMatchObject({ image_url: 'https://example.test/b.png', has_image: true });
+    // Критерии: в банк — только правленые и без токена, в окне — с токеном.
+    expect(dailyBankPatch(task, { criteria_md: '![a](/api/files/c/r/x.png?token=tok) К' }).criteria_md).toBe('![a](/api/files/c/r/x.png) К');
+    expect(dailyTaskFromBank({ id: 'bank', criteria_md: 'old' }, { criteria_md: '' }, '')).toMatchObject({ criteria_md: '' });
+    expect(dailyTaskFromBank({ id: 'bank', criteria_md: 'old' }, {}, '')).toMatchObject({ criteria_md: 'old' });
     const fixed = dailyTaskFromBank({ id: 'bank', daily_source_task: 'bank', statement_md: 'old' }, { statement_md: 'new', answer: '5', solution_md: '', has_image: true }, '/img.png');
     expect(fixed).toMatchObject({ statement_md: 'new', answer: '5', image_url: '/img.png', has_image: true, daily_edited: true, daily_source_task: 'bank' });
   });

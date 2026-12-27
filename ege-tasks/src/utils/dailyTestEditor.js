@@ -6,6 +6,7 @@ export function dailyEditorVariants(snapshot, token) {
     isDraft: !task.source_task, subtopic: task.subtopics || [],
     statement_md: dailyMediaMarkdown(task.statement_md, token),
     solution_md: dailyMediaMarkdown(task.solution_md || '', token),
+    criteria_md: dailyMediaMarkdown(task.criteria_md || '', token),
     image: '', image_url: dailyFileUrl(task.image || '', token), has_image: task.show_image,
     ...(task.edited ? { daily_edited: true } : {}),
   })) }));
@@ -48,6 +49,8 @@ export function dailyBankPatch(task, values) {
     statement_md: withoutToken(values.statement_md ?? task.statement_md),
     answer: String(values.answer ?? task.answer ?? ''),
     solution_md: withoutToken(values.solution_md ?? task.solution_md),
+    // Критерии окно отдаёт, только если их правили.
+    ...('criteria_md' in values ? { criteria_md: withoutToken(values.criteria_md) } : {}),
   };
   if (values.image instanceof Blob) Object.assign(patch, { image: values.image, image_url: '', has_image: true });
   else if (values.image === null) Object.assign(patch, { image: null, image_url: '', has_image: false });
@@ -60,6 +63,6 @@ export function dailyBankPatch(task, values) {
 /** Задание снимка после исправления карточки: содержимое — как у банка. */
 export function dailyTaskFromBank(task, record, imageUrl) {
   return { ...task, statement_md: record.statement_md ?? task.statement_md, answer: record.answer ?? task.answer,
-    solution_md: record.solution_md ?? task.solution_md, image: '', image_url: imageUrl,
+    solution_md: record.solution_md ?? task.solution_md, criteria_md: record.criteria_md ?? task.criteria_md, image: '', image_url: imageUrl,
     has_image: !!record.has_image, daily_edited: true, daily_bank_fixed: true };
 }

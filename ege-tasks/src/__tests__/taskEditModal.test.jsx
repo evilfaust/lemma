@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, Modal } from 'antd';
 import TaskEditModal from '../components/TaskEditModal';
-import TaskCard from '../components/TaskCard';
 import { api } from '../services/pocketbase';
 
 vi.mock('../contexts/AuthContext', async original => ({ ...await original(), useAuth: () => ({ canEdit: true, canDelete: true, aiEnabled: true }) }));
 vi.mock('../components/SimilarTasksPanel', () => ({ default: () => null }));
 vi.mock('../components/task-basket/TaskBasketButton', () => ({ default: () => null }));
 
+const STANDING = { works: [], hidden: 0, own: { c: 0, n: 0 }, reshu: { c: 0, n: 0 } };
 const EMPTY = { condition: [], solution: [], criteria: [] };
 const task = {
   id: 'task1', code: 'Б1-001', topic: 'topic1', subtopic: ['sub1'], difficulty: '1', statement_md: 'Было', answer: '5', solution_md: '',
@@ -43,6 +43,7 @@ beforeEach(() => {
   onClose = vi.fn();
   onSave = vi.fn().mockResolvedValue({});
   vi.spyOn(api, 'getTaskImages').mockResolvedValue(EMPTY);
+  vi.spyOn(api, 'getTaskStanding').mockResolvedValue(STANDING);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -393,38 +394,258 @@ describe('свойства', () => {
   });
 });
 
-describe('карточка в «Все задачи»', () => {
-  const openCard = async () => {
-    const onUpdate = vi.fn();
-    render(<App><TaskCard task={task} allTopics={topics} allSubtopics={subtopics} onUpdate={onUpdate} /></App>);
-    fireEvent.click(screen.getByTitle('Редактировать задачу'));
-    await screen.findByRole('dialog');
-    return onUpdate;
-  };
+describe('критерии и балл', () => {
+  const criteria = () => screen.queryByPlaceholderText('За что сколько баллов...');
+  const score = () => screen.queryByPlaceholderText('Не указан');
 
-  it('сбой сохранения виден один раз, окно открыто', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(api, 'updateTask').mockRejectedValue(Object.assign(new Error('x'), { status: 0 }));
-    await openCard();
-    type('Стало');
+  it('правятся руками, видны в предпросмотре и уходят в сохранение', async () => {
+    await open({ task: { ...task, exam_part: 2 } });
+    expect(screen.getByRole('complementary')).toHaveTextContent('Пока не написаны');
+    fireEvent.change(criteria(), { target: { value: 'Верно обоснован ответ' } });
+    fireEvent.change(score(), { target: { value: '3' } });
+    expect(screen.getByRole('complementary')).toHaveTextContent('Критерии · максимум 3 баллаВерно обоснован ответ');
     fireEvent.click(saveButton());
-    expect(await screen.findAllByText(/Нет связи с сервером/)).toHaveLength(1);
+    await waitFor(() => expect(sent()).toMatchObject({ criteria_md: 'Верно обоснован ответ', max_score: 3 }));
+  });
+
+  it('в первой части их нет, а тема второй части открывает и у новой задачи', async () => {
+    const { again } = await open();
+    expect(criteria()).toBeNull();
+    again({ allTopics: [{ ...topics[0], exam_part: 2 }] });
+    expect(criteria()).toBeVisible();
+    fireEvent.focus(criteria());
+    expect(screen.getByRole('radiogroup', { name: 'Куда вставлять' }).querySelector('.ant-segmented-item-selected')).toHaveTextContent('Критерии');
+  });
+
+  it('в черновике домашнего теста балла нет: его там негде хранить', async () => {
+    await open({ localOnly: true, task: { ...task, criteria_md: 'К' } });
+    expect(criteria()).toHaveValue('К');
+    expect(score()).toBeNull();
+  });
+});
+
+describe('«Отменить» для инструментов и ИИ', () => {
+  const broken = '\\sqrt: начало аргумента: 5 конец аргумента';
+  const undo = () => screen.getByRole('button', { name: 'Отменить правку инструмента' });
+  const redo = () => screen.getByRole('button', { name: 'Вернуть правку инструмента' });
+  const answer = () => screen.getByPlaceholderText('Введите ответ...');
+
+  it('снимает и возвращает правку сразу во всех полях', async () => {
+    await open({ task: { ...task, statement_md: broken, answer: broken } });
+    expect(undo()).toBeDisabled();
+    await repair(/Битые корни/);
+    await waitFor(() => expect(statement()).toHaveValue('\\sqrt{5}'));
+    expect(undo()).toHaveAttribute('title', 'Отменить: битые корни');
+    fireEvent.click(undo());
+    expect([statement().value, answer().value]).toEqual([broken, broken]);
+    expect(screen.queryByText('Есть несохранённые правки')).toBeNull();
+    fireEvent.click(redo());
+    expect([statement().value, answer().value]).toEqual(['\\sqrt{5}', '\\sqrt{5}']);
+    expect(redo()).toBeDisabled();
+  });
+
+  it('набранное после правки не пропадает: его возвращает «Вернуть»', async () => {
+    await open({ task: { ...task, statement_md: broken } });
+    await repair(/Битые корни/);
+    await waitFor(() => expect(undo()).toBeEnabled());
+    type('\\sqrt{5} и ещё');
+    fireEvent.click(undo());
+    expect(statement()).toHaveValue(broken);
+    expect(await screen.findByText(/«Вернуть» восстановит всё/)).toBeVisible();
+    fireEvent.click(redo());
+    expect(statement()).toHaveValue('\\sqrt{5} и ещё');
+    fireEvent.click(undo());
+    type('Набрал заново');
+    expect(redo()).toBeDisabled(); // иначе затёрло бы набранное
+  });
+
+  it('Ctrl+Z в поле снимает правку инструмента, но не мешает отменять набранное', async () => {
+    await open({ task: { ...task, statement_md: broken } });
+    await repair(/Битые корни/);
+    await waitFor(() => expect(undo()).toBeEnabled());
+    const key = (target, more) => press('я', target, { code: 'KeyZ', ctrlKey: true, ...more });
+    expect(key(screen.getByPlaceholderText('Введите решение задачи...'))).toBe(true); // не его поле
+    type('\\sqrt{5} и ещё');
+    expect(key(statement())).toBe(true); // отменяет сам браузер
+    type('\\sqrt{5}');
+    expect(key(statement())).toBe(false);
+    expect(statement()).toHaveValue(broken);
+    expect(key(statement(), { shiftKey: true })).toBe(false);
+    expect(statement()).toHaveValue('\\sqrt{5}');
+  });
+
+  it('ИИ: исправленные поля — одна отмена, сбой на полпути не трогает ничего', async () => {
+    const reply = vi.fn(async (_, { body }) => ({ ok: true, json: async () => ({ text: `${JSON.parse(body).text}!` }) }));
+    vi.stubGlobal('fetch', reply);
+    await open({ task: { ...task, exam_part: 2, solution_md: 'Р', criteria_md: 'К' } });
+    await repair(/Исправить LaTeX с ИИ/);
+    await waitFor(() => expect(screen.getByPlaceholderText('За что сколько баллов...')).toHaveValue('К!'));
+    expect(statement()).toHaveValue('Было!');
+    fireEvent.click(undo());
+    expect(statement()).toHaveValue('Было');
+    expect(screen.getByPlaceholderText('За что сколько баллов...')).toHaveValue('К');
+
+    reply.mockImplementationOnce(async () => ({ ok: true, json: async () => ({ text: 'Первое' }) }));
+    reply.mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    await repair(/Исправить LaTeX с ИИ/);
+    expect(await screen.findByText(/текст прежний/)).toBeVisible();
+    expect(statement()).toHaveValue('Было');
+  });
+
+  it('у другой задачи история своя', async () => {
+    const { again } = await open({ task: { ...task, statement_md: broken } });
+    await repair(/Битые корни/);
+    await waitFor(() => expect(undo()).toBeEnabled());
+    again({ task: { ...task, id: 'task2' } });
+    expect(undo()).toBeDisabled();
+  });
+});
+
+describe('ответ', () => {
+  it('говорит, проверится ли он сам, и исправляет запись номеров', async () => {
+    await open({ task: { ...task, statement_md: 'Запишите номера верных утверждений.', answer: '1, 3' } });
+    expect(screen.getByText(/такой ответ не совпадёт/)).toHaveClass('is-warn');
+    fireEvent.click(screen.getByRole('button', { name: 'Исправить' }));
+    expect(screen.getByPlaceholderText('Введите ответ...')).toHaveValue('13');
+    expect(screen.getByText(/в любом порядке/)).not.toHaveClass('is-warn');
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить правку инструмента' }));
+    expect(screen.getByPlaceholderText('Введите ответ...')).toHaveValue('1, 3');
+  });
+});
+
+describe('где стоит и как решают', () => {
+  it('строка в шапке, подробности по щелчку', async () => {
+    api.getTaskStanding.mockResolvedValue({
+      works: [{ id: 'w1', title: 'Зачёт', variants: [1, 2], archived: false }], hidden: 2, own: { c: 6, n: 10 }, reshu: { c: 10, n: 15 },
+    });
+    vi.spyOn(api, 'getTasksUsage').mockResolvedValue(new Map([['task1', ['работы', 'карточки']]]));
+    await open({ task: { ...task, sdamgia_id: '77' } });
+    fireEvent.click(await screen.findByRole('button', { name: /В 3 работах · верно 64 % из 25/ }));
+    expect(await screen.findByRole('link', { name: 'Зачёт' })).toHaveAttribute('href', '/app/works/w1/edit');
+    expect(screen.getByText('варианты 1, 2')).toBeVisible();
+    expect(screen.getByText('и у других учителей: 2')).toBeVisible();
+    expect(await screen.findByText('А ещё: карточки')).toBeVisible();
+    expect(screen.getByText('Ученики в Lemma: верно 6 из 10, это 60 %')).toBeVisible();
+    expect(screen.getByText('Журнал «Решу»: верно 10 из 15, это 67 %')).toBeVisible();
+  });
+
+  it('не прочиталось — не выдаёт это за «нигде», даёт повторить', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.getTaskStanding.mockRejectedValueOnce(new Error('x'));
+    await open();
+    const again = await screen.findByRole('button', { name: /Не узнали, где стоит задача/ });
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: /Ни в одной работе · ещё не решали/ })).toBeVisible();
+  });
+
+  it('новой задаче и черновику домашнего теста не нужно', async () => {
+    const { again } = await open({ task: null });
+    again({ task, localOnly: true });
+    expect(api.getTaskStanding).not.toHaveBeenCalled();
+  });
+});
+
+describe('«Сохранить копией»', () => {
+  const button = () => screen.queryByRole('button', { name: /Сохранить копией/ });
+
+  it('правки уходят в новую задачу, прежнюю не трогает', async () => {
+    const copy = { id: 'task9', code: 'Б1-009' };
+    const make = vi.spyOn(api, 'copyTask').mockResolvedValue({ task: copy, lost: 0 });
+    const onCopied = vi.fn();
+    await open({ onCopied });
+    expect(button()).toBeDisabled();
+    type('Стало');
+    fireEvent.click(button());
+    await waitFor(() => expect(onCopied).toHaveBeenCalledWith(copy));
+    expect(make).toHaveBeenCalledWith(task, expect.objectContaining({ statement_md: 'Стало' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('сбой — в окне, правки на месте; без onCopied кнопки нет', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'copyTask').mockRejectedValue(Object.assign(new Error('x'), { userText: 'Не удалось скачать рисунки задачи, копия не создана.' }));
+    const { again } = await open({ onCopied: vi.fn() });
+    type('Стало');
+    fireEvent.click(button());
+    expect(await screen.findByText(/копия не создана\. Правки остались в окне/)).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+    again({ onCopied: undefined });
+    expect(button()).toBeNull();
+  });
+});
+
+describe('соседняя задача', () => {
+  const arrow = (name) => screen.getByRole('button', { name });
+  const further = () => screen.getByRole('button', { name: 'Сохранить и дальше' });
+  let nav;
+  beforeEach(() => { nav = { label: '2 из 3', prev: vi.fn(), next: vi.fn() }; });
+
+  it('без правок листает сразу и ничего не сохраняет', async () => {
+    await open({ nav });
+    expect(screen.getByText('2 из 3')).toBeVisible();
+    fireEvent.click(arrow('Предыдущая задача'));
+    fireEvent.click(arrow('Следующая задача'));
+    fireEvent.click(further());
+    expect(nav.prev).toHaveBeenCalledTimes(1);
+    expect(nav.next).toHaveBeenCalledTimes(2);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('«Сохранить и дальше» и Ctrl+Enter: сохранили — открыли следующую, окно не закрылось', async () => {
+    await open({ nav });
+    type('Стало');
+    press('Enter', statement(), { ctrlKey: true });
+    await waitFor(() => expect(nav.next).toHaveBeenCalledTimes(1));
+    expect(sent().statement_md).toBe('Стало');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('не сохранилось — остаётся на задаче', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    onSave.mockRejectedValue(Object.assign(new Error('x'), { status: 0 }));
+    await open({ nav });
+    type('Стало');
+    fireEvent.click(further());
+    expect(await screen.findByText(/Нет связи с сервером/)).toBeVisible();
+    expect(nav.next).not.toHaveBeenCalled();
     expect(statement()).toHaveValue('Стало');
   });
 
-  it('удаление сначала смотрит, где задача стоит', async () => {
-    vi.spyOn(api, 'getTasksUsage').mockResolvedValue(new Map([['task1', ['работы']]]));
-    const remove = vi.spyOn(api, 'deleteTask').mockResolvedValue(true);
-    const force = vi.spyOn(api, 'forceDeleteTask').mockResolvedValue(true);
-    const onUpdate = await openCard();
-    fireEvent.click(within(document.querySelector('.task-editor-footer')).getByRole('button', { name: /Удалить/ }));
-    const confirm = await waitFor(() => document.querySelector('.ant-popconfirm .ant-btn-dangerous') || Promise.reject(new Error('нет')));
-    fireEvent.click(confirm);
-    await screen.findByRole('button', { name: 'Удалить отовсюду' });
-    expect(document.querySelectorAll('.ant-modal-confirm')).toHaveLength(1); // вопрос один
-    expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить отовсюду' }));
-    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
-    expect(force.mock.calls).toEqual([['task1']]);
+  it('стрелка с правками спрашивает и после ответа ведёт туда, куда шли', async () => {
+    await open({ nav });
+    type('Стало');
+    fireEvent.click(arrow('Предыдущая задача'));
+    await question();
+    expect(nav.prev).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Не сохранять' }));
+    expect(nav.prev).toHaveBeenCalledTimes(1);
+    fireEvent.click(arrow('Следующая задача'));
+    fireEvent.click(within((await question()).closest('[role="dialog"]')).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(nav.next).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('пока соседняя грузится, поля и кнопки закрыты', async () => {
+    let done;
+    nav.next.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    await open({ nav });
+    fireEvent.click(arrow('Следующая задача'));
+    expect(document.querySelector('.task-editor-form')).toHaveAttribute('inert');
+    expect(arrow('Следующая задача')).toBeDisabled();
+    saveKey();
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => { done(); });
+    expect(document.querySelector('.task-editor-form')).not.toHaveAttribute('inert');
+  });
+
+  it('последняя задача: дальше некуда', async () => {
+    await open({ nav: { ...nav, next: null } });
+    type('Стало');
+    expect(further()).toBeDisabled();
+    press('Enter', statement(), { ctrlKey: true });
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

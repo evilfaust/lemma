@@ -2,12 +2,9 @@ import { useState } from 'react';
 import { Switch } from 'antd';
 import MathRenderer from '../MathRenderer';
 import TaskStatementRenderer from '../TaskStatementRenderer';
+import { plural } from '../../utils/plural';
 
-export const scoreText = (n) => {
-  const last = n % 10;
-  const teen = n % 100 > 10 && n % 100 < 20;
-  return `${n} ${!teen && last === 1 ? 'балл' : !teen && last > 1 && last < 5 ? 'балла' : 'баллов'}`;
-};
+export const scoreText = (n) => `${n} ${plural(n, 'балл', 'балла', 'баллов')}`;
 
 const Detail = ({ title, note, children }) => (
   <section className="task-editor-preview-detail">
@@ -59,7 +56,7 @@ export default function TaskEditorPreview({
             <Detail title="Критерии" note={maxScore ? `максимум ${scoreText(maxScore)}` : null}>
               {criteria ? (
                 <div className="task-statement"><TaskStatementRenderer text={criteria} images={images.criteria} /></div>
-              ) : <span className="task-editor-muted">Не загружены</span>}
+              ) : <span className="task-editor-muted">Пока не написаны</span>}
             </Detail>
           )}
         </>

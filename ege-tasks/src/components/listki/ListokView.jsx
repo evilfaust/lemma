@@ -9,6 +9,7 @@ import {
 import MathRenderer from '../MathRenderer';
 import LatexField from '../shared/LatexField';
 import TaskEditModal from '../TaskEditModal';
+import { taskNav } from '../../utils/taskEditor';
 import ListokTaskBulkDrawer from './ListokTaskBulkDrawer';
 import { api } from '../../shared/services/pocketbase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -359,6 +360,7 @@ export default function ListokView() {
         visible={!!editingTask}
         onClose={() => setEditingTask(null)}
         onSave={saveTask}
+        nav={taskNav([...new Set(taskItems.map((item) => item.taskId))].map((id) => ({ id })), editingTask?.id, ({ id }) => openTaskEditor(id))}
         allTags={tags}
         allSources={sources}
         allYears={years}

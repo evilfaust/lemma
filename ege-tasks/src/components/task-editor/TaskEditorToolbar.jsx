@@ -1,28 +1,36 @@
 import { Button, Dropdown, Segmented, Tooltip } from 'antd';
-import { ToolOutlined } from '@ant-design/icons';
+import { RedoOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
 import FieldInsertToolbar from '../shared/FieldInsertToolbar';
 import FieldHelp from '../shared/FieldHelp';
 import TableModifiersHelp from '../shared/TableModifiersHelp';
 
 const INSERT_ITEMS = ['table', 'image', 'numline', 'plot', 'chart', 'vectors', 'grid', 'planim', 'stereo'];
 const TARGETS = [{ value: 'statement_md', label: 'Условие' }, { value: 'solution_md', label: 'Решение' }];
+const CRITERIA = { value: 'criteria_md', label: 'Критерии' };
 
 /**
- * Одна панель на оба поля. Куда вставлять, показывает и переключает «Условие ·
- * Решение»: само оно переходит за курсором.
+ * Одна панель на все поля. Куда вставлять, показывает и переключает «Условие ·
+ * Решение» (у второй части — и «Критерии»): само оно переходит за курсором.
  * @param repairs — пункты «Починить»: [{ key, label, hint, onClick }]
+ * @param history — useToolUndo: правки инструментов и ИИ
  */
-export default function TaskEditorToolbar({ tools, field, onField, repairs, repairing, mode, onMode }) {
+export default function TaskEditorToolbar({
+  tools, field, onField, withCriteria, repairs, repairing, history, onUndo, mode, onMode,
+}) {
   const insert = (md) => tools.insertSnippet(field, md);
   return (
     <div className="task-editor-toolbar" role="toolbar" aria-label="Инструменты">
       <Tooltip title="Куда вставлять. Переключается само, когда ставите курсор в поле">
-        <Segmented size="small" value={field} onChange={onField} options={TARGETS} aria-label="Куда вставлять" />
+        <Segmented size="small" value={field} onChange={onField} options={withCriteria ? [...TARGETS, CRITERIA] : TARGETS} aria-label="Куда вставлять" />
       </Tooltip>
       <span className="task-editor-toolbar-insert">
         <FieldInsertToolbar tools={tools} field={field} items={INSERT_ITEMS} compact />
       </span>
       <span className="task-editor-toolbar-rest">
+        <Button size="small" type="text" icon={<UndoOutlined />} aria-label="Отменить правку инструмента" disabled={!history.undoLabel || repairing}
+          title={history.undoLabel ? `Отменить: ${history.undoLabel}` : 'Отменить последнюю правку инструмента или ИИ'} onClick={onUndo} />
+        <Button size="small" type="text" icon={<RedoOutlined />} aria-label="Вернуть правку инструмента" disabled={!history.redoLabel || repairing}
+          title={history.redoLabel ? `Вернуть: ${history.redoLabel}` : 'Вернуть отменённое'} onClick={history.redo} />
         <Dropdown
           trigger={['click']}
           menu={{

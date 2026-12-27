@@ -380,7 +380,6 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
       updated = await dailyLocalTask(task, values);
     }
     setVariants(prev => prev.map(v => ({ ...v, tasks: v.tasks.map(t => t.id === id ? updated : t) })));
-    taskEditing.handleCancelEdit();
   };
   const saveDraftEdit = values => {
     setVariants(prev => prev.map(variant => ({
@@ -1114,6 +1113,8 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
             </Checkbox>
             : "Исправления применяются только к черновику домашнего теста. Исходная карточка банка сохраняется.") : undefined}
           onSave={draftSession ? saveLocalEdit : taskEditing.handleSaveEdit}
+          onCopied={draftSession ? undefined : taskEditing.handleCopied}
+          nav={taskEditing.editNav(editTask, { drafts: !!draftSession })}
           onDelete={draftSession ? undefined : taskEditing.handleDeleteEdit}
           allTags={tags || []}
           allSources={sources || []}

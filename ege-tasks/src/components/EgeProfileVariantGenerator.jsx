@@ -890,6 +890,8 @@ const EgeProfileVariantGenerator = () => {
           visible={taskEditing.editModalVisible}
           onClose={taskEditing.handleCancelEdit}
           onSave={taskEditing.handleSaveEdit}
+          onCopied={taskEditing.handleCopied}
+          nav={taskEditing.editNav()}
           onDelete={taskEditing.handleDeleteEdit}
           allTags={tags || []}
           allSources={sources || []}
