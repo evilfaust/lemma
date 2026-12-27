@@ -540,7 +540,7 @@ export default function ClassJournal() {
     const row = grid.rows[r];
     if (!col || col.topicSummary || !row) return null;
     if (col.computed) return 'Считается само — по отметкам за части';
-    if (col.readOnly) return 'Колонка считается сама — правится на странице кампании';
+    if (col.readOnly) return 'Колонка считается сама — правится на странице задания';
     if (!canEdit) return 'Нет прав на правку журнала';
     const cell = row.cells[c];
     const parsed = parseCellInput(raw, col, { prev: cell.stored });
@@ -1451,7 +1451,7 @@ export default function ClassJournal() {
   const menuFor = useCallback((col) => {
     if (col.computed) return []; // клик по «Сумме» и «Месту» открывает рейтинг
     // Каникулы считаются сами: ни ввода, ни настроек — только страница кампании.
-    if (col.vacationId) return [{ key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть кампанию' }];
+    if (col.vacationId) return [{ key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть задание' }];
     const items = [];
     const manage = writable && canManage(col);
     if (writable) items.push({ key: 'entry', icon: <UnorderedListOutlined />, label: 'Ввод списком' });

@@ -282,7 +282,7 @@ const ROUTE_META = [
   { re: /^\/app\/notes$/,         menuKey: 'notes', menuGroup: 'workspace-group', title: 'Заметки', noMargin: true },
   { re: /^\/app\/todos$/,         menuKey: 'todos', menuGroup: 'workspace-group', title: 'Дела' },
   { re: /^\/app\/materials$/,     menuKey: 'materials', menuGroup: 'workspace-group', title: 'Библиотека материалов' },
-  { re: /^\/app\/summer\/campaign\/[^/]+$/, menuKey: 'summer', menuGroup: 'workspace-group', title: 'Кампания' },
+  { re: /^\/app\/summer\/campaign\/[^/]+$/, menuKey: 'summer', menuGroup: 'workspace-group', title: 'Каникулярное задание' },
   { re: /^\/app\/summer\/individual$/,     menuKey: 'summer', menuGroup: 'workspace-group', title: 'Индивидуальные программы' },
   { re: /^\/app\/summer\/[^/]+$/,          menuKey: 'summer', menuGroup: 'workspace-group', title: 'Программа ученика' },
   { re: /^\/app\/summer$/,                 menuKey: 'summer', menuGroup: 'workspace-group', title: 'Каникулярные задания' },
@@ -722,7 +722,7 @@ function AppLayout() {
         {
           key: WORKSPACE_MORE, icon: <EllipsisOutlined />, label: 'Ещё',
           children: [
-            { key: 'summer', icon: <CalendarOutlined />, label: 'Каникулярное задание', editOnly: true },
+            { key: 'summer', icon: <CalendarOutlined />, label: 'Каникулярные задания', editOnly: true },
             { key: 'stories', icon: <PlayCircleOutlined />, label: 'Сторис', section: 'workspace', editOnly: true },
             { key: 'daily-tests', icon: <CalendarOutlined />, label: 'Домашние тесты', section: 'workspace', editOnly: true },
             { key: 'notes', icon: <FileTextOutlined />, label: 'Заметки' },

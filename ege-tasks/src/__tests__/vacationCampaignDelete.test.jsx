@@ -4,18 +4,20 @@
  * по галочке, общие работы учителя остаются (v3.9.631).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { App as AntApp } from 'antd';
 import { loadCampaignDeletePlan } from '../components/workspace/summer/campaignDelete';
 
 const campaigns = [
-  { id: 'c1', title: 'Тест 1', year: 2026, status: 'draft', template_config: { blocks: [{ id: 'b1', work_id: 'shared' }] } },
-  { id: 'c2', title: 'Зимнее задание', year: 2026, status: 'issued' },
+  { id: 'c1', title: 'Тест 1', year: 2026, status: 'draft', template_config: { startDate: '2099-01-01', endDate: '2099-01-10', blocks: [{ id: 'b1', work_id: 'shared' }] } },
+  { id: 'c2', title: 'Зимнее задание', year: 2026, status: 'issued', template_config: { startDate: '2099-01-01', endDate: '2099-01-10' } },
 ];
 
 const api = {
   getCampaigns: vi.fn(async () => campaigns),
+  getStudentsByGroup: vi.fn(async () => []),
+  getAttemptsBySessions: vi.fn(async () => []),
   getTeachingGroups: vi.fn(async () => []),
   getCampaignPrograms: vi.fn(async () => [
     { id: 'p1', student: 's1' },
@@ -43,6 +45,13 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ canDelete }) }));
 
 const { default: VacationCampaignList } = await import('../components/workspace/summer/VacationCampaignList');
 
+// «Удалить» — в меню карточки «Тест 1».
+async function openDelete() {
+  const card = await screen.findByRole('article', { name: 'Тест 1' });
+  fireEvent.click(within(card).getByLabelText('Ещё действия'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Удалить' }));
+}
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -68,8 +77,7 @@ describe('VacationCampaignList — удаление', () => {
 
   it('удаляет кампанию с программами и работами программ', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Тест 1')).toBeInTheDocument());
-    fireEvent.click(screen.getAllByLabelText('Удалить кампанию')[0]);
+    await openDelete();
     await waitFor(() => expect(screen.getByText(/программы учеников: 2/)).toBeInTheDocument());
     expect(api.getCampaignPrograms).toHaveBeenCalledWith('c1', { strict: true, all: true });
     expect(screen.getByText(/собранные для них работы: 1, выдачи остальных работ: 1/)).toBeInTheDocument();
@@ -87,8 +95,7 @@ describe('VacationCampaignList — удаление', () => {
 
   it('без галочки работы остаются, программы — удаляются', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Тест 1')).toBeInTheDocument());
-    fireEvent.click(screen.getAllByLabelText('Удалить кампанию')[0]);
+    await openDelete();
     const box = await screen.findByRole('checkbox');
     fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
@@ -102,16 +109,17 @@ describe('VacationCampaignList — удаление', () => {
   it('не прочитали выдачи — удалить нельзя', async () => {
     api.getProgramRemovalContext.mockRejectedValueOnce(new Error('сеть'));
     renderPage();
-    await waitFor(() => expect(screen.getByText('Тест 1')).toBeInTheDocument());
-    fireEvent.click(screen.getAllByLabelText('Удалить кампанию')[0]);
+    await openDelete();
     await waitFor(() => expect(screen.getByText(/удаление недоступно/)).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Удалить' })).toBeDisabled();
   });
 
-  it('без прав на удаление корзины нет', async () => {
+  it('без прав на удаление пункта в меню нет', async () => {
     canDelete = false;
     renderPage();
     await waitFor(() => expect(screen.getByText('Тест 1')).toBeInTheDocument());
-    expect(screen.queryByLabelText('Удалить кампанию')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('article', { name: 'Тест 1' })).getByLabelText('Ещё действия'));
+    expect(await screen.findByRole('menuitem', { name: 'Убрать в архив' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Удалить' })).not.toBeInTheDocument();
   });
 });

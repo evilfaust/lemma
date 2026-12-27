@@ -72,7 +72,7 @@ function columnTip(col, block) {
     col.lessonLabel ? `урок: ${col.lessonLabel} — «н» из посещаемости` : null,
     col.ref?.type === 'sheet' ? `лист генератора: «${col.ref.title || ''}»` : null,
     col.ref?.type === 'geometry_work' ? `работа по геометрии: «${col.ref.title || ''}»` : null,
-    col.vacationId ? 'каникулярное задание: сдано из скольких работ — считается само, ввод на странице кампании'
+    col.vacationId ? 'каникулярное задание: сдано из скольких работ — считается само, ввод на странице задания'
       : col.online ? (col.virtual ? 'онлайн-работа: результаты из попыток учеников' : 'онлайн-работа') : null,
     columnWeight(col) === 0 && !col.period ? 'не входит в средний' : columnWeight(col) !== 1 ? `вес ×${formatNumber(columnWeight(col))}` : null,
     col.note || null,

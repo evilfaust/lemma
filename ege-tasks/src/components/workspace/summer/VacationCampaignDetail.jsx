@@ -77,7 +77,7 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
   };
 
   return (
-    <Modal open={open} title="Редактировать кампанию" okText="Сохранить"
+    <Modal open={open} title="Настройки задания" okText="Сохранить"
       cancelText="Отмена" onOk={handleOk} onCancel={onClose}
       confirmLoading={saving} destroyOnHidden
     >
@@ -307,7 +307,7 @@ function BlockModal({ open, block, defaultWeek, periods, groupId, draft, onClose
         )}
         <Form.Item noStyle shouldUpdate={(p, c) => p.work_id !== c.work_id || p.mc_test_id !== c.mc_test_id}>
           {({ getFieldValue }) => ((source === 'test' ? getFieldValue('mc_test_id') : getFieldValue('work_id')) ? (
-            <Form.Item name="session_id" label="Выдача" extra={groupId ? (draft ? 'Новая выдача назначится классу, когда вы выдадите кампанию' : 'Новая выдача назначается классу кампании') : 'Класс у кампании не выбран — выдача без класса'}>
+            <Form.Item name="session_id" label="Выдача" extra={groupId ? (draft ? 'Новая выдача назначится классу, когда вы выдадите задание' : 'Новая выдача назначается классу') : 'Класс у задания не выбран — выдача без класса'}>
               <Select options={sessionOptions} />
             </Form.Item>
           ) : null)}
@@ -635,7 +635,7 @@ export default function VacationCampaignDetail() {
       ));
       setPrograms(progs);
     } catch {
-      message.error('Не удалось загрузить кампанию');
+      message.error('Не удалось загрузить задание');
     } finally {
       setLoading(false);
     }
@@ -748,7 +748,7 @@ export default function VacationCampaignDetail() {
       return false;
     }
     setCampaign(updated);
-    message.success(from === 'draft' && updated.status === 'issued' ? 'Кампания выдана классу' : 'Сохранено');
+    message.success(from === 'draft' && updated.status === 'issued' ? 'Задание выдано классу' : 'Сохранено');
     await syncClassSessions(from, updated);
     return true;
   };
@@ -866,10 +866,10 @@ export default function VacationCampaignDetail() {
           <Space size={8}>
             {campaign.season && <Chip tone="violet">{campaign.season}</Chip>}
             {campaign.year && <Text type="secondary">{campaign.year}</Text>}
-            {group && <GroupChip id={group.id}>{group.name}</GroupChip>}
+            {group && <GroupChip id={group.id} name={group.name} />}
             {successor && (
               <Text type="secondary" style={{ fontSize: 12 }}>
-                класс продолжается как <GroupChip id={successor.id}>{successor.name}</GroupChip>
+                класс продолжается как <GroupChip id={successor.id} name={successor.name} />
               </Text>
             )}
             <Tag color={STATUS_COLOR[campaign.status] || 'default'}>
@@ -887,7 +887,7 @@ export default function VacationCampaignDetail() {
             <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>Настройки</Button>
             {campaign.status === 'draft' && (
               <Popconfirm
-                title="Выдать кампанию классу?"
+                title="Выдать задание классу?"
                 description={(
                   <div style={{ maxWidth: 300 }}>
                     Ученики сразу увидят общее задание и свои программы.

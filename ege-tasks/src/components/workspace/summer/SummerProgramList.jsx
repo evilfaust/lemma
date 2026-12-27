@@ -87,13 +87,13 @@ export default function SummerProgramList() {
                     title={
                       <Space>
                         <Text strong>{s.name}</Text>
-                        {group && <GroupChip id={group.id}>{group.name}</GroupChip>}
+                        {group && <GroupChip id={group.id} name={group.name} />}
                         {!s.telegram_id && <Tag color="default">нет telegram_id</Tag>}
                       </Space>
                     }
                     description={
                       prog
-                        ? <Text type="secondary">Программа собрана · {prog.status === 'issued' ? 'выдана' : prog.status}</Text>
+                        ? <Text type="secondary">Программа собрана · {prog.status === 'issued' ? 'выдана' : 'черновик, ученик не видит'}</Text>
                         : <Text type="secondary">Программа ещё не собрана</Text>
                     }
                   />

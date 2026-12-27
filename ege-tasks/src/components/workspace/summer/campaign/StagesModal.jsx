@@ -55,7 +55,7 @@ export default function StagesModal({ open, campaign, range, counts, shared, per
 
   return (
     <Modal
-      open={open} title="Этапы кампании" width={660} onCancel={saving ? undefined : onClose}
+      open={open} title="Этапы задания" width={660} onCancel={saving ? undefined : onClose}
       footer={[
         saved.length > 0 && (
           <Popconfirm key="weeks" title="Вернуться к неделям?" okText="Вернуться" cancelText="Отмена"
@@ -92,7 +92,7 @@ export default function StagesModal({ open, campaign, range, counts, shared, per
       <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 12 }}>
         {afterDeadline && (
           <Alert type="warning" showIcon
-            message={`Срок кампании — ${dayjs(deadline).format('D MMMM')}, раньше конца последнего этапа. Поправьте его в «Настройках»`} />
+            message={`Срок сдачи — ${dayjs(deadline).format('D MMMM')}, раньше конца последнего этапа. Поправьте его в «Настройках»`} />
         )}
         {error && <Alert type="error" showIcon message={error} />}
       </Space>

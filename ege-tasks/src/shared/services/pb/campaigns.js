@@ -4,7 +4,8 @@ import { getFullListByOr } from './chunked.js';
 
 // Кампании каникулярных заданий (vacation_campaigns).
 export const campaignsApi = {
-  async getCampaigns({ group, year, status } = {}) {
+  // strict — ошибку чтения бросить: иначе сбой связи выглядит как «заданий нет».
+  async getCampaigns({ group, year, status, strict = false } = {}) {
     try {
       const parts = [];
       if (group)  parts.push(`group = "${escapeFilter(group)}"`);
@@ -17,6 +18,7 @@ export const campaignsApi = {
       });
     } catch (err) {
       console.error('getCampaigns:', err);
+      if (strict) throw err;
       return [];
     }
   },

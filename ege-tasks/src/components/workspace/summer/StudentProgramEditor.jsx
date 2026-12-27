@@ -352,7 +352,7 @@ export default function StudentProgramEditor() {
         message.info('Слабых тем не нашлось — добавьте работы по неделям вручную');
       } else {
         message.success(campaign?.status === 'draft'
-          ? 'Программа собрана. Ученик увидит её, когда вы выдадите кампанию'
+          ? 'Программа собрана. Ученик увидит её, когда вы выдадите задание классу'
           : 'Программа собрана и выдана');
       }
     } catch (e) {
@@ -699,9 +699,9 @@ export default function StudentProgramEditor() {
       {isDraft && (
         <Alert
           type="warning" showIcon style={{ marginBottom: 12 }}
-          message={campaign ? 'Кампания в черновике — ученик этого задания пока не видит' : 'Черновик — ученик этой программы пока не видит'}
+          message={campaign ? 'Задание в черновике — ученик его пока не видит' : 'Черновик — ученик этой программы пока не видит'}
           action={campaign
-            ? <Button size="small" onClick={() => navigate(`/app/summer/campaign/${campaignId}`)}>К кампании</Button>
+            ? <Button size="small" onClick={() => navigate(`/app/summer/campaign/${campaignId}`)}>К заданию класса</Button>
             : <Button size="small" type="primary" onClick={handleIssueProgram}>Выдать ученику</Button>}
         />
       )}
@@ -742,7 +742,7 @@ export default function StudentProgramEditor() {
             size="small"
             title="Авто-сборка по слабым темам"
             extra={
-              staged ? <Text type="secondary" style={{ fontSize: 12 }}>Даты — по этапам кампании</Text> : <Space size={6}>
+              staged ? <Text type="secondary" style={{ fontSize: 12 }}>Даты — по этапам задания</Text> : <Space size={6}>
                 <Text type="secondary" style={{ fontSize: 12 }}>Каникулы:</Text>
                 <DatePicker.RangePicker
                   size="small" format="DD.MM" allowClear={false}

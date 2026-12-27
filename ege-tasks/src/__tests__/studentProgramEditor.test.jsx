@@ -90,6 +90,6 @@ describe('StudentProgramEditor', () => {
   it('подпись о черновике — по статусу кампании', async () => {
     campaign = { ...campaign, status: 'draft' };
     renderPage();
-    expect(await screen.findByText(/Кампания в черновике/)).toBeInTheDocument();
+    expect(await screen.findByText(/Задание в черновике/)).toBeInTheDocument();
   });
 });
