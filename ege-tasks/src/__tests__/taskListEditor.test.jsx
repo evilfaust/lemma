@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 import TaskList from '../components/TaskList';
 import { api } from '../services/pocketbase';
@@ -13,6 +13,12 @@ vi.mock('../components/task-basket/TaskBasketBar', () => ({ default: () => null 
 vi.mock('../components/task-basket/TaskBasketButton', () => ({ default: () => null }));
 vi.mock('../components/SimilarTasksPanel', () => ({ default: () => null }));
 vi.mock('../components/TaskFilters', () => ({ default: () => null }));
+
+// Список и окно рисуются целиком: при полном прогоне сообщение появляется
+// через 1,5–2 с, обычной секунды ожидания мало.
+configure({ asyncUtilTimeout: 8000 });
+vi.setConfig({ testTimeout: 30000 });
+afterAll(() => configure({ asyncUtilTimeout: 1000 }));
 
 const make = (n) => ({
   id: `t${n}`, code: `Б1-0${n}`, topic: 'topic1', subtopic: [], difficulty: '1', statement_md: `Условие ${n}`, answer: '5',
