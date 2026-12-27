@@ -161,7 +161,8 @@ function Assignment({ sessionId }) {
         </Space>
       </SectionCard>
       <SectionCard title="Результаты учеников">
-        <ResultWorkspace sessionId={sessionId} />
+        {/* Кто не сдал — уже в сводке выше */}
+        <ResultWorkspace sessionId={sessionId} showMissing={false} />
       </SectionCard>
     </Flex>
   );

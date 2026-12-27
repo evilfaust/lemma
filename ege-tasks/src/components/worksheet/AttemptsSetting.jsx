@@ -14,7 +14,7 @@ import { attemptsSettingOf, maxAttemptsValue } from '../../utils/attemptRetake';
  * Число попыток сохраняется по Enter, уходу из поля или стрелкам — не на
  * каждую цифру (иначе «5» успевало записаться как «2»).
  */
-export default function AttemptsSetting({ sessions = [], onSaved, disabled = false, compact = false }) {
+export default function AttemptsSetting({ sessions = [], onSaved, disabled = false, compact = false, label = 'Несколько попыток' }) {
   const { message } = App.useApp();
   const { limit, mixed } = attemptsSettingOf(sessions);
   const on = limit >= 2;
@@ -52,7 +52,7 @@ export default function AttemptsSetting({ sessions = [], onSaved, disabled = fal
 
   return (
     <Space size={6} wrap className="attempts-setting">
-      {!compact && <Typography.Text type="secondary" style={{ fontSize: 13 }}>Несколько попыток</Typography.Text>}
+      {!compact && <Typography.Text type="secondary" style={{ fontSize: 13 }}>{label}</Typography.Text>}
       <Tooltip title="Ученик после сдачи увидит «Пройти ещё раз» (новый вариант), а на главной — «Можно пересдать». В зачёт идёт лучшая попытка.">
         <Switch
           size="small"
@@ -63,8 +63,8 @@ export default function AttemptsSetting({ sessions = [], onSaved, disabled = fal
             checked ? Math.max(2, limit) : 1,
             checked ? 'Ученики могут пройти ещё раз' : 'Снова одна попытка',
           )}
-          checkedChildren={compact ? 'попытки' : 'Вкл'}
-          unCheckedChildren={compact ? '1 попытка' : 'Выкл'}
+          checkedChildren={compact ? 'попытки' : undefined}
+          unCheckedChildren={compact ? '1 попытка' : undefined}
           aria-label="Несколько попыток"
         />
       </Tooltip>

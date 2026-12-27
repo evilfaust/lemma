@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 
-// «Другой вариант» в «Результатах» у теста A/B/C/D (v3.9.368): попытка
+// «Ещё попытка» в панели ученика у теста A/B/C/D (v3.9.368): попытка
 // выдаётся с номером варианта теста (`mc_variant`), а не с записью `variants`
 // чужой работы — иначе ученик вместо теста видел вечную загрузку.
 
@@ -14,6 +14,8 @@ const mockApi = vi.hoisted(() => ({
   getSessionsByIds: vi.fn(),
   getVariantsByWork: vi.fn(),
   createAttempt: vi.fn(),
+  getAnswersForHeatmap: vi.fn(async () => []),
+  getLessonsByMaterialId: vi.fn(async () => []),
 }));
 vi.mock('../services/pocketbase', () => ({ api: mockApi, default: {} }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
@@ -49,10 +51,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('«Другой вариант» у теста A/B/C/D', () => {
+describe('«Ещё попытка» у теста A/B/C/D', () => {
   it('выдаёт попытку с номером другого варианта теста', async () => {
     render(<AntApp><TeacherResultsDashboard sessionId="s1" /></AntApp>);
-    fireEvent.click(await screen.findByTitle('Другой вариант'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Белова Анна' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ещё попытка' }));
     fireEvent.click(await screen.findByText('Да, выдать'));
 
     await waitFor(() => expect(mockApi.createAttempt).toHaveBeenCalled());

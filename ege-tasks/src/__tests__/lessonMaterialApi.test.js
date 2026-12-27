@@ -19,7 +19,7 @@ describe('API привязки материалов урока', () => {
   it('находит и работу, и старые ссылки на её выдачи в доступных уроках календаря', async () => {
     const api = { ...lessonsApi, getSessionsByWork: vi.fn().mockResolvedValue([{ id: 's1' }, { id: 's2' }]) };
     await api.getLessonsByMaterialId('w1', 'work');
-    expect(api.getSessionsByWork).toHaveBeenCalledWith('w1');
+    expect(api.getSessionsByWork).toHaveBeenCalledWith('w1', { strict: false });
     expect(mock.scope).toHaveBeenCalledWith('(materials ~ "w1" || materials ~ "s1" || materials ~ "s2")', { shareField: 'shared_with' });
     expect(mock.list).toHaveBeenCalledWith(expect.objectContaining({ filter: expect.stringContaining('scope &&'), expand: 'group' }));
   });
@@ -27,8 +27,16 @@ describe('API привязки материалов урока', () => {
   it('для теста ищет именно выдачи теста', async () => {
     const api = { ...lessonsApi, getSessionsByMCTest: vi.fn().mockResolvedValue([{ id: 'test-session' }]) };
     await api.getLessonsByMaterialId('t1', 'mc_test');
-    expect(api.getSessionsByMCTest).toHaveBeenCalledWith('t1');
+    expect(api.getSessionsByMCTest).toHaveBeenCalledWith('t1', { strict: false });
     expect(mock.scope).toHaveBeenCalledWith('(materials ~ "t1" || materials ~ "test-session")', { shareField: 'shared_with' });
+  });
+
+  it('strict: сбой чтения бросает ошибку, без него — пустой список', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mock.list.mockRejectedValue(new Error('Нет связи'));
+    await expect(lessonsApi.getLessonsByMaterialId('file1', undefined, { strict: true })).rejects.toThrow('Нет связи');
+    await expect(lessonsApi.getLessonsByMaterialId('file1')).resolves.toEqual([]);
+    log.mockRestore();
   });
 
   it('сохраняет прежний вызов для файлов и геометрии без поиска выдач', async () => {

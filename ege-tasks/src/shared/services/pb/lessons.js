@@ -128,12 +128,12 @@ export const lessonsApi = {
 
   // Уроки, к которым прикреплён материал (работа или файл) — поиск по json-полю
   // materials (~ ищет подстроку id в сериализованном json).
-  async getLessonsByMaterialId(materialId, materialType) {
+  async getLessonsByMaterialId(materialId, materialType, { strict = false } = {}) {
     try {
       if (!materialId) return [];
       // Старые уроки хранят ссылку на выдачу вместо самой работы.
-      const sessions = materialType === 'work' ? await this.getSessionsByWork(materialId)
-        : materialType === 'mc_test' ? await this.getSessionsByMCTest(materialId) : [];
+      const sessions = materialType === 'work' ? await this.getSessionsByWork(materialId, { strict })
+        : materialType === 'mc_test' ? await this.getSessionsByMCTest(materialId, { strict }) : [];
       const ids = [materialId, ...sessions.map(s => s.id)];
       const materialFilter = ids.map(id => `materials ~ "${escapeFilter(id)}"`).join(' || ');
       return await pb.collection('lessons').getFullList({
@@ -143,6 +143,7 @@ export const lessonsApi = {
       });
     } catch (error) {
       console.error('Error fetching lessons by material:', error);
+      if (strict) throw error;
       return [];
     }
   },

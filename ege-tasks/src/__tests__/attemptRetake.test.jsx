@@ -23,6 +23,8 @@ const mockApi = vi.hoisted(() => ({
   createAttempt: vi.fn(),
   setSessionsMaxAttempts: vi.fn(),
   getAttemptAnswers: vi.fn(),
+  getAnswersForHeatmap: vi.fn(async () => []),
+  getLessonsByMaterialId: vi.fn(async () => []),
 }));
 vi.mock('../services/pocketbase', () => ({ api: mockApi, default: {} }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
@@ -203,6 +205,7 @@ describe('«Результаты»: попытки и «Ещё попытка…
   it('включает «Несколько попыток» прямо из результатов', async () => {
     const onSessionsChange = vi.fn();
     render(<AntApp><TeacherResultsDashboard sessionId="s1" onSessionsChange={onSessionsChange} /></AntApp>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Действия' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Несколько попыток' }));
     await waitFor(() => expect(mockApi.setSessionsMaxAttempts).toHaveBeenCalledWith(['s1'], 2));
     await waitFor(() => expect(onSessionsChange).toHaveBeenCalled());
@@ -211,6 +214,7 @@ describe('«Результаты»: попытки и «Ещё попытка…
 
   it('выдаёт попытку тем, кто ниже порога — каждому другой вариант', async () => {
     render(<AntApp><TeacherResultsDashboard sessionId="s1" /></AntApp>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Действия' }));
     fireEvent.click(await screen.findByText('Ещё попытка…'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Иванова Мария')).toBeTruthy();

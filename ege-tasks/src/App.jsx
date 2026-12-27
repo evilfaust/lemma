@@ -63,6 +63,7 @@ const ListokView = lazy(() => import('./components/listki/ListokView'));
 const ListokEditor = lazy(() => import('./components/listki/ListokEditor'));
 const TaskImporter = lazy(() => import('./components/TaskImporter'));
 const WorkManager = lazy(() => import('./components/WorkManager'));
+const WorkResultsPage = lazy(() => import('./components/works/WorkResultsPage'));
 const WorkImporter = lazy(() => import('./components/work-import/WorkImporter'));
 const WorkEditorPage = lazy(() => import('./components/WorkEditorPage'));
 const StudentProgressDashboard = lazy(() => import('./components/StudentProgressDashboard'));
@@ -208,6 +209,8 @@ export const R = {
   WORKS_COMPARE:       '/app/works/compare',
   WORK_IMPORT:         '/app/works/import',
   WORK_EDITOR:         '/app/works/:workId/edit',
+  WORK_RESULTS:        '/app/works/:workId/results',
+  TEST_RESULTS:        '/app/works/tests/:testId/results',
   // Ученики (пункт «Моего пространства», v3.9.582)
   STUDENTS:            '/app/students',
   STUDENT_DETAIL:      '/app/students/:studentId',
@@ -289,6 +292,8 @@ const ROUTE_META = [
   { re: /^\/app\/students$/,               menuKey: 'students', menuGroup: 'workspace-group', title: 'Ученики' },
   // Работы (detail)
   { re: /^\/app\/works\/compare$/,       menuKey: 'work-manager', title: 'Тепловая карта ошибок',
+    parent: { label: 'Мои работы', path: '/app/works' } },
+  { re: /^\/app\/works\/(tests\/)?[^/]+\/results$/, menuKey: 'work-manager', title: 'Результаты',
     parent: { label: 'Мои работы', path: '/app/works' } },
   { re: /^\/app\/works\/[^/]+\/edit/, menuKey: 'work-editor',        title: 'Редактор работ' },
   // ТДФ (detail)
@@ -499,10 +504,18 @@ function WorksPage() {
         onEditWork={openWork}
         onPrintWork={printWork}
         onEditMCTest={(mcId) => navigate(route(R.MC_TEST_EDIT, { testId: mcId }))}
+        onOpenResults={(workId) => navigate(route(R.WORK_RESULTS, { workId }))}
+        onOpenTestResults={(testId) => navigate(route(R.TEST_RESULTS, { testId }))}
       />
       {canEdit && <TaskBasketBar topics={topics} onOpenWorkEditor={openWork} />}
     </>
   );
+}
+
+function WorkResultsRoute() {
+  const navigate = useNavigate();
+  const { workId, testId } = useParams();
+  return <WorkResultsPage key={workId || testId} workId={workId} testId={testId} onBack={() => navigate(R.WORKS)} />;
 }
 
 function WorkEditorRoute() {
@@ -1032,6 +1045,8 @@ function App() {
               {/* Работы — список и сравнение работ (тепловая карта ошибок) */}
               <Route path={R.WORKS}         element={<WorksPage />} />
               <Route path={R.WORKS_COMPARE} element={<WorksComparePage />} />
+              <Route path={R.WORK_RESULTS}  element={<WorkResultsRoute />} />
+              <Route path={R.TEST_RESULTS}  element={<WorkResultsRoute />} />
 
               {/* Ученики (viewer тоже видит) */}
               <Route path={R.STUDENTS}         element={<StudentsPage />} />

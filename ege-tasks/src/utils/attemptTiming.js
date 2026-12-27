@@ -27,3 +27,18 @@ export function formatAttemptDuration(seconds) {
   if (minutes > 0) return `${minutes} мин`;
   return `${seconds} с`;
 }
+
+const dayOf = date => date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+const clock = date => date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+/** Когда писали, одной строкой: «11 декабря, с 10:05 до 10:40, 35 мин». */
+export function attemptTimingText(attempt) {
+  if (attempt.source === 'scan') return 'с бланка';
+  const { start, end, seconds } = getAttemptTiming(attempt);
+  if (attempt.status === 'started') return start ? `работа начата ${dayOf(start)} в ${clock(start)}, не сдана` : 'работа ещё не открыта';
+  if (!end) return '';
+  if (!start || seconds === null) return `сдано ${dayOf(end)} в ${clock(end)}`;
+  return dayOf(start) === dayOf(end)
+    ? `${dayOf(end)}, с ${clock(start)} до ${clock(end)}, ${formatAttemptDuration(seconds)}`
+    : `с ${dayOf(start)} ${clock(start)} до ${dayOf(end)} ${clock(end)}`;
+}

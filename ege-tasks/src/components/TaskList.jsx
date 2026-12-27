@@ -161,7 +161,6 @@ const TaskList = ({
   };
 
   const paginatedTasks = tasks;
-  const selectedTasks = tasks.filter((t) => selection.has(t.id));
 
   // Справочники для массовых операций (различение одноимённых подтем разных тем)
   const topicById = useMemo(() => {
@@ -203,51 +202,51 @@ const TaskList = ({
 
   // ── Массовые операции ────────────────────────────────────────────────────
 
-  const runBulkOp = async (label, op) => {
+  // Выделение живёт через страницы, поэтому меняем все отмеченные задачи, а не
+  // только показанные. Не получилось — задача остаётся отмеченной.
+  const runBulkOp = async (label, patch, reset) => {
     if (selCount === 0) { message.warning('Выберите задачи'); return; }
     setBulkLoading(true);
     message.loading({ content: `${label}…`, key: 'bulk', duration: 0 });
-    try {
-      await op();
-      message.success({ content: `Готово`, key: 'bulk', duration: 2 });
-      setSelection(new Map());
-      await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize });
-    } catch (error) {
-      console.error('Bulk op error:', error);
-      message.error({ content: 'Ошибка массовой операции', key: 'bulk', duration: 2 });
-    } finally {
-      setBulkLoading(false);
+    const failed = new Map();
+    for (const [id, task] of selection) {
+      try {
+        await api.updateTask(id, patch);
+      } catch {
+        failed.set(id, task); // причину уже записал updateTask
+      }
     }
+    const done = selection.size - failed.size;
+    if (!failed.size) {
+      message.success({ content: `Изменено задач: ${done}`, key: 'bulk', duration: 2 });
+      reset();
+    } else {
+      message.error({
+        content: done
+          ? `Изменено ${done} из ${selection.size}. Остальные остались отмеченными, попробуйте ещё раз`
+          : 'Не удалось изменить задачи. Они остались отмеченными, попробуйте ещё раз',
+        key: 'bulk', duration: 6,
+      });
+    }
+    setSelection(failed);
+    await loadTasks(filtersRef.current, { page: currentPage, perPage: pageSize, clearSelection: false });
+    setBulkLoading(false);
   };
 
   const applyBulkTags = () => {
     if (!bulkTags.length) { message.warning('Выберите теги'); return; }
-    runBulkOp('Обновляем теги', async () => {
-      for (const task of selectedTasks) {
-        const existing = task.tags || [];
-        const nextTags = bulkTagMode === 'replace'
-          ? [...bulkTags]
-          : Array.from(new Set([...existing, ...bulkTags]));
-        await api.updateTask(task.id, { tags: nextTags });
-      }
-      setBulkTags([]);
-    });
+    // «tags+» дописывает теги на сервере: у задач с других страниц прежних тегов здесь нет.
+    runBulkOp('Обновляем теги', { [bulkTagMode === 'replace' ? 'tags' : 'tags+']: bulkTags }, () => setBulkTags([]));
   };
 
   const applyBulkDifficulty = () => {
     if (!bulkDifficulty) { message.warning('Выберите сложность'); return; }
-    runBulkOp('Обновляем сложность', async () => {
-      for (const task of selectedTasks) await api.updateTask(task.id, { difficulty: bulkDifficulty });
-      setBulkDifficulty(null);
-    });
+    runBulkOp('Обновляем сложность', { difficulty: bulkDifficulty }, () => setBulkDifficulty(null));
   };
 
   const applyBulkSource = () => {
     if (!bulkSource) { message.warning('Выберите источник'); return; }
-    runBulkOp('Обновляем источник', async () => {
-      for (const task of selectedTasks) await api.updateTask(task.id, { source: bulkSource });
-      setBulkSource(null);
-    });
+    runBulkOp('Обновляем источник', { source: bulkSource }, () => setBulkSource(null));
   };
 
   // Единая операция: переносит выбранные задачи в тему (+ опц. подтемы).
@@ -259,10 +258,7 @@ const TaskList = ({
     const subLabel = bulkSubtopics.length
       ? ` → ${bulkSubtopics.map((id) => subtopicById[id]?.name || subtopicById[id]?.title || id).join(', ')}`
       : '';
-    runBulkOp(`Переносим в «${topicTitle}»${subLabel}`, async () => {
-      for (const task of selectedTasks) {
-        await api.updateTask(task.id, { topic: bulkTopic, subtopic: bulkSubtopics });
-      }
+    runBulkOp(`Переносим в «${topicTitle}»${subLabel}`, { topic: bulkTopic, subtopic: bulkSubtopics }, () => {
       setBulkTopic(null);
       setBulkSubtopics([]);
     });

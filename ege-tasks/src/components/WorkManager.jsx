@@ -53,7 +53,7 @@ const OPEN_WORK_FOLDERS = 'wm.openWorkFolders';
 const WORK_CARDS_PAGE = 40;
 const paneFallback = <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>;
 
-const WorkManager = ({ onEditWork, onPrintWork, onEditMCTest }) => {
+const WorkManager = ({ onEditWork, onPrintWork, onEditMCTest, onOpenResults, onOpenTestResults }) => {
   const { message, modal } = App.useApp();
   const { topics } = useReferenceData();
   const { canEdit, canDelete, aiEnabled, teacher, isSuperAdmin } = useAuth();
@@ -775,7 +775,8 @@ const WorkManager = ({ onEditWork, onPrintWork, onEditMCTest }) => {
         expanded={isExpanded} onToggle={() => (isExpanded ? setExpanded(null) : openDetails(work.id))}
         picked={picked.has(work.id)} onPick={canPick ? on => setPicked([work.id], on) : null}
         give={canEdit && action === 'give' ? giveMenu(work) : null}
-        onResults={action === 'results' ? () => openDetails(work.id, 'results') : null}
+        onResults={action !== 'results' ? null
+          : onOpenResults ? () => leaveTo(onOpenResults, work.id) : () => openDetails(work.id, 'results')}
         onEdit={canEdit && onEditWork ? () => leaveTo(onEditWork, work.id) : null}
         menu={actionsMenu(work, action !== 'give')}
       >
@@ -1028,6 +1029,9 @@ const WorkManager = ({ onEditWork, onPrintWork, onEditMCTest }) => {
                   </div>
                 </div>
                 <div className="wm-work-card-actions" onClick={e => e.stopPropagation()}>
+                  {attempts.length > 0 && onOpenTestResults && (
+                    <Button size="small" onClick={() => onOpenTestResults(mc.id)}>Результаты</Button>
+                  )}
                   {canEdit && onEditMCTest && (
                     <Tooltip title="Открыть в редакторе">
                       <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEditMCTest(mc.id)} />

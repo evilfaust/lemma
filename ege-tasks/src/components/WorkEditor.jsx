@@ -20,6 +20,7 @@ import WorkLessonLinks from './worksheet/WorkLessonLinks';
 import WorkOverlapWarning from './worksheet/WorkOverlapWarning';
 import { useTaskDragDrop, useTaskEditing } from '../hooks';
 import { shuffleArray } from '../utils/shuffle';
+import { sessionLabelsOf } from '../utils/sessionLabels';
 import { PB_BASE_URL } from '../services/pocketbaseUrl';
 import './TaskWorksheet.css';
 import { getWorkClass } from '../utils/workClass';
@@ -149,18 +150,7 @@ const WorkEditor = ({
     return () => { cancelled = true; };
   }, [sessions]);
 
-  const sessionLabels = useMemo(() => {
-    const labels = {};
-    sessions.forEach((session, i) => {
-      const number = sessions.length - i;
-      const student = sessionStudents[session.id]?.name;
-      const date = new Date(session.created).toLocaleDateString('ru-RU');
-      labels[session.id] = student
-        ? `Выдача ${number} · ${student}`
-        : `Выдача ${number} — ${date}`;
-    });
-    return labels;
-  }, [sessions, sessionStudents]);
+  const sessionLabels = useMemo(() => sessionLabelsOf(sessions, sessionStudents), [sessions, sessionStudents]);
 
   const activeVariantIndex = useMemo(() => {
     if (!activeVariantKey) return 0;

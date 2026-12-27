@@ -160,3 +160,7 @@
   .wm-row-action .ant-btn { width: auto; height: 40px; padding-inline: 16px; }
   .wm-details { padding: 12px 10px; }
 }
+
+/* ── Страница результатов ── */
+.wm-results-back { border: 0; background: none; padding: 0; margin-bottom: 6px; color: var(--ink-3); font: inherit; font-size: 13px; cursor: pointer; }
+.wm-results-back:hover { color: var(--ink); }

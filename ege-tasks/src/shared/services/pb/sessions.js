@@ -1,5 +1,6 @@
 import { pb, _logAudit, withOwner, andOwner, currentTeacher } from './client.js';
 import { getFullListByOr } from './chunked.js';
+import { PB_BASE_URL } from '../pocketbaseUrl';
 import { shuffleArray } from '../../utils/shuffle';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { mapLimit } from '../../utils/mapLimit.js';
@@ -306,7 +307,9 @@ export const sessionsApi = {
     return attempts.map((a) => ({ variant: a.variant, mc_variant: a.mc_variant }));
   },
 
-  async getAttemptsBySession(sessionId) {
+  // strict — ошибку чтения бросает: экран результатов не должен показывать сбой
+  // связи как «никто не сдал».
+  async getAttemptsBySession(sessionId, { strict = false } = {}) {
     try {
       return await pb.collection('attempts').getFullList({
         filter: `session = "${escapeFilter(sessionId)}"`,
@@ -315,15 +318,22 @@ export const sessionsApi = {
       });
     } catch (error) {
       console.error('Error fetching attempts:', error);
+      if (strict) throw error;
       return [];
     }
+  },
+
+  // Фото бумажного бланка, по которому внесли попытку; null — фото нет.
+  getBlankPhotoUrl(attempt) {
+    if (!attempt?.blank_photo) return null;
+    return `${PB_BASE_URL}/api/files/attempts/${attempt.id}/${encodeURIComponent(attempt.blank_photo)}`;
   },
 
   // Полные попытки сразу по нескольким выдачам — для режима «все выдачи» в
   // результатах работы. Одна работа легко имеет десяток выдач: летняя программа
   // создаёт персональную сессию каждому ученику, поэтому результаты по работе
   // размазаны по сессиям и в разрезе одной выдачи почти всегда пусто.
-  async getAttemptsBySessionsFull(sessionIds = []) {
+  async getAttemptsBySessionsFull(sessionIds = [], { strict = false } = {}) {
     try {
       const records = await getFullListByOr('attempts', 'session', sessionIds, {
         sort: 'student_name,-created',
@@ -337,6 +347,7 @@ export const sessionsApi = {
       });
     } catch (error) {
       console.error('Error fetching full attempts by sessions:', error);
+      if (strict) throw error;
       return [];
     }
   },

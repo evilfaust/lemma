@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 
-// Панель результатов учителя (v3.9.321): переключатель «Результаты ученикам»
-// (по умолчанию видны, закрываются вручную) и выгрузка в Excel.
+// Экран результатов: видимость баллов ученикам (по умолчанию видны, закрываются
+// вручную в «Действиях»), таблица ответов, сбой связи и выгрузка в Excel.
 
 const mockApi = vi.hoisted(() => ({
   getAttemptsBySession: vi.fn(),
@@ -15,6 +15,9 @@ const mockApi = vi.hoisted(() => ({
   setSessionsResultsHidden: vi.fn(),
   getAttemptAnswersForExport: vi.fn(),
   getAnswersForHeatmap: vi.fn(),
+  getLessonsByMaterialId: vi.fn(async () => []),
+  getResultTasks: vi.fn(async () => []),
+  getShownTaskImages: vi.fn(async () => []), getTaskImageUrl: vi.fn(() => null),
 }));
 vi.mock('../services/pocketbase', () => ({ api: mockApi, default: {} }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
@@ -39,7 +42,8 @@ function setup() {
   return render(<AntApp><TeacherResultsDashboard sessionId="s1" /></AntApp>);
 }
 
-const visibilitySwitch = () => screen.getByRole('switch', { name: 'Результаты ученикам' });
+const openMenu = async () => fireEvent.click(await screen.findByRole('button', { name: 'Действия' }));
+const HIDDEN = /Ученики пока видят только «работа сдана»/;
 
 beforeEach(() => {
   mockApi.getAttemptsBySession.mockResolvedValue(ATTEMPTS);
@@ -51,26 +55,59 @@ beforeEach(() => {
     { id: 'x2', attempt: 'a1', task: 't2', is_correct: true, answer_raw: '7' },
   ]);
   mockApi.getAnswersForHeatmap.mockResolvedValue([
-    { id: 'x1', attempt: 'a1', task: 't1', is_correct: false, answer_raw: '17', expand: { task: { answer: '5' } } },
+    { id: 'x1', attempt: 'a1', task: 't1', is_correct: false, answer_raw: '17', expand: { task: { id: 't1', answer: '5' } } },
   ]);
+  mockApi.getLessonsByMaterialId.mockResolvedValue([]);
+  mockApi.getResultTasks.mockResolvedValue([{ id: 't1', statement_md: 'Найдите корень' }]);
+  mockApi.getShownTaskImages.mockResolvedValue([]);
 });
 
-describe('TeacherResultsDashboard — тепловая карта', () => {
-  it('загружает только сданные попытки при открытии и показывает записанный ответ', async () => {
+describe('TeacherResultsDashboard — таблица ответов', () => {
+  it('читает ответы только сданных попыток; клетка открывает условие, верный ответ и ученика', async () => {
     setup();
-    await screen.findByText('Белова Анна');
-    expect(mockApi.getAnswersForHeatmap).not.toHaveBeenCalled();
-    expect(screen.queryByRole('region', { name: 'Таблица тепловой карты' })).not.toBeInTheDocument();
+    const cell = await screen.findByRole('button', { name: 'Белова Анна, задание 1: ответ 17' });
+    expect(mockApi.getAnswersForHeatmap).toHaveBeenCalledTimes(1);
+    expect(mockApi.getAnswersForHeatmap.mock.calls[0][0]).toEqual(['a1']);
+    expect(cell).toHaveTextContent('17');
+    expect(screen.getByText('Начали, но не сдали:').parentElement).toHaveTextContent('Волков Борис');
 
-    fireEvent.click(screen.getByRole('button', { name: /Тепловая карта/ }));
-    const cell = await screen.findByRole('button', { name: /Белова Анна, Задание №1.*Верно 0 из 1/ });
-    expect(mockApi.getAnswersForHeatmap).toHaveBeenCalledWith(['a1']);
-    expect(screen.getByRole('columnheader', { name: '№2' })).toBeVisible();
     fireEvent.click(cell);
-    expect(await screen.findByText('Ответ ученика')).toBeVisible();
-    expect(screen.getByText('17')).toBeVisible();
-    expect(screen.getByText('Верный ответ')).toBeVisible();
-    expect(screen.getByText('5')).toBeVisible();
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('heading', { name: 'Задание 1' })).toBeVisible();
+    expect(await within(panel).findByText('Найдите корень')).toBeVisible();
+    expect(within(panel).getByText('Верный ответ:')).toHaveTextContent('Верный ответ: 5');
+    expect(within(panel).getAllByText('17').length).toBeGreaterThan(0);
+  });
+
+  it('сбой загрузки не выглядит пустой работой', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockApi.getAttemptsBySession.mockRejectedValueOnce(new Error('Нет связи'));
+    setup();
+    expect(await screen.findByText(/Не удалось загрузить результаты/)).toBeVisible();
+    expect(screen.queryByText(/Пока никто не сдал/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByRole('button', { name: 'Белова Анна' })).toBeVisible();
+    log.mockRestore();
+  });
+
+  it('связь пропала позже — прежние строки остаются, рядом предупреждение', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      setup();
+      await screen.findByRole('button', { name: 'Белова Анна, задание 1: ответ 17' });
+      mockApi.getAttemptsBySession.mockRejectedValueOnce(new Error('Нет связи'));
+      act(() => { vi.advanceTimersByTime(15000); });
+      expect(await screen.findByText(/Нет связи: показаны результаты на/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Белова Анна' })).toBeVisible();
+      act(() => { vi.advanceTimersByTime(15000); });
+      await waitFor(() => expect(screen.queryByText(/Нет связи/)).toBeNull());
+      // Ничего не изменилось — ответы заново не читаем.
+      expect(mockApi.getAnswersForHeatmap).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
   });
 });
 
@@ -81,45 +118,47 @@ afterEach(() => {
 });
 
 describe('TeacherResultsDashboard — видимость результатов', () => {
-  it('по умолчанию результаты видны; выключатель закрывает их', async () => {
+  it('по умолчанию результаты видны; пункт меню закрывает их', async () => {
     mockApi.setSessionsResultsHidden.mockResolvedValue([{ id: 's1', results_hidden: true }]);
     setup();
-    await waitFor(() => expect(visibilitySwitch()).toBeTruthy());
-    expect(visibilitySwitch().getAttribute('aria-checked')).toBe('true');
-    expect(screen.queryByText(/Результаты скрыты от учеников/)).toBeNull();
+    await openMenu();
+    const hide = await screen.findByRole('button', { name: 'Скрыть результаты ученикам' });
+    expect(screen.queryByText(HIDDEN)).toBeNull();
 
-    fireEvent.click(visibilitySwitch());
+    fireEvent.click(hide);
     await waitFor(() => expect(mockApi.setSessionsResultsHidden).toHaveBeenCalledWith(['s1'], true));
-    await screen.findByText(/Результаты скрыты от учеников/);
-    expect(visibilitySwitch().getAttribute('aria-checked')).toBe('false');
+    expect(await screen.findByText(HIDDEN)).toBeVisible();
+    await openMenu();
+    expect(await screen.findByRole('button', { name: 'Показать результаты ученикам' })).toBeTruthy();
   });
 
-  it('закрытые результаты — плашка с кнопкой «Открыть результаты»', async () => {
+  it('закрытые результаты — полоса с кнопкой «Показать результаты»', async () => {
     mockApi.getSessionsByIds.mockResolvedValue([{ ...SESSION, results_hidden: true }]);
     mockApi.setSessionsResultsHidden.mockResolvedValue([{ id: 's1', results_hidden: false }]);
     setup();
-    fireEvent.click(await screen.findByText('Открыть результаты'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать результаты' }));
     await waitFor(() => expect(mockApi.setSessionsResultsHidden).toHaveBeenCalledWith(['s1'], false));
-    await waitFor(() => expect(screen.queryByText(/Результаты скрыты от учеников/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(HIDDEN)).toBeNull());
   });
 
-  it('без миграции на сервере — честная ошибка, переключатель не врёт', async () => {
+  it('без миграции на сервере — честная ошибка, меню не врёт', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const err = new Error('no field');
     err.code = 'NO_FIELD';
     mockApi.setSessionsResultsHidden.mockRejectedValue(err);
     setup();
-    await waitFor(() => expect(visibilitySwitch()).toBeTruthy());
-    fireEvent.click(visibilitySwitch());
+    await openMenu();
+    fireEvent.click(await screen.findByRole('button', { name: 'Скрыть результаты ученикам' }));
     await screen.findByText(/нужна миграция базы/);
-    expect(visibilitySwitch().getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText(HIDDEN)).toBeNull();
+    log.mockRestore();
   });
 });
 
 describe('TeacherResultsDashboard — выгрузка в Excel', () => {
   it('кнопка Excel → окно → файл с названием работы, только сданные', async () => {
     setup();
-    await screen.findByText('Белова Анна');
-    fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Excel' }));
     fireEvent.click(await screen.findByText('Скачать .xlsx'));
     await waitFor(() => expect(download).toHaveBeenCalled());
     expect(mockApi.getAttemptAnswersForExport).toHaveBeenCalledWith(['a1']);

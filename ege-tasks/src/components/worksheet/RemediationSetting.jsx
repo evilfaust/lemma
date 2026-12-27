@@ -4,7 +4,7 @@ import { useOptionalAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/pocketbase';
 import { remediationBlockReason } from '../../utils/remediationAvailability';
 
-export default function RemediationSetting({ sessions = [], onSaved, disabled = false, compact = false }) {
+export default function RemediationSetting({ sessions = [], onSaved, disabled = false, compact = false, label = 'Работа над ошибками' }) {
   const { message } = App.useApp();
   const auth = useOptionalAuth();
   const canEdit = auth ? auth.canEdit : true;
@@ -24,8 +24,8 @@ export default function RemediationSetting({ sessions = [], onSaved, disabled = 
   };
   const blocked = eligible.filter(s => s.allow_remediation).map(s => remediationBlockReason(s)).filter(Boolean);
   return <Space wrap>
-    {!compact && <Typography.Text type="secondary">Работа над ошибками</Typography.Text>}
-    <Switch aria-label="Разрешать работу над ошибками" checked={eligible.every(s => s.allow_remediation)}
+    {!compact && <Typography.Text type="secondary">{label}</Typography.Text>}
+    <Switch size="small" aria-label="Разрешать работу над ошибками" checked={eligible.every(s => s.allow_remediation)}
       disabled={disabled || !canEdit} loading={saving} onChange={save} />
     <Typography.Text type="secondary">{mixed ? 'В выдачах по-разному. ' : ''}Один повторный ответ на ошибочные задания</Typography.Text>
     {blocked.length > 0 && <Typography.Text type="warning" role="status">

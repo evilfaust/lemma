@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { regradeAnswer } from '../utils/answerChecker';
 
@@ -13,7 +13,11 @@ const mockApi = vi.hoisted(() => ({
   getMCTest: vi.fn(),
   getAchievements: vi.fn(),
   getSessionsByIds: vi.fn(),
-  getAttemptAnswers: vi.fn(),
+  getAnswersForHeatmap: vi.fn(),
+  getLessonsByMaterialId: vi.fn(async () => []),
+  getResultTasks: vi.fn(async () => []),
+  getShownTaskImages: vi.fn(async () => []), getTaskImageUrl: vi.fn(() => null),
+  getBlankPhotoUrl: vi.fn(() => 'https://files.test/blank.jpg'),
   updateAttemptAnswer: vi.fn(),
   updateAttempt: vi.fn(),
 }));
@@ -39,11 +43,13 @@ function setup() {
   return render(<AntApp><TeacherResultsDashboard sessionId="s1" /></AntApp>);
 }
 
-async function openAnswers() {
+const cell = (label) => screen.findByRole('button', { name: `Белова Анна, задание ${label}` });
+
+// Панель задания, открытая с клетки ученика: в ней правится и верный ответ.
+async function openCell(label) {
   setup();
-  await screen.findByText('Белова Анна');
-  fireEvent.click(document.querySelector('.ant-table-row-expand-icon'));
-  await screen.findByText('1-001');
+  fireEvent.click(await cell(label));
+  return screen.findByRole('dialog');
 }
 
 beforeEach(() => {
@@ -55,7 +61,7 @@ beforeEach(() => {
   mockApi.getSession.mockResolvedValue(SESSION);
   mockApi.getAchievements.mockResolvedValue([]);
   mockApi.getSessionsByIds.mockResolvedValue([SESSION]);
-  mockApi.getAttemptAnswers.mockImplementation(async () => answers.map((a) => ({ ...a })));
+  mockApi.getAnswersForHeatmap.mockImplementation(async () => answers.map((a) => ({ ...a })));
   mockApi.updateAttemptAnswer.mockImplementation(async (id, patch) => {
     answers = answers.map((a) => (a.id === id ? { ...a, ...patch } : a));
     return answers.find((a) => a.id === id);
@@ -87,19 +93,15 @@ describe('TeacherResultsDashboard — правка ответа', { timeout: 200
     mockApi.getAttemptsBySession.mockResolvedValue([{ ...ATTEMPT, expand: { variant } }]);
     answers.reverse();
 
-    await openAnswers();
-
-    const rows = screen.getAllByRole('row').filter(row => ['x1', 'x2'].includes(row.dataset.rowKey));
-    expect(rows.map(row => row.dataset.rowKey)).toEqual(['x1', 'x2']);
-    expect(within(rows[0]).getByText('1', { selector: '.ant-tag' })).toBeTruthy();
-    expect(within(rows[0]).getByText('17')).toBeTruthy();
-    expect(within(rows[1]).getByText('2', { selector: '.ant-tag' })).toBeTruthy();
+    setup();
+    expect(await cell('1: ответ 17')).toBeTruthy();
+    expect(await cell('2: верно')).toBeTruthy();
   });
 
   it('исправленный верный ответ засчитывается, балл +1', async () => {
     answers.reverse();
-    await openAnswers();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Исправить ответ' })[0]);
+    await openCell('1: ответ 17');
+    fireEvent.click(screen.getByRole('button', { name: 'Исправить ответ' }));
     const input = screen.getByLabelText('Исправленный ответ');
     expect(input.value).toBe('17');
     fireEvent.change(input, { target: { value: '12' } });
@@ -110,12 +112,12 @@ describe('TeacherResultsDashboard — правка ответа', { timeout: 200
     }));
     await waitFor(() => expect(mockApi.updateAttempt).toHaveBeenCalledWith('a1', { score: 2 }));
     await waitFor(() => expect(screen.queryByLabelText('Исправленный ответ')).toBeNull());
-    expect(screen.getByText('12', { selector: '.ant-space-item' })).toBeTruthy();
+    expect(await cell('1: верно')).toBeTruthy();
   });
 
   it('верный ответ, исправленный на неверный, — балл −1', async () => {
-    await openAnswers();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Исправить ответ' })[1]);
+    await openCell('2: верно');
+    fireEvent.click(screen.getByRole('button', { name: 'Исправить ответ' }));
     const input = screen.getByLabelText('Исправленный ответ');
     fireEvent.change(input, { target: { value: '5' } });
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
@@ -125,19 +127,61 @@ describe('TeacherResultsDashboard — правка ответа', { timeout: 200
     await waitFor(() => expect(mockApi.updateAttempt).toHaveBeenCalledWith('a1', { score: 0 }));
   });
 
-  it('правка без изменения итога не трогает балл; Esc отменяет', async () => {
-    await openAnswers();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Исправить ответ' })[0]);
+  it('правка без изменения итога не трогает балл; Esc отменяет только правку', async () => {
+    await openCell('1: ответ 17');
+    fireEvent.click(screen.getByRole('button', { name: 'Исправить ответ' }));
     let input = screen.getByLabelText('Исправленный ответ');
-    fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' });
+    fireEvent.keyDown(input, { key: 'Escape', code: 'Escape', keyCode: 27 });
     expect(screen.queryByLabelText('Исправленный ответ')).toBeNull();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Исправить ответ' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Исправить ответ' }));
     input = screen.getByLabelText('Исправленный ответ');
     fireEvent.change(input, { target: { value: '13' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить ответ' }));
     await waitFor(() => expect(mockApi.updateAttemptAnswer).toHaveBeenCalledWith('x1',
       expect.objectContaining({ answer_raw: '13', is_correct: false })));
     expect(mockApi.updateAttempt).not.toHaveBeenCalled();
+  });
+
+  // Ошибка с 22 ноября: у обычной работы mc_variant равен 0, и экран принимал её за тест.
+  it('у обычной работы с mc_variant = 0 ответ правится и в панели ученика', async () => {
+    mockApi.getAttemptsBySession.mockResolvedValue([{ ...ATTEMPT, mc_variant: 0 }]);
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Белова Анна' }));
+    expect(await screen.findByText(/1 из 2, 50% · вариант 1 · с бланка/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Исправить ответ' })).toBeTruthy();
+  });
+
+  it('одинаковую ошибку засчитывает всем сразу и честно говорит о сбое', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockApi.getAttemptsBySession.mockResolvedValue([
+      ATTEMPT, { ...ATTEMPT, id: 'a2', student: 'st2', student_name: 'Волков Борис', score: 0 },
+    ]);
+    answers.push({ id: 'y1', attempt: 'a2', task: 't1', answer_raw: '17', is_correct: false, expand: { task: T1 } });
+    await openCell('1: ответ 17');
+    mockApi.updateAttemptAnswer.mockRejectedValueOnce(new Error('Нет связи'));
+    fireEvent.click(screen.getByRole('button', { name: 'Засчитать обоим' }));
+    expect(await screen.findByText(/Засчитано 1 из 2/)).toBeTruthy();
+    expect(mockApi.updateAttempt).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it('балл не записался — ответ возвращается назад', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openCell('1: ответ 17');
+    mockApi.updateAttempt.mockRejectedValueOnce(new Error('Нет связи'));
+    fireEvent.click(screen.getByRole('button', { name: 'Засчитать' }));
+    expect(await screen.findByText('Не удалось засчитать ответ')).toBeTruthy();
+    expect(answers.find((a) => a.id === 'x1').is_correct).toBe(false);
+    expect(await cell('1: ответ 17')).toBeTruthy();
+    log.mockRestore();
+  });
+
+  it('фото бланка открывается из панели ученика', async () => {
+    mockApi.getAttemptsBySession.mockResolvedValue([{ ...ATTEMPT, blank_photo: 'blank.jpg' }]);
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Белова Анна' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Фото бланка' }));
+    await waitFor(() => expect(document.querySelector('.ant-image-preview-img')?.getAttribute('src')).toBe('https://files.test/blank.jpg'));
   });
 });
