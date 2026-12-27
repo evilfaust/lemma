@@ -60,8 +60,26 @@ describe('расчёт карты', () => {
     expect(heat.rows.map((r) => r.pct)).toEqual([...heat.rows.map((r) => r.pct)].sort((a, b) => b - a));
   });
 
+  it('сначала трудные: задания в обратном порядке, равные — по номеру; ученики и пометки те же', () => {
+    const hard = buildHeat(CLASS.results, 'hard');
+    const solved = hard.positions.map((p) => hard.columns.get(p).solved);
+    expect(solved).toEqual([...solved].sort((a, b) => a - b));
+    expect(hard.positions[0]).toBe(6);
+    expect(hard.positions.at(-1)).toBe(2);
+    hard.positions.forEach((p, i) => { if (i && solved[i] === solved[i - 1]) expect(p).toBeGreaterThan(hard.positions[i - 1]); });
+    expect(hard.rows.map((r) => r.name)).toEqual(heat.rows.map((r) => r.name));
+    expect(hard.flags).toEqual(heat.flags);
+  });
+
+  it('задание, на которое нет ни одного ответа, — в конце при любом порядке трудности', () => {
+    const { results } = work([['Белов Пётр', 1, '011'], ['Воронова Ева', 1, '111'], ['Громов Иван', 1, '001']]);
+    const gap = { ...results, taskCount: 4 };
+    expect(buildHeat(gap, 'easy').positions).toEqual([3, 2, 1, 4]);
+    expect(buildHeat(gap, 'hard').positions).toEqual([1, 2, 3, 4]);
+  });
+
   it('по номерам — обычный порядок и фамилии по алфавиту', () => {
-    const plain = buildHeat(CLASS.results, false);
+    const plain = buildHeat(CLASS.results, 'number');
     expect(plain.positions).toEqual([1, 2, 3, 4, 5, 6]);
     expect(plain.rows.map((r) => r.name)).toEqual(CLASS.results.rows.map((r) => r.name));
   });
@@ -144,6 +162,9 @@ describe('карта на экране результатов', () => {
     expect(mockApi.getAnswersForHeatmap).toHaveBeenCalledTimes(1);
     expect(columns(table)[0]).toBe('2');
     expect(within(table).getByRole('button', { name: 'Весь класс, задание 6: решили 1 из 6' })).toHaveTextContent('17');
+    fireEvent.click(screen.getByText('Сначала трудные'));
+    expect(columns(table)[0]).toBe('6');
+    expect(columns(table).at(-1)).toBe('2');
     fireEvent.click(screen.getByText('По номерам'));
     expect(columns(table)).toEqual(['1', '2', '3', '4', '5', '6']);
     fireEvent.click(screen.getByText('Ответы'));
@@ -158,6 +179,17 @@ describe('карта на экране результатов', () => {
     expect(within(panel).getByRole('heading', { name: 'Задание 1' })).toBeVisible();
     fireEvent.click(within(panel).getByRole('button', { name: 'Следующее задание' }));
     expect(within(panel).getByRole('heading', { name: `Задание ${order[order.indexOf('1') + 1]}` })).toBeVisible();
+  });
+
+  it('сначала трудные: стрелка в панели ведёт к следующему по лёгкости', async () => {
+    const table = await open();
+    fireEvent.click(screen.getByText('Сначала трудные'));
+    const order = columns(table);
+    fireEvent.click(within(table).getByRole('button', { name: 'Задание 6' }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('button', { name: 'Предыдущее задание' })).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Следующее задание' }));
+    expect(within(panel).getByRole('heading', { name: `Задание ${order[1]}` })).toBeVisible();
   });
 
   it('под картой — кто неожиданно не решил; работа над ошибками — только им', async () => {

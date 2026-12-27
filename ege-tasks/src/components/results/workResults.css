@@ -208,8 +208,11 @@
   .wr-hidden .ant-btn { margin: 0; height: 38px; }
   .wr-mh .wr-order { margin-left: 0; }
   .wr-mh .ant-segmented .ant-segmented-item-label { min-height: 36px; line-height: 36px; }
-  .wr-mx { max-width: none; width: fit-content; max-width: 100%; }
-  .wr-mx table { width: max-content; min-width: 0; }
+  .wr-mh .wr-order.is-heat { width: 100%; }
+  .wr-mh .wr-order.is-heat .ant-segmented-item { flex: 1 1 0; }
+  .wr-mh .wr-order.is-heat .ant-segmented-item-label { display: grid; place-items: center; height: 100%; min-height: 40px; padding: 0 4px; line-height: 1.2; white-space: normal; }
+  .wr-mx, .wr-mx.is-heat { width: fit-content; max-width: 100%; }
+  .wr-mx table, .wr-mx.is-heat table { width: max-content; min-width: 0; }
   .wr-mx th, .wr-mx td { height: 42px; }
   .wr-mx .wr-cc { width: 46px; }
   .wr-mx .wr-nm { width: 112px; }

@@ -54,18 +54,29 @@ function findFlags(rows, positions, columns) {
   return flags;
 }
 
+/** Порядок заданий на карте. */
+export const HEAT_ORDERS = [
+  { value: 'easy', label: 'Сначала лёгкие' },
+  { value: 'hard', label: 'Сначала трудные' },
+  { value: 'number', label: 'По номерам' },
+];
+
 /**
- * Карта. ladder — лёгкие задания слева, сильные ученики сверху; иначе по
- * номерам и по фамилии.
+ * Карта. order — easy | hard: по доле решивших, сильные ученики сверху;
+ * number: по номерам и по фамилии. Задание без ответов — всегда в конце.
  * → { rows, positions, columns, variants, flags, slips, hard, skews }
  */
-export function buildHeat(results, ladder = true) {
-  const rows = sortRows(results.rows, ladder ? 'score' : 'name');
+export function buildHeat(results, order = 'easy') {
+  const byNumber = order === 'number';
+  const rows = sortRows(results.rows, byNumber ? 'name' : 'score');
   const numbers = Array.from({ length: results.taskCount }, (_, i) => i + 1);
   const count = (variant) => new Map(numbers.map((p) => [p, solvedOf(results, p, variant)]));
   const columns = count();
-  const share = (p) => { const { solved, of } = columns.get(p); return of ? solved / of : -1; };
-  const positions = ladder ? [...numbers].sort((a, b) => share(b) - share(a) || a - b) : numbers;
+  const rank = (p) => { // чем меньше, тем левее
+    const { solved, of } = columns.get(p);
+    return of ? (order === 'hard' ? solved : -solved) / of : 2;
+  };
+  const positions = byNumber ? numbers : [...numbers].sort((a, b) => rank(a) - rank(b) || a - b);
 
   const big = results.variants.map((variant) => ({ variant, rows: filled(results).filter((r) => r.variant === variant) }))
     .filter((v) => v.variant != null && v.rows.length >= VARIANT_ROWS);

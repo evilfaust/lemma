@@ -6,7 +6,7 @@ import useExpectedStudents from '../../hooks/useExpectedStudents';
 import useIsMobile from '../../hooks/useIsMobile';
 import useResultTasks from '../../hooks/useResultTasks';
 import useWorkResults from '../../hooks/useWorkResults';
-import { buildHeat, canHeat, fixSelection } from '../../utils/resultsHeat';
+import { HEAT_ORDERS, buildHeat, canHeat, fixSelection } from '../../utils/resultsHeat';
 import { retakeCandidates } from '../../utils/attemptRetake';
 import { attemptTimingText } from '../../utils/attemptTiming';
 import { issueRetake } from '../../utils/issueRetake';
@@ -43,14 +43,14 @@ function Results({
 
   const [view, setView] = useState('answers'); // answers | heat
   const [sort, setSort] = useState('name');
-  const [ladder, setLadder] = useState(true);
+  const [heatOrder, setHeatOrder] = useState('easy');
   const [panel, setPanel] = useState(null); // { kind: 'task', position, variant, attemptId? } | { kind: 'student', attemptId }
   const [opened, setOpened] = useState(null);
   const [dialog, setDialog] = useState(null); // export | retake | class | fix | awards | photo
   const [fix, setFix] = useState(null); // кому и какие задачи отработать — снимок на момент нажатия
 
   const mappable = canHeat(results);
-  const heat = useMemo(() => (view === 'heat' && mappable ? buildHeat(results, ladder) : null), [view, mappable, results, ladder]);
+  const heat = useMemo(() => (view === 'heat' && mappable ? buildHeat(results, heatOrder) : null), [view, mappable, results, heatOrder]);
   const rows = useMemo(() => heat?.rows || sortRows(results.rows, sort), [heat, results.rows, sort]);
   const discuss = useMemo(() => toDiscuss(results), [results]);
   const multi = sessionIds.length > 1;
@@ -279,8 +279,8 @@ function Results({
             {waiting && <Spin size="small" />}
             {heat ? (
               <Segmented
-                className="wr-order" size="small" value={ladder} onChange={setLadder} aria-label="Порядок карты"
-                options={[{ value: true, label: 'От лёгких к трудным' }, { value: false, label: 'По номерам' }]}
+                className="wr-order is-heat" size="small" value={heatOrder} onChange={setHeatOrder} aria-label="Порядок карты"
+                options={HEAT_ORDERS}
               />
             ) : (
               <Segmented
