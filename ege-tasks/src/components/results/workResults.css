@@ -42,7 +42,7 @@
 /* ── Таблица ответов ── */
 .wr-mh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin: 24px 0 8px; }
 .wr .wr-mh h2 { margin: 0; }
-.wr-mh .ant-segmented { margin-left: auto; }
+.wr-mh .wr-order { margin-left: auto; }
 .wr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-3); font-size: 12.5px; }
 .wr-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .wr-legend i { width: 26px; height: 17px; border-radius: 3px; display: grid; place-items: center; font: 500 11px/1 var(--font-body); }
@@ -74,6 +74,49 @@
 .wr-cell.is-cur { box-shadow: inset 0 0 0 2px var(--accent); }
 .wr-pn .ant-drawer:focus-visible, .wr-pn:focus-visible { outline: none; }
 .wr button:focus-visible, .wr-pn button:focus-visible, .wr-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ── Тепловая карта: ошибка заметнее всего, верное — почти фон ── */
+.wr {
+  --wr-miss: #DB5A77;
+  --wr-h2: #FBDDE3; --wr-h3: #F4B0BE; --wr-h4: #E67E95; --wr-h5: #C73A5E;
+}
+.wr-hb { position: relative; }
+.wr-mx.is-heat { max-width: calc(var(--wr-lead) + var(--wr-n) * 44px + 8px); padding: 0 6px 6px 0; }
+.wr-mx.is-heat table { min-width: calc(var(--wr-lead) + var(--wr-n) * 28px); }
+.wr-mx.is-heat th, .wr-mx.is-heat td { height: 28px; border-bottom: 0; }
+.wr-mx.is-heat .wr-nm button { height: 28px; line-height: 28px; padding-top: 0; padding-bottom: 0; }
+.wr-mx.is-heat thead .wr-cn { padding: 7px 0 5px; }
+.wr-mx.is-heat tbody tr:hover .wr-nm { background: var(--bg-hover); }
+.wr-hsum th.wr-nm { padding: 0 6px 0 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.wr-hsum .wr-nm.is-sub, .wr-mx .wr-sc.is-sub { font-weight: 400; color: var(--ink-3); }
+.wr-mx.is-heat .wr-hsum tr:last-child > * { height: 36px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.wr-mx.is-heat .wr-hsum + tbody tr:first-child > * { height: 34px; padding-top: 6px; }
+.wr-mx.is-heat .wr-hsum tr:last-child > .wr-nm::after { bottom: -1px; }
+.wr-hs, .wr-hc { display: block; width: calc(100% - 2px); height: 26px; margin: 0 auto; border: 0; border-radius: 3px; padding: 0; text-align: center; line-height: 26px; cursor: pointer; }
+.wr-hs { font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.wr-hc { font-size: 13px; font-weight: 700; }
+.wr .is-h1 { background: var(--wr-ok); color: #08665D; }
+.wr .is-h2 { background: var(--wr-h2); color: #7E0726; }
+.wr .is-h3 { background: var(--wr-h3); color: #6B0420; }
+.wr .is-h4 { background: var(--wr-h4); color: #3D0212; }
+.wr .is-h5 { background: var(--wr-h5); color: #fff; }
+.wr .is-miss { background: var(--wr-miss); color: #fff; }
+.wr .is-blank { background: repeating-linear-gradient(-45deg, var(--wr-h3) 0 2px, #fff 2px 6px); box-shadow: inset 0 0 0 1px var(--wr-h3); color: #7E0726; }
+.wr-legend.is-heat i { width: 20px; font-weight: 700; }
+.wr-hs:hover, .wr-hc:hover { box-shadow: inset 0 0 0 2px var(--ink); }
+.wr-hc.is-cur { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px #fff; }
+.wr-tip { position: absolute; z-index: 5; transform: translateX(-50%); width: max-content; max-width: 260px; background: #fff; border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgba(13, 19, 33, .14); padding: 8px 12px; font-size: 13px; line-height: 1.4; pointer-events: none; }
+.wr-tip b { display: block; font-weight: 600; }
+.wr-tip > span { display: block; color: var(--ink-2); }
+.wr-tip > span:last-child { color: var(--ink-3); }
+.wr-tip div, .wr-tip p { display: inline; margin: 0; }
+.wr-hn { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 360px)); gap: 4px 36px; margin-top: 18px; }
+.wr-hn h3 { font-size: 14px; font-weight: 600; margin: 6px 0 2px; }
+.wr-hn p { margin: 0 0 6px; color: var(--ink-3); font-size: 13px; }
+.wr-hn ul { list-style: none; margin: 0; padding: 0; }
+.wr-hn li { padding: 3px 0; }
+.wr-hn li button { border: 0; background: none; padding: 0; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
+.wr-hn li button:hover { color: var(--accent-ink); text-decoration: underline; }
 
 /* ── Панель задания и ученика ── */
 .wr-pn .ant-drawer-mask { background: rgba(13, 19, 33, .18); }
@@ -116,6 +159,8 @@
 .wr-ag-w button { border: 0; background: none; padding: 0; text-align: left; color: inherit; font-size: inherit; cursor: pointer; }
 .wr-ag-w button:hover { color: var(--accent-ink); text-decoration: underline; }
 .wr-ag-w .is-me { background: #FFF3C4; border-radius: 3px; padding: 0 3px; margin: 0 -3px; }
+
+.wr-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-top: 1px solid var(--rule-soft); padding-top: 14px; color: var(--ink-3); font-size: 13px; }
 
 .wr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
 .wr-acts a { padding: 0 4px; }
@@ -161,7 +206,7 @@
   .wr-hd-r > .ant-select { width: 100% !important; }
   .wr-hidden { flex-wrap: wrap; }
   .wr-hidden .ant-btn { margin: 0; height: 38px; }
-  .wr-mh .ant-segmented { margin-left: 0; }
+  .wr-mh .wr-order { margin-left: 0; }
   .wr-mh .ant-segmented .ant-segmented-item-label { min-height: 36px; line-height: 36px; }
   .wr-mx { max-width: none; width: fit-content; max-width: 100%; }
   .wr-mx table { width: max-content; min-width: 0; }
@@ -173,6 +218,11 @@
   .wr-mx thead .wr-nm { padding-left: 10px; }
   .wr-mx .wr-sc { width: 44px; padding-right: 8px; }
   .wr-cell { height: 36px; }
+  .wr-mx.is-heat th, .wr-mx.is-heat td { height: 36px; }
+  .wr-mx.is-heat .wr-cc { width: 36px; }
+  .wr-mx.is-heat .wr-nm button { height: 36px; line-height: 36px; }
+  .wr-hsum th.wr-nm { padding-left: 10px; }
+  .wr-hs, .wr-hc { height: 34px; line-height: 34px; }
   .wr-pn .ant-drawer-header { padding-left: 16px; }
   .wr-pn .ant-drawer-body { padding: 14px 16px 26px; }
   .wr-pn .ant-drawer-body .ant-btn-sm { height: 36px; }

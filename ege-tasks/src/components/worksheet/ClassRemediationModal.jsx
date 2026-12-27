@@ -194,7 +194,7 @@ export default function ClassRemediationModal({ open, onClose, attempts = EMPTY_
 
           {visibleTasks.length > 0 && (
             <>
-              <Typography.Text strong>{selection ? 'Задачи из тепловой карты' : 'Частые ошибки класса'} ({selectedOriginalIds.length} выбрано)</Typography.Text>
+              <Typography.Text strong>{selection ? 'Задачи с ошибками' : 'Частые ошибки класса'} ({selectedOriginalIds.length} выбрано)</Typography.Text>
               <div style={{ maxHeight: 200, overflow: 'auto', margin: '6px 0 14px' }}>
                 {visibleTasks.map((m) => (
                   <label key={m.taskId} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0' }}>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Spin } from 'antd';
 import TaskStatementRenderer from '../TaskStatementRenderer';
 import { drillStatementMd } from '../../utils/drillTest';
+import { plural } from '../../utils/todayDesk';
 import { answerGroups, solvedOf, taskOf } from '../../utils/workResults';
 import { AnswerEdit, AnswerText, GivenText } from './resultParts';
 
@@ -25,7 +26,7 @@ function Statement({ task, conditions }) {
 }
 
 /** Одно задание: условие, верный ответ и кто что написал. row — ученик, с клетки которого пришли. */
-export default function TaskPanel({ results, conditions, position, variant, row, canEdit, saving, onVariant, onStudent, onAccept, onReject, onEdit }) {
+export default function TaskPanel({ results, conditions, position, variant, row, canEdit, saving, fixCount, onVariant, onStudent, onAccept, onReject, onEdit, onFix }) {
   const [draft, setDraft] = useState(null);
   useEffect(() => setDraft(null), [position, variant, row?.id]);
 
@@ -88,6 +89,13 @@ export default function TaskPanel({ results, conditions, position, variant, row,
           )}
         </div>
       ))}
+
+      {fixCount > 0 && (
+        <div className="wr-fix">
+          <Button onClick={onFix}>Работа над ошибками</Button>
+          <span>{plural(fixCount, 'не решил', 'не решили', 'не решили')} {fixCount} {plural(fixCount, 'ученик', 'ученика', 'учеников')}</span>
+        </div>
+      )}
     </>
   );
 }

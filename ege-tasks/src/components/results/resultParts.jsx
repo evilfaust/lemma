@@ -1,7 +1,7 @@
 import MathRenderer from '../MathRenderer';
 import ResultAnswerEditor from './ResultAnswerEditor';
 import { drillStatementMd } from '../../utils/drillTest';
-import { anyTaskOf, statementLead, taskOf, topicOf } from '../../utils/workResults';
+import { anyTaskOf, shortName, statementLead, taskOf, topicOf } from '../../utils/workResults';
 
 /** Ответ { text, math }: формула — через KaTeX, остальное — текстом. */
 export function AnswerText({ value }) {
@@ -43,5 +43,24 @@ export function AnswerEdit({ item, value, onChange, onSave, onCancel, busy }) {
         label="Исправленный ответ"
       />
     </span>
+  );
+}
+
+/** Начало строки таблицы и тепловой карты: имя, вариант, балл. */
+export function RowHead({ row, narrow, withVariants, onStudent }) {
+  return (
+    <>
+      <th className="wr-nm" scope="row">
+        <button type="button" onClick={() => onStudent(row.attempt)} title={row.name}>
+          {narrow ? shortName(row.name) : row.name}
+        </button>
+      </th>
+      {withVariants && !narrow && (
+        <td className="wr-vr" title={row.variant ? `Вариант ${row.variant}` : undefined}>{row.variant ? `В${row.variant}` : ''}</td>
+      )}
+      <td className="wr-sc" title={row.retried ? `До и после работы над ошибками: ${row.scoreText}` : `${row.score} из ${row.total}`}>
+        {row.score}{!narrow && row.pct != null && <small>{row.pct}%</small>}
+      </td>
+    </>
   );
 }

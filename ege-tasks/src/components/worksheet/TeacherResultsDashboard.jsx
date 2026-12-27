@@ -6,6 +6,7 @@ import useExpectedStudents from '../../hooks/useExpectedStudents';
 import useIsMobile from '../../hooks/useIsMobile';
 import useResultTasks from '../../hooks/useResultTasks';
 import useWorkResults from '../../hooks/useWorkResults';
+import { buildHeat, canHeat, fixSelection } from '../../utils/resultsHeat';
 import { retakeCandidates } from '../../utils/attemptRetake';
 import { attemptTimingText } from '../../utils/attemptTiming';
 import { issueRetake } from '../../utils/issueRetake';
@@ -15,6 +16,7 @@ import { plural } from '../../utils/todayDesk';
 import { attemptRow, solvedOf, sortRows, toDiscuss, topicOf, variantOf, worstVariant } from '../../utils/workResults';
 import AwardsModal from '../results/AwardsModal';
 import ResultsHeader from '../results/ResultsHeader';
+import ResultsHeat, { HeatLegend } from '../results/ResultsHeat';
 import ResultsMatrix, { MatrixLegend } from '../results/ResultsMatrix';
 import { ResultsSummary, ToDiscuss } from '../results/ResultsSummary';
 import StudentPanel from '../results/StudentPanel';
@@ -39,19 +41,24 @@ function Results({
   const conditions = useResultTasks(results);
   const expected = useExpectedStudents({ sessions, attempts, enabled: showMissing });
 
+  const [view, setView] = useState('answers'); // answers | heat
   const [sort, setSort] = useState('name');
+  const [ladder, setLadder] = useState(true);
   const [panel, setPanel] = useState(null); // { kind: 'task', position, variant, attemptId? } | { kind: 'student', attemptId }
   const [opened, setOpened] = useState(null);
-  const [dialog, setDialog] = useState(null); // export | retake | class | awards | photo
+  const [dialog, setDialog] = useState(null); // export | retake | class | fix | awards | photo
+  const [fix, setFix] = useState(null); // кому и какие задачи отработать — снимок на момент нажатия
 
-  const rows = useMemo(() => sortRows(results.rows, sort), [results.rows, sort]);
+  const mappable = canHeat(results);
+  const heat = useMemo(() => (view === 'heat' && mappable ? buildHeat(results, ladder) : null), [view, mappable, results, ladder]);
+  const rows = useMemo(() => heat?.rows || sortRows(results.rows, sort), [heat, results.rows, sort]);
   const discuss = useMemo(() => toDiscuss(results), [results]);
   const multi = sessionIds.length > 1;
   const hidden = hiddenState(sessions);
 
   const openStudent = (attempt) => setPanel({ kind: 'student', attemptId: attempt.id });
-  const openTask = (position, row) => setPanel({
-    kind: 'task', position, attemptId: row?.id || null, variant: row ? row.variant : worstVariant(results, position),
+  const openTask = (position, row, variant) => setPanel({
+    kind: 'task', position, attemptId: row?.id || null, variant: row ? row.variant : variant ?? worstVariant(results, position),
   });
   const close = () => setPanel(null);
 
@@ -76,7 +83,10 @@ function Results({
   const place = attempt ? rows.findIndex((r) => r.key === studentKey(attempt)) : -1;
 
   const step = (by) => {
-    if (isTask) return panel.position + by >= 1 && panel.position + by <= results.taskCount ? () => openTask(panel.position + by) : null;
+    if (isTask) { // на карте задания идут в её порядке
+      const position = heat ? heat.positions[heat.positions.indexOf(panel.position) + by] : panel.position + by;
+      return position >= 1 && position <= results.taskCount ? () => openTask(position) : null;
+    }
     const next = place < 0 ? null : rows[place + by];
     return next ? () => openStudent(next.attempt) : null;
   };
@@ -212,6 +222,7 @@ function Results({
       : waiting ? 'Загружаем ответы…' : 'Ответов в этой попытке нет.';
   const topic = isTask ? topicOf(results, panel.position) : '';
   const solved = isTask ? solvedOf(results, panel.position) : null;
+  const current = isTask && panel.attemptId ? { id: panel.attemptId, position: panel.position } : null;
 
   return (
     <div className="wr">
@@ -258,19 +269,37 @@ function Results({
         <>
           <ToDiscuss list={discuss} results={results} conditions={conditions.tasks} onOpen={openTask} />
           <div className="wr-mh">
-            <h2>Ответы</h2>
-            {cellsShown && <MatrixLegend />}
+            {mappable ? (
+              <Segmented
+                className="wr-view" value={heat ? 'heat' : 'answers'} onChange={setView} aria-label="Вид таблицы"
+                options={[{ value: 'answers', label: 'Ответы' }, { value: 'heat', label: 'Тепловая карта' }]}
+              />
+            ) : <h2>Ответы</h2>}
+            {heat ? <HeatLegend heat={heat} /> : cellsShown && <MatrixLegend />}
             {waiting && <Spin size="small" />}
-            <Segmented
-              size="small" value={sort} onChange={setSort} aria-label="Порядок учеников"
-              options={[{ value: 'name', label: 'По фамилии' }, { value: 'score', label: 'По баллу' }]}
-            />
+            {heat ? (
+              <Segmented
+                className="wr-order" size="small" value={ladder} onChange={setLadder} aria-label="Порядок карты"
+                options={[{ value: true, label: 'От лёгких к трудным' }, { value: false, label: 'По номерам' }]}
+              />
+            ) : (
+              <Segmented
+                className="wr-order" size="small" value={sort} onChange={setSort} aria-label="Порядок учеников"
+                options={[{ value: 'name', label: 'По фамилии' }, { value: 'score', label: 'По баллу' }]}
+              />
+            )}
           </div>
-          <ResultsMatrix
-            results={results} rows={rows} narrow={narrow}
-            current={isTask && panel.attemptId ? { id: panel.attemptId, position: panel.position } : null}
-            onStudent={openStudent} onTask={(position) => openTask(position)} onCell={(r, position) => openTask(position, r)}
-          />
+          {heat ? (
+            <ResultsHeat
+              results={results} heat={heat} narrow={narrow} current={current}
+              onStudent={openStudent} onTask={openTask} onCell={(r, position) => openTask(position, r)}
+            />
+          ) : (
+            <ResultsMatrix
+              results={results} rows={rows} narrow={narrow} current={current}
+              onStudent={openStudent} onTask={(position) => openTask(position)} onCell={(r, position) => openTask(position, r)}
+            />
+          )}
         </>
       )}
 
@@ -310,6 +339,8 @@ function Results({
             canEdit={canEdit} saving={data.saving}
             onVariant={(variant) => setPanel({ kind: 'task', position: panel.position, variant, attemptId: null })}
             onStudent={openStudent} onAccept={accept} onReject={reject} onEdit={edit}
+            fixCount={canEdit ? fixSelection(results, panel.position).recipients.length : 0}
+            onFix={() => { setFix(fixSelection(results, panel.position)); setDialog('fix'); }}
           />
         )}
         {isStudent && (
@@ -322,6 +353,7 @@ function Results({
             onAwards={() => setDialog('awards')} onDelete={() => removeOne(attempt)}
           />
         )}
+        {dialog === 'fix' && <ClassRemediationModal open onClose={() => setDialog(null)} selection={fix} />}
         {dialog === 'awards' && attempt && <AwardsModal attempt={attempt} onClose={() => setDialog(null)} onSaved={data.patchAttempt} />}
         {dialog === 'photo' && attempt && (
           <Image

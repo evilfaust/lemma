@@ -1,5 +1,6 @@
 import { memo } from 'react';
-import { cellKind, shortName, solvedOf } from '../../utils/workResults';
+import { cellKind, cellLabel, solvedOf } from '../../utils/workResults';
+import { RowHead } from './resultParts';
 
 const CELL_CLASS = { ok: 'is-ok', bad: 'is-bad', twin: 'is-twin', none: 'is-none' };
 
@@ -27,7 +28,7 @@ function Cell({ results, row, position, current, dense, onOpen }) {
       className={`wr-cell ${CELL_CLASS[kind]}${size}${current ? ' is-cur' : ''}`}
       onClick={() => onOpen(row, position)}
       title={item.blank ? 'Нет ответа' : item.full?.math ? undefined : item.full?.text}
-      aria-label={`${row.name}, задание ${position}: ${item.correct ? 'верно' : item.blank ? 'нет ответа' : `ответ ${item.text}`}`}
+      aria-label={cellLabel(row, position)}
     >
       {text}
     </button>
@@ -68,17 +69,7 @@ function ResultsMatrix({ results, rows, narrow, current, onStudent, onTask, onCe
         <tbody>
           {rows.map((row) => (
             <tr key={row.key}>
-              <th className="wr-nm" scope="row">
-                <button type="button" onClick={() => onStudent(row.attempt)} title={row.name}>
-                  {narrow ? shortName(row.name) : row.name}
-                </button>
-              </th>
-              {withVariants && !narrow && (
-                <td className="wr-vr" title={row.variant ? `Вариант ${row.variant}` : undefined}>{row.variant ? `В${row.variant}` : ''}</td>
-              )}
-              <td className="wr-sc" title={row.retried ? `До и после работы над ошибками: ${row.scoreText}` : `${row.score} из ${row.total}`}>
-                {row.score}{!narrow && row.pct != null && <small>{row.pct}%</small>}
-              </td>
+              <RowHead row={row} narrow={narrow} withVariants={withVariants} onStudent={onStudent} />
               {positions.map((position) => (
                 <td key={position}>
                   <Cell

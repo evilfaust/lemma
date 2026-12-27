@@ -217,6 +217,12 @@ export function cellKind(results, row, position) {
   return results.repeats.get(`${row.variant}|${position}|${item.same}`) > 1 ? 'twin' : 'bad';
 }
 
+/** Клетка словами — для чтения с экрана. */
+export function cellLabel(row, position) {
+  const item = row.cells[position];
+  return `${row.name}, задание ${position}: ${item.correct ? 'верно' : item.blank ? 'нет ответа' : `ответ ${item.text}`}`;
+}
+
 /** Сколько решили задание: { solved, of }; variant не задан — по всем вариантам. */
 export function solvedOf(results, position, variant) {
   const list = results.rows.filter((r) => (variant === undefined || r.variant === variant) && r.cells?.[position]);
