@@ -5,7 +5,8 @@ import { loadRemovalPlan, runRemoval } from './programRemoval';
 
 // Сборка индивидуальной летней программы из профиля слабостей.
 //
-// Модель — доска по неделям: у каждого элемента есть params.week (1..N).
+// Модель — доска по периодам: у каждого элемента есть params.week — номер этапа
+// кампании или недели (vacationStages.js).
 // «Собрать программу» авто-распределяет слабые ЭКЗАМЕНАЦИОННЫЕ темы (алгебра/геометрия)
 // по неделям — по отдельной работе+адресной сессии на тему. Устный счёт, тригонометрию
 // и любые доп. работы учитель добавляет вручную (см. addExistingWorkItem/generateWorkItem):
@@ -60,6 +61,8 @@ export function isAutoItem(item) {
  * onlyIfEmpty — для «Собрать всем»: у программы уже есть пункты → ничего не
  * делать (список на странице мог устареть).
  *
+ * weekNumbers — в какие этапы (недели) раскладывать; нет — все недели по датам.
+ *
  * → { program, items, kept }
  *   items — новые пункты; kept: null | 'has-items' | 'nothing-to-build' —
  *   почему программа с пунктами осталась как была.
@@ -67,10 +70,13 @@ export function isAutoItem(item) {
  */
 export async function assembleSummerProgram({
   student, profile, config, group, year, examType = 'ege_base', topicsById = new Map(), campaignId = null, onlyIfEmpty = false,
+  weekNumbers = null,
 }) {
   const gradeNum = Number(group?.grade) || 10;
   const blocks = config?.blocks || {};
-  const weeks = Math.max(1, summerWeeks(config?.startDate, config?.endDate).length || 9);
+  const slots = weekNumbers?.length
+    ? weekNumbers
+    : Array.from({ length: Math.max(1, summerWeeks(config?.startDate, config?.endDate).length || 9) }, (_, i) => i + 1);
 
   // 1. Что есть сейчас: программа по кампании или текущая без кампании
   //    (по датам, а не по сезону/году — то же правило, что у редактора).
@@ -123,12 +129,12 @@ export async function assembleSummerProgram({
       program = await api.createStudyProgram(progData);
     }
 
-    // Раскладываем по неделям, после оставшихся пунктов.
-    const perWeek = Math.max(1, Math.ceil(examEntries.length / weeks));
+    // Раскладываем по этапам (неделям), после оставшихся пунктов.
+    const perWeek = Math.max(1, Math.ceil(examEntries.length / slots.length));
     let order = old.reduce((m, it) => Math.max(m, it.order ?? 0), -1) + 1;
     for (let i = 0; i < examEntries.length; i++) {
       const e = examEntries[i];
-      const week = Math.min(weeks, Math.floor(i / perWeek) + 1);
+      const week = slots[Math.min(slots.length - 1, Math.floor(i / perWeek))];
       const rec = await api.createProgramItem({
         program: program.id, order: order++,
         block_type: e.blockType, topic: e.topicId, title: e.label,

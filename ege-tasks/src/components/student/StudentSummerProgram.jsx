@@ -5,15 +5,16 @@ import {
   LinkOutlined, PlayCircleOutlined, RedoOutlined, StarOutlined,
 } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
-import { summerWeeks } from '../../shared/utils/summerWeeks';
-import { blocksByWeek, campaignRange, deadlineLabel } from '../../shared/utils/vacationProgram';
+import { blocksByPeriod, deadlineLabel, programPeriods } from '../../shared/utils/vacationProgram';
+import { periodNumber, periodPhase, splitByPeriods } from '../../shared/utils/vacationStages';
 import { sessionFacts } from '../workspace/summer/campaignProgress';
 import MathRenderer from '../MathRenderer';
 import { attemptResultsHidden } from '../../utils/resultsVisibility';
 
 const BLOCK_LABEL = { algebra: 'Алгебра', geometry: 'Геометрия', custom: 'Работа', oral: 'Устный счёт', extra: 'Тригонометрия' };
 
-// «Моя летняя программа» в кабинете ученика: блоки по неделям + «каждую неделю».
+// Каникулярное задание в кабинете ученика: по этапам кампании (v3.9.632) или, если
+// учитель их не задавал, по неделям + «каждую неделю».
 // Чтение своей программы открыто правилами (миграция 1779000021).
 export default function StudentSummerProgram({ student }) {
   const [items, setItems] = useState([]);
@@ -88,35 +89,25 @@ export default function StudentSummerProgram({ student }) {
     [attempts, student.id, hiddenSessions],
   );
 
-  // Календарные недели + распределение. Счётные навыки (week==null) показываем
-  // в КАЖДОЙ неделе (делать дозированно, каждую неделю).
-  const { calWeeks, byWeek, weekly } = useMemo(() => {
-    // Даты — программы; у пустого черновика кампании их нет — берём даты
-    // каникул кампании (по ним же стоят недели общего задания).
-    const dates = program?.config?.startDate && program?.config?.endDate
-      ? program.config
-      : (campaign ? campaignRange(campaign) : {});
-    const cal = summerWeeks(dates.startDate, dates.endDate);
-    const map = new Map();
-    const every = [];
-    for (const it of items) {
-      const w = it.params?.week;
-      if (w == null) { every.push(it); continue; }
-      if (!map.has(w)) map.set(w, []);
-      map.get(w).push(it);
-    }
-    // Если дат нет — соберём недели из самих элементов.
-    const weeksList = cal.length
-      ? cal
-      : [...map.keys()].sort((a, b) => a - b).map((w) => ({ week: w, label: null }));
-    return { calWeeks: weeksList, byWeek: map, weekly: every };
+  // Этапы кампании или недели. Пункт без периода при неделях — «каждую неделю»
+  // (делать дозированно), при этапах — одной группой «На все каникулы».
+  const { periods, byWeek, weekly, anytime, lost } = useMemo(() => {
+    const list = programPeriods(program, campaign);
+    const staged = list.some((p) => p.stage);
+    // Дат нет — соберём недели из самих пунктов.
+    const all = list.length ? list : [...new Set(items.map((it) => periodNumber(it.params?.week)).filter(Boolean))]
+      .sort((a, b) => a - b).map((w) => ({ week: w, name: `Неделя ${w}`, label: null }));
+    const split = splitByPeriods(items, all);
+    return {
+      periods: all, byWeek: split.byWeek, lost: split.lost,
+      weekly: staged ? [] : split.rest,
+      anytime: staged ? split.rest : [],
+    };
   }, [items, program, campaign]);
+  const staged = periods.some((p) => p.stage);
 
-  // Общее задание класса: без недели — сверху, с неделей — внутри неё.
-  const blockGroups = useMemo(
-    () => blocksByWeek(campaignBlocks, calWeeks.length),
-    [campaignBlocks, calWeeks],
-  );
+  // Общее задание класса: без периода — сверху, с периодом — внутри него.
+  const blockGroups = useMemo(() => blocksByPeriod(campaignBlocks, periods), [campaignBlocks, periods]);
 
   // Сводка «сдано N из M»: считаем только то, что оставляет факт — выдачи.
   // Задания «каждую неделю» — одна выдача, в знаменателе один раз.
@@ -147,7 +138,9 @@ export default function StudentSummerProgram({ student }) {
     <div className="student-summer">
       <h2 className="student-summer-title"><CalendarOutlined /> Каникулярное задание</h2>
       <p className="student-summer-hint">
-        Здесь весь план на каникулы. Выполняй по неделям — не сразу всё, а порцию каждую неделю.
+        {staged
+          ? 'Здесь весь план на каникулы. У каждого этапа свои даты — сдай его работы до последнего дня.'
+          : 'Здесь весь план на каникулы. Выполняй по неделям — не сразу всё, а порцию каждую неделю.'}
       </p>
 
       {deadline && (
@@ -184,7 +177,16 @@ export default function StudentSummerProgram({ student }) {
         <CampaignBlock key={b.id} block={b} fact={blockFacts.get(b.session_id)} loading={factLoading} />
       ))}
 
-      {calWeeks.map((w) => {
+      {anytime.length > 0 && (
+        <div className="student-summer-group">
+          <div className="student-summer-group-head">На все каникулы</div>
+          {anytime.map((it) => (
+            <ProgramItem key={it.id} item={it} fact={factBySession.get(it.session)} loading={factLoading} />
+          ))}
+        </div>
+      )}
+
+      {periods.map((w) => {
         const examItems = byWeek.get(w.week) || [];
         const files = weekFiles[w.week] || [];
         const weekBlocks = blockGroups.byWeek.get(w.week) || [];
@@ -197,7 +199,8 @@ export default function StudentSummerProgram({ student }) {
           <div key={w.week} className="student-summer-group">
             <div className="student-summer-group-head">
               <span>
-                Неделя {w.week}{w.label ? <span className="student-summer-week-dates"> · {w.label}</span> : ''}
+                {w.name}{w.label ? <span className="student-summer-week-dates"> · {w.label}</span> : ''}
+                {w.stage && <PhaseMark period={w} done={weekWorks.length > 0 && weekDone === weekWorks.length} />}
               </span>
               {weekWorks.length > 0 && (
                 <span className={`student-summer-week-count${weekDone === weekWorks.length ? ' student-summer-week-count--done' : ''}`}>
@@ -216,11 +219,20 @@ export default function StudentSummerProgram({ student }) {
             ))}
             {files.map((f) => <FileItem key={f.id} file={f} />)}
             {!examItems.length && !weekly.length && !files.length && !weekBlocks.length && (
-              <div className="student-summer-item"><span style={{ color: '#999' }}>На эту неделю заданий нет</span></div>
+              <div className="student-summer-item"><span style={{ color: '#999' }}>{w.stage ? 'В этом этапе заданий нет' : 'На эту неделю заданий нет'}</span></div>
             )}
           </div>
         );
       })}
+
+      {lost.length > 0 && (
+        <div className="student-summer-group">
+          <div className="student-summer-group-head">Ещё работы</div>
+          {lost.map((it) => (
+            <ProgramItem key={it.id} item={it} fact={factBySession.get(it.session)} loading={factLoading} />
+          ))}
+        </div>
+      )}
 
       {hasExtra && (
         <div className="student-summer-group student-summer-group--extra">
@@ -245,6 +257,15 @@ export default function StudentSummerProgram({ student }) {
       )}
     </div>
   );
+}
+
+// Где этап относительно сегодня. Сданный целиком этап в пометке не нуждается.
+function PhaseMark({ period, done }) {
+  if (done) return null;
+  const phase = periodPhase(period);
+  if (phase === 'now') return <span className="student-summer-phase student-summer-phase--now">сейчас</span>;
+  if (phase === 'after') return <span className="student-summer-phase student-summer-phase--late">срок прошёл — догони</span>;
+  return null;
 }
 
 function hideScores(facts, hidden) {
@@ -378,6 +399,9 @@ function ProgramItem({ item, weekly, fact, loading }) {
         <span className="student-summer-item-title">{item.title}</span>
         {weekly && <Tag color="purple" style={{ marginLeft: 4 }}>каждую неделю</Tag>}
         {item.session && <StatusChip fact={fact} loading={loading} />}
+        {item.params?.description?.trim() && (
+          <div className="student-summer-item-note"><MathRenderer text={item.params.description} inline={false} /></div>
+        )}
       </div>
       <div className="student-summer-item-actions">
         {item.session && <SolveButton sessionId={item.session} fact={fact} />}

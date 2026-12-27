@@ -13,8 +13,8 @@ import { api } from '../../../shared/services/pocketbase';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { useStudentWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
 import { WEAK_STATUS } from '../../../shared/utils/weaknessProfile';
-import { summerWeeks } from '../../../shared/utils/summerWeeks';
-import { campaignRange, defaultVacationRange, deadlineLabel } from '../../../shared/utils/vacationProgram';
+import { personalPeriods, splitByPeriods } from '../../../shared/utils/vacationStages';
+import { blocksByPeriod, campaignRange, defaultVacationRange, deadlineLabel, programPeriods } from '../../../shared/utils/vacationProgram';
 import { WorkspacePageHeader, EmptyState, Chip, SubmitChip } from '../ui';
 import MaterialPickerModal from '../MaterialPickerModal';
 import MathRenderer from '../../MathRenderer';
@@ -259,21 +259,19 @@ export default function StudentProgramEditor() {
     [profile],
   );
 
-  // Недели каникул с датами.
-  const weeksInfo = useMemo(() => summerWeeks(config.startDate, config.endDate), [config.startDate, config.endDate]);
+  // Этапы кампании, а без них — недели по датам программы.
+  const weeksInfo = useMemo(
+    () => programPeriods({ config: { startDate: config.startDate, endDate: config.endDate } }, campaign),
+    [config.startDate, config.endDate, campaign],
+  );
+  const staged = weeksInfo.some((w) => w.stage);
 
-  // Элементы, сгруппированные по неделям + «прочее» (week null или вне диапазона).
+  // Пункты по периодам + «прочее» (без периода или период убрали).
   const { byWeek, leftover } = useMemo(() => {
-    const map = new Map();
-    const extra = [];
-    const maxW = weeksInfo.length;
-    for (const it of items) {
-      const w = it.params?.week;
-      if (w == null || (maxW && w > maxW)) { extra.push(it); continue; }
-      if (!map.has(w)) map.set(w, []);
-      map.get(w).push(it);
-    }
-    return { byWeek: map, leftover: extra };
+    // Дат нет — недель на экране тоже нет, группируем по номерам как есть.
+    const numbers = [...new Set(items.map((it) => it.params?.week).filter((w) => w != null))];
+    const split = splitByPeriods(items, weeksInfo.length ? weeksInfo : numbers.map((week) => ({ week })));
+    return { byWeek: split.byWeek, leftover: [...split.rest, ...split.lost] };
   }, [items, weeksInfo]);
 
   // Создать пустую программу, если её ещё нет (для ручного добавления работ).
@@ -308,7 +306,7 @@ export default function StudentProgramEditor() {
     const merged = [...cur, ...picked.filter((p) => !cur.some((a) => a.id === p.id))];
     try {
       await patchConfig({ weekFiles: { ...(config.weekFiles || {}), [wk]: merged } });
-      message.success('Файлы прикреплены к неделе');
+      message.success('Файлы прикреплены');
     } catch { message.error('Не удалось прикрепить файлы'); }
     setWeekPicker(null);
   };
@@ -345,7 +343,7 @@ export default function StudentProgramEditor() {
   const build = async () => {
     setBuilding(true);
     try {
-      const { program: prog, items: built, kept } = await assembleSummerProgram({ student, profile, config, group, year, topicsById: topicTitle, campaignId });
+      const { program: prog, items: built, kept } = await assembleSummerProgram({ student, profile, config, group, year, topicsById: topicTitle, campaignId, weekNumbers: personalPeriods(weeksInfo, campaignBlocks).map((w) => w.week) });
       setProgram(prog);
       await loadItems(prog.id);
       if (kept) {
@@ -609,7 +607,7 @@ export default function StudentProgramEditor() {
         <Select
           size="small" style={{ width: 110 }} value={r.params?.week}
           onChange={(w) => handleMoveItem(r, w)}
-          options={weeksInfo.map((w) => ({ value: w.week, label: `Неделя ${w.week}` }))}
+          options={weeksInfo.map((w) => ({ value: w.week, label: w.name }))}
         />
       ),
     },
@@ -744,7 +742,7 @@ export default function StudentProgramEditor() {
             size="small"
             title="Авто-сборка по слабым темам"
             extra={
-              <Space size={6}>
+              staged ? <Text type="secondary" style={{ fontSize: 12 }}>Даты — по этапам кампании</Text> : <Space size={6}>
                 <Text type="secondary" style={{ fontSize: 12 }}>Каникулы:</Text>
                 <DatePicker.RangePicker
                   size="small" format="DD.MM" allowClear={false}
@@ -761,8 +759,8 @@ export default function StudentProgramEditor() {
           >
             <Space direction="vertical" style={{ width: '100%' }} size={12}>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                «Собрать по слабым темам» разложит алгебру и геометрию по неделям. Устный счёт и
-                доп. работы добавляйте в недели вручную ниже.
+                «Собрать по слабым темам» разложит алгебру и геометрию {staged ? 'по этапам личной работы' : 'по неделям'}. Устный
+                счёт и доп. работы добавляйте вручную ниже.
               </Text>
               <BlockRow
                 label="Алгебра — слабые темы" checked={config.blocks.algebra.enabled}
@@ -831,7 +829,7 @@ export default function StudentProgramEditor() {
       )}
 
       {/* Доска по неделям */}
-      <Divider orientation="left" style={{ marginTop: 20 }}>План по неделям</Divider>
+      <Divider orientation="left" style={{ marginTop: 20 }}>{staged ? 'План по этапам' : 'План по неделям'}</Divider>
 
       {!weeksInfo.length ? (
         <EmptyState title="Укажите даты каникул" description="Сверху в «Авто-сборке» задайте диапазон каникул." />
@@ -846,7 +844,7 @@ export default function StudentProgramEditor() {
                 size="small"
                 title={
                   <Space>
-                    <Chip tone="blue" dot={false}>Неделя {w.week}</Chip>
+                    <Chip tone="blue" dot={false}>{w.name}</Chip>
                     <Text type="secondary">{w.label}</Text>
                     {wk.total > 0 && !factLoading && (
                       <Chip tone={wk.done === wk.total ? 'teal' : (wk.done || wk.inProgress ? 'amber' : 'neutral')}>
@@ -857,7 +855,7 @@ export default function StudentProgramEditor() {
                 }
                 extra={
                   <Space size={4}>
-                    <Button size="small" icon={<PaperClipOutlined />} onClick={() => setWeekPicker(w.week)}>Файл недели</Button>
+                    <Button size="small" icon={<PaperClipOutlined />} onClick={() => setWeekPicker(w.week)}>{w.stage ? 'Файл этапа' : 'Файл недели'}</Button>
                     <Button size="small" icon={<PlusOutlined />} onClick={() => setAddWeek(w.week)}>Добавить работу</Button>
                   </Space>
                 }
@@ -883,7 +881,7 @@ export default function StudentProgramEditor() {
               size="small"
               title={
                 <Space>
-                  <Text type="secondary">Вне недель</Text>
+                  <Text type="secondary">{staged ? 'Вне этапов' : 'Вне недель'}</Text>
                   {!factLoading && weekFact(leftover).total > 0 && (
                     <Chip tone="neutral">сдано {weekFact(leftover).done} из {weekFact(leftover).total}</Chip>
                   )}
@@ -931,7 +929,7 @@ export default function StudentProgramEditor() {
 
       <AddWorkModal
         open={addWeek != null}
-        week={addWeek}
+        place={weeksInfo.find((w) => w.week === addWeek)?.name}
         topics={topics || []}
         subtopics={subtopics || []}
         onClose={() => setAddWeek(null)}
@@ -954,6 +952,7 @@ export default function StudentProgramEditor() {
         program={program}
         weeksInfo={weeksInfo}
         byWeek={byWeek}
+        campaignBlocks={campaignBlocks}
         doneSessions={doneSessions}
         onPrint={() => { setMemoOpen(false); setPrintOpen(true); }}
         onSaveConfig={async (patch) => {
@@ -1038,7 +1037,7 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <Text type="secondary">
-        {isDraft ? 'Так план будет выглядеть у ученика после выдачи.' : 'Так план выглядит у ученика: по неделям, порциями.'}
+        {isDraft ? 'Так план будет выглядеть у ученика после выдачи.' : 'Так план выглядит у ученика.'}
       </Text>
       {deadline && <Chip tone="amber">Сдать всё до {deadline}</Chip>}
       {instructions && (
@@ -1047,7 +1046,9 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
         </Card>
       )}
       {campaignBlocks.map((b) => (
-        <Card key={b.id} size="small" title={`📋 ${b.title || 'Общее задание'}`} style={{ borderColor: '#d3adf7' }}>
+        <Card key={b.id} size="small" title={`📋 ${b.title || 'Общее задание'}`}
+          extra={<Text type="secondary">{weeksInfo.find((w) => w.week === Number(b.week))?.name || 'на всё время'}</Text>}
+          style={{ borderColor: '#d3adf7' }}>
           {b.description && <div style={{ marginBottom: 6 }}><MathRenderer text={b.description} inline={false} /></div>}
           {b.session_id && (
             <div style={{ marginBottom: 4 }}>
@@ -1072,7 +1073,7 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
         const list = byWeek.get(w.week) || [];
         const files = weekFiles[w.week] || [];
         return (
-          <Card key={w.week} size="small" title={<>Неделя {w.week} · <Text type="secondary">{w.label}</Text></>}>
+          <Card key={w.week} size="small" title={<>{w.name} · <Text type="secondary">{w.label}</Text></>}>
             {list.length ? (
               <List
                 size="small"
@@ -1086,7 +1087,7 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
                   </List.Item>
                 )}
               />
-            ) : <Text type="secondary">На эту неделю заданий нет</Text>}
+            ) : <Text type="secondary">{w.stage ? 'В этом этапе заданий нет' : 'На эту неделю заданий нет'}</Text>}
             {files.map((f) => (
               <div key={f.id} style={{ marginTop: 6 }}>
                 <a href={f.url} target="_blank" rel="noreferrer"><PaperClipOutlined /> {f.title || 'файл'}</a>
@@ -1121,7 +1122,7 @@ function WeekFiles({ files, onRemove, onNote }) {
   if (!files.length) return null;
   return (
     <div style={{ marginTop: 8, borderTop: '1px dashed #eee', paddingTop: 8 }}>
-      <Text type="secondary" style={{ fontSize: 12 }}><PaperClipOutlined /> Файлы недели</Text>
+      <Text type="secondary" style={{ fontSize: 12 }}><PaperClipOutlined /> Файлы для ученика</Text>
       <Space direction="vertical" size={6} style={{ width: '100%', marginTop: 6 }}>
         {files.map((f) => (
           <FileRow key={f.id} file={f} onRemove={() => onRemove(f.id)} onNote={(note) => onNote(f.id, note)} />
@@ -1232,7 +1233,7 @@ function ExtraTaskEditor({ extra, onSaveText, onPickFiles, onRemoveFile, onFileN
 }
 
 // ─── Модал «Памятка ученику» (страница со ссылками + прогресс + напутствие) ───
-function ShareMemoModal({ open, onClose, student, program, weeksInfo, byWeek, doneSessions, onSaveConfig, onPrint }) {
+function ShareMemoModal({ open, onClose, student, program, weeksInfo, byWeek, campaignBlocks = [], doneSessions, onSaveConfig, onPrint }) {
   const { message } = App.useApp();
   const [intro, setIntro] = useState('');
   const [printNote, setPrintNote] = useState('');
@@ -1262,10 +1263,15 @@ function ShareMemoModal({ open, onClose, student, program, weeksInfo, byWeek, do
     lines.push(`Каникулярное задание — ${studentName}`);
     if (period) lines.push(period);
     lines.push('');
+    // Общее задание класса — в своём этапе, без периода — сверху.
+    const shared = blocksByPeriod(campaignBlocks.filter((b) => b.session_id), weeksInfo);
+    const sharedLine = (b) => `• ${b.title || b.work_title || 'Общее задание'}: ${buildStudentUrl(b.session_id)}`;
+    if (shared.top.length) lines.push('📋 Общее задание', ...shared.top.map(sharedLine), '');
     for (const w of weeksInfo) {
       const list = byWeek.get(w.week) || [];
-      if (!list.length) continue;
-      lines.push(`📅 Неделя ${w.week} · ${w.label}`);
+      const common = shared.byWeek.get(w.week) || [];
+      if (!list.length && !common.length) continue;
+      lines.push(`📅 ${w.name} · ${w.label}`, ...common.map(sharedLine));
       for (const it of list) lines.push(it.session ? `• ${it.title}: ${buildStudentUrl(it.session)}` : `• ${it.title}`);
       lines.push('');
     }
@@ -1331,7 +1337,7 @@ function ShareMemoModal({ open, onClose, student, program, weeksInfo, byWeek, do
             if (!list.length) return null;
             return (
               <div key={w.week} style={{ marginBottom: 10 }}>
-                <Text strong>Неделя {w.week}</Text> <Text type="secondary">· {w.label}</Text>
+                <Text strong>{w.name}</Text> <Text type="secondary">· {w.label}</Text>
                 <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
                   {list.map((it) => (
                     <li key={it.id} style={{ margin: '2px 0' }}>
@@ -1352,7 +1358,7 @@ function ShareMemoModal({ open, onClose, student, program, weeksInfo, byWeek, do
 // ─── Модал «Добавить работу» ───
 // Простой генератор тренажёров (в основном под устный счёт): каскад
 // Контекст → Тема → Подтема + сложность. Для предметных работ — полноценные рабочие листы.
-function AddWorkModal({ open, week, topics, subtopics, onClose, onAdd }) {
+function AddWorkModal({ open, place, topics, subtopics, onClose, onAdd }) {
   const [mode, setMode] = useState('existing');
   const [works, setWorks] = useState([]);
   const [loadingWorks, setLoadingWorks] = useState(false);
@@ -1428,7 +1434,7 @@ function AddWorkModal({ open, week, topics, subtopics, onClose, onAdd }) {
       onOk={confirm}
       okText="Добавить"
       okButtonProps={{ disabled: !canConfirm, loading: busy }}
-      title={`Добавить работу · Неделя ${week ?? ''}`}
+      title={place ? `Добавить работу · ${place}` : 'Добавить работу'}
     >
       <Radio.Group value={mode} onChange={(e) => setMode(e.target.value)} style={{ marginBottom: 16 }}>
         <Radio.Button value="existing">Выбрать существующую</Radio.Button>

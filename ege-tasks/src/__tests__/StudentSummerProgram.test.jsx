@@ -110,3 +110,22 @@ describe('StudentSummerProgram — общее задание по неделям
     current = { program, campaign: null };
   });
 });
+
+describe('StudentSummerProgram — этапы кампании (v3.9.632)', () => {
+  it('работы стоят в этапах, а работа убранного этапа не пропадает', async () => {
+    current = {
+      program: { ...program, campaign: 'c1' },
+      campaign: { id: 'c1', template_config: { blocks: [], stages: [
+        { n: 1, title: 'Общая часть', startDate: '2026-06-03', endDate: '2026-06-07' },
+      ] } },
+    };
+    render(<StudentSummerProgram student={{ id: 'st1', name: 'Ученик' }} />);
+    await waitFor(() => expect(screen.getByText(/Общая часть/)).toBeInTheDocument());
+    expect(screen.getByText(/3–7 июня/)).toBeInTheDocument();
+    expect(screen.getByText(/срок прошёл/)).toBeInTheDocument();
+    expect(screen.getByText('Ещё работы')).toBeInTheDocument();
+    expect(screen.getByText('Алгебра · неделя 2')).toBeInTheDocument();
+    expect(screen.queryByText(/по желанию|необязательно/i)).not.toBeInTheDocument();
+    current = { program, campaign: null };
+  });
+});

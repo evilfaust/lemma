@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, PrinterOutlined, FilePdfOutlined } from '@ant-design
 import { QRCodeSVG } from 'qrcode.react';
 import html2pdf from 'html2pdf.js';
 import MathRenderer from '../../MathRenderer';
+import { plural } from '../../../utils/plural';
 import './SummerProgramPrintView.css';
 
 const buildStudentUrl = (sessionId) => {
@@ -14,6 +15,10 @@ const buildStudentUrl = (sessionId) => {
 // Короткий вид ссылки под QR — без схемы, чтобы не загромождать лист.
 const shortUrl = (url) => String(url || '').replace(/^https?:\/\//, '');
 
+const periodWord = (n, staged) => (staged
+  ? plural(n, 'этап', 'этапа', 'этапов')
+  : plural(n, 'неделя', 'недели', 'недель'));
+
 const ACCENTS = [
   { key: 'violet', label: 'Фиолет', color: '#6d5bd6' },
   { key: 'teal', label: 'Бирюза', color: '#0e9f8e' },
@@ -21,6 +26,12 @@ const ACCENTS = [
   { key: 'blue', label: 'Море', color: '#2563eb' },
   { key: 'amber', label: 'Янтарь', color: '#d9820b' },
 ];
+
+// « · Общая часть, 3–7 января» — когда делать общее задание; без периода пусто.
+const blockPlace = (b, periods) => {
+  const p = periods.find((x) => x.week === Number(b.week));
+  return p ? ` · ${p.name}, ${p.label}` : '';
+};
 
 /**
  * Полноэкранный предпросмотр печати «Каникулярного задания».
@@ -184,7 +195,7 @@ export default function SummerProgramPrintView({
           {/* ── Обложка-шапка ── */}
           <header className="spp-head">
             <div className="spp-head-main">
-              <div className="spp-eyebrow">Каникулярное задание · лето {year}</div>
+              <div className="spp-eyebrow">Каникулярное задание · {year}</div>
               <h1 className="spp-name">{studentName}</h1>
               {gradeLine && <div className="spp-sub">{gradeLine}</div>}
               {period && <div className="spp-period">{period}</div>}
@@ -192,11 +203,11 @@ export default function SummerProgramPrintView({
             <div className="spp-head-stats">
               <div className="spp-stat">
                 <div className="spp-stat-num">{filledWeeks.length}</div>
-                <div className="spp-stat-label">{filledWeeks.length === 1 ? 'неделя' : 'недель'}</div>
+                <div className="spp-stat-label">{periodWord(filledWeeks.length, filledWeeks.some((w) => w.stage))}</div>
               </div>
               <div className="spp-stat">
                 <div className="spp-stat-num">{total}</div>
-                <div className="spp-stat-label">{total === 1 ? 'работа' : 'работ'}</div>
+                <div className="spp-stat-label">{plural(total, 'работа', 'работы', 'работ')}</div>
               </div>
             </div>
           </header>
@@ -221,7 +232,7 @@ export default function SummerProgramPrintView({
                 <div className="spp-week-badge" style={{ background: 'var(--spp-accent)', opacity: 0.75 }}>📋</div>
                 <div className="spp-week-titles">
                   <div className="spp-week-name">{b.title || 'Общее задание'}</div>
-                  <div className="spp-week-label">Задание для всего класса</div>
+                  <div className="spp-week-label">Задание для всего класса{blockPlace(b, weeksInfo)}</div>
                 </div>
               </div>
               {b.description?.trim() && (
@@ -258,9 +269,9 @@ export default function SummerProgramPrintView({
             return (
               <section className="spp-week" key={w.week}>
                 <div className="spp-week-head">
-                  <div className="spp-week-badge">{w.week}</div>
+                  <div className="spp-week-badge">{weeksInfo.indexOf(w) + 1}</div>
                   <div className="spp-week-titles">
-                    <div className="spp-week-name">Неделя {w.week}</div>
+                    <div className="spp-week-name">{w.name}</div>
                     {w.label && <div className="spp-week-label">{w.label}</div>}
                   </div>
                   <div className="spp-week-meta">

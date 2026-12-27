@@ -1,5 +1,5 @@
 /**
- * Страница кампании (v3.9.550): недели общего задания, прогресс с общими
+ * Страница кампании: таблица «ученик × этап» (v3.9.632), прогресс с общими
  * блоками, «Собрать всем» только тем, у кого пусто, и выдача классу при
  * прикреплении работы к блоку.
  */
@@ -37,6 +37,13 @@ const api = {
   createSession: vi.fn(async (data) => ({ id: 'newSession', ...data })),
   createMCTestSession: vi.fn(),
   updateSession: vi.fn(async () => ({})),
+  getProgramWorkIds: vi.fn(async () => new Set()),
+  getStudyProgramForCampaign: vi.fn(async (id) => (id === 's1' ? { id: 'p1' } : null)),
+  getProgramItems: vi.fn(async () => []),
+  createStudyProgram: vi.fn(async (d) => ({ id: 'p2', ...d })),
+  createProgramItem: vi.fn(async () => ({})),
+  updateProgramItem: vi.fn(async () => ({})),
+  deleteSession: vi.fn(async () => true),
 };
 
 vi.mock('../shared/services/pocketbase', () => ({ api }));
@@ -70,15 +77,15 @@ describe('VacationCampaignDetail', () => {
     const sessions = api.getAttemptsBySessions.mock.calls[0][0];
     expect(sessions).toEqual(expect.arrayContaining(['se1', 'shared1']));
     // У Ани программа с пунктом — собирать некому, кроме Бори.
-    await waitFor(() => expect(screen.getByText(/Собрать всем по слабым темам \(1\)/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Собрать по слабым темам \(1\)/)).toBeInTheDocument());
     // Работ 3: у Ани личная + общий блок, у Бори общий блок; сдал Боря — 1 из 3.
     await waitFor(() => expect(screen.getByText('1 из 3')).toBeInTheDocument());
   });
 
   it('прикреплённая к блоку работа получает выдачу классу', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Добавить блок')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('Добавить блок'));
+    await waitFor(() => expect(screen.getByText('Добавить')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Добавить'));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByPlaceholderText('Вычислительные навыки'), { target: { value: 'Тригонометрия на неделю' } });
     await waitFor(() => expect(api.getWorks).toHaveBeenCalled());
@@ -100,16 +107,16 @@ describe('VacationCampaignDetail', () => {
     api.getCampaignPrograms.mockRejectedValueOnce(new Error('сеть'));
     renderPage();
     await waitFor(() => expect(screen.getByText('Не удалось прочитать программы учеников')).toBeInTheDocument());
-    expect(screen.queryByText(/Собрать всем/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Собрать по слабым/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Повторить'));
-    await waitFor(() => expect(screen.getByText(/Собрать всем по слабым темам \(1\)/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Собрать по слабым темам \(1\)/)).toBeInTheDocument());
   });
 
   it('пункты не прочитались — кнопка сборки недоступна', async () => {
     api.getCampaignProgramItems.mockRejectedValueOnce(new Error('сеть'));
     renderPage();
     await waitFor(() => expect(screen.getByText(/Не удалось прочитать работы/)).toBeInTheDocument());
-    expect(screen.getByText(/Собрать всем/).closest('button')).toBeDisabled();
+    expect(screen.getByText(/Собрать по слабым/).closest('button')).toBeDisabled();
   });
 
   it('черновик: подпись, «Выдать классу» и назначение общих выдач', async () => {
@@ -125,5 +132,67 @@ describe('VacationCampaignDetail', () => {
     await waitFor(() => expect(api.updateSession).toHaveBeenCalledWith('shared1', { groups: ['g1'] }));
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ status: 'issued' });
     await waitFor(() => expect(screen.queryByText(/пока не видят/)).not.toBeInTheDocument());
+  });
+
+  const STAGES = [
+    { n: 1, title: 'Общая часть', startDate: '2027-01-03', endDate: '2027-01-07' },
+    { n: 2, title: 'Личная работа', startDate: '2027-01-08', endDate: '2027-01-12' },
+  ];
+  const staged = { ...campaign, template_config: { ...campaign.template_config, stages: STAGES } };
+
+  it('этапы: заготовка по занятым неделям сохраняется вместе с блоками', async () => {
+    renderPage();
+    const open = await screen.findByRole('button', { name: /Разбить на этапы/ });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = await screen.findByRole('dialog');
+    const titles = within(dialog).getAllByLabelText('Название этапа');
+    expect(titles.map((t) => t.value)).toEqual(['Личная работа', 'Общая часть']);
+    // В обоих этапах есть работы — удалить нельзя.
+    within(dialog).getAllByLabelText('Удалить этап').forEach((b) => expect(b).toBeDisabled());
+    fireEvent.click(within(dialog).getByText('Сохранить'));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    const saved = api.updateCampaign.mock.calls[0][1].template_config;
+    expect(saved.stages.map((x) => x.n)).toEqual([1, 2]);
+    expect(saved.blocks).toHaveLength(2);
+    expect(saved.startDate).toBe('2026-12-29');
+  });
+
+  it('этапы не сохранились — окно не закрывается', async () => {
+    api.updateCampaign.mockRejectedValueOnce(new Error('сеть'));
+    renderPage();
+    const open = await screen.findByRole('button', { name: /Разбить на этапы/ });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByText('Сохранить'));
+    await waitFor(() => expect(within(dialog).getByText(/Не удалось сохранить/)).toBeInTheDocument());
+  });
+
+  it('таблица по этапам и выдача работы выбранным', async () => {
+    api.getCampaign.mockResolvedValueOnce(staged);
+    renderPage();
+    expect(await screen.findByText('Ученики по этапам')).toBeInTheDocument();
+    expect(await screen.findByText('3–7 января')).toBeInTheDocument();
+    expect(screen.getByText('программы нет, задание не видит')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Выдать работу/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByText('Выбрать…'));
+    fireEvent.click(await screen.findByText('Тригонометрия'));
+    fireEvent.click(await within(dialog).findByText('выбрать всех'));
+    fireEvent.click(await within(dialog).findByText('Добавить (2)'));
+    await waitFor(() => expect(api.createProgramItem).toHaveBeenCalledTimes(2));
+    expect(api.createSession).toHaveBeenCalledTimes(2);
+    expect(api.createStudyProgram.mock.calls[0][0]).toMatchObject({ student: 's2', campaign: 'c1' });
+  });
+
+  it('клетка: перенос работы в другой этап', async () => {
+    api.getCampaign.mockResolvedValueOnce(staged);
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Открыть: Аня, Общая часть'));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(drawer).getByRole('combobox'));
+    fireEvent.click(await screen.findByTitle('Личная работа'));
+    await waitFor(() => expect(api.updateProgramItem).toHaveBeenCalledWith('i1', { params: { week: 2 } }));
   });
 });

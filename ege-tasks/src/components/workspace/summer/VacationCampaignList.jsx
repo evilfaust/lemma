@@ -143,7 +143,7 @@ function CreateCampaignModal({ open, groups, onClose, onCreate }) {
         <Form.Item
           name="range"
           label="Каникулы"
-          extra="По этим датам идут недели плана. Не задано — от сегодня до дедлайна"
+          extra="Этапы со своими датами задаются внутри кампании. Не задано — от сегодня до дедлайна"
         >
           <DatePicker.RangePicker style={{ width: '100%' }} format="D MMMM YYYY" />
         </Form.Item>

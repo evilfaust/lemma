@@ -2839,6 +2839,14 @@
 }
 .student-theme-dark .student-summer-deadline { background: #2b2410; color: #f0c869; }
 .student-theme-dark .student-summer-week-dates { color: #999; }
+.student-summer-phase { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.student-summer-phase--now { background: #e6f0ff; color: #0958d9; }
+.student-summer-phase--late { background: #fff1e6; color: #ad4e00; }
+.student-theme-dark .student-summer-phase--now { background: #14233d; color: #85b4ff; }
+.student-theme-dark .student-summer-phase--late { background: #2e1d10; color: #f0a869; }
+.student-summer-item-note { flex-basis: 100%; font-size: 13px; line-height: 1.45; color: #6b6b80; }
+.student-summer-item-note p { margin: 0; }
+.student-theme-dark .student-summer-item-note { color: #a0a0b4; }
 
 .student-summer-group--extra { border-color: #faad14; }
 .student-summer-group--extra .student-summer-group-head { background: #fff7e6; color: #ad6800; }

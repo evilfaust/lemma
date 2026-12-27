@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Checkbox, Collapse, DatePicker, Form, Input, InputNumber, Modal, Popconfirm,
-  Progress, Segmented, Select, Space, Spin, Switch, Table, Tag, Tooltip, Typography,
+  Progress, Segmented, Select, Space, Spin, Tag, Typography,
 } from 'antd';
 import {
-  ArrowLeftOutlined, CheckOutlined, DeleteOutlined, EditOutlined,
-  LinkOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, ThunderboltOutlined, UserOutlined,
+  ArrowLeftOutlined, CalendarOutlined, DeleteOutlined, EditOutlined,
+  LinkOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../../../shared/services/pocketbase';
@@ -16,13 +16,17 @@ import { buildGroupLineage } from '../../../utils/yearRollover';
 import MaterialPickerModal from '../MaterialPickerModal';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { loadExternalWeaknessData, loadWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
-import { summerWeeks } from '../../../shared/utils/summerWeeks';
-import { blocksByWeek, campaignRange, classSessionPatches } from '../../../shared/utils/vacationProgram';
+import { campaignStages, periodNumber, personalPeriods } from '../../../shared/utils/vacationStages';
+import { blocksByPeriod, campaignRange, classSessionPatches, programPeriods } from '../../../shared/utils/vacationProgram';
 import { assembleSummerProgram } from './buildProgram';
 import { runBulkBuild, studentsToBuild } from './campaignBulk';
-import {
-  computeCampaignProgress, lastActivityLabel, PACE, PACE_LABEL, PACE_TONE,
-} from './campaignProgress';
+import { computeCampaignProgress } from './campaignProgress';
+import { buildBoard } from './campaign/boardModel';
+import { openForStudents } from './campaign/issueWork';
+import CampaignBoard from './campaign/CampaignBoard';
+import CellDrawer from './campaign/CellDrawer';
+import IssueWorkModal from './campaign/IssueWorkModal';
+import StagesModal from './campaign/StagesModal';
 
 const { Text, Paragraph } = Typography;
 
@@ -30,19 +34,6 @@ const { Text, Paragraph } = Typography;
 
 const STATUS_COLOR = { draft: 'default', issued: 'blue', archived: 'default' };
 const STATUS_LABEL = { draft: 'Черновик', issued: 'Выдано', archived: 'Архив' };
-const PROG_STATUS_TAG = {
-  issued: <Tag color="blue">Выдана</Tag>,
-  done:   <Tag color="green">Готово</Tag>,
-  draft:  <Tag color="default">Черновик</Tag>,
-};
-
-// Видит ли ученик программу, решает статус кампании, а не самой программы.
-function programTag(prog, campaign) {
-  if (prog.status === 'draft' || prog.status === 'issued') {
-    return PROG_STATUS_TAG[campaign?.status === 'draft' ? 'draft' : 'issued'];
-  }
-  return PROG_STATUS_TAG[prog.status] || <Tag>{prog.status}</Tag>;
-}
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -53,6 +44,7 @@ function uid() {
 function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const staged = campaignStages(campaign).length > 0;
 
   useEffect(() => {
     if (open && campaign) {
@@ -73,12 +65,12 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
     const values = await form.validateFields();
     setSaving(true);
     try {
-      await onSave({
+      const ok = await onSave({
         ...values,
         deadline: values.deadline ? values.deadline.toISOString() : null,
         range: values.range ? values.range.map((d) => d.format('YYYY-MM-DD')) : null,
       });
-      onClose();
+      if (ok !== false) onClose();
     } finally {
       setSaving(false);
     }
@@ -107,13 +99,15 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
         <Form.Item name="deadline" label="Дедлайн">
           <DatePicker style={{ width: '100%' }} format="D MMMM YYYY" />
         </Form.Item>
-        <Form.Item
-          name="range"
-          label="Каникулы"
-          extra="По этим датам идут недели общего задания и программ, собранных «Собрать всем»"
-        >
-          <DatePicker.RangePicker style={{ width: '100%' }} format="D MMMM YYYY" allowClear={false} />
-        </Form.Item>
+        {staged ? (
+          <Form.Item label="Каникулы">
+            <Text type="secondary">Даты берутся из этапов — кнопка «Этапы» над таблицей</Text>
+          </Form.Item>
+        ) : (
+          <Form.Item name="range" label="Каникулы" extra="По этим датам идут недели задания">
+            <DatePicker.RangePicker style={{ width: '100%' }} format="D MMMM YYYY" allowClear={false} />
+          </Form.Item>
+        )}
         <Form.Item name="status" label="Статус">
           <Select options={[
             { value: 'draft',    label: 'Черновик' },
@@ -131,14 +125,14 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
 
 // ─── Модал редактирования блока общего задания ────────────────────────────────
 //
-// v3.9.550: блок ставится на неделю каникул (или «на всё время»), к нему можно
+// v3.9.550: блок ставится в этап или неделю каникул (или «на всё время»), к нему можно
 // прикрепить работу или тест из генератора. Выдача классу создаётся сама при
 // сохранении — раньше её надо было заранее завести в другом разделе, а блок
 // с работой без выдачи ученик не видел вовсе.
 
 const NEW_SESSION = '__new__';
 
-function BlockModal({ open, block, weeks, groupId, draft, onClose, onSave }) {
+function BlockModal({ open, block, defaultWeek, periods, groupId, draft, onClose, onSave }) {
   const [form] = Form.useForm();
   const [works, setWorks] = useState([]);
   const [tests, setTests] = useState([]);
@@ -164,7 +158,7 @@ function BlockModal({ open, block, weeks, groupId, draft, onClose, onSave }) {
     form.setFieldsValue({
       title:       block?.title || '',
       description: block?.description || '',
-      week:        Number.isInteger(block?.week) ? block.week : 0,
+      week:        periods.find((p) => p.week === periodNumber(block ? block.week : defaultWeek))?.week || 0,
       source:      kind,
       work_id:     block?.work_id || null,
       mc_test_id:  block?.mc_test_id || null,
@@ -266,18 +260,18 @@ function BlockModal({ open, block, weeks, groupId, draft, onClose, onSave }) {
   ];
 
   return (
-    <Modal open={open} title={block?.id ? 'Редактировать блок' : 'Новый блок задания'}
+    <Modal open={open} title={block?.id ? 'Общее задание класса' : 'Новое общее задание'}
       okText="Сохранить" cancelText="Отмена" confirmLoading={saving}
       onOk={handleOk} onCancel={onClose} destroyOnHidden width={580}
     >
       <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-        <Form.Item name="title" label="Название блока" rules={[{ required: true, message: 'Укажите название' }]}>
+        <Form.Item name="title" label="Название" rules={[{ required: true, message: 'Укажите название' }]}>
           <Input placeholder="Вычислительные навыки" maxLength={300} />
         </Form.Item>
-        <Form.Item name="week" label="Когда" extra="Ученик увидит блок внутри этой недели">
+        <Form.Item name="week" label="Когда" extra="Ученик увидит задание внутри этого срока">
           <Select options={[
             { value: 0, label: 'На всё время каникул' },
-            ...weeks.map((w) => ({ value: w.week, label: `Неделя ${w.week} · ${w.label}` })),
+            ...periods.map((p) => ({ value: p.week, label: `${p.name} · ${p.label}` })),
           ]} />
         </Form.Item>
         <Form.Item name="description" label="Описание / инструкция">
@@ -371,7 +365,7 @@ function BlockCard({ block, onEdit, onDelete }) {
       extra={
         <Space size={4}>
           <Button size="small" type="text" icon={<EditOutlined />} onClick={onEdit} />
-          <Popconfirm title="Удалить блок?" description="Выдача и результаты учеников останутся." okText="Да" cancelText="Нет" onConfirm={onDelete}>
+          <Popconfirm title="Удалить общее задание?" description="Выдача и результаты учеников останутся." okText="Да" cancelText="Нет" onConfirm={onDelete}>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
@@ -403,76 +397,34 @@ function BlockCard({ block, onEdit, onDelete }) {
   );
 }
 
+function BlockGroup({ title, blocks, onEdit, onDelete }) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>{title}</Text>
+      {blocks.map((b) => (
+        <BlockCard key={b.id} block={b} onEdit={() => onEdit(b)} onDelete={() => onDelete(b.id)} />
+      ))}
+    </div>
+  );
+}
+
 // ─── Сводка прогресса класса ──────────────────────────────────────────────────
 
-// Порядок чипов: сначала то, что требует реакции учителя.
-const PACE_ORDER = [PACE.NOT_STARTED, PACE.BEHIND, PACE.ON_TRACK, PACE.DONE];
-
-function ProgressSummary({ progress, reviewedCount, loading, onOpenStudent }) {
+// Кто отстаёт, видно в таблице и её фильтре — здесь только итог по классу.
+function ProgressSummary({ progress, reviewedCount }) {
   const { totals } = progress;
-  const pct = totals.works ? Math.round((totals.done / totals.works) * 100) : 0;
-  const dash = loading ? '…' : null;
-
   const cells = [
-    { label: 'Учеников', value: totals.students },
-    { label: 'Есть программа', value: totals.withProgram },
-    { label: 'Приступили', value: dash ?? `${totals.startedStudents} из ${totals.withProgram}`, color: '#1677ff' },
-    { label: 'Сдано работ', value: dash ?? `${totals.done} из ${totals.works}`, color: '#52c41a' },
-    {
-      label: 'Решаемость',
-      value: dash ?? (totals.quality == null ? '—' : `${Math.round(totals.quality * 100)}%`),
-    },
-    { label: 'Проверено', value: reviewedCount },
+    { label: 'Приступили', value: `${totals.startedStudents} из ${totals.withProgram}` },
+    { label: 'Сдано работ', value: `${totals.done} из ${totals.works}` },
+    { label: 'Решаемость', value: totals.quality == null ? '—' : `${Math.round(totals.quality * 100)}%` },
+    { label: 'Проверено', value: `${reviewedCount} из ${totals.withProgram}` },
   ];
-
   return (
-    <Card size="small" style={{ marginBottom: 16 }}>
-      <Space size={32} wrap style={{ width: '100%' }}>
-        {cells.map(({ label, value, color }) => (
-          <span key={label}>
-            <Text type="secondary" style={{ fontSize: 12 }}>{label}</Text><br />
-            <Text strong style={{ fontSize: 20, color }}>{value}</Text>
-          </span>
-        ))}
-        <div style={{ flex: 1, minWidth: 180 }}>
-          <Progress
-            percent={pct}
-            size="small"
-            status={loading ? 'active' : 'normal'}
-            format={() => `${totals.done}/${totals.works} работ сдано`}
-          />
-        </div>
-      </Space>
-
-      {!loading && (totals.works > 0 || totals.notStarted.length > 0) && (
-        <Space size={8} wrap style={{ marginTop: 12 }}>
-          {PACE_ORDER.filter((p) => totals.pace[p] > 0).map((p) => (
-            <Chip key={p} tone={PACE_TONE[p]}>{PACE_LABEL[p]}: {totals.pace[p]}</Chip>
-          ))}
-          {totals.notStarted.length > 0 && (
-            <>
-              <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>Не приступили:</Text>
-              {totals.notStarted.slice(0, 8).map((s) => (
-                <Button key={s.id} size="small" type="link" style={{ padding: '0 4px', height: 22 }}
-                  onClick={() => onOpenStudent(s.id)}>
-                  {s.name}
-                </Button>
-              ))}
-              {totals.notStarted.length > 8 && (
-                <Text type="secondary" style={{ fontSize: 12 }}>ещё {totals.notStarted.length - 8}</Text>
-              )}
-            </>
-          )}
-        </Space>
-      )}
-
-      {!loading && totals.works === 0 && (
-        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-          Прогресс считается по выданным работам. В планах учеников их пока нет —
-          файлы, ссылки и устный счёт факта выполнения не оставляют.
-        </Text>
-      )}
-    </Card>
+    <div className="vb-summary">
+      {cells.map(({ label, value }) => (
+        <span key={label} className="vb-summary__cell">{label}<b>{value}</b></span>
+      ))}
+    </div>
   );
 }
 
@@ -501,19 +453,24 @@ function BulkBlockRow({ label, value, onChange }) {
   );
 }
 
-function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDone }) {
+function BulkBuildModal({ open, targets, range, periods, sharedBlocks, group, campaignId, onClose, onDone }) {
   const { topics, egeBaseTopics } = useReferenceData();
   const [blocks, setBlocks] = useState(BULK_DEFAULTS);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(null); // { done, total, name }
   const [result, setResult] = useState(null);
+  const [chosen, setChosen] = useState([]); // этапы, куда раскладывать
   const stopRef = useRef(false);
 
   useEffect(() => {
-    if (open) { setProgress(null); setResult(null); stopRef.current = false; }
-  }, [open]);
+    if (!open) return;
+    setProgress(null); setResult(null); stopRef.current = false;
+    setChosen(personalPeriods(periods, sharedBlocks).map((p) => p.week));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const weeks = summerWeeks(range.startDate, range.endDate).length;
+  const staged = periods.some((p) => p.stage);
+  // В порядке показа: первые темы — в первый этап.
+  const weekNumbers = periods.map((p) => p.week).filter((w) => !staged || chosen.includes(w));
 
   const start = async () => {
     setRunning(true);
@@ -533,7 +490,7 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
         build: async (student) => {
           const profile = await loadWeaknessProfile({ student, external, egeBaseTopics });
           const { items, kept } = await assembleSummerProgram({
-            student, profile, config, group, year, topicsById, campaignId, onlyIfEmpty: true,
+            student, profile, config, group, year, topicsById, campaignId, onlyIfEmpty: true, weekNumbers,
           });
           return { items: items.length, skipped: kept === 'has-items' };
         },
@@ -548,7 +505,7 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
   return (
     <Modal
       open={open}
-      title="Собрать программы всем по слабым темам"
+      title="Собрать по слабым темам"
       onCancel={running ? undefined : onClose}
       closable={!running}
       maskClosable={!running}
@@ -560,7 +517,7 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
       ) : (
         <Space>
           <Button onClick={onClose}>Отмена</Button>
-          <Button type="primary" icon={<ThunderboltOutlined />} disabled={!targets.length || (!blocks.algebra.enabled && !blocks.geometry.enabled)} onClick={start}>
+          <Button type="primary" icon={<ThunderboltOutlined />} disabled={!targets.length || !weekNumbers.length || (!blocks.algebra.enabled && !blocks.geometry.enabled)} onClick={start}>
             Собрать ({targets.length})
           </Button>
         </Space>
@@ -569,10 +526,14 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
       {!running && !result && (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Text type="secondary">
-            Каждому ученику — работы по его слабым темам алгебры и геометрии, разложенные по {weeks} нед.
-            каникул ({dayjs(range.startDate).format('D MMMM')} – {dayjs(range.endDate).format('D MMMM')}).
+            Каждому ученику — работы по его слабым темам алгебры и геометрии, поровну
+            по {staged ? 'выбранным этапам' : `неделям каникул (${periods.length})`}.
             Ученики, у которых в программе уже есть работы, не затрагиваются.
           </Text>
+          {staged && (
+            <Checkbox.Group value={chosen} onChange={setChosen}
+              options={periods.map((p) => ({ value: p.week, label: `${p.name} · ${p.label}` }))} />
+          )}
           <BulkBlockRow label="Алгебра" value={blocks.algebra} onChange={(v) => setBlocks((b) => ({ ...b, algebra: v }))} />
           <BulkBlockRow label="Геометрия" value={blocks.geometry} onChange={(v) => setBlocks((b) => ({ ...b, geometry: v }))} />
           <Text>
@@ -624,7 +585,11 @@ export default function VacationCampaignDetail() {
   const [loading, setLoading]     = useState(true);
   const [editOpen, setEditOpen]   = useState(false);
   const [bulkOpen, setBulkOpen]   = useState(false);
-  const [blockModal, setBlockModal] = useState({ open: false, block: null });
+  const [blockModal, setBlockModal] = useState({ open: false, block: null, week: null });
+  const [stagesOpen, setStagesOpen] = useState(false);
+  const [issueStart, setIssueStart] = useState(null);  // { week, studentIds? } — окно «Работа выбранным»
+  const [openCell, setOpenCell] = useState(null);      // { studentId, columnKey }
+  const [opening, setOpening] = useState(false);
   const [factData, setFactData] = useState(null);        // { items, attempts } — факт по выдачам
   const [factLoading, setFactLoading] = useState(false);
   // Сбой чтения ≠ «программ нет»: собирать по таким данным нельзя.
@@ -635,6 +600,7 @@ export default function VacationCampaignDetail() {
   // Последний template_config: блоки и даты каникул живут в одном json-поле,
   // сохранение одного не должно стирать другое.
   const templateRef = useRef({});
+  const templateQueue = useRef(Promise.resolve());
 
   // Блоки общего задания (из template_config)
   const [blocks, setBlocks] = useState([]);
@@ -644,6 +610,7 @@ export default function VacationCampaignDetail() {
     try {
       const [camp, grps] = await Promise.all([api.getCampaign(campaignId), api.getTeachingGroups({ allYears: true })]);
       setCampaign(camp);
+      templateRef.current = camp.template_config || {};
       setGroups(grps);
       setBlocks(camp.template_config?.blocks || []);
 
@@ -675,10 +642,11 @@ export default function VacationCampaignDetail() {
   }, [campaignId, message]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { templateRef.current = campaign?.template_config || {}; }, [campaign]);
 
   const range = useMemo(() => campaignRange(campaign), [campaign]);
-  const weeks = useMemo(() => summerWeeks(range.startDate, range.endDate), [range]);
+  // Этапы, а без них — недели каникул.
+  const periods = useMemo(() => programPeriods(null, campaign), [campaign]);
+  const staged = periods.some((p) => p.stage);
 
   // Факт выполнения грузим вторым этапом — страница не ждёт его, чтобы отрисоваться.
   const programIds = useMemo(
@@ -719,19 +687,30 @@ export default function VacationCampaignDetail() {
     return () => { cancelled = true; };
   }, [programIds, blockSessionKey, reloadKey]);
 
+  // Блоки, даты и этапы лежат в одном json: записи идут по очереди, каждая —
+  // поверх ответа предыдущей, иначе одна стёрла бы другую.
+  const saveTemplate = useCallback((patch, data = {}) => {
+    const run = templateQueue.current.catch(() => {}).then(async () => {
+      const next = { ...templateRef.current, ...patch };
+      const updated = await api.updateCampaign(campaignId, { ...data, template_config: next });
+      templateRef.current = updated?.template_config || next;
+      return updated;
+    });
+    templateQueue.current = run;
+    return run;
+  }, [campaignId]);
+
   // Автосохранение блоков с debounce 800ms
   const saveBlocks = useCallback((nextBlocks) => {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       try {
-        const next = { ...templateRef.current, blocks: nextBlocks };
-        await api.updateCampaign(campaignId, { template_config: next });
-        templateRef.current = next;
+        await saveTemplate({ blocks: nextBlocks });
       } catch {
         message.error('Ошибка сохранения');
       }
     }, 800);
-  }, [campaignId, message]);
+  }, [saveTemplate, message]);
 
   const handleBlockSave = (saved) => {
     setBlocks((prev) => {
@@ -752,19 +731,26 @@ export default function VacationCampaignDetail() {
     });
   };
 
-  const handleCampaignSave = async ({ range: dates, ...data }) => {
+  // → false, если не сохранилось: окно остаётся открытым со всем набранным.
+  const handleCampaignSave = async ({ range: dates, stages, ...data }) => {
+    clearTimeout(saveTimer.current); // блоки уйдут этой же записью
+    const from = campaign.status;
+    let updated;
     try {
-      const template = { ...templateRef.current, blocks };
-      if (dates?.[0] && dates?.[1]) { template.startDate = dates[0]; template.endDate = dates[1]; }
-      const updated = await api.updateCampaign(campaignId, { ...data, template_config: template });
-      templateRef.current = updated.template_config || template;
-      const from = campaign.status;
-      setCampaign(updated);
-      message.success(from === 'draft' && updated.status === 'issued' ? 'Кампания выдана классу' : 'Сохранено');
-      await syncClassSessions(from, updated);
+      updated = await saveTemplate({
+        blocks,
+        ...(dates?.[0] && dates?.[1] ? { startDate: dates[0], endDate: dates[1] } : {}),
+        ...(stages ? { stages } : {}),
+      }, data);
     } catch {
       message.error('Ошибка сохранения');
+      saveBlocks(blocks);
+      return false;
     }
+    setCampaign(updated);
+    message.success(from === 'draft' && updated.status === 'issued' ? 'Кампания выдана классу' : 'Сохранено');
+    await syncClassSessions(from, updated);
+    return true;
   };
 
   // Выдачи общих блоков: у выданной кампании назначены классу, у черновика — нет.
@@ -811,12 +797,45 @@ export default function VacationCampaignDetail() {
     return studentsToBuild(students, programs, counts);
   }, [students, programs, factData]);
 
-  // Состав программ известен достоверно — только тогда можно собирать.
-  const bulkReady = !programsFailed && !factLoading && !factFailed && (!programIds || !!factData);
-  const factHidden = factLoading || factFailed;
-  const withoutProgram = useMemo(() => students.filter((s) => !programs[s.id]).length, [students, programs]);
+  // Состав программ известен достоверно — только тогда можно собирать и менять этапы.
+  const factReady = !programsFailed && !factFailed && ((!programIds && !blockSessionKey) || !!factData);
+  const bulkReady = factReady && !factLoading;
+  const withoutProgram = useMemo(() => students.filter((s) => !programs[s.id]), [students, programs]);
 
-  const blockGroups = useMemo(() => blocksByWeek(blocks, weeks.length), [blocks, weeks]);
+  const blockGroups = useMemo(() => blocksByPeriod(blocks, periods), [blocks, periods]);
+  const board = useMemo(() => buildBoard({
+    students, programs, items: factData?.items || [], attempts: factData?.attempts || [], blocks, campaign, now: new Date(),
+  }), [students, programs, factData, blocks, campaign]);
+
+  // Где уже лежат работы: этап с работами не удалить, а первые этапы
+  // предлагаются по занятым неделям.
+  const placed = useMemo(() => {
+    const numbers = (list, get) => list.map((x) => periodNumber(get(x))).filter(Boolean);
+    const shared = numbers(blocks, (b) => b.week);
+    const personal = numbers(factData?.items || [], (it) => it.params?.week);
+    const counts = new Map();
+    [...shared, ...personal].forEach((n) => counts.set(n, (counts.get(n) || 0) + 1));
+    return { shared, personal, counts };
+  }, [blocks, factData]);
+
+  // После выдачи, переноса или удаления: программы и факт заново.
+  const reload = async () => {
+    try {
+      setPrograms(await api.getCampaignPrograms(campaignId, { strict: true }));
+    } catch { setProgramsFailed(true); }
+    setReloadKey((k) => k + 1);
+  };
+
+  const openStudent = (id) => navigate(`/app/summer/${id}?campaign=${campaignId}`);
+
+  const addPrograms = async () => {
+    setOpening(true);
+    const res = await openForStudents(api, { students: withoutProgram, campaign });
+    await reload();
+    setOpening(false);
+    if (res.failed.length) message.error(`Не получилось: ${res.failed.map((s) => s.name).join(', ')}`);
+    else message.success('Программы созданы');
+  };
 
   const reviewedCount = useMemo(
     () => students.filter((s) => !!programs[s.id]?.reviewed_at).length,
@@ -831,155 +850,12 @@ export default function VacationCampaignDetail() {
     [groups, campaign],
   );
 
-  const rosterColumns = [
-    {
-      title: 'Ученик',
-      dataIndex: 'name',
-      fixed: 'left',
-      width: 200,
-      render: (name) => <Text strong>{name}</Text>,
-    },
-    {
-      title: 'Программа',
-      key: 'status',
-      width: 110,
-      render: (_, s) => {
-        const prog = programs[s.id];
-        if (!prog) return <Text type="secondary">Нет</Text>;
-        return programTag(prog, campaign);
-      },
-    },
-    {
-      title: 'Выполнено',
-      key: 'progress',
-      width: 170,
-      sorter: (a, b) => {
-        const ratio = (id) => {
-          const p = progress.byStudent[id];
-          return p?.works ? p.done / p.works : -1;
-        };
-        return ratio(a.id) - ratio(b.id);
-      },
-      render: (_, s) => {
-        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
-        const p = progress.byStudent[s.id];
-        if (!p || !p.works) return <Text type="secondary">—</Text>;
-        return (
-          <Tooltip title={p.inProgress ? `${p.inProgress} начато, но не сдано` : null}>
-            <Progress
-              percent={Math.round((p.done / p.works) * 100)}
-              size="small"
-              status={p.pace === PACE.BEHIND ? 'exception' : (p.done >= p.works ? 'success' : 'normal')}
-              format={() => `${p.done}/${p.works}${p.inProgress ? ` +${p.inProgress}` : ''}`}
-            />
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Темп',
-      key: 'pace',
-      width: 130,
-      sorter: (a, b) => {
-        const rank = { [PACE.NOT_STARTED]: 0, [PACE.BEHIND]: 1, [PACE.ON_TRACK]: 2, [PACE.DONE]: 3, [PACE.NO_PLAN]: 4 };
-        return (rank[progress.byStudent[a.id]?.pace] ?? 9) - (rank[progress.byStudent[b.id]?.pace] ?? 9);
-      },
-      render: (_, s) => {
-        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
-        const p = progress.byStudent[s.id];
-        if (!p || p.pace === PACE.NO_PLAN) return <Text type="secondary">—</Text>;
-        const hint = p.expected == null
-          ? 'Даты плана не заданы — темп относительно плана не считается'
-          : `Ожидалось к сегодня: ${p.expected} из ${p.works}`;
-        return (
-          <Tooltip title={hint}>
-            <span>
-              <Chip tone={PACE_TONE[p.pace]}>
-                {PACE_LABEL[p.pace]}{p.behindBy > 0 ? ` на ${p.behindBy}` : ''}
-              </Chip>
-            </span>
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Решаемость',
-      key: 'quality',
-      width: 110,
-      sorter: (a, b) => (progress.byStudent[a.id]?.quality ?? -1) - (progress.byStudent[b.id]?.quality ?? -1),
-      render: (_, s) => {
-        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
-        const p = progress.byStudent[s.id];
-        if (!p || p.quality == null) return <Text type="secondary">—</Text>;
-        return (
-          <Tooltip title={`Верно ${p.correct} из ${p.answered} задач (лучшая попытка каждой работы)`}>
-            <Text strong>{Math.round(p.quality * 100)}%</Text>
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Активность',
-      key: 'activity',
-      width: 120,
-      sorter: (a, b) => (progress.byStudent[a.id]?.lastActivity?.getTime() || 0)
-        - (progress.byStudent[b.id]?.lastActivity?.getTime() || 0),
-      render: (_, s) => {
-        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
-        const p = progress.byStudent[s.id];
-        const label = lastActivityLabel(p?.lastActivity);
-        if (!label) return <Text type="secondary">—</Text>;
-        return (
-          <Tooltip title={dayjs(p.lastActivity).format('D MMMM YYYY, HH:mm')}>
-            <Text type="secondary">{label}</Text>
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Проверено',
-      key: 'reviewed',
-      width: 100,
-      render: (_, s) => {
-        const prog = programs[s.id];
-        if (!prog) return null;
-        return (
-          <Switch
-            size="small"
-            checked={!!prog.reviewed_at}
-            onChange={() => handleToggleReviewed(s.id)}
-            checkedChildren={<CheckOutlined />}
-          />
-        );
-      },
-    },
-    {
-      title: '',
-      key: 'action',
-      width: 120,
-      render: (_, s) => {
-        const prog = programs[s.id];
-        if (prog) {
-          return (
-            <Button size="small" icon={<EditOutlined />}
-              onClick={() => navigate(`/app/summer/${s.id}?campaign=${campaignId}`)}>
-              Открыть
-            </Button>
-          );
-        }
-        return (
-          <Button size="small" icon={<PlusOutlined />} type="dashed"
-            onClick={() => navigate(`/app/summer/${s.id}?campaign=${campaignId}`)}>
-            Создать
-          </Button>
-        );
-      },
-    },
-  ];
+  const cellRow = openCell && board.rows.find((r) => r.student.id === openCell.studentId);
+  const cellColumn = openCell && board.columns.find((c) => c.key === openCell.columnKey);
+  const editBlock = (block) => { setOpenCell(null); setBlockModal({ open: true, block, week: null }); };
 
   if (loading) return <div style={{ textAlign: 'center', padding: 64 }}><Spin /></div>;
   if (!campaign) return null;
-
 
   return (
     <div>
@@ -1001,6 +877,7 @@ export default function VacationCampaignDetail() {
             </Tag>
             <Text type="secondary">
               Каникулы {dayjs(range.startDate).format('D MMM')} – {dayjs(range.endDate).format('D MMM')}
+              {campaign.deadline && ` · сдать до ${dayjs(campaign.deadline).format('D MMMM')}`}
             </Text>
           </Space>
         }
@@ -1014,7 +891,7 @@ export default function VacationCampaignDetail() {
                 description={(
                   <div style={{ maxWidth: 300 }}>
                     Ученики сразу увидят общее задание и свои программы.
-                    {!programsFailed && withoutProgram > 0 && ` Без программы пока ${withoutProgram} — у них задание не появится.`}
+                    {!programsFailed && withoutProgram.length > 0 && ` Без программы пока ${withoutProgram.length} — у них задание не появится.`}
                   </div>
                 )}
                 okText="Выдать" cancelText="Отмена" onConfirm={handleIssue}
@@ -1047,120 +924,93 @@ export default function VacationCampaignDetail() {
         />
       )}
 
-      {/* ── Общее задание для класса ── */}
+      {/* ── Ученики по этапам ── */}
       <Card
         size="small"
         style={{ marginBottom: 16 }}
-        title={
-          <Space>
-            <span>📋 Общее задание для класса</span>
-            <Text type="secondary" style={{ fontWeight: 400, fontSize: 12 }}>
-              — одинаковое для всех, по неделям каникул
-            </Text>
+        title={staged ? 'Ученики по этапам' : 'Ученики по неделям'}
+        extra={(
+          <Space wrap>
+            {students.length > 0 && !programsFailed && (
+              <Button
+                size="small" icon={<ThunderboltOutlined />}
+                disabled={!bulkReady || !bulkTargets.length}
+                title={factFailed ? 'Не удалось прочитать программы учеников' : bulkReady && !bulkTargets.length ? 'У всех учеников в программе уже есть работы' : undefined}
+                onClick={() => setBulkOpen(true)}
+              >
+                Собрать по слабым темам{bulkReady && bulkTargets.length ? ` (${bulkTargets.length})` : ''}
+              </Button>
+            )}
+            <Button size="small" icon={<CalendarOutlined />} disabled={!bulkReady} onClick={() => setStagesOpen(true)}>
+              {staged ? 'Этапы' : 'Разбить на этапы'}
+            </Button>
+            {students.length > 0 && !programsFailed && (
+              <Button size="small" type="primary" icon={<PlusOutlined />} disabled={!factReady}
+                onClick={() => setIssueStart({ week: personalPeriods(periods, blocks).find((p) => p.stage)?.week ?? null })}>
+                Выдать работу
+              </Button>
+            )}
           </Space>
-        }
-        extra={
-          <Button
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() => setBlockModal({ open: true, block: null })}
-          >
-            Добавить блок
-          </Button>
-        }
+        )}
       >
-        {blocks.length === 0 ? (
-          <Text type="secondary" style={{ fontSize: 13 }}>
-            Нет общих блоков. Добавьте работу, тест из генератора, ссылку или файлы — на всё время
-            или на конкретную неделю. Это видно всем ученикам класса.
-          </Text>
+        {programsFailed || factFailed ? (
+          <Text type="secondary">Таблица появится, когда работы и результаты прочитаются.</Text>
+        ) : students.length === 0 ? (
+          campaign.group ? (
+            <Text type="secondary">В группе нет учеников (или все без аккаунта).</Text>
+          ) : (
+            <Text type="secondary">
+              Группа не выбрана.{' '}
+              <Button type="link" size="small" onClick={() => setEditOpen(true)}>Указать группу</Button>
+            </Text>
+          )
+        ) : !factReady ? (
+          <div style={{ textAlign: 'center', padding: 32 }}><Spin /></div>
         ) : (
           <>
-            {blockGroups.top.length > 0 && weeks.length > 0 && blockGroups.byWeek.size > 0 && (
-              <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>На всё время каникул</Text>
-            )}
-            {blockGroups.top.map((b) => (
-              <BlockCard
-                key={b.id}
-                block={b}
-                onEdit={() => setBlockModal({ open: true, block: b })}
-                onDelete={() => handleBlockDelete(b.id)}
+            <ProgressSummary progress={progress} reviewedCount={reviewedCount} />
+            {withoutProgram.length > 0 && (
+              <Alert
+                type="info" showIcon style={{ marginBottom: 12 }}
+                message={`Без программы: ${withoutProgram.length} — ${campaign.status === 'draft' ? 'после выдачи' : 'сейчас'} они не увидят даже общее задание`}
+                action={<Button size="small" loading={opening} onClick={addPrograms}>Открыть задание</Button>}
               />
-            ))}
-            {weeks.filter((w) => blockGroups.byWeek.has(w.week)).map((w) => (
-              <div key={w.week}>
-                <Text type="secondary" style={{ display: 'block', fontSize: 12, margin: '10px 0 6px' }}>
-                  Неделя {w.week} · {w.label}
-                </Text>
-                {blockGroups.byWeek.get(w.week).map((b) => (
-                  <BlockCard
-                    key={b.id}
-                    block={b}
-                    onEdit={() => setBlockModal({ open: true, block: b })}
-                    onDelete={() => handleBlockDelete(b.id)}
-                  />
-                ))}
-              </div>
-            ))}
+            )}
+            <CampaignBoard
+              board={board} progress={progress}
+              onOpenCell={setOpenCell} onOpenStudent={openStudent}
+              onAddShared={(week) => setBlockModal({ open: true, block: null, week })}
+              onAddPersonal={setIssueStart}
+              onToggleReviewed={handleToggleReviewed}
+            />
           </>
         )}
       </Card>
 
-      {/* ── Прогресс класса ── */}
-      {students.length > 0 && !programsFailed && !factFailed && (
-        <ProgressSummary
-          progress={progress}
-          reviewedCount={reviewedCount}
-          loading={factLoading}
-          onOpenStudent={(sid) => navigate(`/app/summer/${sid}?campaign=${campaignId}`)}
-        />
-      )}
-
-      {/* ── Индивидуальные задания (ростер) ── */}
+      {/* ── Общее задание для класса ── */}
       <Card
         size="small"
-        title={
-          <Space>
-            <UserOutlined />
-            <span>Индивидуальные задания</span>
-            {campaign.deadline && (
-              <Text type="secondary" style={{ fontWeight: 400 }}>
-                · Дедлайн: {dayjs(campaign.deadline).format('D MMMM YYYY')}
-              </Text>
-            )}
-          </Space>
-        }
-        extra={
-          students.length > 0 && !programsFailed && (
-            <Button
-              size="small" icon={<ThunderboltOutlined />}
-              disabled={!bulkReady || !bulkTargets.length}
-              title={factFailed ? 'Не удалось прочитать программы учеников' : bulkReady && !bulkTargets.length ? 'У всех учеников в программе уже есть работы' : undefined}
-              onClick={() => setBulkOpen(true)}
-            >
-              Собрать всем по слабым темам{bulkReady && bulkTargets.length ? ` (${bulkTargets.length})` : ''}
-            </Button>
-          )
-        }
+        style={{ marginBottom: 16 }}
+        title="Общее задание класса"
+        extra={(
+          <Button size="small" icon={<PlusOutlined />}
+            onClick={() => setBlockModal({ open: true, block: null, week: null })}>
+            Добавить
+          </Button>
+        )}
       >
-        {!campaign.group ? (
-          <Text type="secondary">
-            Группа не выбрана.{' '}
-            <Button type="link" size="small" onClick={() => setEditOpen(true)}>Указать группу</Button>
+        {blocks.length === 0 ? (
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            Одинаковое для всех: работа, тест из генератора, ссылка или файлы.
           </Text>
-        ) : programsFailed ? (
-          <Text type="secondary">Список появится, когда программы прочитаются.</Text>
-        ) : students.length === 0 ? (
-          <Text type="secondary">В группе нет учеников (или все без аккаунта).</Text>
         ) : (
-          <Table
-            dataSource={students}
-            columns={rosterColumns}
-            rowKey="id"
-            pagination={false}
-            size="small"
-            scroll={{ x: 1080 }}
-          />
+          <>
+            {blockGroups.top.length > 0 && <BlockGroup title="На всё время каникул" blocks={blockGroups.top} onEdit={editBlock} onDelete={handleBlockDelete} />}
+            {periods.filter((p) => blockGroups.byWeek.has(p.week)).map((p) => (
+              <BlockGroup key={p.week} title={`${p.name} · ${p.label}`} blocks={blockGroups.byWeek.get(p.week)}
+                onEdit={editBlock} onDelete={handleBlockDelete} />
+            ))}
+          </>
         )}
       </Card>
 
@@ -1176,10 +1026,11 @@ export default function VacationCampaignDetail() {
       <BlockModal
         open={blockModal.open}
         block={blockModal.block}
-        weeks={weeks}
+        defaultWeek={blockModal.week}
+        periods={periods}
         groupId={campaign.group || null}
         draft={campaign.status === 'draft'}
-        onClose={() => setBlockModal({ open: false, block: null })}
+        onClose={() => setBlockModal({ open: false, block: null, week: null })}
         onSave={handleBlockSave}
       />
 
@@ -1187,15 +1038,33 @@ export default function VacationCampaignDetail() {
         open={bulkOpen}
         targets={bulkTargets}
         range={range}
+        periods={periods}
+        sharedBlocks={blocks}
         group={group || null}
         campaignId={campaignId}
         onClose={() => setBulkOpen(false)}
-        onDone={async () => {
-          try {
-            setPrograms(await api.getCampaignPrograms(campaignId, { strict: true }));
-          } catch { setProgramsFailed(true); }
-          setReloadKey((k) => k + 1);
-        }}
+        onDone={reload}
+      />
+
+      <StagesModal
+        open={stagesOpen} campaign={campaign} range={range}
+        counts={placed.counts} shared={placed.shared} personal={placed.personal}
+        onClose={() => setStagesOpen(false)}
+        onSave={(stages) => handleCampaignSave({ stages })}
+      />
+
+      <IssueWorkModal
+        start={issueStart} campaign={campaign} group={group || null} periods={periods}
+        students={students} programs={programs} items={factData?.items || []}
+        onClose={() => setIssueStart(null)} onDone={reload}
+      />
+
+      <CellDrawer
+        row={cellRow || null} column={cellColumn || null} periods={periods}
+        onClose={() => setOpenCell(null)} onChanged={reload}
+        onAdd={() => { setIssueStart({ week: cellColumn.week, studentIds: [cellRow.student.id] }); setOpenCell(null); }}
+        onOpenStudent={() => openStudent(cellRow.student.id)}
+        onEditBlock={editBlock}
       />
     </div>
   );

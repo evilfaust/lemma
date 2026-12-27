@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  computeCampaignProgress, currentWeekIndex, lastActivityLabel, sessionFacts, PACE,
+  computeCampaignProgress, lastActivityLabel, sessionFacts, PACE,
 } from '../components/workspace/summer/campaignProgress';
 
 const CONFIG = { startDate: '2026-07-01', endDate: '2026-08-31' };
@@ -16,23 +16,6 @@ function item(id, prog, week, session) {
 function attempt(session, status, score, total, at) {
   return { id: `a-${session}-${status}-${score}`, session, status, score, total, submitted_at: at };
 }
-
-describe('currentWeekIndex', () => {
-  it('считает номер недели по датам плана', () => {
-    expect(currentWeekIndex(CONFIG, new Date('2026-07-02'))).toBe(1);
-    expect(currentWeekIndex(CONFIG, new Date('2026-07-20'))).toBe(3);
-  });
-
-  it('до начала — 0, после конца — последняя неделя', () => {
-    expect(currentWeekIndex(CONFIG, new Date('2026-06-20'))).toBe(0);
-    expect(currentWeekIndex(CONFIG, new Date('2026-09-10'))).toBe(9);
-  });
-
-  it('без дат — null (темп не считаем)', () => {
-    expect(currentWeekIndex(null, NOW)).toBeNull();
-    expect(currentWeekIndex({ startDate: '2026-07-01' }, NOW)).toBeNull();
-  });
-});
 
 describe('sessionFacts', () => {
   it('по каждой сессии отдаёт лучшую сданную попытку', () => {
@@ -211,5 +194,31 @@ describe('computeCampaignProgress — общие блоки класса (v3.9.5
     expect(res.byStudent.s1.done).toBe(2);
     expect(res.byStudent.s1.expected).toBe(2);
     expect(res.byStudent.s1.pace).toBe(PACE.ON_TRACK);
+  });
+});
+
+describe('этапы кампании (v3.9.632)', () => {
+  const campaign = {
+    id: 'c1', group: 'g1', template_config: { stages: [
+      { n: 1, title: 'Общая часть', startDate: '2027-01-03', endDate: '2027-01-07' },
+      { n: 2, title: 'Личная работа', startDate: '2027-01-08', endDate: '2027-01-12' },
+    ] },
+  };
+  const run = (now) => computeCampaignProgress({
+    students: [{ id: 's1', name: 'Аня' }],
+    // Даты самой программы другие — решают этапы.
+    programs: { s1: { id: 'p1', config: { startDate: '2026-12-29', endDate: '2027-01-12' } } },
+    items: [{ id: 'i1', program: 'p1', session: 'own', params: { week: 2 } }],
+    blocks: [{ id: 'b1', session_id: 'shared', week: 1 }],
+    attempts: [{ id: 'a', session: 'shared', student: 's1', status: 'submitted', score: 1, total: 1 }],
+    campaign, blockConfig: null, now,
+  }).byStudent.s1;
+
+  it('работу ждём сданной, когда этап кончился, а не начался', () => {
+    expect(run(new Date(2027, 0, 5)).expected).toBe(0);
+    expect(run(new Date(2027, 0, 8, 12)).expected).toBe(1);
+    const last = run(new Date(2027, 0, 12, 20));
+    expect(last.pace).toBe(PACE.ON_TRACK);
+    expect(run(new Date(2027, 0, 13, 1))).toMatchObject({ expected: 2, pace: PACE.BEHIND, behindBy: 1 });
   });
 });

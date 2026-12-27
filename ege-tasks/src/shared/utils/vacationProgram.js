@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
-import { summerWeeks } from './summerWeeks';
+import { campaignStages, periodNumber, periodPhase, splitByPeriods, weekPeriods } from './vacationStages';
 
 // Какая каникулярная программа ученика «текущая» — одно правило для кабинета
 // ученика (кнопка на главной и сам экран) и для редактора учителя.
@@ -31,9 +31,15 @@ export function parseDate(value) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Конец программы: позднее из «каникулы до» и срока кампании. null — не задан. */
+/**
+ * Конец программы: позднее из «каникулы до» и срока кампании. null — не задан.
+ * У кампании с этапами каникулы кончаются с последним этапом, а не по датам,
+ * которые остались в программе ученика.
+ */
 export function programEnd(program, campaign) {
-  const ends = [parseDate(program?.config?.endDate), parseDate(campaign?.deadline)].filter(Boolean);
+  const stages = campaignStages(campaign);
+  const own = stages.length ? new Date(Math.max(...stages.map((s) => s.to.getTime()))) : parseDate(program?.config?.endDate);
+  const ends = [own, parseDate(campaign?.deadline)].filter(Boolean);
   if (!ends.length) return null;
   return new Date(Math.max(...ends.map((d) => d.getTime())));
 }
@@ -106,13 +112,27 @@ export function deadlineLabel(deadline) {
 
 // ─── Кампания: даты каникул и общее задание по неделям (v3.9.550) ──────────
 
+/** Срок прошёл — когда кончился его последний день, а не с его полуночи. */
+export function deadlinePassed(deadline, now = new Date()) {
+  const d = parseDate(deadline);
+  return !!d && now.getTime() > dayjs(d).endOf('day').valueOf();
+}
+
 /**
- * Даты каникул кампании: `template_config.startDate/endDate`, иначе — по
- * сроку кампании от дня её создания (как у новой программы ученика).
+ * Даты каникул кампании: от первого этапа до последнего; без этапов —
+ * `template_config.startDate/endDate`, иначе — по сроку кампании от дня её создания (как у новой программы ученика).
  * Этими же датами собираются программы класса, поэтому номер недели блока
  * общего задания совпадает с неделей в программе ученика.
  */
 export function campaignRange(campaign) {
+  const stages = campaignStages(campaign);
+  if (stages.length) {
+    const iso = (t) => dayjs(t).format('YYYY-MM-DD');
+    return {
+      startDate: iso(stages[0].from),
+      endDate: iso(Math.max(...stages.map((s) => s.to.getTime()))),
+    };
+  }
   const tc = campaign?.template_config || {};
   if (tc.startDate && tc.endDate) return { startDate: tc.startDate, endDate: tc.endDate };
   return defaultVacationRange({ now: parseDate(campaign?.created) || new Date(), deadline: campaign?.deadline });
@@ -133,21 +153,35 @@ export function classSessionPatches(blocks = [], { from, to, groupId } = {}) {
 }
 
 /**
- * Блоки общего задания: без недели — «на всё время» (сверху), с неделей —
- * внутри этой недели. Неделя вне диапазона (даты сдвинули) — тоже сверху,
+ * Периоды программы ученика: этапы кампании, а без них — недели по датам
+ * программы, иначе по каникулам кампании. Одно правило для ученика, редактора,
+ * прогресса, ленты и печати.
+ */
+export function programPeriods(program, campaign) {
+  const stages = campaignStages(campaign);
+  if (stages.length) return stages;
+  const range = programRange(program, campaign);
+  return range ? weekPeriods(range.startDate, range.endDate) : [];
+}
+
+/** Даты каникул программы: этапы, даты программы, каникулы кампании. null — неизвестны. */
+export function programRange(program, campaign) {
+  if (campaignStages(campaign).length) return campaignRange(campaign);
+  const cfg = program?.config || {};
+  if (cfg.startDate && cfg.endDate) return { startDate: cfg.startDate, endDate: cfg.endDate };
+  return campaign ? campaignRange(campaign) : null;
+}
+
+/**
+ * Блоки общего задания: без периода — «на всё время» (сверху), с периодом —
+ * внутри него. Периода больше нет (этап убрали, даты сдвинули) — тоже сверху,
  * чтобы блок не пропал.
  * → { top: block[], byWeek: Map<week, block[]> }
  */
-export function blocksByWeek(blocks = [], weeksCount = Infinity) {
-  const top = [];
-  const byWeek = new Map();
-  for (const b of blocks || []) {
-    const w = Number(b?.week);
-    if (!Number.isInteger(w) || w < 1 || w > weeksCount) { top.push(b); continue; }
-    if (!byWeek.has(w)) byWeek.set(w, []);
-    byWeek.get(w).push(b);
-  }
-  return { top, byWeek };
+export function blocksByPeriod(blocks = [], periods = []) {
+  const { byWeek, rest, lost } = splitByPeriods(blocks, periods, (b) => b?.week);
+  const top = new Set([...rest, ...lost]);
+  return { top: (blocks || []).filter((b) => top.has(b)), byWeek };
 }
 
 // ─── Этап 2 (v3.9.551): каникулы в ленте ученика и у учителя ────────────────
@@ -155,26 +189,10 @@ export function blocksByWeek(blocks = [], weeksCount = Infinity) {
 const SUBMITTED_STATUSES = new Set(['submitted', 'corrected']);
 
 /**
- * Недели программы и номер текущей. Даты — программы, иначе каникулы кампании.
- * current: 0 — каникулы ещё не начались, weeks.length — уже кончились.
- * Без дат недель нет — current = Infinity (всё «уже пора»).
- */
-export function programWeeks(program, campaign, now = new Date()) {
-  const cfg = program?.config || {};
-  const dates = cfg.startDate && cfg.endDate ? cfg : (campaign ? campaignRange(campaign) : {});
-  const weeks = summerWeeks(dates.startDate, dates.endDate);
-  if (!weeks.length) return { weeks, current: Infinity };
-  const t = now.getTime();
-  if (t < weeks[0].from.getTime()) return { weeks, current: 0 };
-  const idx = weeks.findIndex((w) => t < w.to.getTime() + DAY);
-  return { weeks, current: idx < 0 ? weeks.length : weeks[idx].week };
-}
-
-/**
  * Работы каникул, которые ученику пора сделать (лента «Сделать» на главной):
- * личные работы текущей и прошлых недель, «каждую неделю» и общие блоки класса
- * с выдачей — пока не сдано. Общий блок — одна выдача на класс, поэтому
- * засчитываются только попытки этого ученика.
+ * личные работы начавшихся периодов (этапов или недель), «на всё время» и общие
+ * блоки класса с выдачей — пока не сдано. Общий блок — одна выдача на класс,
+ * поэтому засчитываются только попытки этого ученика.
  * → { rows: [{ key, kind, item, title, link, dueLabel, done, weekNo }], due, done }
  *   due/done — сколько работ уже пора сделать и сколько из них сдано.
  */
@@ -182,53 +200,64 @@ export function vacationTodos({
   program, campaign, items = [], attempts = [], studentId, now = new Date(),
 } = {}) {
   if (!program) return { rows: [], due: 0, done: 0 };
-  const { weeks, current } = programWeeks(program, campaign, now);
+  const periods = programPeriods(program, campaign);
+  const byNumber = new Map(periods.map((p) => [p.week, p]));
+  const phaseOf = new Map(periods.map((p) => [p.week, periodPhase(p, now)]));
+  // Без дат периодов нет — всё «уже пора».
+  const begun = !periods.length || [...phaseOf.values()].some((x) => x !== 'before');
+  const over = [...phaseOf.values()].every((x) => x === 'after');
   const submitted = new Set(attempts.filter((a) => SUBMITTED_STATUSES.has(a.status)).map((a) => a.session));
   const submittedOwn = new Set(attempts
     .filter((a) => SUBMITTED_STATUSES.has(a.status) && a.student === studentId)
     .map((a) => a.session));
-  const end = (w) => weeks.find((x) => x.week === w)?.to || null;
   const fmt = (d) => dayjs(d).locale('ru').format('D MMMM');
   const deadline = parseDate(campaign?.deadline);
 
   const label = (w) => {
-    if (w == null) return deadline ? `каникулы · до ${fmt(deadline)}` : 'каникулы · каждую неделю';
-    if (Number.isFinite(current) && w < current) return `каникулы · неделя ${w} — догнать`;
-    const to = end(w);
-    return to ? `каникулы · до ${fmt(to)}` : 'каникулы';
+    const p = byNumber.get(w);
+    if (!p) {
+      if (w != null && !periods.length) return 'каникулы';
+      return deadline ? `каникулы · до ${fmt(deadline)}` : 'каникулы · каждую неделю';
+    }
+    const late = phaseOf.get(w) === 'after';
+    if (p.stage) return late ? `каникулы · ${p.name} — догнать` : `каникулы · ${p.name} · до ${fmt(p.to)}`;
+    return late ? `каникулы · неделя ${w} — догнать` : `каникулы · до ${fmt(p.to)}`;
   };
 
   const all = [];
+  const add = (row, value) => {
+    let w = periodNumber(value);
+    if (w != null && periods.length && !byNumber.has(w)) {
+      // Периода больше нет: на экране каникул работа видна, а сюда попадает к
+      // концу каникул — тогда же её ждёт и сводка учителя.
+      if (!over) return;
+      w = null;
+    }
+    if (w == null ? !begun : phaseOf.get(w) === 'before') return;
+    all.push({ ...row, weekNo: w });
+  };
   for (const it of items) {
     if (!it.session) continue;
-    const w = it.params?.week == null ? null : Number(it.params.week);
-    if (w != null && !(w <= current)) continue;
-    // «Каждую неделю» — пока каникулы идут.
-    if (w == null && current === 0) continue;
-    all.push({
-      key: `vac:${it.id}`, weekNo: w, session: it.session,
+    add({
+      key: `vac:${it.id}`, session: it.session,
       title: it.title || it.expand?.session?.student_title || 'Работа на каникулы',
       done: submitted.has(it.session),
-    });
+    }, it.params?.week);
   }
-  const blocks = campaign?.template_config?.blocks || [];
-  for (const b of blocks) {
+  for (const b of campaign?.template_config?.blocks || []) {
     if (!b?.session_id) continue;
-    const w = Number.isInteger(Number(b.week)) && Number(b.week) >= 1 && Number.isFinite(current) ? Number(b.week) : null;
-    if (w != null && !(w <= current)) continue;
-    if (w == null && current === 0) continue;
-    all.push({
-      key: `vacb:${b.id}`, weekNo: w, session: b.session_id,
+    add({
+      key: `vacb:${b.id}`, session: b.session_id,
       title: b.title || b.work_title || 'Общее задание класса',
       done: submittedOwn.has(b.session_id),
-    });
+    }, b.week);
   }
 
-  // Сначала долги прошлых недель, потом текущая, потом «на всё время».
-  const order = (r) => (r.weekNo == null ? Infinity : r.weekNo);
+  // Сначала то, что раньше закончится, потом «на всё время».
+  const order = (r) => byNumber.get(r.weekNo)?.to.getTime() ?? (r.weekNo == null ? Infinity : r.weekNo);
   const rows = all
     .filter((r) => !r.done)
-    .sort((a, b) => order(a) - order(b))
+    .sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b)))
     .map((r) => ({
       key: r.key,
       kind: 'work',

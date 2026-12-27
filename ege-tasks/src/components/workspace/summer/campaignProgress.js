@@ -8,11 +8,12 @@
 // Считаем только элементы с выдачей: файлы, ссылки и устный счёт факта не
 // оставляют, они в знаменатель не попадают.
 //
-// Дедлайна у летних выдач нет (is_open, без deadline), роль срока играет
-// params.week: неделя плана + config.startDate дают «ожидалось к сегодня»,
-// то есть темп относительно плана.
+// Дедлайна у каникулярных выдач нет (is_open, без deadline), роль срока играет
+// params.week — этап кампании или неделя плана: они дают «ожидалось к сегодня»,
+// то есть темп относительно плана (правила — vacationStages.js).
 
-import { summerWeeks } from '../../../shared/utils/summerWeeks';
+import { deadlinePassed, programPeriods } from '../../../shared/utils/vacationProgram';
+import { campaignStages, periodDue, periodNumber, periodPhase } from '../../../shared/utils/vacationStages';
 
 export const PACE = {
   NO_PLAN:     'no_plan',      // в плане нет ни одной выданной работы
@@ -39,21 +40,6 @@ export const PACE_TONE = {
 };
 
 const SUBMITTED = new Set(['submitted', 'corrected']);
-
-/** Номер текущей недели плана (1..N). 0 — план ещё не начался, N — уже закончился. */
-export function currentWeekIndex(config, now = new Date()) {
-  const weeks = summerWeeks(config?.startDate, config?.endDate);
-  if (!weeks.length) return null;
-  const t = now.getTime();
-  if (t < weeks[0].from.getTime()) return 0;
-  for (const w of weeks) {
-    // Неделя считается текущей до конца её последнего дня.
-    const till = new Date(w.to);
-    till.setHours(23, 59, 59, 999);
-    if (t <= till.getTime()) return w.week;
-  }
-  return weeks.length;
-}
 
 /** Лучшая попытка по сессии: максимум score, при равенстве — более поздняя. */
 function bestAttempt(list) {
@@ -118,6 +104,7 @@ export function sessionFacts(attempts = []) {
  *                             одна сессия на всех, попытки делятся по
  *                             attempt.student (решение без входа сюда не попадёт)
  * @param {object}   blockConfig { startDate, endDate } — даты для недель блоков
+ *                             (у кампании с этапами решают этапы)
  * @param {Date}     now
  */
 export function computeCampaignProgress({
@@ -140,9 +127,7 @@ export function computeCampaignProgress({
     byProgram.get(it.program).push(it);
   }
 
-  const campaignOverdue = campaign?.deadline
-    ? now.getTime() > new Date(campaign.deadline).getTime()
-    : false;
+  const campaignOverdue = deadlinePassed(campaign?.deadline, now);
 
   const byStudent = {};
   const notStarted = [];
@@ -155,12 +140,28 @@ export function computeCampaignProgress({
   let answeredTotal = 0;
   let startedStudents = 0;
 
-  const week = (it) => Number(it.params?.week) || 1;
+  // Каникулы кампании известны точно (этапы или даты), а не выведены из срока.
+  const tc = campaign?.template_config || {};
+  const datedCampaign = campaignStages(campaign).length || (tc.startDate && tc.endDate) ? campaign : null;
 
-  // Общие блоки с выдачей: неделя блока (без недели — на весь период,
-  // «ожидается» только к сроку кампании).
+  // Пора ли сдать пункт: его период наступил (неделя) или кончился (этап).
+  // Без периода — с первой недели, у этапов — к концу каникул; период убрали —
+  // тоже к концу каникул.
+  const itemDue = (periods, value) => {
+    const n = periodNumber(value);
+    const p = periods.find((x) => x.week === n);
+    if (p) return periodDue(p, now);
+    if (n == null && !periods[0].stage) return periodDue(periods[0], now);
+    return campaignOverdue || periods.every((x) => periodPhase(x, now) === 'after');
+  };
+  const blockDue = (periods, value) => {
+    const p = periods.find((x) => x.week === periodNumber(value));
+    return p ? periodDue(p, now) : campaignOverdue;
+  };
+
+  // Общие блоки с выдачей.
   const shared = (blocks || []).filter((b) => b?.session_id);
-  const blockWeekNow = currentWeekIndex(blockConfig, now);
+  const blockPeriods = programPeriods({ config: blockConfig }, campaign);
 
   for (const s of students) {
     const prog = programs[s.id];
@@ -189,19 +190,14 @@ export function computeCampaignProgress({
       count((bySession.get(b.session_id) || []).filter((a) => a.student === s.id));
     }
 
-    // Ожидалось к сегодня: работы недель, которые уже наступили.
-    const wk = currentWeekIndex(prog?.config, now);
+    // Ожидалось к сегодня.
+    const periods = prog ? programPeriods(prog, datedCampaign) : [];
     let expected = null;
-    if (wk != null) expected = list.filter((it) => week(it) <= wk).length;
+    if (periods.length) expected = list.filter((it) => itemDue(periods, it.params?.week)).length;
     else if (campaignOverdue) expected = list.length;
     if (shared.length) {
-      const due = (b) => {
-        const w = Number(b.week);
-        if (Number.isInteger(w) && w >= 1 && blockWeekNow != null) return w <= blockWeekNow;
-        return campaignOverdue;
-      };
-      const sharedDue = shared.filter(due).length;
-      if (expected != null || sharedDue > 0 || blockWeekNow != null || campaignOverdue) {
+      const sharedDue = shared.filter((b) => blockDue(blockPeriods, b.week)).length;
+      if (expected != null || sharedDue > 0 || blockPeriods.length || campaignOverdue) {
         expected = (expected || 0) + sharedDue;
       }
     }

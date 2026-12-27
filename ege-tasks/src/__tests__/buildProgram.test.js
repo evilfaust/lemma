@@ -59,6 +59,14 @@ describe('assembleSummerProgram', () => {
     expect(api.updateStudyProgram.mock.calls[0][1].config.weekFiles).toEqual({ 1: ['f'] });
   });
 
+  it('раскладывает по указанным этапам, а не по неделям дат', async () => {
+    const { items } = await run({
+      profile: ['t1', 't2', 't3'].map((topicId) => ({ topicId, section: 'Алгебра', status: 'red' })),
+      weekNumbers: [2, 5],
+    });
+    expect(items.map((it) => it.params.week)).toEqual([2, 2, 5]);
+  });
+
   it('нет слабых тем — программа с работами не меняется', async () => {
     const res = await run({ profile: [] });
     expect(res).toMatchObject({ kept: 'nothing-to-build', items: [] });

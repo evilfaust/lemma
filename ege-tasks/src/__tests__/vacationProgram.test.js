@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseDate, programEnd, programVisible, pickCurrentProgram, defaultVacationRange,
-  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByWeek, programWeeks, vacationTodos, activeCampaigns,
+  deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByPeriod, programPeriods, vacationTodos, activeCampaigns,
   classSessionPatches,
 } from '../shared/utils/vacationProgram';
 
@@ -126,7 +126,7 @@ describe('deadlineLabel', () => {
   });
 });
 
-describe('campaignRange / blocksByWeek', () => {
+describe('campaignRange / blocksByPeriod', () => {
   it('даты из template_config, иначе — от создания до срока', () => {
     expect(campaignRange({ template_config: { startDate: '2026-12-29', endDate: '2027-01-11' } }))
       .toEqual({ startDate: '2026-12-29', endDate: '2027-01-11' });
@@ -135,10 +135,10 @@ describe('campaignRange / blocksByWeek', () => {
   });
 
   it('блоки без недели и вне диапазона — сверху, остальные по неделям', () => {
-    const { top, byWeek } = blocksByWeek([
+    const { top, byWeek } = blocksByPeriod([
       { id: 'a' }, { id: 'b', week: 2 }, { id: 'c', week: 2 }, { id: 'd', week: 9 }, { id: 'e', week: null },
-    ], 3);
-    expect(top.map((b) => b.id)).toEqual(['a', 'd', 'e']);
+    ], [{ week: 1 }, { week: 2 }, { week: 3 }]);
+    expect(top.map((b) => b.id).sort()).toEqual(['a', 'd', 'e']);
     expect(byWeek.get(2).map((b) => b.id)).toEqual(['b', 'c']);
   });
 });
@@ -163,12 +163,29 @@ describe('этап 2: лента ученика и «Сегодня» (v3.9.551)
     { id: 'i4', session: null, title: 'Без выдачи', params: { week: 1 } },
   ];
 
-  it('programWeeks: до каникул 0, внутри — номер недели, после — последняя', () => {
-    expect(programWeeks(program, campaign, new Date(2026, 11, 20)).current).toBe(0);
-    expect(programWeeks(program, campaign, new Date(2026, 11, 30)).current).toBe(1);
-    expect(programWeeks(program, campaign, new Date(2027, 0, 6)).current).toBe(2);
-    expect(programWeeks(program, campaign, new Date(2027, 0, 20)).current).toBe(2);
-    expect(programWeeks({ config: {} }, null).current).toBe(Infinity);
+  it('programPeriods: недели по датам программы, без дат — пусто', () => {
+    expect(programPeriods(program, campaign).map((p) => p.name)).toEqual(['Неделя 1', 'Неделя 2']);
+    expect(programPeriods({ config: {} }, null)).toEqual([]);
+  });
+
+  it('этапы кампании главнее дат программы: лента и подписи по ним', () => {
+    const staged = { ...campaign, template_config: { ...campaign.template_config, stages: [
+      { n: 2, title: 'Личная работа', startDate: '2027-01-08', endDate: '2027-01-12' },
+      { n: 1, title: 'Общая часть', startDate: '2027-01-03', endDate: '2027-01-07' },
+    ] } };
+    expect(programPeriods(program, staged).map((p) => `${p.name}, ${p.label}`))
+      .toEqual(['Общая часть, 3–7 января', 'Личная работа, 8–12 января']);
+    const labels = (now) => Object.fromEntries(vacationTodos({
+      program, campaign: staged, items, attempts: [], studentId: 'st1', now,
+    }).rows.map((r) => [r.key, r.dueLabel]));
+    // До каникул — ничего; в первый этап личная работа ещё не пора.
+    expect(labels(new Date(2027, 0, 2))).toEqual({});
+    const first = Object.values(labels(new Date(2027, 0, 5)));
+    expect(first).toContain('каникулы · Общая часть · до 7 января');
+    expect(first.some((l) => l.includes('Личная'))).toBe(false);
+    const second = Object.values(labels(new Date(2027, 0, 9)));
+    expect(second).toContain('каникулы · Общая часть — догнать');
+    expect(second).toContain('каникулы · Личная работа · до 12 января');
   });
 
   it('vacationTodos: долг прошлой недели сверху, общий блок — по своим попыткам', () => {

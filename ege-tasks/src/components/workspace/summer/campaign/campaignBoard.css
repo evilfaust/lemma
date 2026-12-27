@@ -1,0 +1,65 @@
+/* Таблица кампании «ученик × этап» (v3.9.632) */
+.vb-scroll { overflow: auto; max-height: calc(100vh - 160px); border: 1px solid var(--rule); border-radius: var(--radius-lg); }
+.vb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.vb-table th, .vb-table td { border-bottom: 1px solid var(--rule-soft); vertical-align: top; text-align: left; font-weight: 400; }
+.vb-table tbody tr:last-child > * { border-bottom: 0; }
+.vb-table thead th { position: sticky; top: 0; z-index: 2; padding: 8px 10px; background: var(--bg-sunken); border-bottom-color: var(--rule); }
+.vb-table thead th.vb-col--now { box-shadow: inset 0 2px 0 var(--accent); }
+.vb-table td + td, .vb-table thead th + th { border-left: 1px solid var(--rule-soft); }
+
+.vb-student { position: sticky; left: 0; z-index: 1; width: 210px; min-width: 210px; padding: 8px 10px; background: var(--bg-raised); border-right: 1px solid var(--rule); }
+.vb-table thead th.vb-student { z-index: 3; font-weight: 600; color: var(--ink-2); vertical-align: bottom; }
+.vb-reviewed { width: 90px; min-width: 90px; padding: 10px; }
+.vb-table thead th.vb-reviewed { color: var(--ink-3); vertical-align: bottom; }
+
+.vb-head { display: flex; justify-content: space-between; gap: 6px; min-width: 200px; }
+.vb-head__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vb-head__name { font-weight: 600; color: var(--ink); }
+.vb-head__dates, .vb-head__meta { font-size: 12px; color: var(--ink-3); }
+.vb-head__meta { display: flex; align-items: center; gap: 6px; min-height: 20px; white-space: nowrap; }
+
+.vb-name { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
+.vb-name:hover { color: var(--accent); text-decoration: underline; }
+.vb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+
+.vb-cell { padding: 0; height: 1px; }
+.vb-cell__open { display: flex; flex-direction: column; gap: 3px; width: 100%; height: 100%; min-height: 48px; padding: 8px 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.vb-cell__open:hover { background: var(--bg-hover); }
+.vb-cell__open--empty { align-items: center; justify-content: center; color: var(--ink-4); opacity: 0; }
+.vb-cell__open--empty:hover, .vb-cell__open--empty:focus-visible, tr:hover .vb-cell__open--empty { opacity: 1; }
+.vb-cell__open:focus-visible, .vb-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.vb-work { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 7px; line-height: 1.45; }
+.vb-work__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
+.vb-work__title { overflow: hidden; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.vb-work__score { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.vb-work--done .vb-work__dot { background: var(--c-teal); }
+.vb-work--done .vb-work__score { color: var(--c-teal); font-weight: 600; }
+.vb-work--progress .vb-work__dot { background: var(--c-amber); }
+.vb-work--progress .vb-work__score { color: var(--c-amber); }
+.vb-work--late .vb-work__dot { background: var(--c-rose); }
+.vb-work--late .vb-work__score { color: var(--c-rose); }
+.vb-work--open .vb-work__dot, .vb-work--none .vb-work__dot { background: none; border: 1.5px solid var(--ink-4); }
+.vb-work--soon .vb-work__title { color: var(--ink-3); }
+.vb-more { padding-left: 15px; font-size: 12px; color: var(--ink-3); }
+
+.vb-summary { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-bottom: 12px; }
+.vb-summary__cell { display: flex; flex-direction: column; font-size: 12px; color: var(--ink-3); }
+.vb-summary__cell b { font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+
+/* Панель клетки */
+.vb-drawer-work { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); }
+.vb-drawer-work__title { font-weight: 600; color: var(--ink); }
+.vb-drawer-work__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 8px; font-size: 13px; color: var(--ink-3); }
+
+/* Окно этапов */
+.vb-stage { display: grid; grid-template-columns: minmax(0, 1fr) 270px 32px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.vb-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 12px; max-height: 260px; overflow: auto; }
+
+/* Телефон: имя не прилипает — иначе на работы не остаётся места. */
+@media (max-width: 767px) {
+  .vb-student { position: static; width: 150px; min-width: 150px; }
+  .vb-table thead th.vb-student { position: sticky; left: auto; }
+  .vb-stage { grid-template-columns: minmax(0, 1fr) 32px; }
+  .vb-stage > :first-child { grid-column: 1 / -1; }
+}

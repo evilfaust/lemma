@@ -209,7 +209,14 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const nowLesson = useMemo(() => currentLesson(lessons, now), [lessons, now]);
   const upcoming = useMemo(() => nextLesson(lessons, now), [lessons, now]);
   const todos = useMemo(() => todoList(lessons, attempts || [], now), [lessons, attempts, now]);
-  const assigned = useMemo(() => assignedGroupTests(feed?.tests || [], now), [feed, now]);
+  // Каникулы (v3.9.551): несданные работы начавшихся этапов — в список «Сделать».
+  const vacation = useVacationTodo(student, hasSummer);
+  // Общая работа каникул назначена классу и приходит ещё и тестом группы. Её
+  // место — в каникулах, со своим этапом: здесь она стояла бы второй раз и раньше срока.
+  const assigned = useMemo(
+    () => assignedGroupTests(feed?.tests || [], now).filter((t) => !vacation.blockSessions?.has(t.id)),
+    [feed, now, vacation.blockSessions],
+  );
   const assignedIds = useMemo(() => new Set(assigned.map((s) => s.id)), [assigned]);
   const unfinished = useMemo(() => unfinishedAttempts(attempts || [], now).filter((s) => !assignedIds.has(s.sessionId)), [attempts, now, assignedIds]);
   const results = useMemo(() => recentResults(attempts || []), [attempts]);
@@ -226,8 +233,6 @@ export default function StudentHome({ student, isDark, onToggleTheme, onLogout, 
   const openTodos = todos.filter((r) => !r.done);
   // Домашние тесты и РНО — первыми в «Сделать» (этап 3 DAILY_TESTS_REDESIGN.md).
   const { rows: dailyRows } = useDailyHome(student.id);
-  // Каникулы (v3.9.551): несданные работы недели — в общий список «Сделать».
-  const vacation = useVacationTodo(student, hasSummer);
   const todoCount = openTodos.length + dailyRows.length + vacation.rows.length;
   const allTodos = useMemo(
     () => [...todos.filter((r) => !r.done), ...vacation.rows, ...todos.filter((r) => r.done)],
