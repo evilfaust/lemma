@@ -15,7 +15,7 @@ export default function DailyTestVariantEditor({ data, onSaved, onSavingChange }
     try {
       await api.manageDailyTests('save_draft_content', { id: data.test.id, expected_revision: data.snapshot.content_revision || 0,
         origin_work: origin?.source_work ?? data.test.source_work ?? '', variants: dailyEditorPayload(next, task => api.getTaskImageUrl(task)) });
-      message.success('Варианты сохранены в черновике ЕДТ'); onSaved();
+      message.success('Варианты сохранены'); onSaved();
     } catch (err) { setError(dailyError(err)); } finally { setSaving(false); onSavingChange?.(false); }
   };
   return <>

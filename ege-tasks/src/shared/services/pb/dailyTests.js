@@ -31,6 +31,12 @@ export const dailyTestsApi = {
   getDailyTests(series = '') {
     return pb.send(root, { method: 'GET', query: series ? { series } : {} });
   },
+  /** Все классы учителя и их тесты со сводкой — экран «Домашние тесты» (3.9.627). */
+  async getDailyTestsOverview() {
+    const result = await pb.send(`${root}/overview`, { method: 'GET' });
+    if (!Array.isArray(result?.classes) || !Array.isArray(result?.tests)) throw new Error('Не удалось получить список домашних тестов');
+    return result;
+  },
   getDailyTestPreview(test) {
     return pb.send(`${root}/preview`, { method: 'GET', query: { test } });
   },

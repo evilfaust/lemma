@@ -631,7 +631,7 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
         <Button icon={<FolderOpenOutlined />} onClick={handleOpenLoadModal} disabled={loading || workSaving}>Открыть работу</Button>
       </header>
 
-      {draftSession && <Alert showIcon type="info" message="Редактор домашнего теста" description="Соберите первый вариант, проверьте задачи и при необходимости подберите похожие. Исправления сохранятся только в этом черновике ЕДТ. Публикация выполняется отдельно в расписании." style={{ marginBottom: 16 }} />}
+      {draftSession && <Alert showIcon type="info" message="Редактор домашнего теста" description="Соберите первый вариант, проверьте задачи и при необходимости подберите похожие. Исправления сохранятся только в этом тесте. Опубликовать его можно на экране проверки." style={{ marginBottom: 16 }} />}
       {/* Настройки */}
       <Card
         title="Состав варианта"
@@ -1043,7 +1043,7 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
       )}
 
       {draftSession && <div className="edt-editor-save"><Button type="primary" size="large" disabled={!hasVariants || loading} loading={draftSession.saving}
-        onClick={() => draftSession.onSave(variants, { source_work: currentWork?.id || '' })}>Сохранить вариант в ЕДТ</Button><span>Вариантов для класса: {variants.length}. {currentWork?.title ? `Основа: ${currentWork.title}. ` : 'Собран в редакторе. '}Публикация — отдельным действием.</span></div>}
+        onClick={() => draftSession.onSave(variants, { source_work: currentWork?.id || '' })}>Сохранить в тесте</Button><span>Вариантов для класса: {variants.length}. {currentWork?.title ? `Основа: ${currentWork.title}. ` : 'Собран в редакторе. '}Опубликовать можно после сохранения.</span></div>}
       {/* Модалы */}
       <EgeBaseTaskGeneratorModal
         target={generatorTarget}

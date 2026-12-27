@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { dailyDate, dailyStatus, dailySummary, dailyWeekSlots } from '../utils/dailyTests';
+import { dailyDate, dailyStatus, dailySummary } from '../utils/dailyTests';
 import { selectRosterMemberships, withPointerMembers } from '../utils/yearRollover';
 
 const require = createRequire(import.meta.url);
@@ -49,14 +49,8 @@ describe('ЕДТ: статистика обязательств', () => {
   });
 });
 
-describe('ЕДТ: московское расписание', () => {
-  it('формирует Пн/Ср/Пт и следующий вечер без зависимости от часового пояса компьютера', () => {
-    const slots = dailyWeekSlots('2026-11-23');
-    expect(slots.map(slot => slot.opens_at)).toEqual(['2026-11-23T08:00:00+03:00', '2026-11-25T08:00:00+03:00', '2026-11-27T08:00:00+03:00']);
-    expect(slots[2].deadline).toBe('2026-11-28T22:00:00+03:00');
-    expect(dailyDate('2026-11-23T05:00:00Z')).toBe('23.11 08:00');
-    expect(() => dailyWeekSlots('2026-11-24')).toThrow('понедельник');
-  });
+it('дата теста — по Москве, а не по часам компьютера', () => {
+  expect(dailyDate('2026-11-23T05:00:00Z')).toBe('23.11 08:00');
 });
 
 describe('ЕДТ: строгая серверная проверка краткого ответа', () => {

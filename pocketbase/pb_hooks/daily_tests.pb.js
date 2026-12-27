@@ -5,6 +5,9 @@ routerAdd('GET', '/api/lemma/daily-tests', e => {
   return e.json(200, lib.teacherData(e.app, e.auth, e.request.url.query().get('series') || ''));
 }, $apis.requireAuth('teachers'));
 
+routerAdd('GET', '/api/lemma/daily-tests/overview', e =>
+  e.json(200, require(`${__hooks}/daily_tests_overview_lib.js`).overview(e.app, e.auth)), $apis.requireAuth('teachers'));
+
 routerAdd('GET', '/api/lemma/daily-tests/preview', e => {
   const lib = require(`${__hooks}/daily_tests_lib.js`);
   return e.json(200, lib.teacherPreview(e.app, e.auth, e.request.url.query().get('test') || ''));

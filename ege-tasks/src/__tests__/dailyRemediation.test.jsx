@@ -20,7 +20,6 @@ vi.mock('../components/workspace/daily-tests/DailyAttemptTools', () => ({ defaul
 vi.mock('../components/workspace/daily-tests/DailyStatus', () => ({ default: () => null }));
 import StudentDailyTests from '../components/student/StudentDailyTests';
 import StudentDailyTodo, { useDailyHome } from '../components/student/StudentDailyTodo';
-import DailySeriesMenu from '../components/workspace/daily-tests/DailySeriesMenu';
 import DailyAssignmentModal from '../components/workspace/daily-tests/DailyAssignmentModal';
 
 const NOW = Date.parse('2026-12-07T09:00:00Z'); // 12:00 МСК
@@ -176,18 +175,6 @@ describe('карточки «Сделать» на главной', () => {
 });
 
 describe('РНО у учителя', () => {
-  it('меню серии переключает разрешение, по умолчанию РНО включена', async () => {
-    const mutate = vi.fn();
-    const { rerender } = render(<DailySeriesMenu series={{ id: 's1', state: 'active' }} canEdit busy={false} show={vi.fn()} mutate={mutate} />);
-    fireEvent.click(screen.getByRole('button', { name: /Настройки серии/ }));
-    fireEvent.click(await screen.findByText('Запретить работу над ошибками'));
-    expect(mutate).toHaveBeenCalledWith('series_remediation', { id: 's1', enabled: false });
-    rerender(<DailySeriesMenu series={{ id: 's1', state: 'active', remediation: false }} canEdit busy={false} show={vi.fn()} mutate={mutate} />);
-    fireEvent.click(screen.getByRole('button', { name: /Настройки серии/ }));
-    fireEvent.click(await screen.findByText('Разрешить работу над ошибками'));
-    expect(mutate).toHaveBeenLastCalledWith('series_remediation', { id: 's1', enabled: true });
-  });
-
   it('окно назначения показывает итог РНО и «первый → исправленный»', () => {
     const review = {
       test: { title: 'ЕДТ №1' }, file_token: '',

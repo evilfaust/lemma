@@ -1,5 +1,7 @@
 // ЕДТ: новые назначения и снимки поверх существующего банка работ.
 // Все мутации вызываются внутри транзакции. Браузер не пишет баллы/статусы.
+// Неделя (6 тестов) сразу нескольким классам — одним пакетом.
+const MAX_IDS = 72;
 function rows(app, collection, filter = '', params = {}, sort = 'id') {
   const out = [];
   for (let offset = 0; ; offset += 500) {
@@ -63,7 +65,7 @@ function seriesView(app, row) {
 }
 function testView(row) {
   const snapshot = json(row, 'snapshot', {});
-  return { id: row.id, series: row.getString('series'), title: row.getString('title'), sequence: row.getInt('sequence'),
+  return { id: row.id, pack: row.getString('pack'), content_revision: snapshot.content_revision || 0, series: row.getString('series'), title: row.getString('title'), sequence: row.getInt('sequence'),
     variants_count: snapshot.variants?.length || 0, requested_variants: snapshot.editor?.requested_variants || 1,
     content_origin: snapshot.editor ? 'editor' : snapshot.generation ? 'bank' : 'work', source_title: snapshot.source_title || '',
     source_work: row.getString('source_work'), library_work: row.getString('library_work'), usage: row.getString('usage') || 'homework', state: row.getString('state'), opens_at: row.getString('opens_at'),
@@ -251,9 +253,10 @@ function manage(app, auth, body, now = Date.now()) {
   if (['credit_attempt', 'confirm_credit', 'withdraw_credit'].includes(action)) return require('./daily_test_credit_lib.js').manage(app, auth, body, now);
   if (['edit_answers', 'record_attempt', 'void_attempt', 'restore_attempt', 'reopen_attempt'].includes(action)) return require('./daily_test_history_lib.js').manage(app, auth, body, now);
   if (action === 'prepare_editor') return require('./daily_tests_editor_lib.js').prepare(app, auth, body, now);
-  if (action === 'save_draft_content') { const result = require('./daily_tests_editor_lib.js').save(app, auth, body, now); const test = testAccess(app, auth, body.id); test.set('library_work', ''); app.save(test); return result; }
+  if (action === 'save_draft_content') return require('./daily_tests_editor_lib.js').save(app, auth, body, now);
   if (['retake', 'practice', 'grade', 'series_state'].includes(action)) return require('./daily_tests_extended_lib.js').manage(app, auth, body, now);
   if (action === 'capture_assets') { const test = testAccess(app, auth, body.id); require('./daily_tests_media_lib.js').capture(app, test); audit(app, auth, test, 'Архивированы картинки ЕДТ'); return { test: testView(test) }; }
+  if (require('./daily_tests_pack_lib.js').ACTIONS[action]) return require('./daily_tests_pack_lib.js').manage(app, auth, body, now);
   if (action === 'generate_week') return require(`${__hooks}/daily_tests_generation_lib.js`).generateWeek(app, auth, body, now);
   if (action === 'replace_task') return require(`${__hooks}/daily_tests_replace_lib.js`).replaceTask(app, auth, body, now);
   if (action === 'create_series') {
@@ -295,21 +298,31 @@ function manage(app, auth, body, now = Date.now()) {
     return { tests };
   }
   if (action === 'publish') {
-    if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 12) throw new BadRequestError('Выберите тесты для публикации');
+    if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > MAX_IDS) throw new BadRequestError('Выберите тесты для публикации');
+    const packs = {};
     const published = [...new Set(body.ids)].map(id => {
       const test = testAccess(app, auth, id);
       if (test.getString('state') === 'published') return testView(test);
       if (test.getString('state') !== 'draft') throw new BadRequestError('Отменённый тест нельзя опубликовать');
       const series = seriesAccess(app, auth, test.getString('series'));
       const group = groupAccess(app, auth, series.getString('group'));
-      if (series.getString('state') !== 'active' || group.getBool('archived')) throw new BadRequestError('Серия или класс находится в архиве');
+      if (series.getString('state') !== 'active' || group.getBool('archived')) throw new BadRequestError('Домашние тесты или сам класс находятся в архиве');
+      // Просроченный черновик сразу стал бы долгом всего класса.
+      if (Date.parse(test.getString('deadline')) <= now) throw new BadRequestError('«' + test.getString('title') + '»: срок сдачи уже прошёл. Выберите новую дату');
       const selected = recipients(app, auth, series, json(test, 'recipients', null), now);
       const students = roster(app, group, now).filter(student => selected === null || selected.includes(student.id)).sort((a, b) => a.id.localeCompare(b.id));
-      if (!students.length) throw new BadRequestError('В классе нет учеников с аккаунтами');
+      if (!students.length) throw new BadRequestError('В классе «' + group.getString('name') + '» нет учеников с аккаунтами');
       // Сдвиг по номеру теста распределяет варианты независимо от порядка старта.
-      if (!json(test, 'snapshot', {}).variants?.length) throw new BadRequestError('Сначала соберите и сохраните вариант каждого теста');
+      const { undo, ...snapshot } = json(test, 'snapshot', {});
+      if (!snapshot.variants?.length) throw new BadRequestError('Сначала соберите и сохраните вариант каждого теста');
+      // У классов набора состав один: рисунки и копию в «Мои работы» готовим раз.
+      const source = JSON.stringify(snapshot.variants), pack = test.getString('pack');
+      const ready = pack && packs[pack]?.source === source ? packs[pack] : null;
+      test.set('snapshot', ready ? { ...snapshot, variants: ready.variants } : snapshot);
       require('./daily_tests_media_lib.js').capture(app, test);
-      if (series.getBool('save_to_library')) require('./daily_test_library_lib.js').save(app, auth, test, undefined, now, true);
+      if (ready?.library_work) test.set('library_work', ready.library_work);
+      else if (series.getBool('save_to_library')) require('./daily_test_library_lib.js').save(app, auth, test, undefined, now, true);
+      if (pack) packs[pack] = { source, variants: json(test, 'snapshot', {}).variants, library_work: test.getString('library_work') };
       assignStudents(app, test, students);
       test.set('state', 'published');
       test.set('published_at', new Date(now).toISOString());
@@ -494,5 +507,5 @@ function attempt(app, auth, body, now = Date.now()) {
   return { item: studentItem(app, assignment, now, true), server_now: new Date(now).toISOString() };
 }
 
-module.exports = { teacherData, teacherPreview, teacherReview, manage, studentData, attempt, roster, availability, buildSnapshot,
+module.exports = { MAX_IDS, teacherData, teacherPreview, teacherReview, manage, studentData, attempt, roster, availability, buildSnapshot,
   teacher, groupAccess, testAccess, assignmentView, ownedAssignment, journalData, analyticsData, studentSummary, rows, record, json, title, date, seriesAccess, create, audit, testView, recipients, studentItem, seriesView };

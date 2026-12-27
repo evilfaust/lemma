@@ -1,7 +1,7 @@
 // Вызывается только из manage внутри общей транзакции.
 const lib = require('./daily_tests_lib.js');
 function remove(app, auth, body) {
-  if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 12) throw new BadRequestError('Выберите от 1 до 12 тестов для удаления');
+  if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > lib.MAX_IDS) throw new BadRequestError('Выберите от 1 до ' + lib.MAX_IDS + ' тестов для удаления');
   if (body.confirmed !== true) throw new BadRequestError('Подтвердите полное удаление тестов, результатов, файлов и колонок журнала');
   // Сначала проверяем весь пакет: чужой ID не должен приводить к частичному удалению.
   const tests = [...new Set(body.ids)].map(id => lib.testAccess(app, auth, id));
@@ -19,6 +19,12 @@ function remove(app, auth, body) {
       if (assignmentIds.has(child.getString('origin_assignment'))) child.set('origin_assignment', '');
       app.save(child);
     }
+  }
+  // Черновики того же набора могли ссылаться на архив рисунков удаляемого теста.
+  const packs = new Set(tests.map(test => test.getString('pack')).filter(Boolean));
+  for (const pack of packs) {
+    const { byPack, detach } = require('./daily_tests_pack_lib.js');
+    detach(app, byPack(app, pack).filter(row => !testIds.has(row.id)));
   }
   for (const a of assignments) {
     for (const collection of ['daily_test_uploads', 'daily_test_events', 'daily_test_attempts']) {

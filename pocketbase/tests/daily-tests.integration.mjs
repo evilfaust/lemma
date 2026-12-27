@@ -6,6 +6,7 @@ import { dailyDeleteCases } from './daily-delete-cases.mjs';
 import { dailyResultsCases } from './daily-results-cases.mjs';
 import { dailyRemediationCases } from './daily-remediation-cases.mjs';
 import { dailyWorkCases } from './daily-work-cases.mjs';
+import { dailyPackCases } from './daily-pack-cases.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -30,7 +31,8 @@ await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.j
 await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
 await copyFile(join(root, 'pb_migrations/1791600000_daily_result_tool_settings.js'), join(migrations, '1791600000_daily_result_tool_settings.js'));
 await copyFile(join(root, 'pb_migrations/1796000000_daily_test_remediation.js'), join(migrations, '1796000000_daily_test_remediation.js'));
-for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'daily_test_remediation_lib.js', 'daily_test_work_lib.js', 'merge_students.pb.js', 'story_merge_lib.js', 'students_admin.pb.js']) {
+await copyFile(join(root, 'pb_migrations/1796800000_daily_test_pack.js'), join(migrations, '1796800000_daily_test_pack.js'));
+for (const name of ['daily_tests_pack_lib.js', 'daily_tests_overview_lib.js', 'daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'daily_test_remediation_lib.js', 'daily_test_work_lib.js', 'merge_students.pb.js', 'story_merge_lib.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -48,7 +50,7 @@ migrate(app => {
     app.save(row);
   };
   collection('teachers', [text('name'), text('role'), { name: 'allowed_sections', type: 'json' }], 'auth');
-  collection('teaching_groups', [text('name'), text('kind'), text('year'), text('prev_group'), relation('owner', 'teachers'), relation('co_teachers', 'teachers', 20), bool('archived')]);
+  collection('teaching_groups', [text('name'), text('kind'), text('year'), text('prev_group'), relation('owner', 'teachers'), relation('co_teachers', 'teachers', 20), bool('archived'), number('sort_order'), number('grade'), text('color'), { name: 'created', type: 'autodate', onCreate: true }]);
   collection('students', [text('name'), text('status'), bool('external'), relation('teaching_group', 'teaching_groups')], 'auth');
   collection('group_memberships', [relation('student', 'students'), relation('group', 'teaching_groups'), text('status'), text('year')]);
   collection('topics', [text('exam_type'), number('ege_number')]);
@@ -75,6 +77,8 @@ migrate(app => {
   seed('teaching_groups', 'g11111111111111', { name: '11 А', kind: 'school', prev_group: 'g33333333333333', owner: 't11111111111111', co_teachers: ['t22222222222222','t33333333333333','t55555555555555'] });
   seed('teaching_groups', 'g22222222222222', { name: 'Чужой класс', owner: 't44444444444444' });
   seed('teaching_groups', 'g33333333333333', { name: '10 А прошлого года', year: '2025/2026', owner: 't11111111111111' });
+  seed('teaching_groups', 'g44444444444444', { name: '10 Б', kind: 'school', owner: 't11111111111111' });
+  for (const n of [6, 7]) seed('students', 'p' + String(n).repeat(14), { email: 'student' + n + '@example.test', name: 'Ученик ' + n, status: 'active', teaching_group: 'g44444444444444' }, '${password}');
   for (let n = 1; n <= 5; n++) seed('students', 'p' + String(n).repeat(14), {
     email: 'student' + n + '@example.test', name: 'Ученик ' + n, status: 'active',
     teaching_group: n <= 2 ? 'g11111111111111' : 'g22222222222222', external: n === 4,
@@ -125,6 +129,8 @@ await writeFile(join(hooks, 'fixture.pb.js'), `
 routerAdd('POST','/api/fixture/completion-bench',e=>{const lib=require(\"${hooks}/daily_tests_lib.js\");for(let n=0;n<500;n++)lib.create(e.app,'attempts',{session:'s50700000000001',student:'p11111111111111',student_name:'Проверка скорости',status:'submitted',score:0,total:1,mc_variant:'1'});return e.json(200,{count:500});},$apis.requireAuth('teachers'));
 routerAdd('POST','/api/fixture/completion-source',e=>{const b=e.requestInfo().body;if(b.answer){const r=new Record(e.app.findCollectionByNameOrId('attempt_answers'));r.load({attempt:b.id,answer:'Изменено'});e.app.save(r);}else if(b.assignment){const a=e.app.findRecordById('daily_test_assignments',b.assignment);a.set('score',a.getFloat('score')+1);e.app.save(a);}else{const a=e.app.findRecordById('attempts',b.id);a.set('drill_answers',[{key:'drill1',given:'2',correct:true,manual:true}]);e.app.save(a);}return e.json(200,{});},$apis.requireAuth('teachers'));
 routerAdd('GET','/api/fixture/completion-counts',e=>{const lib=require(\"${hooks}/daily_tests_lib.js\");const out={};for(const n of ['attempts','attempt_answers','daily_test_attempts','daily_test_events','daily_test_assignments','tasks'])out[n]=lib.rows(e.app,n).length;return e.json(200,out);},$apis.requireAuth('teachers'));
+// Даты уже выданного теста: сервер не публикует тест с прошедшим сроком.
+routerAdd('POST', '/api/fixture/test-dates', e => { const b = e.requestInfo().body, t = e.app.findRecordById('daily_tests', b.id); t.set('opens_at', b.opens_at); t.set('deadline', b.deadline); e.app.save(t); return e.json(200, {}); });
 routerAdd('POST', '/api/fixture/legacy-assignment', e => {
   const a = e.app.findRecordById('daily_test_assignments', e.requestInfo().body.id);
   a.set('current_attempt', ''); a.set('attempt_epoch', 0); if(e.requestInfo().body.assigned)a.set('state','assigned'); e.app.save(a);
@@ -154,7 +160,7 @@ routerAdd('POST', '/api/fixture/image', e => {
   const url = '/api/files/' + task.collection().id + '/' + task.id + '/' + task.getString('image');
   task.set('statement_md', 'Профиль 14: ![Рисунок](' + url + ')');
   task.set('solution_md', 'Секрет ![Решение](' + url + ')'); e.app.save(task);
-  return e.json(200, {});
+  return e.json(200, { url });
 }, $apis.requireAuth('teachers'));
 routerAdd('POST', '/api/fixture/remove-image', e => {
   const task = e.app.findRecordById('tasks', 'r00000000000014');
@@ -328,8 +334,16 @@ try {
   assert.equal(futureA.availability, 'scheduled');
   assert(!('tasks' in (await request(myPath + '?assignment=' + futureA.id, alice)).item));
   await request(attemptPath, alice, { action: 'start', id: futureA.id }, 403);
+  // Черновик с прошедшим сроком не публикуется; проверкам нужен уже выданный —
+  // публикуем с будущим сроком и сдвигаем даты.
+  const publishPast = async test => {
+    assert.match((await request(managePath, owner, { action: 'publish', ids: [test.id] }, 400)).message, /срок сдачи уже прошёл/);
+    await request('/api/fixture/test-dates', owner, { id: test.id, opens_at: test.opens_at, deadline: relative(3600000) });
+    await request(managePath, owner, { action: 'publish', ids: [test.id] });
+    await request('/api/fixture/test-dates', owner, { id: test.id, opens_at: test.opens_at, deadline: test.deadline });
+  };
   const late = (await request(managePath, owner, { ...prepare, items: [{ ...prepare.items[0], id: 'd44444444444444', title: 'Поздний', opens_at: relative(-7200000), deadline: relative(-3600000) }] })).tests[0];
-  await request(managePath, owner, { action: 'publish', ids: [late.id] });
+  await publishPast(late);
   const lateA = (await request(myPath, bob)).items.find(item => item.test === late.id);
   assert.equal(lateA.availability, 'open', 'Мягкий срок не закрывает сдачу');
   await request(attemptPath, bob, { action: 'start', id: lateA.id });
@@ -342,7 +356,7 @@ try {
   await request(managePath, owner, { action: 'cancel', id: tests[0].id });
   assert.equal((await request(myPath + '?assignment=' + a.id, alice)).item.score, 20, 'Отмена сохраняет результат');
   const strict = (await request(managePath, owner, { ...prepare, items: [{ ...prepare.items[0], id: 'd55555555555555', title: 'Строгий', opens_at: relative(-7200000), deadline: relative(-3600000), strict_deadline: true }] })).tests[0];
-  await request(managePath, owner, { action: 'publish', ids: [strict.id] });
+  await publishPast(strict);
   const strictA = (await request(myPath, alice)).items.find(item => item.test === strict.id);
   await request(attemptPath, alice, { action: 'start', id: strictA.id }, 403);
   await request(managePath, owner, { action: 'participant', id: strictA.id, deadline: relative(7200000), reason: 'Продление' });
@@ -350,7 +364,7 @@ try {
   const oldSeries = (await request(managePath, owner, { ...seriesBody, group: 'g33333333333333', title: 'История предшественника класса' })).series;
   const oldTest = (await request(managePath, owner, { action: 'prepare', series: oldSeries.id, items: [{ id: 'o11111111111111', work: 'w33333333333333',
     title: 'Недавно назначено в старом классе', opens_at: relative(-6 * 86400000), deadline: relative(-5 * 86400000) }] })).tests[0];
-  await request(managePath, owner, { action: 'publish', ids: [oldTest.id] });
+  await publishPast(oldTest);
   const generation = { action: 'generate_week', series: series.id, template: 'w11111111111111', variants_count: 2, avoid_days: 28, same_difficulty: true,
     items: [1,2].map(n => ({ id: 'z' + String(n).repeat(14), title: 'Собранный ' + n, opens_at: relative(86400000 * (n + 1)), deadline: relative(86400000 * (n + 2)) })) };
   const beforeGeneration = (await request('/api/lemma/daily-tests?series=' + series.id, owner)).tests.length;
@@ -809,6 +823,7 @@ try {
   await dailyDeleteCases({ request, owner, coTeacher, viewer, outsider, limited, alice, relative, assertFile, fileA, archivedFile });
   await dailyRemediationCases({ request, owner, viewer, alice, login, relative });
   await dailyWorkCases({ request, owner, viewer, outsider, alice });
+  await dailyPackCases({ request, owner, coTeacher, viewer, outsider, limited, alice, login, relative, assertFile });
   console.log(`ЕДТ: ${checks} HTTP-проверок; права, публикация, снимки, сроки, серверная проверка, черновики и повторы запросов — OK`);
 } finally {
   if (server.exitCode === null) { server.kill(); await once(server, 'exit'); }

@@ -59,7 +59,7 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
       {a.entry_mode === 'marks' && <Tag>Баллы по заданиям</Tag>}
       {a.performed_at && <span>Выполнено: {dailyPerformedDate(a)}</span>}
     </Space>
-    {!review.tools_enabled && <Alert type="info" message="Новые инструменты результатов включаются отдельно для серии" />}
+    {!review.tools_enabled && <Alert type="info" message="Исправлять ответы и баллы здесь выключено. Включить можно в настройках домашних тестов" />}
     {canEdit && review.tools_enabled && <Space wrap style={{ marginBlock: 12 }}>
       {manualAllowed && a.state === 'assigned' && !a.attempt_blocked && <Button disabled={busy} onClick={() => open('record_attempt')}>Внести вручную</Button>}
       {manualAllowed && a.state === 'submitted' && !a.credit_kind && <Button disabled={busy} onClick={() => open('edit_answers')}>Исправить ответы и баллы</Button>}

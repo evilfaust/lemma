@@ -8,7 +8,7 @@ const NO_IMAGES = [];
 const pictureOf = task => task.image_url || (task.image ? `${PB_BASE_URL}/api/files/tasks/${task.id}/${task.image}` : '');
 
 /** Условие: единственный чертёж — сбоку справа, как на печатном листе. */
-const StatementText = memo(function StatementText({ md, picture, images }) {
+export const StatementText = memo(function StatementText({ md, picture, images }) {
   const { figure, text } = useMemo(
     () => splitSideFigure(rewriteImageUrls(md, images), { externalImage: Boolean(picture) }),
     [md, picture, images],

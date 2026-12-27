@@ -22,7 +22,7 @@ function DeadlineForm({ assignment, busy, onSave }) {
       <Checkbox>Освобождён</Checkbox>
     </Form.Item>
     <Form.Item name="reason" label="Причина изменения" rules={[{ required: true, whitespace: true }]}><Input maxLength={200} /></Form.Item>
-    <Button type="primary" htmlType="submit" loading={busy}>Сохранить назначение</Button>
+    <Button type="primary" htmlType="submit" loading={busy}>Сохранить</Button>
   </Form>;
 }
 

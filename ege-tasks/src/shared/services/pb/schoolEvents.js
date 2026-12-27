@@ -33,7 +33,7 @@ export const schoolEventsApi = {
   // from/to — ISO-границы видимого периода. Многодневное событие попадает в
   // выборку, если пересекается с окном: начинается до конца окна И заканчивается
   // после его начала (у однодневного конец = начало).
-  async getSchoolEvents({ from, to } = {}) {
+  async getSchoolEvents({ from, to, strict = false } = {}) {
     try {
       const parts = [];
       if (to) parts.push(`date_start <= "${escapeFilter(to)}"`);
@@ -46,6 +46,7 @@ export const schoolEventsApi = {
       });
     } catch (error) {
       console.error('Error fetching school events:', error);
+      if (strict) throw error;
       return [];
     }
   },

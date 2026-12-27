@@ -74,19 +74,6 @@ export function dailySummary(tests, assignments, now = Date.now()) {
   return result;
 }
 
-export function dailyWeekSlots(monday, schedule = {}) {
-  const start = dailyMoscow(`${monday}T00:00:00+03:00`);
-  if (!start.isValid() || start.day() !== 1) throw new Error('Выберите понедельник недели');
-  return (schedule.weekdays || [1, 3, 5]).map(day => {
-    const opensDay = start.add(day - 1, 'day');
-    const dueDay = opensDay.add(schedule.deadline_days ?? 1, 'day');
-    return {
-      opens_at: `${opensDay.format('YYYY-MM-DD')}T${schedule.opens_time || '08:00'}:00+03:00`,
-      deadline: `${dueDay.format('YYYY-MM-DD')}T${schedule.deadline_time || '22:00'}:00+03:00`,
-    };
-  });
-}
-
 export function dailyRecordId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('').slice(0, 15);
 }

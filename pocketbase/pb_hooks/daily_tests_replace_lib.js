@@ -6,7 +6,7 @@ const lib = require('./daily_tests_lib.js');
 const gen = require('./daily_tests_generation_lib.js');
 const { gradable } = require('./daily_test_answer_lib.js');
 
-const MODES = ['another', 'task', 'generated', 'edit'];
+const MODES = ['another', 'task', 'generated', 'edit', 'undo'];
 
 function text(value, max, label) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new BadRequestError('Проверьте ' + label);
@@ -15,7 +15,11 @@ function text(value, max, label) {
 
 function replaceTask(app, auth, body, now) {
   const test = lib.testAccess(app, auth, body.id);
-  if (test.getString('state') !== 'draft' || lib.rows(app, 'daily_test_assignments', 'test = {:t}', { t: test.id }).length) {
+  // Один тест нескольким классам: замена — сразу во всех черновиках набора.
+  const pack = require('./daily_tests_pack_lib.js');
+  const peers = pack.draftPeers(app, auth, test);
+  const peerIds = new Set(peers.map(row => row.id));
+  if (test.getString('state') !== 'draft' || peers.some(row => lib.rows(app, 'daily_test_assignments', 'test = {:t}', { t: row.id }).length)) {
     throw new BadRequestError('Заменять задания можно только у невыданного черновика');
   }
   const series = lib.seriesAccess(app, auth, test.getString('series'));
@@ -37,16 +41,22 @@ function replaceTask(app, auth, body, now) {
   const base = { key: slot.key, number: slot.number, topic: slot.topic, response_type: slot.response_type,
     grading_mode: slot.grading_mode, max_score: slot.max_score, subtopics: planned };
 
+  // Прежняя задача хранится рядом со снимком (`undo`, до публикации): «Вернуть».
+  const undoKey = variantNumber + ':' + slot.number;
   let next;
-  if (body.mode === 'another') {
+  if (body.mode === 'undo') {
+    next = snapshot.undo?.[undoKey];
+    if (!next) throw new BadRequestError('Прежняя задача не сохранилась');
+    if ((next.source_task && usedIds.has(next.source_task)) || usedTexts.has(gen.statementKey(next.statement_md))) throw new BadRequestError('Прежняя задача уже стоит в этом тесте');
+  } else if (body.mode === 'another') {
     // Без повторов: задания этого теста, недавние тесты класса и само заменяемое.
     const days = Number.isInteger(request.days) ? request.days : 28;
     // Тесты той же недели исключаются всегда, даже при периоде 0.
     const since = new Date(Date.parse(test.getString('opens_at')) - Math.max(days, 7) * 86400000).toISOString();
     const modelKey = require('./daily_tests_extended_lib.js').modelKey;
     const models = new Set();
-    gen.eachHistoryTask(app, series, since, (task, owner) => {
-      if (owner.id === test.id) return;
+    gen.eachHistoryTask(app, peers.map(row => lib.record(app, 'daily_test_series', row.getString('series'))), since, (task, owner) => {
+      if (peerIds.has(owner.id)) return;
       if (task.source_task) usedIds.add(task.source_task);
       usedTexts.add(gen.statementKey(task.statement_md));
       models.add(modelKey(task.statement_md));
@@ -97,11 +107,12 @@ function replaceTask(app, auth, body, now) {
   const variants = snapshot.variants.map(item => item.number !== variantNumber ? item
     : { ...item, tasks: item.tasks.map(task => task === slot ? next : task) });
   const revision = (snapshot.content_revision || 0) + 1;
-  test.set('snapshot', { ...snapshot, variants, content_revision: revision });
-  test.set('library_work', '');
-  app.save(test);
+  const undo = { ...(snapshot.undo || {}), [undoKey]: slot };
+  // Исправление карточки банка возвратом снимка не отменить.
+  if (next.bank_fixed && body.mode === 'edit') delete undo[undoKey];
+  pack.saveContent(app, peers, { ...snapshot, variants, undo, content_revision: revision });
   lib.audit(app, auth, test, `Заменено задание №${slot.number} в черновике ЕДТ (${body.mode})`);
-  return { test: lib.testView(test), task: next, content_revision: revision };
+  return { test: lib.testView(test), task: next, content_revision: revision, can_undo: !!undo[undoKey] };
 }
 
 module.exports = { replaceTask };

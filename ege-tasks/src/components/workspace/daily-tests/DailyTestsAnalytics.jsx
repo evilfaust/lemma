@@ -65,16 +65,16 @@ export default function DailyTestsAnalytics({ seriesId, period, refreshKey, onOp
       <Button icon={<ReloadOutlined />} onClick={() => setReload(value => value + 1)}>Обновить аналитику</Button>
     </Space>
     {loading ? <Spin /> : error ? <Alert type="error" showIcon message="Не удалось загрузить аналитику" description={error} /> : data && <>
-      <p className="edt-muted">{student ? selectedName : 'Весь класс'} · {from || to ? `${from || 'начало серии'} — ${to || 'сегодня'}` : 'Вся серия'}. Период определяется датой открытия теста, время — МСК.</p>
-      <p className="edt-muted">Результаты берутся из проверенных сдач ЕДТ; ручные отметки журнала учитываются в самом журнале.</p>
+      <p className="edt-muted">{student ? selectedName : 'Весь класс'} · {from || to ? `с ${from || 'начала года'} по ${to || 'сегодня'}` : 'все тесты'}. Период определяется датой открытия теста, время — МСК.</p>
+      <p className="edt-muted">Результаты берутся из проверенных домашних тестов; ручные отметки журнала учитываются в самом журнале.</p>
       <div className="edt-metrics">
-        <span><b>{summary.submitted}/{summary.required}</b> сдано из открытых назначений</span>
+        <span><b>{summary.submitted}/{summary.required}</b> сдано из открытых</span>
         <span><b>{summary.graded}</b> проверено · ожидают проверки: {summary.awaiting_review}</span>
         <span><b>{percent(summary.average_percent)}</b> средний результат · выборка: {summary.unique_executions ?? summary.graded} самостоятельных выполнений</span>
         <span><b>{summary.overdue}</b> просрочено и не сдано</span>
       </div>
-      <p className="edt-muted">Вовремя среди назначений с истёкшим сроком: {summary.on_time_due}/{summary.due}. Предстоящих: {summary.scheduled}; освобождений: {summary.exempt}; отменённых: {summary.cancelled}.</p>
-      {summary.score_only_results > 0 && <Alert type="info" message={`Назначений только с общим баллом: ${summary.score_only_results}. В разборе по заданиям они не участвуют. Повторные зачёты одного выполнения не увеличивают выборку среднего и затруднений.`} />}
+      <p className="edt-muted">Вовремя среди тестов с истёкшим сроком: {summary.on_time_due}/{summary.due}. Предстоящих: {summary.scheduled}; освобождений: {summary.exempt}; отменённых: {summary.cancelled}.</p>
+      {summary.score_only_results > 0 && <Alert type="info" message={`Работ только с общим баллом: ${summary.score_only_results}. В разборе по заданиям они не участвуют. Повторные зачёты одного выполнения не увеличивают выборку среднего и затруднений.`} />}
       {(summary.incomplete_results > 0 || summary.invalid_result_rows > 0 || summary.invalid_scores > 0) && <Alert showIcon type="warning"
         message="Часть данных требует проверки" description={`Работ с неполной разбивкой по заданиям: ${summary.incomplete_results}. Некорректных записей по заданиям: ${summary.invalid_result_rows}; итоговых баллов: ${summary.invalid_scores}. Они не подменяются нулями.`} />}
       <SectionCard title="Динамика результатов" meta="По датам тестов">

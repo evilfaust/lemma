@@ -1,3 +1,7 @@
+/* Карточка задания, поле ответа и прогресс — отдельно: их же показывает учителю
+   «Как видит ученик» (домашние тесты). */
+@import './components/student/studentTestCard.css';
+
 /* ============================================
    STUDENT APP — Modern Editorial Design
    Light + Dark themes, vibrant gradients, smooth animations
@@ -885,101 +889,6 @@
 .student-test-meta {
   color: #8c8c8c;
   font-size: 14px;
-}
-
-/* Progress indicator */
-.student-test-progress {
-  margin-bottom: 16px;
-  padding: 0 4px;
-}
-
-.student-test-progress-bar {
-  height: 6px;
-  background: #f0f0f0;
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.student-test-progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #4361ee, #7b2ff7);
-  border-radius: 3px;
-  transition: width 0.4s ease;
-}
-
-.student-test-progress-text {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  font-size: 12px;
-  color: #8c8c8c;
-  font-weight: 500;
-}
-
-/* Task items */
-.student-app .task-item {
-  background: #fff;
-  border-radius: 16px;
-  padding: 20px;
-  margin-bottom: 14px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
-  border: 1px solid #f0f0f0;
-  transition: all 0.3s ease;
-  animation: studentFadeInUp 0.5s ease-out both;
-}
-
-.student-app .task-item:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.student-app .task-number {
-  font-weight: 800;
-  font-size: 14px;
-  color: #4361ee;
-  margin-bottom: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  background: rgba(67, 97, 238, 0.08);
-  border-radius: 8px;
-}
-
-.student-app .task-statement {
-  margin-bottom: 14px;
-  line-height: 1.7;
-  font-size: 16px;
-  color: #333;
-}
-
-.student-app .task-statement img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 12px;
-  margin-top: 8px;
-}
-
-.student-app .task-answer-input {
-  font-size: 18px !important;
-  min-height: 50px !important;
-  border-radius: 12px !important;
-  border: 2px solid #e8e8e8 !important;
-  font-weight: 500;
-  transition: all 0.3s ease !important;
-}
-
-.student-app .task-answer-input:focus {
-  border-color: #4361ee !important;
-  box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.1) !important;
-}
-
-/* Filled state */
-.student-app .task-item--filled {
-  border-color: rgba(82, 196, 26, 0.3);
-}
-
-.student-app .task-item--filled .task-answer-input {
-  border-color: rgba(82, 196, 26, 0.4) !important;
 }
 
 /* Submit bar */

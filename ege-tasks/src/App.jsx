@@ -959,7 +959,8 @@ function AppLayout() {
 
         <Content style={{
           margin: noMargin ? 0 : (isDesktop ? '24px 16px 0' : '12px 8px 0'),
-          overflow: canShowTaskBasket ? 'clip' : 'hidden',
+          // clip — чтобы внутри работали липкие панели (задачи, редактор работы, домашние тесты).
+          overflow: canShowTaskBasket || menuKey === 'daily-tests' ? 'clip' : 'hidden',
         }}>
           <div style={{
             padding: noMargin ? 0 : (isDesktop ? 24 : 16),

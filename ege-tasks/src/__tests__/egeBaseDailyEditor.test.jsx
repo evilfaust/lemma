@@ -31,7 +31,7 @@ describe('редактор базы внутри ЕДТ', () => {
     expect(screen.getByText('Локальное исправление')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Применить исправление' }));
     await screen.findByText('Исправлено');
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить вариант в ЕДТ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить в тесте' }));
     expect(onSave.mock.calls[0][0][0].tasks[0]).toMatchObject({ statement_md: 'Исправлено', answer: '7' });
     expect(api.updateTask).not.toHaveBeenCalled(); expect(api.createEgeBaseWorkWithDrafts).not.toHaveBeenCalled();
     expect(initial[0].tasks[0].statement_md).toBe('Первый вариант');
@@ -43,7 +43,7 @@ describe('редактор базы внутри ЕДТ', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Параллельные варианты/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Применить похожий' }));
     await screen.findByText('Похожий вариант');
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить вариант в ЕДТ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить в тесте' }));
     await waitFor(() => expect(onSave.mock.calls[0][0]).toHaveLength(2));
     expect(api.createWork).not.toHaveBeenCalled();
   });

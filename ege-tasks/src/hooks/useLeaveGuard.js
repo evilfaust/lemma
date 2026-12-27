@@ -9,10 +9,12 @@ import { parsePath, UNSAFE_NavigationContext as NavigationContext, useLocation }
  *
  * pending — ждём ответа; leave() — уйти, куда собирались; stay() — остаться;
  * allow() — следующий переход не спрашивать (сами уходим после сохранения).
+ * query — экран живёт в параметрах адреса: спрашивать и при их смене.
  */
-export default function useLeaveGuard(active) {
+export default function useLeaveGuard(active, { query = false } = {}) {
   const { navigator } = useContext(NavigationContext);
-  const { pathname } = useLocation();
+  const { pathname: path, search } = useLocation();
+  const pathname = query ? path + search : path;
   const [pending, setPending] = useState(null);
   const allowed = useRef(false);
 
@@ -23,7 +25,8 @@ export default function useLeaveGuard(active) {
     const own = { push: navigator.push, replace: navigator.replace };
     const guarded = (method) => (to, ...rest) => {
       const go = () => own[method].call(navigator, to, ...rest);
-      const target = (typeof to === 'string' ? parsePath(to) : to)?.pathname;
+      const next = typeof to === 'string' ? parsePath(to) : to;
+      const target = next?.pathname && query ? next.pathname + (next.search || '') : next?.pathname;
       if (allowed.current || !target || target === pathname) go();
       else setPending({ go });
     };
@@ -38,7 +41,7 @@ export default function useLeaveGuard(active) {
         event.stopImmediatePropagation();
         return;
       }
-      if (allowed.current || window.location.pathname === pathname) return;
+      if (allowed.current || window.location.pathname + (query ? window.location.search : '') === pathname) return;
       event.stopImmediatePropagation();
       const step = here != null && event.state?.idx != null ? event.state.idx - here : -1;
       returning = true;
@@ -57,7 +60,7 @@ export default function useLeaveGuard(active) {
       window.removeEventListener('popstate', onPop, true);
       window.removeEventListener('beforeunload', onUnload);
     };
-  }, [active, navigator, pathname]);
+  }, [active, navigator, pathname, query]);
 
   const allow = useCallback(() => { allowed.current = true; }, []);
   const stay = useCallback(() => setPending(null), []);

@@ -39,9 +39,10 @@ function lineage(app, series) {
   return groups;
 }
 
-/** Задания недавних тестов класса (все серии, включая черновики). */
-function eachHistoryTask(app, series, since, visit) {
-  for (const groupId of lineage(app, series)) {
+/** Задания недавних тестов классов (все серии, включая черновики). */
+function eachHistoryTask(app, seriesList, since, visit) {
+  const groups = new Set([].concat(seriesList).flatMap(series => lineage(app, series)));
+  for (const groupId of groups) {
     const history = lib.rows(app, 'daily_tests', 'series.group = {:g} && state != "cancelled" && opens_at >= {:since}', { g: groupId, since });
     for (const test of history) for (const variant of lib.json(test, 'snapshot', {}).variants || []) for (const task of variant.tasks) visit(task, test);
   }
@@ -82,9 +83,17 @@ function planSlots(app, examType, plan) {
   return { slots, plan: normalized };
 }
 
+/**
+ * Подбор недели. `series` — один класс (прежний контракт), `groups` —
+ * [{id, recipients}]: один и тот же состав нескольким классам, id теста формы
+ * становится `pack`, повторы исключаются по истории всех классов.
+ */
 function generateWeek(app, auth, body, now) {
-  const series = lib.seriesAccess(app, auth, body.series);
+  const pack = body.groups === undefined ? null : require('./daily_tests_pack_lib.js');
+  const targets = pack ? pack.targets(app, auth, body.groups, now) : [{ series: lib.seriesAccess(app, auth, body.series) }];
+  const series = targets[0].series;
   if (series.getString('state') !== 'active') throw new BadRequestError('Серия находится в архиве');
+  if (pack && body.plan === undefined) throw new BadRequestError('Укажите план номеров');
   const examType = series.getString('exam_type');
   const planMode = body.plan !== undefined;
   if (planMode && body.template) throw new BadRequestError('Укажите план номеров или работу-образец, но не оба');
@@ -98,7 +107,7 @@ function generateWeek(app, auth, body, now) {
     if (typeof item.id !== 'string' || !/^[a-z0-9]{15}$/.test(item.id)) throw new BadRequestError('Некорректный идентификатор пакета');
     const opens_at = lib.date(item.opens_at), deadline = lib.date(item.deadline);
     if (Date.parse(deadline) <= Date.parse(opens_at)) throw new BadRequestError('Срок сдачи должен быть позже открытия');
-    const recipients = lib.recipients(app, auth, series, item.recipients, now);
+    const recipients = pack ? null : lib.recipients(app, auth, series, item.recipients, now);
     return { id: item.id, title: lib.title(item.title), opens_at, deadline, strict_deadline: !!item.strict_deadline,
       ...(recipients === null ? {} : { recipients }) };
   });
@@ -110,10 +119,10 @@ function generateWeek(app, auth, body, now) {
   const sameDifficulty = !planMode && !!body.same_difficulty;
   const sameSubtopics = planMode || !!body.same_subtopics;
   const request = planMode
-    ? { plan: planned.plan, count, days, items, ...(body.avoid_models ? { avoid_models: true } : {}), ...(Object.keys(generated).length ? { generated } : {}) }
+    ? { plan: planned.plan, count, days, items, ...(pack ? { groups: targets.map(({ group, recipients }) => ({ group, recipients })) } : {}), ...(body.avoid_models ? { avoid_models: true } : {}), ...(Object.keys(generated).length ? { generated } : {}) }
     : { template: body.template, count, days, same_difficulty: sameDifficulty, same_subtopics: sameSubtopics, items, ...(body.avoid_models ? { avoid_models: true } : {}), ...(Object.keys(generated).length ? { generated } : {}) };
-  const existing = lib.rows(app, 'daily_tests', 'series = {:s}', { s: series.id });
-  const saved = items.map(item => existing.find(test => test.id === item.id));
+  const existing = pack ? [] : lib.rows(app, 'daily_tests', 'series = {:s}', { s: series.id });
+  const saved = pack ? items.flatMap(item => { const rows = pack.byPack(app, item.id); return rows.length ? rows : [undefined]; }) : items.map(item => existing.find(test => test.id === item.id));
   if (saved.some(Boolean)) {
     if (!saved.every(test => test && JSON.stringify(stable(lib.json(test, 'snapshot', {}).generation?.request)) === JSON.stringify(stable(request)))) {
       throw new BadRequestError('Этот пакет уже сохранён с другими настройками. Обновите расписание');
@@ -129,8 +138,8 @@ function generateWeek(app, auth, body, now) {
     ids.add(task.source_task); texts.add(statementKey(task.statement_md)); models.add(modelKey(task.statement_md));
     for (const id of task.subtopics?.length ? task.subtopics : ['_']) subtopics[id] = (subtopics[id] || 0) + 1;
   };
-  // История всего класса и его предшественников, в том числе других серий.
-  if (days) eachHistoryTask(app, series, since, remember);
+  // История классов и их предшественников, в том числе других серий.
+  if (days) eachHistoryTask(app, targets.map(target => target.series), since, remember);
   const required = count * items.length;
   const sourceTasks = planMode ? planned.slots : template.variants[0].tasks;
   const generatedNumbers = new Set(Object.keys(generated).map(Number));
@@ -145,27 +154,35 @@ function generateWeek(app, auth, body, now) {
       checkGenerated(app, slot, task, number);
       if (original && String(task.difficulty || '') !== original.getString('difficulty')) throw new BadRequestError('№' + number + ': сложность генератора отличается от образца. Измените ограничение сложности');
       if (sameSubtopics && slot.subtopics.length && !task.subtopic.some(id => slot.subtopics.includes(id))) throw new BadRequestError('№' + number + ': генератор не соответствует подтеме образца');
-      if (texts.has(statementKey(task.statement_md)) || (body.avoid_models && models.has(modelKey(task.statement_md)))) throw new BadRequestError('№' + number + ': генератор повторил недавнее условие или модель. Соберите пакет заново');
+      if (texts.has(statementKey(task.statement_md)) || (body.avoid_models && !pack && models.has(modelKey(task.statement_md)))) throw new BadRequestError('№' + number + ': генератор повторил недавнее условие или модель. Соберите пакет заново');
       remember({ ...task, source_task: '', subtopics: task.subtopic });
     }
   }
-  const pools = sourceTasks.map(slot => {
+  // «Другие типы задач» у набора — пожелание: где разных сюжетов в банке не
+  // хватает, номер берётся без этого условия, а не срывает подбор недели.
+  const loose = new Set();
+  const repeats = (slot, text) => body.avoid_models && !loose.has(slot.number) && models.has(modelKey(text));
+  const poolOf = slot => {
     if (generatedNumbers.has(slot.number)) return [];
     const original = sameDifficulty ? lib.record(app, 'tasks', slot.source_task) : null;
     const distinct = new Set();
     const pool = lib.rows(app, 'tasks', 'topic = {:t}', { t: slot.topic }).filter(task => {
       const text = statementKey(task.getString('statement_md'));
-      if (!text || (slot.grading_mode !== 'manual' && !gradable(task.getString('answer'))) || ids.has(task.id) || texts.has(text) || distinct.has(text) || (body.avoid_models && models.has(modelKey(task.getString('statement_md'))))) return false;
+      if (!text || (slot.grading_mode !== 'manual' && !gradable(task.getString('answer'))) || ids.has(task.id) || texts.has(text) || distinct.has(text) || repeats(slot, task.getString('statement_md'))) return false;
       if (original && task.getString('difficulty') !== original.getString('difficulty')) return false;
       if (sameSubtopics && slot.subtopics.length && !task.getStringSlice('subtopic').some(id => slot.subtopics.includes(id))) return false;
       distinct.add(text); return true;
     }).map(task => ({ row: task, id: task.id, key: statementKey(task.getString('statement_md')), subtopics: task.getStringSlice('subtopic') }));
+    // Разные условия одного типа считаются одним сюжетом.
+    const kinds = pack && body.avoid_models && !loose.has(slot.number) ? new Set(pool.map(task => modelKey(task.row.getString('statement_md')))).size : required;
+    if (kinds < required) { loose.add(slot.number); return poolOf(slot); }
     if (pool.length < required) throw new BadRequestError(planMode
       ? `№${slot.number}: после исключения повторов доступно ${pool.length} задач, нужно ${required}. Добавьте подтемы, уменьшите период без повторов или выберите генератор`
       : `№${slot.number}: после исключения повторов доступно ${pool.length} задач, нужно ${required}. Измените фильтры, период или число вариантов`);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     return pool;
-  });
+  };
+  const pools = sourceTasks.map(poolOf);
   const score = task => Math.min(...(task.subtopics.length ? task.subtopics : ['_']).map(id => subtopics[id] || 0));
   const sourceTitle = planMode ? 'Подбор по номерам' : template.source_title;
   const snapshots = items.map(() => ({ version: 1, exam_type: examType, source_title: sourceTitle, variants: [], content_revision: 0 }));
@@ -178,12 +195,18 @@ function generateWeek(app, auth, body, now) {
         const pool = pools[index];
         // Пробелы/подтемы кэшируются один раз. Не обходить все 21 пула и
         // не вызывать Go-getters при каждом сравнении кандидатов.
-        let bestIndex = -1, bestScore = Infinity;
-        for (let i = 0; i < pool.length; i++) {
-          if (ids.has(pool[i].id) || texts.has(pool[i].key) || (body.avoid_models && models.has(modelKey(pool[i].row.getString('statement_md'))))) continue;
-          const value = score(pool[i]);
-          if (value < bestScore) { bestIndex = i; bestScore = value; }
-        }
+        const best = () => {
+          let bestIndex = -1, bestScore = Infinity;
+          for (let i = 0; i < pool.length; i++) {
+            if (ids.has(pool[i].id) || texts.has(pool[i].key) || repeats(slot, pool[i].row.getString('statement_md'))) continue;
+            const value = score(pool[i]);
+            if (value < bestScore) { bestIndex = i; bestScore = value; }
+          }
+          return bestIndex;
+        };
+        let bestIndex = best();
+        // Сюжет мог уйти соседнему номеру.
+        if (bestIndex < 0 && pack && body.avoid_models) { loose.add(slot.number); bestIndex = best(); }
         if (bestIndex < 0) throw new BadRequestError(`№${slot.number}: не хватает различных условий для всего пакета. Уменьшите число вариантов`);
         const task = bankTask(slot, pool.splice(bestIndex, 1)[0].row);
         remember(task);
@@ -195,8 +218,12 @@ function generateWeek(app, auth, body, now) {
   const report = { tests: items.length, variants_per_test: count, tasks: required * sourceTasks.length, generated_tasks: generatedNumbers.size * required, avoid_models: !!body.avoid_models, avoided_days: days,
     excluded_task_ids: Math.max(0, ids.size - required * (sourceTasks.length - generatedNumbers.size)), distinct_conditions: true, ...(planMode ? { mode: 'plan' } : {}) };
   let sequence = existing.reduce((max, test) => Math.max(max, test.getInt('sequence')), 0);
-  const tests = items.map((item, index) => {
+  const tests = items.flatMap((item, index) => {
     snapshots[index].generation = { request, report, generated_at: new Date(now).toISOString() };
+    if (pack) {
+      const { id, ...values } = item;
+      return pack.createPack(app, auth, id, values, targets, snapshots[index], 'Собран домашний тест: без повторов за ' + days + ' дней').map(lib.testView);
+    }
     const test = lib.create(app, 'daily_tests', { ...item, series: series.id, source_work: planMode ? '' : body.template,
       sequence: ++sequence, state: 'draft', snapshot: snapshots[index] });
     lib.audit(app, auth, test, planMode

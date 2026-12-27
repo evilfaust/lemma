@@ -106,6 +106,26 @@ HTML и все 649 JS/CSS каждого домена совпадают со с
 при открытии/возвращении на главную и раз в минуту; при смене аккаунта
 состояние сбрасывается. Прямая ссылка `?v=daily-tests` сохраняет работу.
 
+## Экран учителя и набор классов (3.9.627, в `main`, не выложено)
+
+Один тест можно выдать нескольким классам. У каждого класса своя запись `daily_tests`
+(назначения, журнал и результаты раздельные), общий `pack` = id набора; пусто — тест одного
+класса. Серия класса создаётся сама и учителю не показывается. Модули —
+`daily_tests_pack_lib.js`, `daily_tests_overview_lib.js`, миграция `1796800000`.
+
+- GET `/overview` → `{server_now, can_edit, classes: [{id, name, year, color, grade, open, students,
+  series, last}], tests}` — все тесты учителя одним запросом; `last` — состав последнего теста класса.
+- `generate_week` c `groups: [{id, recipients|null}]` вместо `series`; `variants_count` 1–10.
+- `pack_create` `{groups, items, source: 'work'|'blank', variants_count}`, `pack_copy`
+  `{from, id, title, opens_at, deadline, strict_deadline, groups}`.
+- `pack_edit` `{ids, title, opens_at, deadline, strict_deadline, groups?}` — классы меняются только
+  у черновика; `pack_withdraw`, `pack_cancel`, `pack_intake` `{ids, closed}`.
+- `class_schedule` `{group, schedule}` — обычные дни и время класса.
+- `publish` и `delete` принимают до 72 id; публикация с прошедшим сроком сдачи — отказ.
+- `replace_task` c `mode: 'undo'` возвращает прежнюю задачу (в ответе `can_undo`).
+
+Действие над набором выполняется целиком или никак. Проверки — `tests/daily-pack-cases.mjs`.
+
 ## Аналитика (3.9.492, production с 20.11.2026)
 
 Во вкладке «Аналитика» учитель видит динамику, сводку получателей, успешность

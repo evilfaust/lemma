@@ -46,7 +46,7 @@ export async function dailyDeleteCases({ request, owner, coTeacher, viewer, outs
   for (const token of [viewer, outsider, limited, alice]) await manage(deletion, token, 403);
   for (const confirmed of [undefined, false, 'true']) await manage({ ...deletion, confirmed }, owner, 400);
   await manage({ ...deletion, ids: [] }, owner, 400);
-  await manage({ ...deletion, ids: Array(13).fill(ids[0]) }, owner, 400);
+  await manage({ ...deletion, ids: Array(73).fill(ids[0]) }, owner, 400);
   await manage({ ...deletion, ids: [ids[0], 'invalid'] }, owner, 400);
   assert.deepEqual(await state(), before, 'Отказ не меняет результаты, файлы, журнал и аудит');
   const deleted = await manage(deletion, coTeacher);

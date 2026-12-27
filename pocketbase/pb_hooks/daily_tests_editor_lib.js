@@ -71,12 +71,12 @@ function save(app, auth, body, now) {
   const workId = body.origin_work === undefined ? test.getString('source_work') : body.origin_work;
   const work = workId ? lib.record(app, 'works', workId) : null;
   if (work && work.id !== test.getString('source_work') && auth.getString('role') !== 'superadmin' && work.getString('owner') && work.getString('owner') !== auth.id) throw new ForbiddenError('Выберите свою исходную работу');
-  test.set('source_work', work?.id || '');
-  test.set('snapshot', { version: 1, exam_type: 'base', source_title: work?.getString('title') || test.getString('title'), variants,
+  const pack = require('./daily_tests_pack_lib.js');
+  pack.saveContent(app, pack.draftPeers(app, auth, test), { version: 1, exam_type: 'base', source_title: work?.getString('title') || test.getString('title'), variants,
     content_revision: (previous.content_revision || 0) + 1, editor: { requested_variants: variants.length, edited_at: new Date(now).toISOString() },
     // План номеров нужен быстрой замене задачи и после правки в редакторе.
-    ...(previous.generation ? { generation: previous.generation } : {}) });
-  app.save(test); lib.audit(app, auth, test, 'Сохранён состав ЕДТ в редакторе: ' + variants.length + ' вариантов');
+    ...(previous.generation ? { generation: previous.generation } : {}) }, { source_work: work?.id || '' });
+  lib.audit(app, auth, test, 'Сохранён состав ЕДТ в редакторе: ' + variants.length + ' вариантов');
   return { test: lib.testView(test) };
 }
 module.exports = { prepare, save };
