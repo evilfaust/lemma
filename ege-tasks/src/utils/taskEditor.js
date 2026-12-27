@@ -1,0 +1,132 @@
+/**
+ * Правила окна правки задачи (TaskEditModal): что лежит в форме, что изменил
+ * учитель, что уйдёт на сервер и как объяснить сбой. Без React и сети.
+ */
+
+/**
+ * Источник — одна строка. Поле «Источник» (Select с вводом своего значения)
+ * отдаёт массив, а текстовое поле PocketBase массив молча превращает в пустую
+ * строку: источник у задачи стирался (до 3.9.628).
+ */
+export function sourceText(value) {
+  if (!Array.isArray(value)) return String(value ?? '').trim();
+  return value.map((item) => String(item ?? '').trim()).filter(Boolean).join(', ');
+}
+
+/** Выбор в поле «Источник»: новое значение заменяет прежнее. */
+export const pickSource = (value) => (Array.isArray(value) ? sourceText(value.slice(-1)) : sourceText(value));
+
+/** Поля формы для задачи (без задачи — пустая форма новой). */
+export function taskFormValues(task) {
+  return {
+    topic: task?.topic || undefined,
+    subtopic: task?.subtopic || undefined,
+    difficulty: task?.difficulty,
+    answer: task?.answer || '',
+    statement_md: task?.statement_md || '',
+    solution_md: task?.solution_md || '',
+    source: sourceText(task?.source),
+    year: task?.year || undefined,
+    tags: task?.tags || [],
+    image_url: task?.image_url || '',
+  };
+}
+
+// «Пусто» у разных полей пишется по-разному (undefined, null, '', []), одна
+// подтема приходит массивом, а из списка выбирается строкой, порядок тегов не важен.
+const comparable = (value) => (Array.isArray(value) ? value : [value])
+  .filter((item) => item != null && item !== '')
+  .map(String)
+  .sort()
+  .join('\u0000');
+const same = (a, b) => comparable(a) === comparable(b);
+
+/** Своя картинка задачи: файл или ссылка (картинки внутри текста не в счёт). */
+export const hasPicture = (task) => Boolean(task?.image || task?.image_url);
+
+/**
+ * Что отправить про картинку. picture = { kind, file, url }, kind — последнее
+ * действие учителя: 'file' (загрузил или нарисовал), 'url' (ввёл ссылку),
+ * 'removed' (убрал), null (не трогал).
+ * 🚨 Картинку не трогали — поля картинки не отправляем вовсе: признак «с
+ * картинкой» бывает включён и без файла, а переключение вкладок — не действие.
+ */
+export function imagePatch(task, { kind = null, file, url } = {}) {
+  if (kind === 'file') return { image: file, image_url: '', has_image: true };
+  if (kind === 'removed') return hasPicture(task) ? { image: null, image_url: '', has_image: false } : {};
+  if (kind === 'url') {
+    const next = String(url || '').trim();
+    if (next === (task?.image_url || '')) return {};
+    // Ссылку убрали, а файл у задачи есть — картинкой снова становится он.
+    return { image_url: next, has_image: Boolean(next || task?.image) };
+  }
+  return {};
+}
+
+/** Критерии, балл и метка «Проверить LaTeX»: в форме их нет, null — не меняли. */
+function extraPatch(task, { criteria, maxScore, review }) {
+  const patch = {};
+  if (criteria != null && !same(criteria, task?.criteria_md)) patch.criteria_md = criteria;
+  if (maxScore != null && !same(maxScore, task?.max_score)) patch.max_score = maxScore;
+  if (review != null && review !== Boolean(task?.latex_needs_review)) patch.latex_needs_review = review;
+  return patch;
+}
+
+/** Есть ли в окне правки, которые пропадут при закрытии. */
+export function hasTaskChanges(task, { values = {}, picture, ...extra } = {}) {
+  const was = taskFormValues(task);
+  // Адрес картинки меняет что-то, только если его ввёл учитель: это решает imagePatch.
+  const fields = Object.keys(was).filter((key) => key !== 'image_url'
+    // У новой задачи выбор темы или сложности — ещё не работа, которую жалко потерять.
+    && (task || ['statement_md', 'answer', 'solution_md', 'source', 'tags'].includes(key)));
+  return fields.some((key) => !same(values[key], was[key]))
+    || Object.keys(imagePatch(task, picture)).length > 0
+    || Object.keys(extraPatch(task, extra)).length > 0;
+}
+
+/** Данные задачи для сохранения. */
+export function taskPatch(task, { values, picture, ...extra }) {
+  const patch = {
+    topic: values.topic,
+    subtopic: values.subtopic || null,
+    difficulty: values.difficulty,
+    answer: values.answer || '',
+    statement_md: values.statement_md || '',
+    solution_md: values.solution_md || '',
+    source: sourceText(values.source),
+    year: values.year || null,
+    tags: values.tags || [],
+    ...extraPatch(task, extra),
+    ...imagePatch(task, picture),
+  };
+  // Текст поправили — метка «Проверить LaTeX» снята. После «Перепарсить» она
+  // выставлена по свежему тексту (extra.review), её не трогаем.
+  if (extra.review == null && task?.latex_needs_review
+    && ('criteria_md' in patch || !same(patch.statement_md, task.statement_md) || !same(patch.solution_md, task.solution_md))) {
+    patch.latex_needs_review = false;
+  }
+  return patch;
+}
+
+/** Списки справочника вместе с только что созданным в окне: фоновое обновление его не теряет. */
+export const withCreated = (list, created) => (created.length
+  ? [...list, ...created.filter((item) => !list.some((known) => known.id === item.id))]
+  : list);
+
+/** Почему не сохранилось — словами. userText ставит тот, кто сохраняет. */
+export function saveErrorText(error) {
+  if (error?.userText) return error.userText;
+  switch (error?.status) {
+    case 0: return 'Нет связи с сервером.';
+    case 401: case 403: return 'Сервер не разрешил правку. Возможно, закончился вход: войдите в другой вкладке.';
+    // Просроченный вход PocketBase тоже отвечает «не найдено».
+    case 404: return 'Задачи нет в банке или закончился вход: проверьте в другой вкладке.';
+    case 413: return 'Рисунок слишком большой.';
+    default: break;
+  }
+  const fields = error?.response?.data || error?.data?.data || {};
+  const names = { image: 'рисунок', image_url: 'ссылка на рисунок', topic: 'тема', subtopic: 'подтема', difficulty: 'сложность',
+    statement_md: 'условие', answer: 'ответ', solution_md: 'решение', source: 'источник', year: 'год', tags: 'теги', criteria_md: 'критерии' };
+  const bad = Object.keys(fields).map((key) => names[key] || key);
+  return bad.length ? `Сервер не принял: ${bad.join(', ')}.` : 'Сервер не ответил как нужно.';
+}

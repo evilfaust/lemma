@@ -6,10 +6,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useReferenceData } from '../../contexts/ReferenceDataContext';
 import MathRenderer from '../MathRenderer';
 import TaskEditModal from '../TaskEditModal';
+import useDeleteTask from '../../hooks/useDeleteTask';
 
 export default function VectorDuplicatesTab({ onOpenTasks, onOpenWork }) {
   const { message } = App.useApp();
   const { canEdit, canDelete } = useAuth();
+  const deleteFromBank = useDeleteTask();
   const [deletingId, setDeletingId] = useState(null);
   const { topics, tags, subtopics, years, sources } = useReferenceData();
   const [type, setType] = useState('exact_dup');
@@ -60,14 +62,23 @@ export default function VectorDuplicatesTab({ onOpenTasks, onOpenWork }) {
     const ids = [...selected];
     if (!ids.length) return;
     setBulkDeleting(true);
-    const okIds = []; let failed = 0;
-    for (const id of ids) {
-      try { await api.deleteTask(id); okIds.push(id); } catch { failed += 1; }
+    try {
+      // База сама не остановит: задача молча пропала бы из работ, где стоит.
+      const usage = await api.getTasksUsage(ids);
+      const okIds = []; let failed = 0;
+      for (const id of ids.filter((item) => !usage.get(item)?.length)) {
+        try { await api.deleteTask(id); okIds.push(id); } catch { failed += 1; }
+      }
+      const used = ids.length - okIds.length - failed;
+      const rest = [used && `используются и оставлены: ${used}`, failed && `не удалось: ${failed}`].filter(Boolean).join(', ');
+      removeTasksLocally(okIds);
+      if (okIds.length) message.success(`Удалено: ${okIds.length}${rest ? `, ${rest}` : ''}`);
+      else message.warning(`Ничего не удалено: ${rest}`);
+    } catch {
+      message.error('Не удалось проверить, где стоят задачи. Ничего не удалено, попробуйте ещё раз.');
+    } finally {
+      setBulkDeleting(false);
     }
-    removeTasksLocally(okIds);
-    setBulkDeleting(false);
-    if (okIds.length) message.success(`Удалено: ${okIds.length}${failed ? `, не удалось: ${failed} (используются в работах)` : ''}`);
-    else message.warning('Ничего не удалено — выбранные задачи используются в работах (БД не даёт удалить)');
   };
 
   const openEditor = async (taskId) => {
@@ -76,37 +87,22 @@ export default function VectorDuplicatesTab({ onOpenTasks, onOpenWork }) {
       setEditTask(t); setEditOpen(true);
     } catch (e) { message.error(`Не удалось загрузить задачу: ${e.message}`); }
   };
+  // Сбой показывает само окно правки и остаётся открытым.
   const handleSaved = async (id, taskData) => {
-    try {
-      await api.updateTask(id || editTask.id, taskData);
-      message.success('Задача сохранена');
-      setEditOpen(false);
-      load(); // обновить превью кластеров
-    } catch (e) { message.error(`Не удалось сохранить: ${e.message}`); }
+    await api.updateTask(id, taskData);
+    message.success('Задача сохранена');
+    load(); // обновить превью кластеров
   };
   const handleDeleted = async (taskId) => {
-    try {
-      await api.deleteTask(taskId);
-      message.success('Задача удалена');
-      setEditOpen(false);
-      removeTasksLocally([taskId]); // без рефреша
-    } catch (e) { message.error(`Не удалось удалить: ${e.message}`); }
+    if (!await deleteFromBank(taskId)) return false;
+    removeTasksLocally([taskId]); // без рефреша
+    return true;
   };
   // быстрое удаление прямо из строки (иконка 🗑)
   const quickDelete = async (taskId) => {
     setDeletingId(taskId);
-    try {
-      await api.deleteTask(taskId);
-      message.success('Задача удалена');
-      removeTasksLocally([taskId]); // без рефреша
-    } catch (e) {
-      const used = /relation reference|required relation/i.test(e?.message || '');
-      message.error(used
-        ? 'Задача используется в работах — БД не даёт удалить. Замени/убери её в работах (ссылки рядом) или «Пометить дублями».'
-        : `Не удалось удалить: ${e.message}`);
-    } finally {
-      setDeletingId(null);
-    }
+    if (await handleDeleted(taskId)) message.success('Задача удалена');
+    setDeletingId(null);
   };
 
   const load = useCallback(async () => {
@@ -197,7 +193,7 @@ export default function VectorDuplicatesTab({ onOpenTasks, onOpenWork }) {
           {selected.size > 0 && <Button size="small" onClick={() => setSelected(new Set())}>Снять</Button>}
           <Popconfirm
             title={`Удалить выбранные задачи (${selected.size})?`}
-            description="Используемые в работах БД удалить не даст — они будут пропущены. Сироты удалятся безвозвратно."
+            description="Задачи, которые где-то стоят или уже решались, будут пропущены. Остальные удалятся безвозвратно."
             okText="Удалить" okButtonProps={{ danger: true }} cancelText="Отмена"
             onConfirm={bulkDelete}
             disabled={selected.size === 0}
@@ -289,8 +285,8 @@ export default function VectorDuplicatesTab({ onOpenTasks, onOpenWork }) {
                         <Popconfirm
                           title="Удалить задачу?"
                           description={m.ref_count > 0
-                            ? `Используется в ${m.ref_count} раб. — БД, скорее всего, не даст удалить.`
-                            : 'Задача нигде не используется — удалится безвозвратно.'}
+                            ? `Стоит в работах: ${m.ref_count}. Перед удалением спросим ещё раз.`
+                            : 'В работах её нет. Удалится безвозвратно.'}
                           okText="Удалить" okButtonProps={{ danger: true }} cancelText="Отмена"
                           onConfirm={() => quickDelete(m.id)}
                         >

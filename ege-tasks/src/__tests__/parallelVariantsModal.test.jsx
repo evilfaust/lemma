@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../services/pocketbase', () => ({ api }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ canEdit: true }) }));
 vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => ({}) }));
-vi.mock('../components/TaskEditModal', () => ({ default: () => null }));
+vi.mock('../components/TaskEditModal', () => ({ default: () => <input aria-label="Правка задачи" /> }));
 vi.mock('../components/TaskSelectModal', () => ({ default: () => null }));
 vi.mock('../components/worksheet/VectorIndexNote', () => ({ default: () => null }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => text }));
@@ -141,4 +141,20 @@ it('возвращает полные параллели в ЕДТ и сохра
   await waitFor(() => expect(onApply).toHaveBeenCalledTimes(1));
   expect(onApply.mock.calls[0][0]).toEqual([{ number: 1, tasks: [source] }, { number: 2, tasks: [{ id: 'next', topic: 'topic', statement_md: 'Полное условие с таблицей |a|b|', answer: '9' }] }]);
   expect(api.createWork).not.toHaveBeenCalled(); expect(api.markVariantFamily).not.toHaveBeenCalled();
+});
+
+it('Esc в редакторе задачи не закрывает варианты под ним', async () => {
+  api.getRejectedParallels.mockResolvedValue({});
+  api.getVariantFamiliesByTasks.mockResolvedValue([]);
+  api.getTask.mockResolvedValue({ id: 'base-task' });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    base: [{ task_id: 'base-task', statement: 'Образец' }], variants: [[{ task_id: 'one', statement: 'Параллель' }]], locks_dropped: 0,
+  }) }));
+  const onClose = vi.fn();
+  render(<App><ParallelVariantsModal open baseTasks={[{ id: 'base-task' }]} onClose={onClose} /></App>);
+  await screen.findByText('Параллель');
+  const escape = (target) => fireEvent.keyDown(target, { key: 'Escape', keyCode: 27 });
+  fireEvent.click(document.querySelector('.anticon-edit').closest('button'));
+  escape(await screen.findByLabelText('Правка задачи'));
+  expect(onClose).not.toHaveBeenCalled();
 });

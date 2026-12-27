@@ -13,6 +13,7 @@ import TaskEditModal from './TaskEditModal';
 import TaskBasketButton from './task-basket/TaskBasketButton';
 import { api } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
+import useDeleteTask from '../hooks/useDeleteTask';
 
 const { Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -20,6 +21,7 @@ const { Option } = Select;
 const TaskCard = ({ task, allTags, allSources, allYears, allSubtopics, allTopics, onUpdate, selected = false, onSelect }) => {
   const { canEdit } = useAuth();
   const { message } = App.useApp();
+  const deleteFromBank = useDeleteTask();
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [changingDifficulty, setChangingDifficulty] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
@@ -63,16 +65,11 @@ const TaskCard = ({ task, allTags, allSources, allYears, allSubtopics, allTopics
     }
   };
 
+  // Сбой показывает само окно правки.
   const handleSave = async (taskId, values) => {
-    try {
-      await api.updateTask(taskId, values);
-
-      if (onUpdate) {
-        onUpdate();
-      }
-    } catch (error) {
-      throw error;
-    }
+    await api.updateTask(taskId, values);
+    message.success('Задача сохранена');
+    onUpdate?.();
   };
 
   const handleDuplicate = async () => {
@@ -103,10 +100,9 @@ const TaskCard = ({ task, allTags, allSources, allYears, allSubtopics, allTopics
   };
 
   const handleDelete = async (taskId) => {
-    await api.deleteTask(taskId);
-    if (onUpdate) {
-      onUpdate();
-    }
+    if (!await deleteFromBank(taskId)) return false;
+    onUpdate?.();
+    return true;
   };
 
   return (

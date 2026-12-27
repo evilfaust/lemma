@@ -19,8 +19,12 @@ import { dataUrlToFile } from '../utils/cropImage';
 import { api, aiHeaders } from '../services/pocketbase';
 import { useAuth } from '../contexts/AuthContext';
 import { useImageUpload } from '../hooks';
+import useEditorWindow from '../hooks/useEditorWindow';
 import { parseMatchingTask } from '../utils/parseMatchingTask';
 import { taskToGeometryRecord } from '../utils/taskToGeometry';
+import {
+  hasPicture, hasTaskChanges, imagePatch, pickSource, saveErrorText, taskFormValues, taskPatch, withCreated,
+} from '../utils/taskEditor';
 
 const DEFINE_API_BASE = import.meta.env.VITE_DEFINE_API_URL?.replace('/define', '') || 'https://l.oipav.ru';
 
@@ -39,7 +43,11 @@ const PDF_SERVICE_URL = (() => {
 
 const { Option } = Select;
 
-const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescription, localOnly = false, allTags = [], allSources = [], allYears = [], allSubtopics = [], allTopics = [] }) => {
+const NO_IMAGES = { condition: [], solution: [], criteria: [] };
+// Одна и та же пустая ссылка на все рендеры: новый [] каждый раз — новый список.
+const NONE = [];
+
+const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescription, localOnly = false, allTags = NONE, allSources = NONE, allYears = NONE, allSubtopics = NONE, allTopics = NONE }) => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -48,24 +56,32 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const [previewStatement, setPreviewStatement] = useState('');
   const [previewAnswer, setPreviewAnswer] = useState('');
   const [previewSolution, setPreviewSolution] = useState('');
-  const [selectedTopic, setSelectedTopic] = useState(null);
-  const [filteredSubtopics, setFilteredSubtopics] = useState([]);
   const [generatedCode, setGeneratedCode] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
-  const [tags, setTags] = useState([]);
   const [creatingTag, setCreatingTag] = useState(false);
-  const [topics, setTopics] = useState([]);
-  const [subtopics, setSubtopics] = useState([]);
+  // Справочники — из пропсов, плюс созданное прямо в окне. Они обновляются в
+  // фоне, поэтому форму от них не заполняем (раньше это сбрасывало правки).
+  const [created, setCreated] = useState({ tags: [], topics: [], subtopics: [] });
+  const tags = useMemo(() => withCreated(allTags, created.tags), [allTags, created.tags]);
+  const topics = useMemo(() => withCreated(allTopics, created.topics), [allTopics, created.topics]);
+  const subtopics = useMemo(() => withCreated(allSubtopics, created.subtopics), [allSubtopics, created.subtopics]);
+  const addCreated = (kind, record) => setCreated((prev) => ({ ...prev, [kind]: [...prev[kind], record] }));
   const [creatingTopic, setCreatingTopic] = useState(false);
   const [creatingSubtopic, setCreatingSubtopic] = useState(false);
   const [newTopicNumber, setNewTopicNumber] = useState(null);
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newSubtopicName, setNewSubtopicName] = useState('');
 
-  const [selectedExamType, setSelectedExamType] = useState(null);
+  // Контекст: undefined — не выбирали, берём по теме задачи; null — «Все темы».
+  const [pickedExamType, setPickedExamType] = useState(undefined);
   const [parametersOpen, setParametersOpen] = useState(false);
-  const previewImageUrl = Form.useWatch('image_url', form);
-  const selectedTopicId = Form.useWatch('topic', form);
+  // Все поля, и те, что сейчас не на экране (ссылка на рисунок).
+  const formValues = Form.useWatch([], { form, preserve: true });
+  const selectedTopicId = formValues?.topic;
+  const selectedTopic = topics.find((topic) => topic.id === selectedTopicId) || null;
+  const filteredSubtopics = subtopics.filter((item) => item.topic === selectedTopicId);
+  const selectedExamType = pickedExamType !== undefined ? pickedExamType
+    : (task && topics.find((topic) => topic.id === task.topic)?.exam_type) || null;
 
   // Расширенный редактор (CodeMirror) для условия и решения — выбор учителя,
   // запоминается в localStorage. Грузится лениво, только при включении.
@@ -82,7 +98,9 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const fieldMode = codeEditor ? 'code' : 'plain';
 
   const img = useImageUpload('url');
-  const [imageDeleted, setImageDeleted] = useState(false);
+  // Что сделали с рисунком: null — ничего, 'upload' | 'drawing' | 'url' — новый,
+  // 'removed' — убрали. Вкладка (img.imageSource) — только выбор инструмента.
+  const [imageChange, setImageChange] = useState(null);
   const [convertingTable, setConvertingTable] = useState(false);
   const statementTextAreaRef = useRef(null);
   const solutionTextAreaRef = useRef(null);
@@ -99,7 +117,14 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
 
   // Картинки задачи из коллекции task_images, сгруппированы по ролям.
   // Используются для подмены ![image](внешний_url) на локальный в превью.
-  const [taskImages, setTaskImages] = useState({ condition: [], solution: [], criteria: [] });
+  const [taskImages, setTaskImages] = useState(NO_IMAGES);
+  const imagesOf = useRef(null); // чьи картинки ждём: ответ по прошлой задаче не берём
+  const loadTaskImages = (id) => {
+    imagesOf.current = id;
+    api.getTaskImages(id).catch(() => NO_IMAGES).then((images) => {
+      if (imagesOf.current === id) setTaskImages(images);
+    });
+  };
 
   // LLM-fix состояние: loading + локальный override critериев (поле не в форме,
   // а в task — после fix храним новую версию здесь, при handleSave передаём в API).
@@ -113,15 +138,27 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const [refreshCurrent, setRefreshCurrent] = useState(null);
   const [maxScoreOverride, setMaxScoreOverride] = useState(null);
   const [reviewOverride, setReviewOverride] = useState(null);
-  // Сбрасываем overrides при смене task
-  useEffect(() => {
-    if (visible) {
-      setCriteriaOverride(null);
-      setMaxScoreOverride(null);
-      setReviewOverride(null);
-      setParametersOpen(!task);
-    }
-  }, [visible, task?.id]);
+
+  // Задача, которой заполнена форма: с ней и сравниваем, есть ли правки.
+  const [filled, setFilled] = useState(null);
+  const picture = {
+    kind: imageChange === 'upload' || imageChange === 'drawing' ? 'file' : imageChange,
+    url: formValues?.image_url,
+  };
+  const extra = { criteria: criteriaOverride, maxScore: maxScoreOverride, review: reviewOverride };
+  const dirty = Boolean(visible && filled && formValues)
+    && hasTaskChanges(filled.task, { values: formValues, picture, ...extra });
+  const [asking, setAsking] = useState(false); // вопрос «Сохранить правки?»
+  const [saveError, setSaveError] = useState('');
+  const savingRef = useRef(false);
+  const footerRef = useRef(null);
+  const openingRef = useRef(0); // номер открытия: ответ ИИ по прошлой задаче в эту не пишем
+
+  const requestClose = () => {
+    if (savingRef.current) return;
+    if (dirty) setAsking(true);
+    else onClose();
+  };
 
   const openRefresh = () => {
     const values = form.getFieldsValue();
@@ -142,7 +179,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     if ('criteria_md' in fields) setCriteriaOverride(fields.criteria_md);
     if ('max_score' in fields) setMaxScoreOverride(fields.max_score);
     if (needsReview != null) setReviewOverride(needsReview);
-    if (imagesReloaded && task?.id) api.getTaskImages(task.id).then(setTaskImages).catch(() => {});
+    if (imagesReloaded && task?.id) loadTaskImages(task.id);
     const n = Object.keys(fields).length;
     if (n) message.success(`С «Решу» подставлено полей: ${n}. Проверьте и сохраните задачу.`);
     else if (imagesReloaded) message.success('Картинки перезагружены');
@@ -156,6 +193,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
    */
   const handleLatexFix = async () => {
     setLatexFixLoading(true);
+    const opening = openingRef.current;
     try {
       const values = form.getFieldsValue();
       const fields = [
@@ -164,6 +202,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         ['criteria_md',  criteriaOverride ?? task?.criteria_md, (v) => setCriteriaOverride(v)],
       ];
       let changedCount = 0;
+      let busyCount = 0;
       for (const [field, text, setter] of fields) {
         if (!text || !String(text).trim()) continue;
         const role = field.replace('_md', '');
@@ -177,18 +216,23 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
           throw new Error(`${field}: ${err.error || resp.status}`);
         }
         const data = await resp.json();
+        if (openingRef.current !== opening) return;
         if (data.text && data.text !== text) {
+          // Поле правили, пока ИИ отвечал, — набранное важнее его ответа.
+          if (field !== 'criteria_md' && form.getFieldValue(field) !== text) { busyCount++; continue; }
           setter(data.text);
           changedCount++;
         }
       }
-      if (changedCount === 0) {
+      if (busyCount) {
+        message.warning('Текст изменили, пока ИИ отвечал: ваши правки оставлены. Запустите ещё раз.');
+      } else if (changedCount === 0) {
         message.info('LLM не нашёл что исправить — поля уже корректны');
       } else {
         message.success(`Поля обновлены (${changedCount}). Не забудь «Сохранить».`);
       }
     } catch (e) {
-      message.error(`Ошибка LLM-fix: ${e.message}`);
+      if (openingRef.current === opening) message.error(`Ошибка LLM-fix: ${e.message}`);
     } finally {
       setLatexFixLoading(false);
     }
@@ -228,11 +272,6 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     }
   };
 
-  // Синхронизация списков с props
-  useEffect(() => { setTags(allTags); }, [allTags]);
-  useEffect(() => { setTopics(allTopics); }, [allTopics]);
-  useEffect(() => { setSubtopics(allSubtopics); }, [allSubtopics]);
-
   const normalizeTitle = (value) => (value || '').trim().toLowerCase();
 
   const handleCreateTag = async (newTagTitle) => {
@@ -248,7 +287,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       const colors = ['#f50', '#2db7f5', '#87d068', '#108ee9', '#faad14', '#722ed1', '#eb2f96', '#52c41a'];
       const randomColor = colors[Math.floor(Math.random() * colors.length)];
       const newTag = await api.createTag({ title: trimmedTitle, color: randomColor });
-      setTags([...tags, newTag]);
+      addCreated('tags', newTag);
       message.success(`Тег "${trimmedTitle}" создан`);
       return newTag.id;
     } catch (error) {
@@ -260,65 +299,44 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     }
   };
 
+  // Форма заполняется при открытии и смене задачи. Та же задача пришла заново
+  // (список перечитали в фоне) — обновляем, только если правок нет.
   useEffect(() => {
-    if (visible) {
-      if (task) {
-        const topicData = allTopics.find(t => t.id === task.topic);
-        setSelectedTopic(topicData);
-        setSelectedExamType(topicData?.exam_type || null);
-        if (task.topic) {
-          setFilteredSubtopics(allSubtopics.filter(st => st.topic === task.topic));
-        }
-        // Подгружаем картинки task_images для подмены URL'ов в md-предпросмотре.
-        // Используем sdamgia_id как индикатор — у обычных задач (часть 1) этого
-        // обычно нет, и запрос вернёт пустые группы.
-        api.getTaskImages(task.id).then(setTaskImages).catch(() => {
-          setTaskImages({ condition: [], solution: [], criteria: [] });
-        });
-        form.setFieldsValue({
-          topic: task.topic || undefined,
-          subtopic: task.subtopic || undefined,
-          difficulty: task.difficulty,
-          answer: task.answer || '',
-          statement_md: task.statement_md || '',
-          solution_md: task.solution_md || '',
-          source: task.source || '',
-          year: task.year || undefined,
-          tags: task.tags || [],
-          image_url: task.image_url || '',
-        });
-        setPreviewStatement(task.statement_md || '');
-        setPreviewAnswer(task.answer || '');
-        setPreviewSolution(task.solution_md || '');
-        if (task.image && !task.image_url) {
-          img.setImageSource('upload');
-        } else {
-          img.setImageSource('url');
-        }
-        img.setDrawingImageDataUrl(null);
-        img.setUploadedFile(null);
-        img.setUploadPreviewUrl('');
-        setImageDeleted(false);
-      } else {
-        setTaskImages({ condition: [], solution: [], criteria: [] });
-        form.resetFields();
-        setGeneratedCode('');
-        setPreviewStatement('');
-        setPreviewAnswer('');
-        setPreviewSolution('');
-        setSelectedTopic(null);
-        setFilteredSubtopics([]);
-        setSelectedExamType(null);
-        img.resetImage();
-        setImageDeleted(false);
-      }
+    if (!visible) {
+      openingRef.current += 1;
+      setFilled(null);
+      setAsking(false);
+      return;
     }
-  }, [task, visible, form, allTopics, allSubtopics]);
+    if (dirty && filled.task?.id === task?.id) return;
+    const next = taskFormValues(task);
+    if (!task) form.resetFields();
+    form.setFieldsValue(next);
+    setPreviewStatement(next.statement_md);
+    setPreviewAnswer(next.answer);
+    setPreviewSolution(next.solution_md);
+    img.resetImage();
+    if (task?.image && !task.image_url) img.setImageSource('upload');
+    setImageChange(null);
+    setCriteriaOverride(null);
+    setMaxScoreOverride(null);
+    setReviewOverride(null);
+    setSaveError('');
+    if (!filled || filled.task?.id !== task?.id) {
+      openingRef.current += 1;
+      inserts.resetCarets();
+      setPickedExamType(undefined);
+      setParametersOpen(!task);
+      setGeneratedCode('');
+      setTaskImages(NO_IMAGES);
+      // Картинки task_images — для подмены адресов в предпросмотре.
+      if (task) loadTaskImages(task.id);
+      else imagesOf.current = null;
+    }
+    setFilled({ task });
+  }, [task, visible]);
 
   const handleTopicChange = (topicId) => {
-    const topicData = topics.find(t => t.id === topicId);
-    setSelectedTopic(topicData);
-    setFilteredSubtopics(subtopics.filter(st => st.topic === topicId));
     form.setFieldValue('subtopic', undefined);
     if (isCreateMode) handleGenerateCode(topicId);
   };
@@ -358,7 +376,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       }
       if (selectedExamType) topicPayload.exam_type = selectedExamType;
       const newTopic = await api.createTopic(topicPayload);
-      setTopics([...topics, newTopic]);
+      addCreated('topics', newTopic);
       message.success(`Тема "${trimmedTitle}" создана`);
       setNewTopicTitle('');
       setNewTopicNumber(null);
@@ -388,9 +406,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     setCreatingSubtopic(true);
     try {
       const newSubtopic = await api.createSubtopic({ name: trimmedName, topic: topicId });
-      const updated = [...subtopics, newSubtopic];
-      setSubtopics(updated);
-      setFilteredSubtopics(updated.filter(st => st.topic === topicId));
+      addCreated('subtopics', newSubtopic);
       message.success(`Подтема "${trimmedName}" создана`);
       setNewSubtopicName('');
       form.setFieldValue('subtopic', newSubtopic.id);
@@ -402,85 +418,43 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     }
   };
 
+  /** true — сохранено (окно закрылось). Сбой виден в окне, правки остаются. */
   const handleSave = async () => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    setLoading(true);
+    setSaveError('');
     try {
-      const values = localOnly
-        ? { ...form.getFieldsValue(true), ...await form.validateFields(['statement_md', 'answer', 'solution_md', 'image_url']) }
-        : await form.validateFields();
-      setLoading(true);
-
-      const taskData = {
-        topic: values.topic,
-        subtopic: values.subtopic || null,
-        difficulty: values.difficulty,
-        answer: values.answer || '',
-        statement_md: values.statement_md || '',
-        solution_md: values.solution_md || '',
-        source: values.source || '',
-        year: values.year || null,
-        tags: values.tags || [],
-      };
-
-      // Critерии не в форме — переносим из override, если был LLM-fix.
-      if (criteriaOverride != null && criteriaOverride !== task?.criteria_md) {
-        taskData.criteria_md = criteriaOverride;
-      }
-      if (maxScoreOverride != null && maxScoreOverride !== task?.max_score) {
-        taskData.max_score = maxScoreOverride;
-      }
-      // Если хоть одно поле было исправлено LLM, сбрасываем флаг needs_review.
-      // После «Перепарсить» флаг выставлен по свежему тексту (reviewOverride).
-      const latexChanged =
-        (criteriaOverride != null && criteriaOverride !== task?.criteria_md) ||
-        (task && values.statement_md !== task.statement_md) ||
-        (task && values.solution_md !== task.solution_md);
-      if (reviewOverride != null) {
-        if (reviewOverride !== !!task?.latex_needs_review) taskData.latex_needs_review = reviewOverride;
-      } else if (task?.latex_needs_review && latexChanged) {
-        taskData.latex_needs_review = false;
-      }
-
-      if (imageDeleted) {
-        // Явное удаление изображения пользователем
-        taskData.image = null;
-        taskData.image_url = '';
-        taskData.has_image = false;
-      } else if (img.imageSource === 'drawing' && img.drawingImageDataUrl) {
-        taskData.image = dataUrlToFile(img.drawingImageDataUrl);
-        taskData.image_url = '';
-        taskData.has_image = true;
-      } else if (img.imageSource === 'upload' && img.uploadedFile) {
-        taskData.image = img.uploadedFile;
-        taskData.image_url = '';
-        taskData.has_image = true;
-      } else if (img.imageSource === 'url') {
-        taskData.image_url = values.image_url || '';
-        taskData.has_image = !!values.image_url;
-      } else {
-        taskData.image_url = '';
-        taskData.has_image = !!(task?.image);
-      }
-
+      // У снимка домашнего теста параметров на экране нет — проверять нечего.
+      await form.validateFields(localOnly ? ['statement_md'] : undefined);
+      const file = imageChange === 'drawing' ? dataUrlToFile(img.drawingImageDataUrl) : img.uploadedFile;
       // Код присваивает сервер (хук task_codes.pb.js, v3.9.397): новая задача
       // уходит без кода, при смене темы код меняется там же.
-      if (isCreateMode && !values.topic) {
-        message.error('Выберите тему — по ней задача получит код');
-        setLoading(false);
-        return;
-      }
-
-      await onSave(isCreateMode ? null : task.id, taskData);
+      await onSave(task ? task.id : null, taskPatch(task, {
+        values: form.getFieldsValue(true), picture: { ...picture, file }, ...extra,
+      }));
       onClose();
+      return true;
     } catch (error) {
-      // Поля параметров остаются в форме, даже когда панель свёрнута.
-      // При ошибке раскрываем её, чтобы обязательные поля были доступны.
-      if (error.errorFields?.some(({ name }) => ['topic', 'difficulty'].includes(name[0]))) {
-        setParametersOpen(true);
+      if (error?.errorFields) {
+        // Поля параметров остаются в форме, даже когда панель свёрнута.
+        // При ошибке раскрываем её, чтобы обязательные поля были доступны.
+        if (error.errorFields.some(({ name }) => ['topic', 'difficulty'].includes(name[0]))) setParametersOpen(true);
+        setSaveError('Заполните отмеченные поля.');
+      } else {
+        console.error('Error saving task:', error);
+        setSaveError(`${saveErrorText(error)} Правки остались в окне, попробуйте ещё раз.`);
       }
-      console.error('Error saving task:', error);
+      return false;
     } finally {
+      savingRef.current = false;
       setLoading(false);
     }
+  };
+
+  const saveAndClose = async () => {
+    await handleSave();
+    setAsking(false);
   };
 
   const handleDelete = async () => {
@@ -499,13 +473,15 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     }
   };
 
-  // Вспомогательная: достаёт выделенный текст (или весь) из textarea
+  // Вспомогательная: достаёт выделенный текст условия (или весь)
   const getSourceText = useCallback(() => {
     const el = statementTextAreaRef.current?.resizableTextArea?.textArea;
     const fullValue = form.getFieldValue('statement_md') || '';
-    const selStart = el?.selectionStart ?? 0;
-    const selEnd = el?.selectionEnd ?? 0;
-    const hasSelection = el && selStart !== selEnd;
+    // В режиме «Код» textarea нет — выделение сообщает сам редактор.
+    const caret = el ? null : inserts.fieldCaret('statement_md');
+    const selStart = el?.selectionStart ?? caret?.start ?? 0;
+    const selEnd = el?.selectionEnd ?? caret?.end ?? 0;
+    const hasSelection = selStart !== selEnd;
     return {
       fullValue,
       selStart,
@@ -513,7 +489,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       hasSelection,
       sourceText: hasSelection ? fullValue.slice(selStart, selEnd) : fullValue,
     };
-  }, [form]);
+  }, [form, inserts.fieldCaret]);
 
   // Применяет результат конвертации в поле
   const applyConversionResult = useCallback((result, { fullValue, selStart, selEnd, hasSelection }) => {
@@ -541,6 +517,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
   const handleConvertAI = useCallback(async () => {
     const ctx = getSourceText();
     if (!ctx.sourceText.trim()) return;
+    const opening = openingRef.current;
     setConvertingTable(true);
     try {
       const resp = await fetch(`${DEFINE_API_BASE}/parse-matching`, {
@@ -551,6 +528,11 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const result = data.markdown || '';
+      if (openingRef.current !== opening) return;
+      if ((form.getFieldValue('statement_md') || '') !== ctx.fullValue) {
+        message.warning('Условие изменили, пока ИИ отвечал: ваши правки оставлены. Запустите ещё раз.');
+        return;
+      }
       if (!result) {
         message.warning('AI не смог распознать структуру задачи.');
         return;
@@ -562,7 +544,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     } finally {
       setConvertingTable(false);
     }
-  }, [getSourceText, applyConversionResult, message]);
+  }, [form, getSourceText, applyConversionResult, message]);
 
   const handleCopyToGeometry = async () => {
     setCopyingToGeo(true);
@@ -623,24 +605,21 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
     img.setCropModalOpen(false);
   };
 
-  // ESC закрывает модал только если фокус НЕ внутри GeoGebra-апплета (iframe)
-  const handleEscClose = useCallback(() => onClose(), [onClose]);
-  useEffect(() => {
-    if (!visible) return;
-    const onKeyDown = (e) => {
-      if (e.key !== 'Escape') return;
-      const active = document.activeElement;
-      if (active && active.tagName === 'IFRAME') return;
-      handleEscClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [visible, handleEscClose]);
+  useEditorWindow({ open: visible, dirty, anchor: footerRef, onClose: requestClose, onSave: handleSave });
 
-  const attachedImageUrl = imageDeleted ? ''
-    : img.imageSource === 'drawing' ? (img.drawingImageDataUrl || api.getTaskImageUrl(task))
-    : img.imageSource === 'upload' ? (img.uploadPreviewUrl || (task?.image ? api.getTaskImageUrl(task) : ''))
-    : (previewImageUrl || '');
+  /** Последнее действие с рисунком отменяет предыдущие; null — вернуть как было. */
+  const changeImage = (kind) => {
+    setImageChange(kind);
+    if (kind !== 'upload') { img.setUploadedFile(null); img.setUploadPreviewUrl(''); }
+    if (kind !== 'drawing') img.setDrawingImageDataUrl(null);
+    if (kind !== 'url') form.setFieldValue('image_url', kind === 'removed' ? '' : task?.image_url || '');
+  };
+  const imageChanged = Object.keys(imagePatch(task, picture)).length > 0;
+  const attachedImageUrl = imageChange === 'upload' ? img.uploadPreviewUrl
+    : imageChange === 'drawing' ? img.drawingImageDataUrl
+    : imageChange === 'removed' ? ''
+    : api.getTaskImageUrl(task && { ...task, image_url: imageChange === 'url' ? formValues?.image_url?.trim() : task.image_url })
+      || (!task && formValues?.image_url) || '';
 
   return (
     <>
@@ -706,13 +685,14 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         </Space>
       }
       open={visible}
-      onCancel={onClose}
+      onCancel={requestClose}
       keyboard={false}
       width="100vw"
       style={{ top: 0, paddingBottom: 0, maxWidth: '100vw', margin: 0 }}
       styles={{ content: { borderRadius: 0 } }}
       footer={
-        <div className="task-editor-footer">
+        <div className="task-editor-footer" ref={footerRef}>
+          {saveError && <Alert className="task-editor-save-error" type="error" showIcon message="Не сохранено" description={saveError} />}
           {!localOnly && !isCreateMode ? (
             <Space wrap>
               {canEdit && visible && <TaskBasketButton task={task} />}
@@ -737,8 +717,10 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
             </Space>
           ) : <div />}
           <Space>
-            <Button onClick={onClose}>Отмена</Button>
-            <Button type="primary" icon={isCreateMode ? <PlusOutlined /> : <SaveOutlined />} loading={loading} onClick={handleSave}>
+            {dirty && !saveError && <span className="task-editor-unsaved">Есть несохранённые правки</span>}
+            <Button onClick={requestClose} disabled={loading}>Отмена</Button>
+            <Button type="primary" icon={isCreateMode ? <PlusOutlined /> : <SaveOutlined />} loading={loading}
+              onClick={handleSave} title="Ctrl+S, на Mac ⌘S">
               {isCreateMode ? 'Создать' : 'Сохранить'}
             </Button>
           </Space>
@@ -758,15 +740,15 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         <div className="task-editor-parameters-bar">
           <Form.Item noStyle shouldUpdate>
             {() => {
-              const values = form.getFieldsValue();
-              const subtopic = subtopics.find(item => item.id === values.subtopic);
+              const { subtopic, difficulty } = form.getFieldsValue();
+              const chosen = subtopics.filter(item => [subtopic].flat().includes(item.id));
               const context = EXAM_TYPE_OPTIONS.find(item => item.value === selectedExamType);
               return (
                 <div className="task-editor-summary">
                   {context && <Tag color="blue">{context.label}</Tag>}
                   {selectedTopic ? <Tag>{topicOptionLabel(selectedTopic)}</Tag> : <span className="task-editor-muted">Выберите тему задачи</span>}
-                  {subtopic && <Tag>{subtopic.name}</Tag>}
-                  {values.difficulty && <Tag>Сложность {values.difficulty}</Tag>}
+                  {chosen.map(item => <Tag key={item.id}>{item.name}</Tag>)}
+                  {difficulty && <Tag>Сложность {difficulty}</Tag>}
                 </div>
               );
             }}
@@ -799,10 +781,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                 allowClear
                 value={selectedExamType}
                 onChange={(val) => {
-                  setSelectedExamType(val || null);
+                  setPickedExamType(val || null);
                   form.setFieldsValue({ topic: undefined, subtopic: undefined });
-                  setSelectedTopic(null);
-                  setFilteredSubtopics([]);
                 }}
               >
                 {EXAM_TYPE_OPTIONS.map(o => (
@@ -874,8 +854,8 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
 
             {/* Источник */}
             <Col xs={24} sm={12} lg={8}>
-            <Form.Item name="source" label="Источник"
-              getValueProps={value => ({ value: Array.isArray(value) ? value : value ? [value] : [] })}>
+            <Form.Item name="source" label="Источник" getValueFromEvent={pickSource}
+              getValueProps={value => ({ value: value ? [value] : [] })}>
               <Select placeholder="Выберите или введите источник" allowClear showSearch mode="tags" maxTagCount={1}>
                 {allSources.map(s => (<Option key={s} value={s}>{s}</Option>))}
               </Select>
@@ -989,18 +969,18 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                   <span className="task-editor-attachment-name">
                     {img.uploadedFile?.name || 'Изображение прикреплено'}
                   </span>
+                  {imageChanged && hasPicture(task) && (
+                    <Button size="small" onClick={() => changeImage(null)}>Вернуть прежний</Button>
+                  )}
                   <Tooltip title="Удалить изображение из задачи">
-                    <Button size="small" danger icon={<CloseCircleOutlined />} onClick={() => {
-                      setImageDeleted(true);
-                      img.resetImage();
-                      form.setFieldValue('image_url', '');
-                    }}>Удалить</Button>
+                    <Button size="small" danger icon={<CloseCircleOutlined />}
+                      onClick={() => changeImage(hasPicture(task) ? 'removed' : null)}>Удалить</Button>
                   </Tooltip>
                 </div>
               )}
 
               {/* Уведомление о том, что изображение будет удалено */}
-              {imageDeleted && (
+              {imageChange === 'removed' && (
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
                   padding: '6px 10px', background: '#fff1f0', borderRadius: 6,
@@ -1009,21 +989,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                   <span style={{ color: '#ff4d4f', flex: 1 }}>
                     ✕ Изображение будет удалено при сохранении
                   </span>
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setImageDeleted(false);
-                      // Восстанавливаем исходный режим
-                      if (task?.image && !task?.image_url) {
-                        img.setImageSource('upload');
-                      } else {
-                        img.setImageSource('url');
-                        form.setFieldValue('image_url', task?.image_url || '');
-                      }
-                    }}
-                  >
-                    Отменить
-                  </Button>
+                  <Button size="small" onClick={() => changeImage(null)}>Отменить</Button>
                 </div>
               )}
 
@@ -1040,7 +1006,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
 
               {img.imageSource === 'url' && (
                 <Form.Item name="image_url" noStyle>
-                  <Input placeholder="https://example.com/image.png" onChange={() => setImageDeleted(false)} />
+                  <Input placeholder="https://example.com/image.png" onChange={() => changeImage('url')} />
                 </Form.Item>
               )}
 
@@ -1052,7 +1018,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
                       maxCount={1}
                       showUploadList={false}
                       beforeUpload={(file) => {
-                        setImageDeleted(false);
+                        changeImage('upload');
                         img.setUploadedFile(file);
                         const reader = new FileReader();
                         reader.onload = (e) => img.setUploadPreviewUrl(e.target.result);
@@ -1079,7 +1045,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
               {img.imageSource === 'drawing' && (
                 <GeoGebraDrawingPanel
                   imageDataUrl={img.drawingImageDataUrl}
-                  onImageChange={(data) => { setImageDeleted(false); img.setDrawingImageDataUrl(data); }}
+                  onImageChange={(data) => { changeImage(data ? 'drawing' : null); img.setDrawingImageDataUrl(data); }}
                 />
               )}
             </Form.Item>
@@ -1209,6 +1175,20 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, editDescripti
         onApply={applyRefresh}
       />
     )}
+
+    <Modal
+      open={asking}
+      title={task ? 'Сохранить правки в задаче?' : 'Сохранить новую задачу?'}
+      onCancel={() => setAsking(false)}
+      width={460}
+      footer={[
+        <Button key="stay" onClick={() => setAsking(false)} disabled={loading}>Продолжить правку</Button>,
+        <Button key="drop" danger onClick={onClose} disabled={loading}>Не сохранять</Button>,
+        <Button key="save" type="primary" autoFocus onClick={saveAndClose} loading={loading}>Сохранить</Button>,
+      ]}
+    >
+      Без сохранения они пропадут.
+    </Modal>
 
     {/* Конструкторы чертежей — вне основного Modal (focus-trap). */}
     {inserts.modals}

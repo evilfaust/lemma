@@ -137,12 +137,10 @@ export default function ListokView() {
   };
 
   const saveTask = async (taskId, data) => {
-    try {
-      await api.updateTask(taskId, data);
-      message.success('Задача сохранена');
-      await reloadItems();
-      reloadData?.();
-    } catch (e) { console.error(e); message.error('Ошибка сохранения задачи'); throw e; }
+    await api.updateTask(taskId, data); // сбой показывает само окно правки
+    message.success('Задача сохранена');
+    await reloadItems();
+    reloadData?.();
   };
 
   // ── Массовые операции ──────────────────────────────────────────────────

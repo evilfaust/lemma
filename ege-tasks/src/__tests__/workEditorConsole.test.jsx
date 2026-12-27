@@ -49,7 +49,9 @@ const consoleWarnings = (spy) => spy.mock.calls.map(args => args.join(' '))
 // Используем настоящие Ant Design и окна редактора: предупреждения возникают
 // при ленивом монтировании формы, поэтому заглушки Modal/Form их скрыли бы.
 describe('консоль редактора работ', () => {
-  it.each([{ source: '' }, { source: 'Сборник' }, { source: ['Сборник', 'Экзамен'] }])('показывает источник $source без предупреждения Select и сохраняет исходное значение', async ({ source }) => {
+  it.each([
+    { source: '', saved: '' }, { source: 'Сборник', saved: 'Сборник' }, { source: ['Сборник', 'Экзамен'], saved: 'Сборник, Экзамен' },
+  ])('показывает источник $source без предупреждения Select и сохраняет его строкой', async ({ source, saved }) => {
     mockWork(0);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const onSave = vi.fn().mockResolvedValue({});
@@ -58,7 +60,7 @@ describe('консоль редактора работ', () => {
       onClose={() => {}} onSave={onSave} /></App>);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /Сохранить$/ }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(task.id, expect.objectContaining({ source })));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(task.id, expect.objectContaining({ source: saved })));
     expect(consoleWarnings(errors)).toEqual([]);
   });
 

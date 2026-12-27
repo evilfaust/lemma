@@ -251,11 +251,12 @@ export default function ParallelVariantsModal({ open, onClose, baseTasks = [], b
       patchFamilyTask(taskId, { answer: updated.answer, statement: updated.statement_md });
       setEditTask(null); return;
     }
-    await api.updateTask(taskId, values);
+    // Код — из ответа сервера: при смене темы он меняется, а в форме его нет.
+    const saved = await api.updateTask(taskId, values);
     patchFamilyTask(taskId, {
-      code: values.code,
-      answer: values.answer,
-      statement: (values.statement_md || '').replace(/\s+/g, ' ').slice(0, 160),
+      code: saved.code,
+      answer: saved.answer,
+      statement: (saved.statement_md || '').replace(/\s+/g, ' ').slice(0, 160),
     });
     setEditTask(null);
     message.success('Задача обновлена');
@@ -468,7 +469,7 @@ export default function ParallelVariantsModal({ open, onClose, baseTasks = [], b
       onCancel={onClose}
       closable={!saving}
       maskClosable={!saving}
-      keyboard={!saving}
+      keyboard={!saving && !editTask /* Esc из редактора задачи всплывает сюда */}
       width={Math.min(360 * cols, 1200)}
       title="🧬 Параллельные варианты (по образцу)"
       footer={[

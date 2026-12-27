@@ -61,22 +61,18 @@ export const useTaskEditing = (variants, setVariants, patchVariants = setVariant
   };
 
   /**
-   * Сохранить изменения задачи в БД и обновить варианты
+   * Сохранить изменения задачи в БД и обновить варианты. Сбой показывает само
+   * окно правки — оно остаётся открытым.
    */
   const handleSaveEdit = async (taskId, values) => {
-    try {
-      const savedTask = await api.updateTask(taskId, values);
-      patchVariants(prev => prev.map(variant => ({
-        ...variant,
-        tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...savedTask } : t)),
-      })));
-      setEditModalVisible(false);
-      setTaskToEdit(null);
-      message.success('Задача успешно обновлена');
-    } catch (error) {
-      message.error('Ошибка при сохранении задачи');
-      throw error;
-    }
+    const savedTask = await api.updateTask(taskId, values);
+    patchVariants(prev => prev.map(variant => ({
+      ...variant,
+      tasks: variant.tasks.map(t => (t.id === taskId ? { ...t, ...savedTask } : t)),
+    })));
+    setEditModalVisible(false);
+    setTaskToEdit(null);
+    message.success('Задача успешно обновлена');
   };
 
   /** Удалить задачу из банка и из всех вариантов (false — не удалили). */

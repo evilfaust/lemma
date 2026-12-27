@@ -139,10 +139,10 @@ export default function TeamPixelArtWorksheet() {
 
   // ── Редактирование задачи ─────────────────────────────────────────────────
   const handleSaveTaskEdit = async (taskId, values) => {
-    await api.updateTask(taskId, values);
+    const saved = await api.updateTask(taskId, values);
     // Обновляем задачу везде где она может быть: в shared и во всех плитках
-    pa.setSharedTasks(prev => prev.map(t => t.id === taskId ? { ...t, ...values } : t));
-    pa.setTileTasks(prev => prev.map(arr => arr.map(t => t.id === taskId ? { ...t, ...values } : t)));
+    pa.setSharedTasks(prev => prev.map(t => t.id === taskId ? { ...t, ...saved } : t));
+    pa.setTileTasks(prev => prev.map(arr => arr.map(t => t.id === taskId ? { ...t, ...saved } : t)));
     setEditingTask(null);
     message.success('Задача обновлена');
   };

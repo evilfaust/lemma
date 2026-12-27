@@ -106,12 +106,11 @@ export default function ListokEditor() {
   };
 
   const saveTask = async (taskId, data) => {
-    try {
-      await api.updateTask(taskId, data);
-      message.success('Задача сохранена');
-      await reload();
-      reloadData?.();
-    } catch (e) { console.error(e); message.error('Ошибка сохранения задачи'); throw e; }
+    await api.updateTask(taskId, data); // сбой показывает само окно правки
+    message.success('Задача сохранена');
+    // Не перечитался листок — это уже не сбой сохранения, окно не держим.
+    await reload().catch((e) => { console.error(e); message.warning('Листок не обновился на экране, перезагрузите страницу'); });
+    reloadData?.();
   };
 
   // ── Правка заголовка-раздела ──────────────────────────────────────────

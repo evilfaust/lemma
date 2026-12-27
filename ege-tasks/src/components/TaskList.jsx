@@ -143,21 +143,16 @@ const TaskList = ({
 
   const handleCreateTask = () => setCreateModalVisible(true);
 
+  // Сбой показывает само окно правки.
   const handleTaskSave = async (taskId, taskData) => {
-    try {
-      if (taskId === null) {
-        await api.createTask(taskData);
-        message.success('Задача успешно создана');
-      } else {
-        await api.updateTask(taskId, taskData);
-        message.success('Задача успешно обновлена');
-      }
-      handleTaskUpdate();
-    } catch (error) {
-      console.error('Error saving task:', error);
-      message.error('Ошибка при сохранении задачи');
-      throw error;
+    if (taskId === null) {
+      await api.createTask(taskData);
+      message.success('Задача успешно создана');
+    } else {
+      await api.updateTask(taskId, taskData);
+      message.success('Задача успешно обновлена');
     }
+    handleTaskUpdate();
   };
 
   const paginatedTasks = tasks;

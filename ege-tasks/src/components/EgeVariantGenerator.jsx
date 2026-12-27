@@ -369,7 +369,10 @@ const EgeVariantGenerator = ({ draftSession = null }) => {
     if (canFixBank && fixBank) {
       let record;
       try { record = await api.updateTask(task.daily_source_task, dailyBankPatch(task, values)); }
-      catch (error) { message.error('Не удалось исправить карточку банка. Снимите галочку, чтобы сохранить правку только в тесте'); throw error; }
+      catch (error) {
+        error.userText = 'Не удалось исправить карточку банка. Снимите галочку, чтобы сохранить правку только в тесте.';
+        throw error;
+      }
       const imageUrl = record.image ? api.getTaskImageUrl({ ...record, image_url: '' }) : (record.image_url || '');
       updated = dailyTaskFromBank(task, record, imageUrl);
       message.success('Карточка банка исправлена');

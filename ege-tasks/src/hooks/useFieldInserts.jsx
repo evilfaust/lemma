@@ -105,6 +105,9 @@ export default function useFieldInserts({ form, fields = {} }) {
     return caretRef.current[field] || null;
   }, []);
 
+  /** Открыли другую запись: каретка прошлой ей не подходит. */
+  const resetCarets = useCallback(() => { caretRef.current = {}; }, []);
+
   const setField = useCallback((field, text) => {
     form.setFieldValue(field, text);
     fieldsRef.current[field]?.setPreview?.(text);
@@ -424,7 +427,7 @@ export default function useFieldInserts({ form, fields = {} }) {
   );
 
   return {
-    onCaret, fieldCaret, insertSnippet, replaceRange,
+    onCaret, fieldCaret, resetCarets, insertSnippet, replaceRange,
     openNumline, openPlot, openChart, openGrid, openStereo, openPlanim, openImage, onImageFiles, tableMenu, fixRootsIn,
     modals,
   };

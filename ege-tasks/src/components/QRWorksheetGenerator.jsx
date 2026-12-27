@@ -178,8 +178,7 @@ const QRWorksheetGenerator = () => {
   };
 
   const handleSaveTaskEdit = async (taskId, values) => {
-    await api.updateTask(taskId, values);
-    updateTask(taskId, values);
+    updateTask(taskId, await api.updateTask(taskId, values));
     setEditingTask(null);
     message.success('Задача обновлена');
   };

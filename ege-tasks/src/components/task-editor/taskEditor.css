@@ -356,6 +356,16 @@
   gap: 12px;
 }
 
+.task-editor-save-error {
+  flex: 1 0 100%;
+  text-align: left;
+}
+
+.task-editor-unsaved {
+  color: #ad6800;
+  font-size: 13px;
+}
+
 @media (max-width: 959px) {
   .task-edit-modal .ant-modal-body {
     overflow-y: auto;

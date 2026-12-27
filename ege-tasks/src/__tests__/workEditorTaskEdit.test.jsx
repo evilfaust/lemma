@@ -70,7 +70,7 @@ describe('правка задачи из состава работы', () => {
     fireEvent.change(editor.getByPlaceholderText('Введите решение задачи...'), { target: { value: 'Подставим число 3.' } });
     expect(dialog.querySelector('.katex')).toBeInTheDocument();
     fireEvent.click(save);
-    expect(await screen.findByText('Ошибка при сохранении задачи')).toBeVisible();
+    expect(await editor.findByText(/Правки остались в окне/)).toBeVisible();
     expect(input).toHaveValue(statement);
     expect(save).toBeEnabled();
     fireEvent.click(save);
