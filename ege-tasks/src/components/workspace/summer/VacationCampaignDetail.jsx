@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  App, Button, Card, Checkbox, Collapse, DatePicker, Form, Input, InputNumber, Modal, Popconfirm,
+  Alert, App, Button, Card, Checkbox, Collapse, DatePicker, Form, Input, InputNumber, Modal, Popconfirm,
   Progress, Segmented, Select, Space, Spin, Switch, Table, Tag, Tooltip, Typography,
 } from 'antd';
 import {
   ArrowLeftOutlined, CheckOutlined, DeleteOutlined, EditOutlined,
-  LinkOutlined, PaperClipOutlined, PlusOutlined, ThunderboltOutlined, UserOutlined,
+  LinkOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../../../shared/services/pocketbase';
@@ -17,7 +17,7 @@ import MaterialPickerModal from '../MaterialPickerModal';
 import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { loadExternalWeaknessData, loadWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
 import { summerWeeks } from '../../../shared/utils/summerWeeks';
-import { blocksByWeek, campaignRange } from '../../../shared/utils/vacationProgram';
+import { blocksByWeek, campaignRange, classSessionPatches } from '../../../shared/utils/vacationProgram';
 import { assembleSummerProgram } from './buildProgram';
 import { runBulkBuild, studentsToBuild } from './campaignBulk';
 import {
@@ -35,6 +35,14 @@ const PROG_STATUS_TAG = {
   done:   <Tag color="green">Готово</Tag>,
   draft:  <Tag color="default">Черновик</Tag>,
 };
+
+// Видит ли ученик программу, решает статус кампании, а не самой программы.
+function programTag(prog, campaign) {
+  if (prog.status === 'draft' || prog.status === 'issued') {
+    return PROG_STATUS_TAG[campaign?.status === 'draft' ? 'draft' : 'issued'];
+  }
+  return PROG_STATUS_TAG[prog.status] || <Tag>{prog.status}</Tag>;
+}
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -130,7 +138,7 @@ function EditCampaignModal({ open, campaign, groups, onClose, onSave }) {
 
 const NEW_SESSION = '__new__';
 
-function BlockModal({ open, block, weeks, groupId, onClose, onSave }) {
+function BlockModal({ open, block, weeks, groupId, draft, onClose, onSave }) {
   const [form] = Form.useForm();
   const [works, setWorks] = useState([]);
   const [tests, setTests] = useState([]);
@@ -197,23 +205,29 @@ function BlockModal({ open, block, weeks, groupId, onClose, onSave }) {
     setSaving(true);
     try {
       let sessionId = null;
+      // Выдачу создала сама кампания — её назначение классу следует за статусом.
+      let classSession = false;
       if (itemId) {
         const sameItem = isTest ? block?.mc_test_id === itemId : block?.work_id === itemId;
         if (values.session_id && values.session_id !== NEW_SESSION) {
           sessionId = values.session_id;
+          classSession = sessionId === block?.session_id && !!block?.class_session;
         } else if (sameItem && block?.session_id) {
           sessionId = block.session_id;
+          classSession = !!block.class_session;
         } else {
           // Выдача классу: одна на всех, видна в «Тестах группы» и журнале.
+          // В черновике класс не назначаем — ученики увидели бы тест раньше времени.
           const extra = {
             is_open: true,
             student_title: values.title || itemTitle,
-            groups: groupId ? [groupId] : [],
+            groups: groupId && !draft ? [groupId] : [],
           };
           const created = isTest
             ? await api.createMCTestSession(itemId, extra)
             : await api.createSession({ work: itemId, ...extra });
           sessionId = created.id;
+          classSession = true;
         }
       }
       onSave({
@@ -225,6 +239,7 @@ function BlockModal({ open, block, weeks, groupId, onClose, onSave }) {
         work_title:  itemTitle,
         mc_test_id:  isTest ? itemId || null : null,
         session_id:  sessionId,
+        class_session: classSession,
         url:         values.url || '',
         url_label:   values.url_label || '',
         files,
@@ -298,7 +313,7 @@ function BlockModal({ open, block, weeks, groupId, onClose, onSave }) {
         )}
         <Form.Item noStyle shouldUpdate={(p, c) => p.work_id !== c.work_id || p.mc_test_id !== c.mc_test_id}>
           {({ getFieldValue }) => ((source === 'test' ? getFieldValue('mc_test_id') : getFieldValue('work_id')) ? (
-            <Form.Item name="session_id" label="Выдача" extra={groupId ? 'Новая выдача назначается классу кампании' : 'Класс у кампании не выбран — выдача без класса'}>
+            <Form.Item name="session_id" label="Выдача" extra={groupId ? (draft ? 'Новая выдача назначится классу, когда вы выдадите кампанию' : 'Новая выдача назначается классу кампании') : 'Класс у кампании не выбран — выдача без класса'}>
               <Select options={sessionOptions} />
             </Form.Item>
           ) : null)}
@@ -517,10 +532,10 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
         onProgress: ({ done, total }) => setProgress({ done, total, name: targets[done]?.name }),
         build: async (student) => {
           const profile = await loadWeaknessProfile({ student, external, egeBaseTopics });
-          const { items } = await assembleSummerProgram({
-            student, profile, config, group, year, topicsById, campaignId,
+          const { items, kept } = await assembleSummerProgram({
+            student, profile, config, group, year, topicsById, campaignId, onlyIfEmpty: true,
           });
-          return { items: items.length };
+          return { items: items.length, skipped: kept === 'has-items' };
         },
       });
       setResult(res);
@@ -582,6 +597,9 @@ function BulkBuildModal({ open, targets, range, group, campaignId, onClose, onDo
               работы можно добавить вручную.
             </Text>
           )}
+          {result.skipped > 0 && (
+            <Text type="secondary">Уже были с работами, не тронуты: {result.skipped}</Text>
+          )}
           {result.failed.length > 0 && (
             <Text type="danger">Не получилось: {result.failed.map((f) => f.student.name).join(', ')}</Text>
           )}
@@ -609,6 +627,10 @@ export default function VacationCampaignDetail() {
   const [blockModal, setBlockModal] = useState({ open: false, block: null });
   const [factData, setFactData] = useState(null);        // { items, attempts } — факт по выдачам
   const [factLoading, setFactLoading] = useState(false);
+  // Сбой чтения ≠ «программ нет»: собирать по таким данным нельзя.
+  const [programsFailed, setProgramsFailed] = useState(false);
+  const [factFailed, setFactFailed] = useState(false);
+  const [issuing, setIssuing] = useState(false);
   const saveTimer = useRef(null);
   // Последний template_config: блоки и даты каникул живут в одном json-поле,
   // сохранение одного не должно стирать другое.
@@ -626,10 +648,12 @@ export default function VacationCampaignDetail() {
       setBlocks(camp.template_config?.blocks || []);
 
       const groupId = camp.group;
+      let failed = false;
       const [st, progs] = await Promise.all([
         groupId ? api.getStudentsByGroup(groupId) : Promise.resolve([]),
-        api.getCampaignPrograms(campaignId),
+        api.getCampaignPrograms(campaignId, { strict: true }).catch(() => { failed = true; return {}; }),
       ]);
+      setProgramsFailed(failed);
       // Ростер = состав класса ∪ те, у кого в этой кампании уже есть программа.
       // Второе слагаемое — страховка: ученик мог уехать из класса (перевод на
       // новый год, переход к другому учителю), но его задание с проверкой никуда
@@ -669,24 +693,25 @@ export default function VacationCampaignDetail() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    setFactFailed(false);
     if (!programIds && !blockSessionKey) { setFactData(null); return undefined; }
     let cancelled = false;
     (async () => {
       setFactLoading(true);
       try {
-        const items = programIds ? await api.getCampaignProgramItems(programIds.split(',')) : [];
+        const items = programIds ? await api.getCampaignProgramItems(programIds.split(','), { strict: true }) : [];
         const sessionIds = [...new Set([
           ...items.map((i) => i.session),
           ...(blockSessionKey ? blockSessionKey.split(',') : []),
         ].filter(Boolean))];
         const attempts = sessionIds.length
           ? await api.getAttemptsBySessions(sessionIds, {
-            fields: 'id,session,status,score,total,submitted_at,created,student',
+            fields: 'id,session,status,score,total,submitted_at,created,student', strict: true,
           })
           : [];
         if (!cancelled) setFactData({ items, attempts });
       } catch {
-        if (!cancelled) setFactData({ items: [], attempts: [] });
+        if (!cancelled) { setFactData(null); setFactFailed(true); }
       } finally {
         if (!cancelled) setFactLoading(false);
       }
@@ -733,11 +758,27 @@ export default function VacationCampaignDetail() {
       if (dates?.[0] && dates?.[1]) { template.startDate = dates[0]; template.endDate = dates[1]; }
       const updated = await api.updateCampaign(campaignId, { ...data, template_config: template });
       templateRef.current = updated.template_config || template;
+      const from = campaign.status;
       setCampaign(updated);
-      message.success('Сохранено');
+      message.success(from === 'draft' && updated.status === 'issued' ? 'Кампания выдана классу' : 'Сохранено');
+      await syncClassSessions(from, updated);
     } catch {
       message.error('Ошибка сохранения');
     }
+  };
+
+  // Выдачи общих блоков: у выданной кампании назначены классу, у черновика — нет.
+  const syncClassSessions = async (from, updated) => {
+    const patches = classSessionPatches(blocks, { from, to: updated.status, groupId: updated.group });
+    const res = await Promise.allSettled(patches.map(({ id, groups: g }) => api.updateSession(id, { groups: g })));
+    if (res.some((r) => r.status === 'rejected')) {
+      message.warning('Статус сохранён, но часть общих работ не переназначилась — проверьте «Тесты группы» в карточке класса');
+    }
+  };
+
+  const handleIssue = async () => {
+    setIssuing(true);
+    try { await handleCampaignSave({ status: 'issued' }); } finally { setIssuing(false); }
   };
 
   const handleToggleReviewed = async (studentId) => {
@@ -770,6 +811,11 @@ export default function VacationCampaignDetail() {
     return studentsToBuild(students, programs, counts);
   }, [students, programs, factData]);
 
+  // Состав программ известен достоверно — только тогда можно собирать.
+  const bulkReady = !programsFailed && !factLoading && !factFailed && (!programIds || !!factData);
+  const factHidden = factLoading || factFailed;
+  const withoutProgram = useMemo(() => students.filter((s) => !programs[s.id]).length, [students, programs]);
+
   const blockGroups = useMemo(() => blocksByWeek(blocks, weeks.length), [blocks, weeks]);
 
   const reviewedCount = useMemo(
@@ -800,7 +846,7 @@ export default function VacationCampaignDetail() {
       render: (_, s) => {
         const prog = programs[s.id];
         if (!prog) return <Text type="secondary">Нет</Text>;
-        return PROG_STATUS_TAG[prog.status] || <Tag>{prog.status}</Tag>;
+        return programTag(prog, campaign);
       },
     },
     {
@@ -815,7 +861,7 @@ export default function VacationCampaignDetail() {
         return ratio(a.id) - ratio(b.id);
       },
       render: (_, s) => {
-        if (factLoading) return <Text type="secondary">…</Text>;
+        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
         const p = progress.byStudent[s.id];
         if (!p || !p.works) return <Text type="secondary">—</Text>;
         return (
@@ -839,7 +885,7 @@ export default function VacationCampaignDetail() {
         return (rank[progress.byStudent[a.id]?.pace] ?? 9) - (rank[progress.byStudent[b.id]?.pace] ?? 9);
       },
       render: (_, s) => {
-        if (factLoading) return <Text type="secondary">…</Text>;
+        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
         const p = progress.byStudent[s.id];
         if (!p || p.pace === PACE.NO_PLAN) return <Text type="secondary">—</Text>;
         const hint = p.expected == null
@@ -862,7 +908,7 @@ export default function VacationCampaignDetail() {
       width: 110,
       sorter: (a, b) => (progress.byStudent[a.id]?.quality ?? -1) - (progress.byStudent[b.id]?.quality ?? -1),
       render: (_, s) => {
-        if (factLoading) return <Text type="secondary">…</Text>;
+        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
         const p = progress.byStudent[s.id];
         if (!p || p.quality == null) return <Text type="secondary">—</Text>;
         return (
@@ -879,7 +925,7 @@ export default function VacationCampaignDetail() {
       sorter: (a, b) => (progress.byStudent[a.id]?.lastActivity?.getTime() || 0)
         - (progress.byStudent[b.id]?.lastActivity?.getTime() || 0),
       render: (_, s) => {
-        if (factLoading) return <Text type="secondary">…</Text>;
+        if (factHidden) return <Text type="secondary">{factFailed ? '—' : '…'}</Text>;
         const p = progress.byStudent[s.id];
         const label = lastActivityLabel(p?.lastActivity);
         if (!label) return <Text type="secondary">—</Text>;
@@ -962,9 +1008,33 @@ export default function VacationCampaignDetail() {
           <Space>
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/app/summer')}>Назад</Button>
             <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>Настройки</Button>
+            {campaign.status === 'draft' && (
+              <Popconfirm
+                title="Выдать кампанию классу?"
+                description={(
+                  <div style={{ maxWidth: 300 }}>
+                    Ученики сразу увидят общее задание и свои программы.
+                    {!programsFailed && withoutProgram > 0 && ` Без программы пока ${withoutProgram} — у них задание не появится.`}
+                  </div>
+                )}
+                okText="Выдать" cancelText="Отмена" onConfirm={handleIssue}
+              >
+                <Button type="primary" icon={<SendOutlined />} loading={issuing}>Выдать классу</Button>
+              </Popconfirm>
+            )}
           </Space>
         }
       />
+
+      {campaign.status === 'draft' && (
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+          message="Черновик: ученики этого задания пока не видят" />
+      )}
+      {(programsFailed || factFailed) && (
+        <Alert type="error" showIcon style={{ marginBottom: 16 }}
+          message={programsFailed ? 'Не удалось прочитать программы учеников' : 'Не удалось прочитать работы и результаты учеников'}
+          action={<Button size="small" onClick={() => { if (programsFailed) load(); else setReloadKey((k) => k + 1); }}>Повторить</Button>} />
+      )}
 
       {/* ── Общая инструкция ── */}
       {campaign.instructions && (
@@ -1037,7 +1107,7 @@ export default function VacationCampaignDetail() {
       </Card>
 
       {/* ── Прогресс класса ── */}
-      {students.length > 0 && (
+      {students.length > 0 && !programsFailed && !factFailed && (
         <ProgressSummary
           progress={progress}
           reviewedCount={reviewedCount}
@@ -1061,14 +1131,14 @@ export default function VacationCampaignDetail() {
           </Space>
         }
         extra={
-          students.length > 0 && (
+          students.length > 0 && !programsFailed && (
             <Button
               size="small" icon={<ThunderboltOutlined />}
-              disabled={factLoading || !bulkTargets.length}
-              title={!bulkTargets.length ? 'У всех учеников в программе уже есть работы' : undefined}
+              disabled={!bulkReady || !bulkTargets.length}
+              title={factFailed ? 'Не удалось прочитать программы учеников' : bulkReady && !bulkTargets.length ? 'У всех учеников в программе уже есть работы' : undefined}
               onClick={() => setBulkOpen(true)}
             >
-              Собрать всем по слабым темам{bulkTargets.length ? ` (${bulkTargets.length})` : ''}
+              Собрать всем по слабым темам{bulkReady && bulkTargets.length ? ` (${bulkTargets.length})` : ''}
             </Button>
           )
         }
@@ -1078,6 +1148,8 @@ export default function VacationCampaignDetail() {
             Группа не выбрана.{' '}
             <Button type="link" size="small" onClick={() => setEditOpen(true)}>Указать группу</Button>
           </Text>
+        ) : programsFailed ? (
+          <Text type="secondary">Список появится, когда программы прочитаются.</Text>
         ) : students.length === 0 ? (
           <Text type="secondary">В группе нет учеников (или все без аккаунта).</Text>
         ) : (
@@ -1106,6 +1178,7 @@ export default function VacationCampaignDetail() {
         block={blockModal.block}
         weeks={weeks}
         groupId={campaign.group || null}
+        draft={campaign.status === 'draft'}
         onClose={() => setBlockModal({ open: false, block: null })}
         onSave={handleBlockSave}
       />
@@ -1118,7 +1191,9 @@ export default function VacationCampaignDetail() {
         campaignId={campaignId}
         onClose={() => setBulkOpen(false)}
         onDone={async () => {
-          setPrograms(await api.getCampaignPrograms(campaignId));
+          try {
+            setPrograms(await api.getCampaignPrograms(campaignId, { strict: true }));
+          } catch { setProgramsFailed(true); }
           setReloadKey((k) => k + 1);
         }}
       />

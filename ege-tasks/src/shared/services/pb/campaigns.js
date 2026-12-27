@@ -51,24 +51,28 @@ export const campaignsApi = {
   },
 
   // Программы, привязанные к кампании (indexed по student id).
-  async getCampaignPrograms(campaignId) {
+  // strict — ошибку чтения бросить: «не прочиталось» нельзя принимать за
+  // «программ нет» перед сборкой и удалением. all — списком, со всеми
+  // программами одного ученика.
+  async getCampaignPrograms(campaignId, { strict = false, all = false } = {}) {
     try {
       const list = await pb.collection('study_programs').getFullList({
         filter: `campaign = "${escapeFilter(campaignId)}"`,
         sort: '-created',
         expand: 'student',
       });
-      return Object.fromEntries(list.map((p) => [p.student, p]));
+      return all ? list : Object.fromEntries(list.map((p) => [p.student, p]));
     } catch (err) {
       console.error('getCampaignPrograms:', err);
-      return {};
+      if (strict) throw err;
+      return all ? [] : {};
     }
   },
 
   // Элементы планов кампании (по списку программ) — для расчёта прогресса.
   // Фильтруем по program, а не по program.campaign: список программ уже на руках,
   // лишней зависимости от точечной нотации PB не заводим.
-  async getCampaignProgramItems(programIds = []) {
+  async getCampaignProgramItems(programIds = [], { strict = false } = {}) {
     try {
       if (!programIds.length) return [];
       const CHUNK_SIZE = 40;
@@ -86,6 +90,7 @@ export const campaignsApi = {
       return results.flat();
     } catch (err) {
       console.error('getCampaignProgramItems:', err);
+      if (strict) throw err;
       return [];
     }
   },

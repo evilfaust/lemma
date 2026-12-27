@@ -32,9 +32,11 @@ export const programsApi = {
   // Текущая каникулярная программа ученика — по датам программы и сроку
   // кампании, без сезона и года (правило — shared/utils/vacationProgram.js).
   // Её же читает кабинет ученика: кнопка на главной и экран «Каникулы».
-  // individualOnly — только программы без кампании (редактор «Индивидуальные»).
+  // individualOnly — только программы без кампании (редактор «Индивидуальные»);
+  // это экран учителя, поэтому и с черновиками. Ученику черновик не виден.
+  // strict — ошибку чтения бросить, а не выдать за «программы нет».
   // → { program, campaign } | null
-  async getCurrentStudyProgram(studentId, { individualOnly = false, now = new Date() } = {}) {
+  async getCurrentStudyProgram(studentId, { individualOnly = false, strict = false, now = new Date() } = {}) {
     if (!studentId) return null;
     try {
       const parts = [`student = "${escapeFilter(studentId)}"`];
@@ -48,9 +50,10 @@ export const programsApi = {
       const campaigns = campaignIds.length
         ? await getFullListByOr('vacation_campaigns', 'id', campaignIds, { requestKey: null })
         : [];
-      return pickCurrentProgram(programs, new Map(campaigns.map((c) => [c.id, c])), now);
+      return pickCurrentProgram(programs, new Map(campaigns.map((c) => [c.id, c])), now, { drafts: individualOnly });
     } catch (error) {
       console.error('Error fetching current study program:', error);
+      if (strict) throw error;
       return null;
     }
   },
@@ -80,7 +83,7 @@ export const programsApi = {
       }
       const out = {};
       for (const [sid, list] of byStudent) {
-        const cur = pickCurrentProgram(list, new Map(), now);
+        const cur = pickCurrentProgram(list, new Map(), now, { drafts: true });
         if (cur) out[sid] = cur.program;
       }
       return out;
@@ -91,7 +94,7 @@ export const programsApi = {
   },
 
   // Программа конкретного ученика в рамках кампании. null если нет.
-  async getStudyProgramForCampaign(studentId, campaignId) {
+  async getStudyProgramForCampaign(studentId, campaignId, { strict = false } = {}) {
     try {
       const list = await pb.collection('study_programs').getList(1, 1, {
         filter: `student = "${escapeFilter(studentId)}" && campaign = "${escapeFilter(campaignId)}"`,
@@ -100,6 +103,7 @@ export const programsApi = {
       return list.items[0] || null;
     } catch (error) {
       console.error('Error fetching campaign program for student:', error);
+      if (strict) throw error;
       return null;
     }
   },
@@ -124,7 +128,7 @@ export const programsApi = {
   },
 
   // ── study_program_items ──
-  async getProgramItems(programId) {
+  async getProgramItems(programId, { strict = false } = {}) {
     try {
       return await pb.collection('study_program_items').getFullList({
         filter: `program = "${escapeFilter(programId)}"`,
@@ -133,8 +137,22 @@ export const programsApi = {
       });
     } catch (error) {
       console.error('Error fetching program items:', error);
+      if (strict) throw error;
       return [];
     }
+  },
+
+  // Перед удалением пунктов (summer/programRemoval.js): все выдачи их работ и
+  // все пункты программ, которые ссылаются на их выдачи. 🚨 Ошибку бросает.
+  async getProgramRemovalContext({ workIds = [], sessionIds = [] } = {}) {
+    const opts = { fields: 'id,work,groups', requestKey: null };
+    const [byWork, byId, linked] = await Promise.all([
+      getFullListByOr('work_sessions', 'work', workIds, opts),
+      getFullListByOr('work_sessions', 'id', sessionIds, opts),
+      getFullListByOr('study_program_items', 'session', sessionIds, { fields: 'id,session', requestKey: null }),
+    ]);
+    const sessions = [...new Map([...byWork, ...byId].map((s) => [s.id, s])).values()];
+    return { sessions, linked };
   },
 
   // Работы, созданные каникулярными программами (по одной на ученика и тему):

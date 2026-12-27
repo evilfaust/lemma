@@ -42,10 +42,16 @@ export function programEnd(program, campaign) {
  * Видна ли программа ученику сейчас. Видна с момента создания (учитель выдаёт
  * летнее задание ещё в мае) и до конца + SHOW_AFTER_DAYS — доделать хвосты.
  * Программа или кампания в архиве не видна.
+ *
+ * Черновик ученику не виден (v3.9.631). У программы кампании решает статус
+ * КАМПАНИИ: «Выдать классу» открывает задание всем сразу, а черновик самой
+ * программы внутри выданной кампании ничего не скрывает — такие программы
+ * создают сборки через API. drafts: true — экран учителя, черновик показать.
  */
-export function programVisible(program, campaign, now = new Date()) {
+export function programVisible(program, campaign, now = new Date(), { drafts = false } = {}) {
   if (!program || program.status === 'archived') return false;
   if (campaign?.status === 'archived') return false;
+  if (!drafts && (campaign || program).status === 'draft') return false;
   const t = (now instanceof Date ? now : new Date(now)).getTime();
   const end = programEnd(program, campaign);
   // +1 день: конец — это весь последний день, а не его полночь.
@@ -57,15 +63,15 @@ export function programVisible(program, campaign, now = new Date()) {
 
 /**
  * Текущая программа из всех программ ученика: самая свежая из видимых.
- * campaignsById — Map id → кампания (для срока и архива).
+ * campaignsById — Map id → кампания (для срока, черновика и архива).
  * → { program, campaign } | null
  */
-export function pickCurrentProgram(programs = [], campaignsById = new Map(), now = new Date()) {
+export function pickCurrentProgram(programs = [], campaignsById = new Map(), now = new Date(), opts = {}) {
   const time = (p) => parseDate(p?.created)?.getTime() || 0;
   const sorted = [...programs].filter(Boolean).sort((a, b) => time(b) - time(a));
   for (const program of sorted) {
     const campaign = program.campaign ? campaignsById.get(program.campaign) || null : null;
-    if (programVisible(program, campaign, now)) return { program, campaign };
+    if (programVisible(program, campaign, now, opts)) return { program, campaign };
   }
   return null;
 }
@@ -110,6 +116,20 @@ export function campaignRange(campaign) {
   const tc = campaign?.template_config || {};
   if (tc.startDate && tc.endDate) return { startDate: tc.startDate, endDate: tc.endDate };
   return defaultVacationRange({ now: parseDate(campaign?.created) || new Date(), deadline: campaign?.deadline });
+}
+
+/**
+ * Выдачи общих блоков, созданные для класса самой кампанией (`class_session`),
+ * назначены классу, только пока кампания выдана: иначе тест из черновика уже
+ * стоял бы у учеников в «Тестах группы». Какие выдачи поправить при смене
+ * статуса → [{ id, groups }]. Архив не трогаем — результаты остаются на месте.
+ */
+export function classSessionPatches(blocks = [], { from, to, groupId } = {}) {
+  if (!groupId || from === to || !['draft', 'issued'].includes(to)) return [];
+  const groups = to === 'issued' ? [groupId] : [];
+  return [...new Set((blocks || [])
+    .filter((b) => b?.class_session && b.session_id)
+    .map((b) => b.session_id))].map((id) => ({ id, groups }));
 }
 
 /**

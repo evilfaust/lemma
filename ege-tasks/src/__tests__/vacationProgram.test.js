@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   parseDate, programEnd, programVisible, pickCurrentProgram, defaultVacationRange,
   deadlineLabel, SHOW_AFTER_DAYS, UNDATED_DAYS, campaignRange, blocksByWeek, programWeeks, vacationTodos, activeCampaigns,
+  classSessionPatches,
 } from '../shared/utils/vacationProgram';
 
 const at = (s) => new Date(s);
@@ -54,10 +55,20 @@ describe('programVisible', () => {
   });
 
   it('без дат — UNDATED_DAYS с создания', () => {
-    const p = { status: 'draft', created: '2026-12-01 10:00:00.000Z' };
+    const p = { status: 'issued', created: '2026-12-01 10:00:00.000Z' };
     expect(UNDATED_DAYS).toBe(120);
     expect(programVisible(p, null, at('2027-03-01T12:00:00'))).toBe(true);
     expect(programVisible(p, null, at('2027-05-01T12:00:00'))).toBe(false);
+  });
+
+  it('черновик не виден ученику, но виден учителю', () => {
+    const now = at('2026-12-20T12:00:00');
+    const draft = { ...winter, status: 'draft' };
+    expect(programVisible(draft, null, now)).toBe(false);
+    expect(programVisible(draft, null, now, { drafts: true })).toBe(true);
+    // У программы кампании решает статус кампании.
+    expect(programVisible(winter, { status: 'draft' }, now)).toBe(false);
+    expect(programVisible(draft, { status: 'issued' }, now)).toBe(true);
   });
 
   it('архив не виден', () => {
@@ -71,7 +82,7 @@ describe('pickCurrentProgram', () => {
   const winter = { id: 'w', status: 'draft', campaign: 'c1', created: '2026-12-10 10:00:00.000Z' };
 
   it('выбирает свежую видимую программу и отдаёт её кампанию', () => {
-    const camps = new Map([['c1', { id: 'c1', deadline: '2027-01-11 21:00:00.000Z' }]]);
+    const camps = new Map([['c1', { id: 'c1', status: 'issued', deadline: '2027-01-11 21:00:00.000Z' }]]);
     const res = pickCurrentProgram([summer, winter], camps, at('2026-12-20T12:00:00'));
     expect(res.program.id).toBe('w');
     expect(res.campaign.id).toBe('c1');
@@ -190,5 +201,20 @@ describe('этап 2: лента ученика и «Сегодня» (v3.9.551)
     expect(activeCampaigns(list, new Date(2026, 11, 10)).map((c) => c.id)).toEqual([]);
     expect(activeCampaigns(list, new Date(2027, 0, 30)).map((c) => c.id)).toEqual(['c1']);
     expect(activeCampaigns(list, new Date(2027, 1, 10)).map((c) => c.id)).toEqual([]);
+  });
+});
+
+describe('classSessionPatches', () => {
+  const blocks = [
+    { session_id: 'a', class_session: true }, { session_id: 'b' }, { class_session: true },
+  ];
+  it('выдача назначает классу, возврат в черновик снимает', () => {
+    expect(classSessionPatches(blocks, { from: 'draft', to: 'issued', groupId: 'g' })).toEqual([{ id: 'a', groups: ['g'] }]);
+    expect(classSessionPatches(blocks, { from: 'issued', to: 'draft', groupId: 'g' })).toEqual([{ id: 'a', groups: [] }]);
+  });
+  it('архив, прежний статус и кампания без класса — ничего', () => {
+    expect(classSessionPatches(blocks, { from: 'issued', to: 'archived', groupId: 'g' })).toEqual([]);
+    expect(classSessionPatches(blocks, { from: 'issued', to: 'issued', groupId: 'g' })).toEqual([]);
+    expect(classSessionPatches(blocks, { from: 'draft', to: 'issued', groupId: null })).toEqual([]);
   });
 });

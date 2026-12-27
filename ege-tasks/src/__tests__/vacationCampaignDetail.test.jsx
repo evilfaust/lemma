@@ -36,6 +36,7 @@ const api = {
   getSessionsByMCTest: vi.fn(async () => []),
   createSession: vi.fn(async (data) => ({ id: 'newSession', ...data })),
   createMCTestSession: vi.fn(),
+  updateSession: vi.fn(async () => ({})),
 };
 
 vi.mock('../shared/services/pocketbase', () => ({ api }));
@@ -93,5 +94,36 @@ describe('VacationCampaignDetail', () => {
     // Даты каникул не стёрлись при сохранении блоков.
     expect(saved.startDate).toBe('2026-12-29');
     expect(saved.blocks.at(-1)).toMatchObject({ title: 'Тригонометрия на неделю', session_id: 'newSession', work_id: 'w2' });
+  });
+
+  it('программы не прочитались — «Собрать всем» нет, есть «Повторить»', async () => {
+    api.getCampaignPrograms.mockRejectedValueOnce(new Error('сеть'));
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Не удалось прочитать программы учеников')).toBeInTheDocument());
+    expect(screen.queryByText(/Собрать всем/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Повторить'));
+    await waitFor(() => expect(screen.getByText(/Собрать всем по слабым темам \(1\)/)).toBeInTheDocument());
+  });
+
+  it('пункты не прочитались — кнопка сборки недоступна', async () => {
+    api.getCampaignProgramItems.mockRejectedValueOnce(new Error('сеть'));
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/Не удалось прочитать работы/)).toBeInTheDocument());
+    expect(screen.getByText(/Собрать всем/).closest('button')).toBeDisabled();
+  });
+
+  it('черновик: подпись, «Выдать классу» и назначение общих выдач', async () => {
+    api.getCampaign.mockResolvedValueOnce({
+      ...campaign, status: 'draft',
+      template_config: { ...campaign.template_config, blocks: [{ id: 'b1', title: 'Устный счёт', session_id: 'shared1', work_id: 'w1', class_session: true }] },
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/ученики этого задания пока не видят/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Выдать классу'));
+    await waitFor(() => expect(screen.getByText(/Без программы пока 1/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Выдать' }));
+    await waitFor(() => expect(api.updateSession).toHaveBeenCalledWith('shared1', { groups: ['g1'] }));
+    expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ status: 'issued' });
+    await waitFor(() => expect(screen.queryByText(/пока не видят/)).not.toBeInTheDocument());
   });
 });

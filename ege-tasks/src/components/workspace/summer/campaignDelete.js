@@ -4,50 +4,35 @@
 // просто обнулил бы ссылку, и программы учеников превратились бы в
 // «индивидуальные программы без кампании» — ученик продолжил бы их видеть.
 // Поэтому программы кампании удаляем сами (пункты уходят каскадом).
-// Работы пунктов (params.workId) и сгенерированные задачи (params.genTaskIds)
-// создала сборка программы — их удаляем так же, как «Удалить программу» в
-// карточке ученика (работа каскадом уносит варианты, выдачи и результаты).
-// Работы общего задания (template_config.blocks) — чужие, учительские: их и
-// их выдачи классу не трогаем.
+// Личные выдачи пунктов и работы, собранные программой, — по правилам
+// `programRemoval.js`: работа, которую выбрал учитель или которая выдана кому-то
+// ещё, остаётся. Работы общего задания (template_config.blocks) не трогаем.
+
+import { loadRemovalPlan, runRemoval } from './programRemoval';
 
 /**
- * Что удалить вместе с кампанией.
- * @param {object[]} programs  программы кампании
- * @param {object[]} items     пункты этих программ (с params)
- * → { programIds, workIds, taskIds }
+ * Собрать план: программы кампании и что уйдёт с их пунктами.
+ * → { programIds, workIds, sessionIds, taskIds, keptWorkIds }
+ * Ошибка чтения пробрасывается: по неполным данным удалять нельзя.
  */
-export function campaignDeletePlan(programs = [], items = []) {
-  const programIds = programs.map((p) => p.id).filter(Boolean);
-  const own = new Set(programIds);
-  const workIds = new Set();
-  const taskIds = new Set();
-  for (const it of items) {
-    if (it.program && !own.has(it.program)) continue;
-    if (it.params?.workId) workIds.add(it.params.workId);
-    for (const tid of it.params?.genTaskIds || []) if (tid) taskIds.add(tid);
-  }
-  return { programIds, workIds: [...workIds], taskIds: [...taskIds] };
-}
-
-/** Собрать план по API: программы кампании и их пункты. */
 export async function loadCampaignDeletePlan(api, campaignId) {
-  const programs = Object.values(await api.getCampaignPrograms(campaignId) || {});
-  const items = programs.length
-    ? await api.getCampaignProgramItems(programs.map((p) => p.id))
+  // all — и вторая программа того же ученика, если она есть.
+  const programs = await api.getCampaignPrograms(campaignId, { strict: true, all: true });
+  const programIds = programs.map((p) => p.id).filter(Boolean);
+  const items = programIds.length
+    ? await api.getCampaignProgramItems(programIds, { strict: true })
     : [];
-  return campaignDeletePlan(programs, items);
+  return { programIds, ...await loadRemovalPlan(api, items) };
 }
 
 /**
- * Удалить кампанию. withWorks — удалить и работы учеников с результатами.
- * Сбой удаления отдельной работы/задачи не останавливает остальное (как в
- * карточке ученика); сбой удаления программы или самой кампании — ошибка.
+ * Удалить кампанию. withWorks — удалить и личные выдачи с результатами, и
+ * собранные программой работы. Сбой отдельной работы не останавливает
+ * остальное; сбой удаления программы или самой кампании — ошибка.
  */
 export async function deleteCampaignCascade(api, campaignId, plan, { withWorks = true } = {}) {
-  if (withWorks) {
-    for (const id of plan.workIds) await api.deleteWork(id).catch(() => {});
-    for (const id of plan.taskIds) await api.deleteTask(id).catch(() => {});
-  }
+  // Программы — первыми: если их удалить не дали, результаты ещё целы.
   for (const id of plan.programIds) await api.deleteStudyProgram(id);
+  if (withWorks) await runRemoval(api, plan);
   await api.deleteCampaign(campaignId);
 }

@@ -191,6 +191,9 @@ function DeleteCampaignModal({ campaign, onClose, onDeleted }) {
 
   const programs = plan?.programIds.length || 0;
   const works = plan?.workIds.length || 0;
+  const sessions = plan?.sessionIds.length || 0;
+  const kept = plan?.keptWorkIds.length || 0;
+  const removable = works + sessions > 0;
 
   return (
     <Modal
@@ -205,7 +208,7 @@ function DeleteCampaignModal({ campaign, onClose, onDeleted }) {
       destroyOnHidden
     >
       {planError ? (
-        <Alert type="error" showIcon message="Не удалось загрузить программы кампании" />
+        <Alert type="error" showIcon message="Не удалось проверить программы кампании — удаление недоступно. Попробуйте ещё раз" />
       ) : !plan ? (
         <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
       ) : (
@@ -215,14 +218,21 @@ function DeleteCampaignModal({ campaign, onClose, onDeleted }) {
               ? `Вместе с кампанией удалятся программы учеников: ${programs}.`
               : 'Программ учеников в кампании нет.'}
           </Text>
-          {works > 0 && (
+          {removable && (
             <Checkbox checked={withWorks} onChange={(e) => setWithWorks(e.target.checked)}>
-              Удалить и работы программ ({works}) вместе с выдачами и результатами учеников
+              Удалить и результаты учеников по этим программам
+              {works > 0 ? `, собранные для них работы: ${works}` : ''}
+              {sessions > 0 ? `, выдачи остальных работ: ${sessions}` : ''}
             </Checkbox>
           )}
-          {works > 0 && !withWorks && (
+          {removable && withWorks && kept > 0 && (
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Работы останутся в «Моих работах», ученики их по-прежнему увидят.
+              Работы, которые вы выбрали сами или выдавали кому-то ещё, останутся в «Моих работах»: {kept}.
+            </Text>
+          )}
+          {removable && !withWorks && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Работы и результаты останутся в «Моих работах», прежние ссылки продолжат открываться.
             </Text>
           )}
           <Text type="secondary" style={{ fontSize: 12 }}>

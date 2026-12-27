@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  App, Button, Card, Col, DatePicker, Divider, Drawer, Input, InputNumber, List, Modal,
+  Alert, App, Button, Card, Col, DatePicker, Divider, Drawer, Input, InputNumber, List, Modal,
   Popconfirm, Progress, Radio, Row, Select, Space, Spin, Switch, Table, Tag, Tooltip, Typography,
 } from 'antd';
 import dayjs from 'dayjs';
@@ -20,7 +20,8 @@ import MaterialPickerModal from '../MaterialPickerModal';
 import MathRenderer from '../../MathRenderer';
 import LatexField from '../../shared/LatexField';
 import SummerProgramPrintView from './SummerProgramPrintView';
-import { assembleSummerProgram, addExistingWorkItem, generateWorkItem } from './buildProgram';
+import { assembleSummerProgram, addExistingWorkItem, generateWorkItem, isAutoItem } from './buildProgram';
+import { isOwnWork, loadRemovalPlan, runRemoval } from './programRemoval';
 import {
   computeCampaignProgress, sessionFacts, lastActivityLabel, PACE, PACE_LABEL, PACE_TONE,
 } from './campaignProgress';
@@ -73,7 +74,7 @@ export default function StudentProgramEditor() {
   const [searchParams] = useSearchParams();
   const campaignId = searchParams.get('campaign') || null;
   const navigate = useNavigate();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { topics, subtopics } = useReferenceData();
 
   const [student, setStudent] = useState(null);
@@ -82,6 +83,8 @@ export default function StudentProgramEditor() {
   const [program, setProgram] = useState(null);
   const [items, setItems] = useState([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false); // план не прочитался — это не «плана нет»
+  const [loadKey, setLoadKey] = useState(0);
   const [building, setBuilding] = useState(false);
   const [pickerItem, setPickerItem] = useState(null); // элемент, к которому прикрепляем файлы
   const [weekPicker, setWeekPicker] = useState(null);  // неделя, к которой прикрепляем файлы
@@ -94,7 +97,7 @@ export default function StudentProgramEditor() {
   const [factLoading, setFactLoading] = useState(false);
   const [campaign, setCampaign] = useState(null);
 
-  const { profile, loading: loadingProfile } = useStudentWeaknessProfile(student);
+  const { profile, loading: loadingProfile, error: profileError } = useStudentWeaknessProfile(student);
   const year = new Date().getFullYear();
   const gradeNum = Number(group?.grade) || 10;
 
@@ -104,15 +107,22 @@ export default function StudentProgramEditor() {
     return m;
   }, [topics]);
 
-  const loadItems = useCallback(async (programId) => {
+  // Сбой чтения не показываем пустым планом: прежний список остаётся на экране.
+  const loadItems = useCallback(async (programId, { strict = false } = {}) => {
     if (!programId) { setItems([]); return; }
-    setItems(await api.getProgramItems(programId));
-  }, []);
+    try {
+      setItems(await api.getProgramItems(programId, { strict: true }));
+    } catch (e) {
+      if (strict) throw e;
+      message.warning('Не удалось обновить список работ — обновите страницу');
+    }
+  }, [message]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoadingMeta(true);
+      setLoadFailed(false);
       try {
         const s = await api.getStudent(studentId);
         if (cancelled) return;
@@ -128,8 +138,8 @@ export default function StudentProgramEditor() {
         // программа и ПРИВЯЗЫВАЛАСЬ к кампании — зимой «Пересобрать» стёр бы её.
         const [prog, camp] = await Promise.all([
           campaignId
-            ? api.getStudyProgramForCampaign(studentId, campaignId)
-            : api.getCurrentStudyProgram(studentId, { individualOnly: true }).then((cur) => cur?.program || null),
+            ? api.getStudyProgramForCampaign(studentId, campaignId, { strict: true })
+            : api.getCurrentStudyProgram(studentId, { individualOnly: true, strict: true }).then((cur) => cur?.program || null),
           campaignId ? api.getCampaign(campaignId).catch(() => null) : Promise.resolve(null),
         ]);
         if (cancelled) return;
@@ -149,16 +159,16 @@ export default function StudentProgramEditor() {
         }
         if (prog) {
           setProgram(prog);
-          await loadItems(prog.id);
+          await loadItems(prog.id, { strict: true });
         }
       } catch {
-        message.error('Не удалось загрузить ученика');
+        if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) setLoadingMeta(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [studentId, campaignId, loadItems, message]);
+  }, [studentId, campaignId, loadItems, loadKey]);
 
   // Факт выполнения: попытки по выдачам плана. Берём именно ПО СЕССИЯМ, а не по
   // attempt.student — иначе теряются решения без входа в аккаунт (аноним по ссылке).
@@ -329,19 +339,77 @@ export default function StudentProgramEditor() {
     setExtraPicker(false);
   };
 
-  const handleBuild = async () => {
-    if (!student) return;
+  // Кампания-черновик скрывает и свои программы; у индивидуальной — её статус.
+  const isDraft = campaign ? campaign.status === 'draft' : program?.status === 'draft';
+
+  const build = async () => {
     setBuilding(true);
     try {
-      const { program: prog } = await assembleSummerProgram({ student, profile, config, group, year, topicsById: topicTitle, campaignId });
+      const { program: prog, items: built, kept } = await assembleSummerProgram({ student, profile, config, group, year, topicsById: topicTitle, campaignId });
       setProgram(prog);
       await loadItems(prog.id);
-      message.success('Программа собрана и выдана');
+      if (kept) {
+        message.info('Слабых тем с задачами в банке не нашлось — программа осталась прежней');
+      } else if (!built.length) {
+        message.info('Слабых тем не нашлось — добавьте работы по неделям вручную');
+      } else {
+        message.success(campaign?.status === 'draft'
+          ? 'Программа собрана. Ученик увидит её, когда вы выдадите кампанию'
+          : 'Программа собрана и выдана');
+      }
     } catch (e) {
       console.error(e);
-      message.error('Не удалось собрать программу');
+      message.error('Не удалось собрать программу. Обновите страницу и проверьте план');
+      if (program) await loadItems(program.id);
     } finally {
       setBuilding(false);
+    }
+  };
+
+  // «Пересобрать» удаляет собранные раньше работы вместе с результатами —
+  // сначала спрашиваем, по свежим данным.
+  const handleBuild = async () => {
+    if (!student) return;
+    if (!program) { build(); return; }
+    setBuilding(true);
+    let auto; let done;
+    try {
+      const current = await api.getProgramItems(program.id, { strict: true });
+      auto = current.filter(isAutoItem);
+      const sessions = auto.map((it) => it.session).filter(Boolean);
+      const atts = sessions.length
+        ? await api.getAttemptsBySessions(sessions, { fields: 'id,session,status,score,total,submitted_at,created', strict: true })
+        : [];
+      done = [...sessionFacts(atts).values()].filter((f) => f.done).length;
+    } catch {
+      message.error('Не удалось проверить, что ученик уже сдал. Попробуйте ещё раз');
+      return;
+    } finally {
+      setBuilding(false);
+    }
+    if (!auto.length) { build(); return; }
+    modal.confirm({
+      title: 'Пересобрать программу?',
+      content: (
+        <Space direction="vertical" size={6}>
+          <Text>Работы, собранные раньше по слабым темам ({auto.length}), заменятся новыми.</Text>
+          {done > 0 && <Text type="danger">Сдано работ из них: {done}. Эти результаты удалятся без возможности вернуть.</Text>}
+          <Text type="secondary">Работы, которые вы добавили сами, останутся.</Text>
+        </Space>
+      ),
+      okText: 'Пересобрать', okButtonProps: { danger: done > 0 }, cancelText: 'Отмена',
+      onOk: () => { build(); },
+    });
+  };
+
+  // Индивидуальная программа без кампании: открыть её ученику.
+  const handleIssueProgram = async () => {
+    try {
+      await api.updateStudyProgram(program.id, { status: 'issued' });
+      setProgram((p) => ({ ...p, status: 'issued' }));
+      message.success('Программа выдана ученику');
+    } catch {
+      message.error('Не удалось выдать программу');
     }
   };
 
@@ -401,12 +469,13 @@ export default function StudentProgramEditor() {
     }
   };
 
-  // Удалить элемент: вместе с его работой (каскадно — варианты/сессия/результаты).
+  // Удалить элемент с выдачей и результатами этого ученика. Работу — только
+  // если её собрала программа и больше никому не выдавали (programRemoval.js).
   const handleDeleteItem = async (item) => {
     try {
-      if (item.params?.workId) await api.deleteWork(item.params.workId).catch(() => {});
-      for (const tid of item.params?.genTaskIds || []) await api.deleteTask(tid).catch(() => {});
+      const plan = await loadRemovalPlan(api, [item]);
       await api.deleteProgramItem(item.id);
+      await runRemoval(api, plan);
       await loadItems(program.id);
       message.success('Элемент удалён');
     } catch {
@@ -417,11 +486,9 @@ export default function StudentProgramEditor() {
   const handleDeleteProgram = async () => {
     if (!program) return;
     try {
-      for (const it of items) {
-        if (it.params?.workId) await api.deleteWork(it.params.workId).catch(() => {});
-        for (const tid of it.params?.genTaskIds || []) await api.deleteTask(tid).catch(() => {});
-      }
+      const plan = await loadRemovalPlan(api, await api.getProgramItems(program.id, { strict: true }));
       await api.deleteStudyProgram(program.id);
+      await runRemoval(api, plan);
       setProgram(null);
       setItems([]);
       message.success('Программа удалена');
@@ -557,7 +624,10 @@ export default function StudentProgramEditor() {
             </Tooltip>
           )}
           <Popconfirm
-            title="Удалить работу?" description="Работа, сессия и результаты будут удалены."
+            title="Удалить работу из программы?"
+            description={isOwnWork(r)
+              ? 'Выдача и результаты этого ученика удалятся вместе с работой.'
+              : 'Выдача и результаты этого ученика удалятся. Сама работа останется в «Моих работах».'}
             okText="Удалить" okType="danger" cancelText="Отмена"
             onConfirm={() => handleDeleteItem(r)}
           >
@@ -569,6 +639,12 @@ export default function StudentProgramEditor() {
   ];
 
   if (loadingMeta) return <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>;
+  if (loadFailed) {
+    return (
+      <EmptyState title="Не удалось загрузить программу" description="Проверьте связь и попробуйте ещё раз."
+        cta="Повторить" onCta={() => setLoadKey((k) => k + 1)} />
+    );
+  }
   if (!student) return <EmptyState title="Ученик не найден" />;
 
   if (printOpen) {
@@ -606,19 +682,31 @@ export default function StudentProgramEditor() {
             {program && (
               <Popconfirm
                 title="Удалить всю программу?"
-                description="Все работы, сессии и результаты этой программы будут удалены."
+                description="Удалятся выдачи и результаты этого ученика и работы, собранные программой. Работы, которые вы выбрали сами, останутся."
                 okText="Удалить" okType="danger" cancelText="Отмена"
                 onConfirm={handleDeleteProgram}
               >
                 <Button danger icon={<DeleteOutlined />}>Удалить программу</Button>
               </Popconfirm>
             )}
-            <Button type="primary" icon={<ThunderboltOutlined />} loading={building} onClick={handleBuild}>
+            <Button type="primary" icon={<ThunderboltOutlined />} loading={building}
+              disabled={loadingProfile || !!profileError} title={profileError ? 'Не удалось загрузить результаты ученика — обновите страницу' : undefined}
+              onClick={handleBuild}>
               {program ? 'Пересобрать по слабым темам' : 'Собрать по слабым темам'}
             </Button>
           </Space>
         }
       />
+
+      {isDraft && (
+        <Alert
+          type="warning" showIcon style={{ marginBottom: 12 }}
+          message={campaign ? 'Кампания в черновике — ученик этого задания пока не видит' : 'Черновик — ученик этой программы пока не видит'}
+          action={campaign
+            ? <Button size="small" onClick={() => navigate(`/app/summer/campaign/${campaignId}`)}>К кампании</Button>
+            : <Button size="small" type="primary" onClick={handleIssueProgram}>Выдать ученику</Button>}
+        />
+      )}
 
       {!student.telegram_id && (
         <Card size="small" style={{ marginBottom: 12 }}>
@@ -856,7 +944,7 @@ export default function StudentProgramEditor() {
         onClose={() => setPreview(false)}
         width={520}
       >
-        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} campaign={campaign} />
+        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} campaign={campaign} isDraft={isDraft} />
       </Drawer>
 
       <ShareMemoModal
@@ -942,14 +1030,16 @@ function StudentFactSummary({ fact, loading }) {
 }
 
 // ─── Предпросмотр ученического вида (read-only, без зависимости от student-CSS) ───
-function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBlocks = [], campaign = null }) {
+function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBlocks = [], campaign = null, isDraft = false }) {
   const hasExtra = extra && (extra.text?.trim() || (extra.files || []).length || (extra.links || []).length);
   const deadline = deadlineLabel(campaign?.deadline);
   const instructions = campaign?.instructions?.trim() || '';
   if (!weeksInfo.length && !hasExtra && !campaignBlocks.length && !instructions) return <EmptyState title="Нет недель" />;
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      <Text type="secondary">Так план выглядит у ученика: по неделям, порциями.</Text>
+      <Text type="secondary">
+        {isDraft ? 'Так план будет выглядеть у ученика после выдачи.' : 'Так план выглядит у ученика: по неделям, порциями.'}
+      </Text>
       {deadline && <Chip tone="amber">Сдать всё до {deadline}</Chip>}
       {instructions && (
         <Card size="small" title="Что нужно сделать" style={{ borderColor: '#d3adf7' }}>

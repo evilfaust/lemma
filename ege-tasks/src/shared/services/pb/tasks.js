@@ -166,7 +166,7 @@ export const tasksApi = {
     }
   },
 
-  async getTasks(filters = {}) {
+  async getTasks(filters = {}, { strict = false } = {}) {
     try {
       const filterString = this._buildTasksFilter(filters);
       const sort = this._buildTasksSort(filters.sortBy, filters);
@@ -179,6 +179,7 @@ export const tasksApi = {
       return await withTopicExpand(records);
     } catch (error) {
       console.error('Error fetching tasks:', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -232,9 +233,10 @@ export const tasksApi = {
   },
 
   // Получить случайные задачи
-  async getRandomTasks(count, filters = {}) {
+  // strict — сбой чтения бросить: «не прочиталось» ≠ «в банке нет задач».
+  async getRandomTasks(count, filters = {}, { strict = false } = {}) {
     try {
-      const allTasks = await this.getTasks(filters);
+      const allTasks = await this.getTasks(filters, { strict });
 
       // Перемешиваем массив
       const shuffled = shuffleArray(allTasks);
@@ -243,6 +245,7 @@ export const tasksApi = {
       return shuffled.slice(0, count);
     } catch (error) {
       console.error('Error fetching random tasks:', error);
+      if (strict) throw error;
       return [];
     }
   },

@@ -215,6 +215,13 @@ export const sessionsApi = {
     }
   },
 
+  // Удалить одну выдачу: попытки уходят каскадом, работа и другие выдачи остаются.
+  async deleteSession(id) {
+    await pb.collection('work_sessions').delete(id);
+    _logAudit('delete', 'work_sessions', id, 'Выдача с результатами');
+    return true;
+  },
+
   // Выдачи по списку id — с работой/тестом (название для выгрузки) и
   // флагом results_hidden (v3.9.321).
   async getSessionsByIds(ids = []) {
@@ -375,11 +382,12 @@ export const sessionsApi = {
 
   // fields по умолчанию — минимум для агрегатов; вызывающий может запросить больше
   // (например статус и время сдачи для прогресса кампании).
-  async getAttemptsBySessions(sessionIds = [], { fields = 'id,session,score,total', expand } = {}) {
+  async getAttemptsBySessions(sessionIds = [], { fields = 'id,session,score,total', expand, strict = false } = {}) {
     try {
       return await getFullListByOr('attempts', 'session', sessionIds, expand ? { fields, expand } : { fields });
     } catch (error) {
       console.error('Error fetching attempts by sessions:', error);
+      if (strict) throw error;
       return [];
     }
   },
