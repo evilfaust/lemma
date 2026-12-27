@@ -76,10 +76,11 @@ afterEach(() => {
 
 describe('regradeAnswer', () => {
   it('перепроверяет ответ по эталону', () => {
-    expect(regradeAnswer(' 12 ', '12')).toEqual({ answer_raw: '12', answer_normalized: 12, is_correct: true });
-    expect(regradeAnswer('1/2', '0,5').is_correct).toBe(true);
-    expect(regradeAnswer('17', '12').is_correct).toBe(false);
-    expect(regradeAnswer('', '12')).toEqual({ answer_raw: '', answer_normalized: 0, is_correct: false });
+    expect(regradeAnswer(' 12 ', { answer: '12' })).toEqual({ answer_raw: '12', answer_normalized: 12, is_correct: true });
+    expect(regradeAnswer('1/2', { answer: '0,5' }).is_correct).toBe(true);
+    expect(regradeAnswer('2, 1', { answer: '12', statement_md: 'Запишите номера верных утверждений.' }).is_correct).toBe(true);
+    expect(regradeAnswer('17', { answer: '12' }).is_correct).toBe(false);
+    expect(regradeAnswer('', { answer: '12' })).toEqual({ answer_raw: '', answer_normalized: 0, is_correct: false });
   });
 });
 

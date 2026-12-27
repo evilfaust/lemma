@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Modal, Empty, Input, Segmented, Spin, Tag, theme } from 'antd';
 import { ArrowLeftOutlined, CalendarOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api } from '../../shared/services/pocketbase';
 import MathRenderer from '../MathRenderer';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
-import { DAILY_LABELS, dailyDate, dailyPerformedDate, dailyError, dailyMoscow, dailyStatus } from '../../utils/dailyTests';
+import { DAILY_LABELS, dailyDate, dailyPerformedDate, dailyError, dailyMoscow, dailyStatus, dailyTaskMark } from '../../utils/dailyTests';
+import { answerCells, isAnswerFilled } from '../../utils/answerCells';
+import AnswerField from './AnswerField';
 import DailyNotifications from './DailyNotifications';
 import DailyFileLink from '../shared/DailyFileLink';
 import { dailyFileUrl, dailyMediaMarkdown } from '../../utils/dailyTestMedia';
-import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
+import { StudentTaskCard, StudentTestProgress, SubmitSummary } from './StudentTestLayout';
 import StudentDailyRemediation, { DailyRemediationAnswer, DailyRemediationBanner } from './StudentDailyRemediation';
 import './studentDailyTests.css';
 
@@ -124,7 +126,8 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   };
   const submit = () => modal.confirm({
     title: 'Сдать домашний тест?',
-    content: `Заполнено ${countAnswered(responsesRef.current)} из ${item.tasks?.length || 0} заданий. После сдачи изменить ответы и файлы нельзя.`,
+    content: <SubmitSummary tasks={item.tasks || []} empty={(item.tasks || []).filter(task => !isAnswered(task, responsesRef.current)).map(task => task.number)}
+      note="После сдачи изменить ответы и файлы нельзя." />,
     okText: 'Сдать тест', cancelText: 'Продолжить решать',
     onOk: async () => { setSubmitting(true); try { await flush('submit'); } finally { setSubmitting(false); } },
   });
@@ -136,11 +139,15 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
   const effectiveNow = now + offset;
   const status = item ? dailyStatus({ ...item, state: 'published' }, item, effectiveNow) : '';
   const canSolve = active && !['closed', 'cancelled', 'exempt'].includes(status) && !conflict;
-  const isAnswered = (task, answers = responses) => !!answers[task.key]?.trim()
+  // Клетки А–Г вместо пустой таблицы в условии: ученик пишет цифры прямо под буквами.
+  const cells = useMemo(() => Object.fromEntries((item?.tasks || [])
+    .filter(task => task.response_type !== 'written').map(task => [task.key, answerCells(task.statement_md)])), [item?.tasks]);
+  const isAnswered = (task, answers = responses) => isAnswerFilled(answers[task.key], cells[task.key])
     || (task.response_type === 'written' && (item?.files || []).some(file => file.key === task.key));
   const countAnswered = (answers = responses) => (item?.tasks || []).filter(task => isAnswered(task, answers)).length;
   const answeredCount = countAnswered();
   const firstUnanswered = item?.tasks?.findIndex(task => !isAnswered(task)) ?? -1;
+  const markOf = task => item?.state === 'submitted' ? dailyTaskMark(item, task) : null;
   const goToTask = index => {
     const target = document.getElementById(`daily-task-${index}`);
     target?.scrollIntoView?.({ block: 'start' });
@@ -151,7 +158,8 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
     '--edt-text': token.colorText, '--edt-muted': token.colorTextSecondary,
     '--edt-surface': token.colorBgContainer, '--edt-border': token.colorBorderSecondary,
     '--edt-success-bg': token.colorSuccessBg, '--edt-success': token.colorSuccessText,
-    '--edt-warning': token.colorWarningText,
+    '--edt-warning': token.colorWarningText, '--edt-error-bg': token.colorErrorBg, '--edt-error': token.colorErrorText,
+    '--edt-warning-bg': token.colorWarningBg,
   }}>
     {modalContext}
     <header className={`student-edt-head${selected ? ' student-test-header' : ''}`}><div><h1>{selected ? item?.title || 'Домашний тест' : 'Домашние тесты'}</h1>
@@ -180,24 +188,27 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         <span>{item.result_source === 'teacher' ? 'Внесено учителем' : item.result_source === 'credit' ? 'Зачтено по другой работе' : 'Сдано'}{item.result_source !== 'teacher' && item.result_source !== 'credit' ? ` ${dailyDate(item.submitted_at)} МСК` : ` · выполнено: ${dailyPerformedDate(item)}`}</span>{item.entry_mode === 'score' && <span>Учителем внесён общий балл; ответов по заданиям нет.</span>}{item.timeliness === 'unknown' && <span>Срок выполнения не уточнён</span>}</div>}
       {item.state === 'submitted' && <DailyRemediationBanner item={item} onStart={() => { setFixing(true); window.scrollTo(0, 0); }} />}
       {item.state !== 'assigned' && !['score', 'marks'].includes(item.entry_mode) && !!item.tasks?.length && <>
-        <StudentTestProgress answered={answeredCount} total={item.tasks.length} />
+        {item.state === 'started' && <StudentTestProgress answered={answeredCount} total={item.tasks.length} />}
         <nav className="student-edt-task-nav" aria-label="Перейти к заданию">
-          {item.tasks.map((task, index) => <Button key={task.key} size="small"
-            className={isAnswered(task) ? 'is-answered' : ''}
-            aria-label={`Задание ${task.number}: ${isAnswered(task) ? 'заполнено' : 'без ответа'}`}
-            onClick={() => goToTask(index)}>{task.number}</Button>)}
+          {item.tasks.map((task, index) => {
+            const mark = markOf(task), done = isAnswered(task);
+            return <Button key={task.key} size="small"
+              className={mark ? `is-${mark.tone}` : done ? 'is-answered' : ''}
+              aria-label={`Задание ${task.number}: ${mark ? mark.text.toLowerCase() : done ? 'заполнено' : 'без ответа'}`}
+              onClick={() => goToTask(index)}>{task.number}{mark?.sign && <span aria-hidden="true"> {mark.sign}</span>}</Button>;
+          })}
         </nav>
         {canSolve && <p className="student-edt-hint">Ответы сохраняются автоматически. Можно вернуться к тесту позже. Для отправки учителю нажмите «Сдать тест».</p>}
       </>}
       {item.state !== 'assigned' && item.tasks?.map((task, index) => <StudentTaskCard
-        key={task.key} id={`daily-task-${index}`} number={task.number} filled={isAnswered(task)} className="student-edt-task"
-        statement={<><MathRenderer text={dailyMediaMarkdown(task.statement_md, item.file_token)} answerBoxes />
+        key={task.key} id={`daily-task-${index}`} number={task.number} filled={!markOf(task) && isAnswered(task)} mark={markOf(task)} className="student-edt-task"
+        statement={<><MathRenderer text={dailyMediaMarkdown(cells[task.key]?.text ?? task.statement_md, item.file_token)} answerBoxes />
           {task.show_image && task.image && <img src={dailyFileUrl(task.image, item.file_token)} alt={`Чертёж к заданию ${task.number}`} />}</>}>
-        {item.state === 'submitted' && (item.entry_mode === 'score' || (item.entry_mode === 'marks' && !responses[task.key])) ? <p className="student-edt-hint">Ответ по этому заданию не записан</p> : <label className={`student-edt-answer${task.response_type === 'written' ? ' student-edt-answer--written' : ''}`}>
-          {task.response_type === 'written' ? 'Решение (текст и/или файлы)' : 'Ваш ответ'}
-          {task.response_type === 'written' ? <Input.TextArea className="task-answer-input" aria-label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''} maxLength={20000} autoSize={{ minRows: 4, maxRows: 20 }} disabled={!canSolve || submitting || uploading} onChange={event => changeAnswer(task.key, event.target.value)} /> : <Input className="task-answer-input" aria-label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''} maxLength={500} disabled={!canSolve || submitting || uploading}
-            placeholder="Введите ответ" autoComplete="off" onChange={event => changeAnswer(task.key, event.target.value)} />}
-        </label>}
+        {item.state === 'submitted' && (item.entry_mode === 'score' || (item.entry_mode === 'marks' && !responses[task.key])) ? <p className="student-edt-hint">Ответ по этому заданию не записан</p> : <div className={`student-edt-answer${task.response_type === 'written' ? ' student-edt-answer--written' : ''}`}>
+          <span>{task.response_type === 'written' ? 'Решение (текст и/или файлы)' : 'Ваш ответ'}</span>
+          {task.response_type === 'written' ? <Input.TextArea className="task-answer-input" aria-label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''} maxLength={20000} autoSize={{ minRows: 4, maxRows: 20 }} disabled={!canSolve || submitting || uploading} onChange={event => changeAnswer(task.key, event.target.value)} /> : <AnswerField cells={cells[task.key]} label={`Ответ на задание ${task.number}`} value={responses[task.key] || ''}
+            disabled={!canSolve || submitting || uploading} onChange={value => changeAnswer(task.key, value)} />}
+        </div>}
         {(item.files || []).filter(file => file.key === task.key).map(file => <div className="student-edt-file" key={file.id}><DailyFileLink file={file} />{canSolve && <Button danger size="small" disabled={uploading || submitting} onClick={async () => {
           setUploading(true); try { if (dirtyRef.current) await flush(); await api.removeDailyTestFile(file.id, item.epoch); await load(); } catch (err) { setError(dailyError(err)); } finally { setUploading(false); }
         }}>Убрать файл</Button>}</div>)}
@@ -207,7 +218,6 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         }} /></label>}
         {item.state === 'submitted' && <DailyRemediationAnswer item={item} taskKey={task.key} />}
         {item.feedback?.[task.key] && <p>Комментарий учителя: {item.feedback[task.key]}</p>}
-        {item.state === 'submitted' && <p className="student-edt-task-score">{item.results?.find(result => result.key === task.key)?.score ?? '—'} / {task.max_score} балл.</p>}
       </StudentTaskCard>)}
       {item.state === 'started' && <footer className="student-edt-submit">
         <div className="student-edt-submit-status" role="status">{uploading ? 'Загружаем файл…' : saving ? 'Сохраняем ответы…' : dirty ? 'Есть несохранённые ответы' : savedAt ? `Сохранено ${savedAt}` : 'Ответы сохранены'}
@@ -219,8 +229,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
         {dirty && <Button block onClick={() => flush().catch(() => {})} disabled={conflict || saving || !canSolve || uploading || submitting}>Сохранить</Button>}
       </footer>}
     </> : !selected && items ? <>
-      <DailyNotifications studentId={student.id} onOpen={navigate} />
-      <Segmented block value={filter} onChange={setFilter} options={[{ label: 'Нужно сделать', value: 'todo' }, { label: 'Предстоящие', value: 'upcoming' }, { label: 'Сданные', value: 'done' }, { label: 'Все', value: 'all' }]} />
+      <Segmented block value={filter} onChange={setFilter} options={[{ label: 'Сделать', value: 'todo' }, { label: 'Впереди', value: 'upcoming' }, { label: 'Сданные', value: 'done' }, { label: 'Все', value: 'all' }]} />
       {(() => {
         const shown = items.filter(row => {
           const s = dailyStatus({ ...row, state: 'published' }, row, effectiveNow);
@@ -241,6 +250,7 @@ export default function StudentDailyTests({ student, onSolvingChange }) {
           </article>;
         })}</div> : <Empty description={items.length ? 'В этом разделе пока нет тестов' : 'Здесь появятся тесты, которые назначит учитель'} />;
       })()}
+      <DailyNotifications studentId={student.id} onOpen={navigate} />
     </> : null}
   </main>;
 }

@@ -1,11 +1,19 @@
-// Проверка ЕДТ выполняется только сервером — тем же правилом, что обычные
-// тесты и РНО (work_answer_check_lib.js = копия utils/answerChecker.js).
-// answer_kind 'sequence' (база №7, №11, «последовательность цифр») —
-// строгое посимвольное сравнение.
+// Проверка ЕДТ выполняется только сервером — правилом из work_answer_check_lib.js
+// (копия utils/answerChecker.js). Вид ответа (соответствие, номера, цифры по
+// порядку, число) — по условию задачи, поэтому прежние снимки проверяются так же.
 const core = require('./work_answer_check_lib.js');
 
-function check(raw, correct, kind = 'numeric') {
-  return core.checkAnswer(raw, correct, { sequence: kind === 'sequence' }).isCorrect;
+/** Верен ли ответ на задание снимка ({ statement_md, answer }). */
+function check(raw, task) {
+  return core.checkTaskAnswer(raw, task).isCorrect;
 }
 
-module.exports = { check, clean: core.cleanAnswer, numeric: core.normalizeAnswer };
+/**
+ * Можно ли вообще ответить верно. В банке встречаются обрывки разбора вместо
+ * ответа («ствует высота в 2 км») — такая задача в тест не идёт.
+ */
+function gradable(answer) {
+  return String(answer || '').split('|').some(value => !Number.isNaN(core.normalizeAnswer(value)));
+}
+
+module.exports = { check, gradable, clean: core.cleanAnswer, numeric: core.normalizeAnswer };

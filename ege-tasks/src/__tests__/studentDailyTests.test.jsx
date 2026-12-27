@@ -42,7 +42,7 @@ describe('кабинет ЕДТ', () => {
     expect(input).toHaveValue('0');
     expect(JSON.parse(localStorage.getItem('lemma.edt.student.assignment')).responses).toEqual({ 1: '0' });
     fireEvent.click(screen.getByRole('button', { name: 'Сдать тест' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Заполнено 2 из 3 заданий');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Заполнено 2 из 3 заданий.Без ответа: №15.');
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить решать' }));
   });
 
@@ -82,7 +82,7 @@ describe('кабинет ЕДТ', () => {
     expect(await screen.findByText('ЕДТ №1')).toBeInTheDocument();
     expect(screen.getByText('Закрытый ЕДТ')).toBeInTheDocument();
     expect(screen.queryByText('Будущий ЕДТ')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('Предстоящие'));
+    fireEvent.click(screen.getByText('Впереди'));
     expect(screen.getByText('Будущий ЕДТ')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Сданные'));
     expect(screen.getByText('Сданный ЕДТ')).toBeInTheDocument();
@@ -170,6 +170,72 @@ describe('кабинет ЕДТ', () => {
     await waitFor(() => expect(api.readDailyTestNotifications).toHaveBeenCalledWith(['open:test']));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Открыт новый тест' })).not.toBeInTheDocument());
   });
+});
+
+describe('ответ на соответствие — клетки А–Г', () => {
+  const match = { key: '2', number: 2, max_score: 1, response_type: 'short',
+    statement_md: 'Установите соответствие.\n\n| А | Б | В | Г |\n| --- | --- | --- | --- |\n|  |  |  |  |' };
+  const open = async (responses = {}) => {
+    window.history.replaceState({}, '', '/student/?v=daily-tests&assignment=assignment');
+    api.getMyDailyTests.mockResolvedValue(response(item({ state: 'started', revision: 1, tasks: [match], responses })));
+    api.saveDailyTestAttempt.mockImplementation((action, body) => Promise.resolve(response(item({ state: 'started', revision: 2, tasks: [match], responses: body.responses }))));
+    show();
+    const cells = [];
+    for (const letter of 'АБВГ') cells.push(await screen.findByRole('textbox', { name: `Ответ на задание 2, ${letter}` }));
+    return cells;
+  };
+  const draft = () => JSON.parse(localStorage.getItem('lemma.edt.student.assignment')).responses[2];
+
+  it('цифра переводит в следующую клетку, пустая хранится и не считается заполненной', async () => {
+    const [a, b, c, d] = await open();
+    expect(screen.queryByText(/\| А \|/)).not.toBeInTheDocument();
+    fireEvent.change(a, { target: { value: '2' } });
+    expect(document.activeElement).toBe(b);
+    fireEvent.change(c, { target: { value: '3' } });
+    fireEvent.change(d, { target: { value: '1' } });
+    expect(draft()).toBe('2_31');
+    expect(screen.getByRole('button', { name: 'Задание 2: без ответа' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать тест' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Без ответа: №2.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить решать' }));
+    fireEvent.change(b, { target: { value: '4' } });
+    expect(draft()).toBe('2431');
+    expect(screen.getByRole('button', { name: 'Задание 2: заполнено' })).toBeInTheDocument();
+  });
+
+  it('вставка раскладывается по клеткам, новая цифра заменяет старую, Backspace идёт назад', async () => {
+    const [a, b, c, d] = await open();
+    fireEvent.paste(a, { clipboardData: { getData: () => '2, 4, 3, 1' } });
+    expect([a, b, c, d].map(node => node.value).join('')).toBe('2431');
+    fireEvent.change(b, { target: { value: '41' } }); // телефон дописал «1» к прежней «4»
+    expect(draft()).toBe('2131');
+    fireEvent.change(d, { target: { value: '' } });
+    fireEvent.keyDown(d, { key: 'Backspace' });
+    expect(draft()).toBe('21__');
+    expect(document.activeElement).toBe(c);
+    fireEvent.change(d, { target: { value: 'г' } });
+    expect(draft()).toBe('21__');
+  });
+
+  it('прежний ответ строкой раскладывается по клеткам', async () => {
+    const cells = await open({ 2: '2, 4, 3, 1' });
+    expect(cells.map(node => node.value)).toEqual(['2', '4', '3', '1']);
+  });
+});
+
+it('после сдачи у каждого номера видно, верно или нет, а не «заполнено»', async () => {
+  window.history.replaceState({}, '', '/student/?v=daily-tests&assignment=assignment');
+  const list = [1, 2, 3, 4, 5].map(n => ({ key: String(n), number: n, statement_md: 'Условие ' + n, max_score: n > 3 ? 2 : 1, response_type: n > 3 ? 'written' : 'short' }));
+  api.getMyDailyTests.mockResolvedValue(response(item({ state: 'submitted', grading_state: 'awaiting_review', submitted_at: future(-1), tasks: list,
+    responses: { 1: '1', 2: '7', 4: 'а', 5: 'б' }, results: [1, 0, 0, 1, null].map((score, i) => ({ key: String(i + 1), score })) })));
+  show();
+  expect(await screen.findByRole('button', { name: 'Задание 1: верно' })).toHaveTextContent('1 ✓');
+  expect(screen.getByRole('button', { name: 'Задание 2: неверно' })).toHaveTextContent('2 ✗');
+  expect(screen.getByRole('button', { name: 'Задание 3: нет ответа' })).toHaveTextContent('3 ✗');
+  expect(screen.getByRole('button', { name: 'Задание 4: 1 из 2 баллов' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Задание 5: проверяет учитель' })).toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });
 
 it('после нового допуска не восстанавливает черновик старой попытки и передаёт поколение серверу', async () => {

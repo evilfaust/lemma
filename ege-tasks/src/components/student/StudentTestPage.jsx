@@ -7,7 +7,7 @@ import { SendOutlined } from '@ant-design/icons';
 import MathRenderer from '../MathRenderer';
 import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
-import { checkAnswer } from '../../utils/answerChecker';
+import { checkTaskAnswer } from '../../utils/answerChecker';
 import { getRandomAchievement, checkUnlockedAchievements, getPreviouslyUnlockedIds, getPreviouslyEarnedBadgeIds } from '../../utils/achievementEngine';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
@@ -104,7 +104,7 @@ const StudentTestPage = ({ studentSession }) => {
 
       for (const task of tasks) {
         const raw = answers[task.id] || '';
-        const { isCorrect, normalized } = checkAnswer(raw, task.answer);
+        const { isCorrect, normalized } = checkTaskAnswer(raw, task);
         if (isCorrect) score++;
 
         answerRecords.push({

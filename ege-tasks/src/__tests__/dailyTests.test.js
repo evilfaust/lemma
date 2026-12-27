@@ -4,7 +4,7 @@ import { dailyDate, dailyStatus, dailySummary, dailyWeekSlots } from '../utils/d
 import { selectRosterMemberships, withPointerMembers } from '../utils/yearRollover';
 
 const require = createRequire(import.meta.url);
-const { check } = require('../../../pocketbase/pb_hooks/daily_test_answer_lib.js');
+const { check, gradable } = require('../../../pocketbase/pb_hooks/daily_test_answer_lib.js');
 const { roster } = require('../../../pocketbase/pb_hooks/daily_tests_lib.js');
 const now = Date.parse('2026-11-19T12:00:00Z');
 const test = { id: 'test', state: 'published', opens_at: '2026-11-18T05:00:00Z', deadline: '2026-11-19T19:00:00Z' };
@@ -66,10 +66,15 @@ describe('ЕДТ: строгая серверная проверка кратк�
     ['0', '0', true], ['1/0', '0', false], ['NaN', '1', false], ['Infinity', '1', false],
     ['3', '2|3', true], ['12', '012', false], ['012', '012', true],
     ['10.25', '$10\\dfrac{1}{4}$', true], ['--3/2', '1.5', false],
-  ])('%s ↔ %s = %s', (answer, expected, result) => expect(check(answer, expected)).toBe(result));
-  it('последовательность цифр не сравнивает как число', () => {
-    expect(check('123.0', '123', 'sequence')).toBe(false);
-    expect(check('123', '123', 'sequence')).toBe(true);
+  ])('%s ↔ %s = %s', (answer, expected, result) => expect(check(answer, { answer: expected, statement_md: 'Найдите значение.' })).toBe(result));
+  it('задача с обрывком вместо ответа в тест не идёт', () => {
+    for (const answer of ['', '  ', 'ствует высота в 2 км', 'запишем меньший из корней', '5 см', '10; 15']) expect(gradable(answer), answer).toBe(false);
+    for (const answer of ['0', '20,8', '3241.', '$-\\dfrac{1}{4}$', '2431|2131', 'мусор|7']) expect(gradable(answer), answer).toBe(true);
+  });
+  it('вид ответа берёт из условия, а не из старой пометки снимка', () => {
+    // В прежних черновиках у всего №11 стояло answer_kind: 'sequence', и «20.8» не засчитывалось.
+    expect(check('20.8', { number: 11, answer: '20,8', answer_kind: 'sequence', statement_md: 'Найдите высоту.' })).toBe(true);
+    expect(check('2 4 3 1', { answer: '2431', answer_kind: 'numeric', statement_md: 'В таблице под каждой буквой укажите номер.' })).toBe(true);
   });
 });
 

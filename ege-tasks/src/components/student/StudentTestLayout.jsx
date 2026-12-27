@@ -10,10 +10,21 @@ export function StudentTestProgress({ answered, total }) {
   </div>;
 }
 
-export function StudentTaskCard({ number, filled, statement, children, id, className = '' }) {
-  return <section id={id} tabIndex={id ? -1 : undefined} className={`task-item${filled ? ' task-item--filled' : ''} ${className}`}>
+/** mark — итог задания рядом с номером: { tone: 'right' | 'wrong' | 'part' | 'none', text }. */
+export function StudentTaskCard({ number, filled, mark, statement, children, id, className = '' }) {
+  return <section id={id} tabIndex={id ? -1 : undefined} className={`task-item${filled ? ' task-item--filled' : ''}${mark ? ` task-item--${mark.tone}` : ''} ${className}`}>
     <div className="task-number">Задача {number}</div>
+    {mark && <span className={`task-mark is-${mark.tone}`}>{mark.text}</span>}
     <div className="task-statement">{statement}</div>
     {children}
   </section>;
+}
+
+/** Перед сдачей: сколько заполнено и какие номера остались без ответа. */
+export function SubmitSummary({ tasks, empty, note }) {
+  return <>
+    <p>Заполнено {tasks.length - empty.length} из {tasks.length} заданий.</p>
+    {!!empty.length && <p><b>Без ответа: {empty.map(number => `№${number}`).join(', ')}.</b></p>}
+    <p>{note}</p>
+  </>;
 }

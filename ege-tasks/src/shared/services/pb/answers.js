@@ -75,8 +75,9 @@ export const answersApi = {
     }
   },
 
-  async getAnswersForHeatmap(attemptIds, { byTopic = false } = {}) {
-    const fields = 'id,attempt,task,is_correct,answer_raw,created,updated,expand.task.code,expand.task.answer';
+  // statements — с условием задачи: по нему видно, как проверять ответ.
+  async getAnswersForHeatmap(attemptIds, { byTopic = false, statements = false } = {}) {
+    const fields = `id,attempt,task,is_correct,answer_raw,created,updated,expand.task.code,expand.task.answer${statements ? ',expand.task.statement_md' : ''}`;
     return getFullListByOr('attempt_answers', 'attempt', attemptIds, {
       expand: byTopic ? 'task.topic' : 'task',
       fields: byTopic ? `${fields},expand.task.topic,expand.task.expand.topic.title` : fields,

@@ -189,11 +189,10 @@ function buildSnapshot(app, auth, workId, examType) {
       const statement = task.getString('statement_md').trim();
       const manual = examType === 'profile' && number >= 14;
       if ((!answer && !manual) || !statement) throw new BadRequestError('У всех заданий должны быть условие и ответ');
-      // №7 — соответствия графиков и формул; №11 — выбор утверждений.
-      const answerKind = (examType === 'base' && [7, 11].includes(number)) || /последовательност[ьи].{0,30}цифр|набор.{0,20}цифр/i.test(statement) ? 'sequence' : 'numeric';
+      if (!manual && !require('./daily_test_answer_lib.js').gradable(answer)) throw new BadRequestError('№' + number + ' (' + task.getString('code') + '): ответ «' + answer.slice(0, 40) + '» нельзя проверить. Исправьте его в банке');
       const image = task.getString('image');
       return { key: String(index + 1), source_task: id, number, topic: topicId, subtopics: task.getStringSlice('subtopic'),
-        statement_md: statement, answer, answer_kind: answerKind, solution_md: task.getString('solution_md'), criteria_md: task.getString('criteria_md'),
+        statement_md: statement, answer, solution_md: task.getString('solution_md'), criteria_md: task.getString('criteria_md'),
         response_type: manual ? 'written' : 'short', grading_mode: manual ? 'manual' : 'auto',
         max_score: manual ? ({ 14: 2, 15: 3, 16: 2, 17: 2, 18: 3, 19: 4, 20: 4 }[number]) : 1,
         image: image ? '/api/files/' + task.collection().id + '/' + task.id + '/' + encodeURIComponent(image) : task.getString('image_url'),
@@ -484,7 +483,7 @@ function attempt(app, auth, body, now = Date.now()) {
   if (body.action === 'submit') {
     const { check } = require(`${__hooks}/daily_test_answer_lib.js`);
     const results = variant.tasks.map(task => ({ key: task.key, number: task.number, topic: task.topic, subtopics: task.subtopics,
-      score: task.grading_mode === 'manual' ? null : check(responses[task.key], task.answer, task.answer_kind) ? task.max_score : 0, max_score: task.max_score }));
+      score: task.grading_mode === 'manual' ? null : check(responses[task.key], task) ? task.max_score : 0, max_score: task.max_score }));
     assignment.set('results', results);
     assignment.set('score', results.reduce((sum, result) => sum + result.score, 0));
     assignment.set('state', 'submitted');

@@ -65,31 +65,74 @@ function answerText(raw) {
   return cleanAnswer(raw).toLowerCase().replace(/ё/g, 'е').replace(/\.$/, '');
 }
 
+// Что записывают в ответ — по условию задачи. Соответствие: таблица «А | Б | В»
+// или слова о ней; выбор: «номера верных утверждений», «один набор номеров».
+const ANSWER_MATCH = /соответствующ[а-яё]+ +буквам|каждой +букв|установите +соответстви|ставьте +в +соответствие|в +первом +перечне +соответству|\|[ *$]*[аa][ *$)]*\|[ *$]*[бb][ *$)]*\|[ *$]*[вbc][ *$)]*\|/i;
+const ANSWER_SEQUENCE = /последовательност[ьи].{0,30}цифр|набор.{0,20}цифр/i;
+const ANSWER_SET = /набор +(?:номеров|маршрутов)|выберите +(?:все +)?(?:верные +)?утверждения|(?:укажите|запишите|выпишите|перечислите|выберите)[^.!?]{0,40} номера|номера +(?:всех +)?(?:выбранн|верн|правильн)/i;
+
+/**
+ * Вид ответа: 'match' — цифры под буквами, 'set' — номера в любом порядке,
+ * 'sequence' — цифры в заданном порядке, 'number' — число или текст.
+ */
+function answerFormat(statement) {
+  const text = String(statement ?? '').replace(ANSWER_SPACES, ' ');
+  if (ANSWER_MATCH.test(text)) return 'match';
+  if (ANSWER_SEQUENCE.test(text)) return 'sequence';
+  return ANSWER_SET.test(text) ? 'set' : 'number';
+}
+
+const ANSWER_LETTERS = ['аa', 'бb', 'вbc', 'гcd', 'дde', 'еef'];
+
+/** «2, 4, 3, 1», «2-4-3-1», «А2 Б4 В3 Г1», «1 и 3» → одни цифры; '' — записано что-то ещё. */
+function answerDigits(raw) {
+  let text = cleanAnswer(raw).toLowerCase().replace(/[ ,;.:()|/и]+/g, '');
+  if (/^-|-$|--/.test(text)) return '';
+  text = text.replace(/-/g, '');
+  if (/^(?:[а-еa-f]\d)+$/.test(text)) {
+    for (let i = 0; i < text.length; i += 2) if (!ANSWER_LETTERS[i / 2]?.includes(text[i])) return '';
+    text = text.replace(/\D/g, '');
+  }
+  return /^\d+$/.test(text) ? text : '';
+}
+
 /**
  * Сравнивает ответ ученика с эталоном.
  * @param {string} studentRaw — ответ ученика
  * @param {string} correctRaw — эталон, альтернативы через «|»
- * @param {{ sequence?: boolean, epsilon?: number } | number} [options] — число = допуск (старый вызов)
+ * @param {{ format?: string, sequence?: boolean, epsilon?: number } | number} [options] —
+ *   format из answerFormat; sequence: true = 'sequence'; число = допуск (старый вызов)
  * @returns {{ isCorrect: boolean, normalized: number }}
  */
 function checkAnswer(studentRaw, correctRaw, options) {
   const opts = typeof options === 'number' ? { epsilon: options } : (options || {});
   const epsilon = opts.epsilon ?? 1e-6;
+  const format = opts.format || (opts.sequence ? 'sequence' : 'number');
   const normalized = normalizeAnswer(studentRaw);
   const student = cleanAnswer(studentRaw);
   if (!student || !correctRaw) return { isCorrect: false, normalized };
   const isCorrect = String(correctRaw).split('|').some(alternative => {
     const expected = cleanAnswer(alternative);
     if (!expected) return false;
-    if (opts.sequence || /^0\d/.test(expected)) {
-      return student.replace(/ /g, '') === expected.replace(/ /g, '');
+    const digits = expected.replace(/ /g, '').replace(/\.$/, '');
+    if (format !== 'number' && /^\d+$/.test(digits)) {
+      const given = answerDigits(studentRaw);
+      // Номера различны — порядок не важен; повтор или 0 значит, что это не номера.
+      const anyOrder = format === 'set' && !/0/.test(digits) && new Set(digits).size === digits.length;
+      return anyOrder ? [...given].sort().join('') === [...digits].sort().join('') : given === digits;
     }
+    if (/^0\d/.test(expected)) return student.replace(/ /g, '') === expected.replace(/ /g, '');
     const value = normalizeAnswer(alternative);
     if (!Number.isNaN(value) && !Number.isNaN(normalized)) return Math.abs(value - normalized) <= epsilon;
     return Number.isNaN(value) && answerText(studentRaw) === answerText(alternative);
   });
   return { isCorrect, normalized };
 }
+
+/** Проверка по задаче: вид ответа берётся из её условия. */
+function checkTaskAnswer(studentRaw, task) {
+  return checkAnswer(studentRaw, task?.answer, { format: answerFormat(task?.statement_md) });
+}
 // </answer-core>
 
-module.exports = { cleanAnswer, normalizeAnswer, checkAnswer };
+module.exports = { cleanAnswer, normalizeAnswer, checkAnswer, checkTaskAnswer, answerFormat, answerDigits };

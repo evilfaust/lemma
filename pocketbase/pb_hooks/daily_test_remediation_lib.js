@@ -69,7 +69,7 @@ function submit(app, auth, body, now = Date.now()) {
   for (const key of keys) {
     const raw = answers[key], task = tasks.find(t => t.key === key);
     if (typeof raw !== 'string' || raw.length > 500) throw new BadRequestError('Ответ должен быть строкой до 500 символов');
-    const correct = !!raw.trim() && check(raw, task.answer, task.answer_kind);
+    const correct = !!raw.trim() && check(raw, task);
     if (correct) fixed++;
     retry[key] = { answer: raw, correct };
   }

@@ -1,29 +1,25 @@
 const lib = require('./daily_tests_lib.js');
+const { gradable } = require('./daily_test_answer_lib.js');
 const statementKey = text => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;
 const GENERATOR_SOURCE = 'Генератор Lemma · ЕГЭ база · ';
 
-// №7 — соответствия графиков и формул; №11 — выбор утверждений.
-function answerKind(examType, number, statement) {
-  return (examType === 'base' && [7, 11].includes(number)) || /последовательност[ьи].{0,30}цифр|набор.{0,20}цифр/i.test(statement) ? 'sequence' : 'numeric';
-}
-
 /** Задание снимка из задачи банка. */
-function bankTask(slot, chosen, examType) {
+function bankTask(slot, chosen) {
   const image = chosen.getString('image');
   const text = chosen.getString('statement_md');
   return { ...slot, source_task: chosen.id, statement_md: text, answer: chosen.getString('answer').trim(),
     solution_md: chosen.getString('solution_md'), criteria_md: chosen.getString('criteria_md'), subtopics: chosen.getStringSlice('subtopic'),
-    answer_kind: answerKind(examType, slot.number, text), generator: undefined,
+    generator: undefined,
     image: image ? '/api/files/' + chosen.collection().id + '/' + chosen.id + '/' + encodeURIComponent(image) : chosen.getString('image_url'),
     show_image: chosen.getBool('has_image') };
 }
 
 /** Задание снимка из задачи генератора (проверка — checkGenerated). */
-function generatedTask(slot, task, examType) {
+function generatedTask(slot, task) {
   return { ...slot, source_task: '', statement_md: task.statement_md, answer: task.answer.trim(), solution_md: '', criteria_md: '',
-    subtopics: task.subtopic, image: '', show_image: false, generator: task.source, answer_kind: answerKind(examType, slot.number, task.statement_md) };
+    subtopics: task.subtopic, image: '', show_image: false, generator: task.source };
 }
 
 function checkGenerated(app, slot, task, number) {
@@ -159,7 +155,7 @@ function generateWeek(app, auth, body, now) {
     const distinct = new Set();
     const pool = lib.rows(app, 'tasks', 'topic = {:t}', { t: slot.topic }).filter(task => {
       const text = statementKey(task.getString('statement_md'));
-      if (!text || (!task.getString('answer').trim() && slot.grading_mode !== 'manual') || ids.has(task.id) || texts.has(text) || distinct.has(text) || (body.avoid_models && models.has(modelKey(task.getString('statement_md'))))) return false;
+      if (!text || (slot.grading_mode !== 'manual' && !gradable(task.getString('answer'))) || ids.has(task.id) || texts.has(text) || distinct.has(text) || (body.avoid_models && models.has(modelKey(task.getString('statement_md'))))) return false;
       if (original && task.getString('difficulty') !== original.getString('difficulty')) return false;
       if (sameSubtopics && slot.subtopics.length && !task.getStringSlice('subtopic').some(id => slot.subtopics.includes(id))) return false;
       distinct.add(text); return true;
@@ -177,7 +173,7 @@ function generateWeek(app, auth, body, now) {
     for (let number = 1; number <= count; number++) {
       const tasks = sourceTasks.map((slot, index) => {
         if (generatedNumbers.has(slot.number)) {
-          return generatedTask(slot, generated[slot.number][testIndex * count + number - 1], examType);
+          return generatedTask(slot, generated[slot.number][testIndex * count + number - 1]);
         }
         const pool = pools[index];
         // Пробелы/подтемы кэшируются один раз. Не обходить все 21 пула и
@@ -189,7 +185,7 @@ function generateWeek(app, auth, body, now) {
           if (value < bestScore) { bestIndex = i; bestScore = value; }
         }
         if (bestIndex < 0) throw new BadRequestError(`№${slot.number}: не хватает различных условий для всего пакета. Уменьшите число вариантов`);
-        const task = bankTask(slot, pool.splice(bestIndex, 1)[0].row, examType);
+        const task = bankTask(slot, pool.splice(bestIndex, 1)[0].row);
         remember(task);
         return task;
       });
@@ -210,4 +206,4 @@ function generateWeek(app, auth, body, now) {
   });
   return { tests, generation: report };
 }
-module.exports = { generateWeek, statementKey, answerKind, bankTask, generatedTask, checkGenerated, eachHistoryTask, planSlots };
+module.exports = { generateWeek, statementKey, bankTask, generatedTask, checkGenerated, eachHistoryTask, planSlots };

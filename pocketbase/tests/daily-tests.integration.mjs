@@ -30,7 +30,7 @@ await copyFile(join(root, 'pb_migrations/1791400000_daily_test_attempt_history.j
 await copyFile(join(root, 'pb_migrations/1791500000_daily_test_library.js'), join(migrations, '1791500000_daily_test_library.js'));
 await copyFile(join(root, 'pb_migrations/1791600000_daily_result_tool_settings.js'), join(migrations, '1791600000_daily_result_tool_settings.js'));
 await copyFile(join(root, 'pb_migrations/1796000000_daily_test_remediation.js'), join(migrations, '1796000000_daily_test_remediation.js'));
-for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'daily_test_remediation_lib.js', 'daily_test_work_lib.js', 'merge_students.pb.js', 'students_admin.pb.js']) {
+for (const name of ['daily_tests_delete_lib.js', 'work_results.pb.js', 'work_results_lib.js', 'daily_test_tools_lib.js', 'daily_test_backfill_lib.js', 'daily_test_results_lib.js', 'daily_test_credits.pb.js', 'daily_test_credit_lib.js', 'daily_test_library_lib.js', 'daily_test_history_lib.js', 'daily_tests_merge_lib.js', 'daily_tests_extended_lib.js', 'daily_tests_media.pb.js', 'daily_tests_media_lib.js', 'daily_tests.pb.js', 'daily_tests_lib.js', 'daily_test_answer_lib.js', 'work_answer_check_lib.js', 'daily_tests_generation_lib.js', 'daily_tests_replace_lib.js', 'daily_tests_analytics_lib.js', 'daily_tests_editor_lib.js', 'daily_tests_journal.pb.js', 'daily_tests_journal_lib.js', 'daily_test_remediation_lib.js', 'daily_test_work_lib.js', 'merge_students.pb.js', 'story_merge_lib.js', 'students_admin.pb.js']) {
   await copyFile(join(root, 'pb_hooks', name), join(hooks, name));
 }
 const password = 'Synthetic-Edt-2026';
@@ -284,7 +284,6 @@ try {
   assert.equal((await request(myPath, unassigned)).items.length, 0, 'Новый ученик не получает старый долг');
   const first = (await request(attemptPath, alice, { action: 'start', id: a.id })).item;
   assert.equal(first.tasks[0].statement_md, 'Условие 1', 'Снимок не меняется вместе с банком');
-  assert(!JSON.stringify(first).includes('answer_kind'));
   assert(!JSON.stringify(first).includes('source_task'));
   assert(first.tasks.every(task => !('answer' in task)));
   const saved = (await request(attemptPath, alice, { action: 'save', id: a.id, revision: first.revision, responses: { 1: '1' } })).item;
@@ -529,7 +528,6 @@ try {
   const weekTasks = weekPreviews.flatMap(value => value.snapshot.variants.flatMap(variant => variant.tasks));
   assert(weekPreviews.every(value => value.snapshot.variants.length === 1 && value.snapshot.variants[0].tasks.length === 21), 'Один вариант на всех, 21 задание');
   assert.equal(new Set(weekTasks.map(task => task.source_task)).size, 63, 'Без повторов внутри недели');
-  assert.equal(weekPreviews[0].snapshot.variants[0].tasks[6].answer_kind, 'sequence');
   assert.equal(built.tests[0].content_origin, 'bank');
   assert.equal(built.tests[0].source_work, '');
   const t0 = built.tests[0].id, swap = { action: 'replace_task', id: t0 };

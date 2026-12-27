@@ -34,6 +34,23 @@ export function dailyStatus(test, assignment, now = Date.now()) {
   return assignment?.state === 'started' ? 'started' : 'available';
 }
 
+/**
+ * Итог задания сданного теста для ученика: верно / неверно / часть баллов.
+ * null — по заданиям результата нет (учитель внёс общий балл).
+ */
+export function dailyTaskMark(item, task) {
+  const result = item?.results?.find(row => row.key === task.key);
+  if (!result) return null;
+  const { score } = result, max = task.max_score;
+  if (score === null || score === undefined) return { tone: 'none', sign: '', text: 'Проверяет учитель' };
+  const points = max > 1 ? `${score} из ${max} баллов` : '';
+  if (score >= max) return { tone: 'right', sign: '✓', text: points || 'Верно' };
+  if (score > 0) return { tone: 'part', sign: '±', text: points };
+  const empty = (item.entry_mode || 'answers') === 'answers' && !item.responses?.[task.key]?.trim()
+    && !(item.files || []).some(file => file.key === task.key);
+  return { tone: 'wrong', sign: '✗', text: empty ? 'Нет ответа' : points || 'Неверно' };
+}
+
 export function dailySummary(tests, assignments, now = Date.now()) {
   const byId = new Map(tests.map(test => [test.id, test]));
   const result = { required: 0, submitted: 0, overdue: 0, scheduled: 0, due: 0, onTime: 0, average: null };

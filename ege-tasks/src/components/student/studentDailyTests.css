@@ -18,6 +18,17 @@
 .student-edt-task-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .student-edt-task-nav .ant-btn { min-width: 36px; height: 36px; }
 .student-edt-task-nav .is-answered { border-color: var(--edt-success); color: var(--edt-success); background: var(--edt-success-bg); }
+.student-edt-task-nav :is(.is-right, .is-wrong, .is-part) { min-width: 54px; }
+.student-edt-task-nav .is-right, .student-edt .task-mark.is-right { border-color: var(--edt-success); color: var(--edt-success); background: var(--edt-success-bg); }
+.student-edt-task-nav .is-wrong, .student-edt .task-mark.is-wrong { border-color: var(--edt-error); color: var(--edt-error); background: var(--edt-error-bg); }
+.student-edt-task-nav .is-part, .student-edt .task-mark.is-part { border-color: var(--edt-warning); color: var(--edt-warning); background: var(--edt-warning-bg); }
+.student-edt .task-mark { display: inline-block; margin-left: 8px; padding: 4px 12px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+.student-edt .task-mark.is-none { color: var(--edt-muted); }
+.student-edt .answer-cells { display: flex; gap: 10px; }
+.student-edt .answer-cell { display: grid; gap: 6px; justify-items: center; font-weight: 600; color: var(--edt-text); }
+.student-edt .answer-cell input { box-sizing: border-box; width: 52px; height: 52px; padding: 0; text-align: center; color: var(--edt-text); background: var(--edt-surface); outline: none; }
+/* Сданный ответ читают, а не правят: бледный серый antd здесь мешал. */
+.student-edt .task-answer-input:disabled { opacity: 1; color: var(--edt-text) !important; -webkit-text-fill-color: currentColor; }
 .student-edt-hint { font-size: 13px; line-height: 1.6; color: var(--edt-muted); margin: 0 0 20px; }
 .student-edt-task { scroll-margin-top: 20px; min-width: 0; }
 .student-edt-task:focus-visible { outline: 2px solid var(--st-brand); outline-offset: 3px; }
@@ -35,7 +46,10 @@
 .student-edt-submit > .ant-btn-link { justify-self: start; padding: 0; white-space: normal; height: auto; text-align: left; }
 .student-edt-result { display: flex; flex-direction: column; gap: 8px; padding: 24px; margin: 20px 0; border-radius: 16px; background: var(--edt-success-bg); color: var(--edt-success); }
 .student-edt-result b { font-size: 28px; }
-.student-edt-task-score { font-weight: 600; }
+.student-edt-notes { margin-top: 28px; font-size: 14px; }
+.student-edt-notes h2 { margin: 0; font-size: 15px; }
+.student-edt-notes p { margin: 0; }
+.student-edt-notes .ant-btn-link { padding-inline: 0; height: auto; white-space: normal; text-align: left; }
 .student-edt .ant-alert { margin: 14px 0; }
 .student-edt .ant-segmented { max-width: 100%; }
 .student-edt .ant-segmented-group { flex-wrap: wrap; }
@@ -43,7 +57,11 @@
   .student-edt-card { padding: 17px; align-items: stretch; flex-direction: column; }
   .student-edt-head h1 { font-size: 22px; }
   .student-edt-head { flex-wrap: wrap; }
-  .student-edt .ant-segmented-item-label { padding: 6px; font-size: 12px; }
+  .student-edt .ant-segmented-item-label { padding: 6px; font-size: 13px; }
+  /* Кнопка уведомления — под текстом: рядом она сжимала его в узкий столбик. */
+  .student-edt .ant-alert { flex-wrap: wrap; }
+  .student-edt .ant-alert-content { flex: 1 1 calc(100% - 40px); }
+  .student-edt .ant-alert-action { flex-basis: 100%; margin: 12px 0 0; }
 }
 
 /* Работа над ошибками (этап 3 DAILY_TESTS_REDESIGN.md) */

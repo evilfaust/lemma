@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { checkAnswer } from '../utils/answerChecker';
+import { answerFormat, checkAnswer, checkTaskAnswer } from '../utils/answerChecker';
 import { checkDrillAnswer } from '../utils/drillAnswer';
 
 const require = createRequire(import.meta.url);
@@ -44,19 +44,53 @@ describe('общая проверка ответа: фронт и сервер',
   it.each(CASES)('«%s» ↔ «%s» = %s', (raw, correct, expected) => {
     expect(checkAnswer(raw, correct).isCorrect).toBe(expected);
     expect(server.checkAnswer(raw, correct)).toEqual(checkAnswer(raw, correct));
-    expect(daily.check(raw, correct)).toBe(expected);
+    expect(daily.check(raw, { answer: correct, statement_md: 'Найдите значение выражения.' })).toBe(expected);
   });
 
-  it('«последовательность цифр» сравнивается посимвольно, без учёта пробелов', () => {
-    expect(daily.check('4 1 3 2', '4132', 'sequence')).toBe(true);
-    expect(daily.check('41320', '4132', 'sequence')).toBe(false);
-    expect(daily.check('123.0', '123', 'sequence')).toBe(false);
+  it('старый вызов sequence: true работает', () => {
     expect(checkAnswer('4 1 3 2', '4132', { sequence: true }).isCorrect).toBe(true);
+    expect(checkAnswer('41320', '4132', { sequence: true }).isCorrect).toBe(false);
   });
 
   it('старый вызов с числовым допуском работает', () => {
     expect(checkAnswer('0.333', '1/3', 0.001).isCorrect).toBe(true);
     expect(checkAnswer('0.333', '1/3').isCorrect).toBe(false);
+  });
+});
+
+const TABLE = 'Запишите в ответ цифры.\n\n| А | Б | В | Г |\n| --- | --- | --- | --- |\n|  |  |  |  |';
+const CHOICE = 'В ответе запишите номера выбранных утверждений без пробелов, запятых и других дополнительных символов.';
+
+describe('вид ответа по условию задачи', () => {
+  it.each([
+    [TABLE, 'match'], ['| A | Б | В | Г |', 'match'], ['|А|Б|В|Г|', 'match'], ['| А) | Б) | В) |', 'match'], ['| $A$ | $B$ | $C$ | $D$ |', 'match'],
+    ['расположив их в порядке, соответствующем буквам: А Б В Г', 'match'], ['В таблице под каждой буквой укажите соответствующий номер.', 'match'],
+    [CHOICE, 'set'], ['Укажите номера верных утверждений.', 'set'], ['Выберите утверждения, которые верны при указанных условиях.', 'set'],
+    ['В ответе укажите какой-нибудь один набор номеров билетов без пробелов.', 'set'],
+    ['Перенесите в ответ последовательность четырёх цифр.', 'sequence'],
+    ['В ответе укажите номер правильного варианта.', 'number'], ['Найдите трёхзначное число, кратное 11.', 'number'],
+    ['Аня купила 25 номеров журнала.', 'number'], ['Найдите $x$.', 'number'], ['', 'number'], [undefined, 'number'],
+  ])('«%s» → %s', (statement, format) => {
+    expect(answerFormat(statement)).toBe(format);
+    expect(server.answerFormat(statement)).toBe(format);
+  });
+
+  // [условие, ответ ученика, эталон, верно?]
+  it.each([
+    ...['2431', '2 4 3 1', '2,4,3,1', '2, 4, 3, 1', '2;4;3;1', '2-4-3-1', '2.4.3.1', 'А2 Б4 В3 Г1', 'а-2, б-4, в-3, г-1', 'A) 2 B) 4 C) 3 D) 1']
+      .map(raw => [TABLE, raw, '2431', true]),
+    [TABLE, '2413', '2431', false], [TABLE, '243', '2431', false], [TABLE, '24310', '2431', false], [TABLE, 'Б2 А4 В3 Г1', '2431', false],
+    [TABLE, '-2431', '2431', false], [TABLE, 'не знаю', '2431', false], [TABLE, '3241', '3241.', true],
+    ...['13', '31', '1, 3', '3 1', '1 и 3', '1;3'].map(raw => [CHOICE, raw, '13', true]),
+    [CHOICE, '1', '13', false], [CHOICE, '113', '13', false], [CHOICE, '134', '13', false], [CHOICE, '14', '13', false],
+    [CHOICE, '421', '235|124', true], [CHOICE, '325', '235|124', true], [CHOICE, '135', '235|124', false],
+    ['последовательность из трёх цифр', '1 3 2', '132', true], ['последовательность из трёх цифр', '123', '132', false],
+    ['Найдите значение выражения.', '20.8', '20,8', true], ['Найдите значение выражения.', '31', '13', false], ['Найдите значение выражения.', '1,3', '13', false],
+  ])('%s: «%s» ↔ «%s» = %s', (statement_md, raw, answer, expected) => {
+    const task = { statement_md, answer };
+    expect(checkTaskAnswer(raw, task).isCorrect).toBe(expected);
+    expect(server.checkTaskAnswer(raw, task)).toEqual(checkTaskAnswer(raw, task));
+    expect(daily.check(raw, task)).toBe(expected);
   });
 });
 

@@ -43,7 +43,7 @@ migrate(app => {
   const rules = { listRule: '', viewRule: '', createRule: '', updateRule: '', deleteRule: teacher };
   const teachers = new Collection({ name: 'teachers', type: 'auth' }); app.save(teachers);
   const students = new Collection({ name: 'students', type: 'auth' }); app.save(students);
-  const tasks = new Collection({ name: 'tasks', type: 'base', ...rules, fields: [text('answer')] }); app.save(tasks);
+  const tasks = new Collection({ name: 'tasks', type: 'base', ...rules, fields: [text('answer'), text('statement_md')] }); app.save(tasks);
   const sessions = new Collection({ name: 'work_sessions', type: 'base', ...rules, fields: [text('work'), text('mc_test'), text('trig_mc_test'), bool('is_open'), bool('results_hidden'), bool('strict_deadline'), text('deadline')] }); app.save(sessions);
   const attempts = new Collection({ name: 'attempts', type: 'base', ...rules, fields: [rel('session', sessions), rel('student', students), text('device_id'), text('status'), num('score'), num('total'), text('started_at'), text('submitted_at'), num('duration_seconds')] }); app.save(attempts);
   app.save(new Collection({ name: 'attempt_answers', type: 'base', ...rules, fields: [rel('attempt', attempts), rel('task', tasks), text('answer_raw'), num('answer_normalized'), bool('is_correct')] }));

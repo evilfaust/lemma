@@ -62,7 +62,6 @@ function save(app, auth, body, now) {
       if (image && !/^(?:data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,|\/api\/files\/|https:\/\/)/i.test(image)) throw new BadRequestError('Некорректная ссылка на рисунок');
       return { key: String(number), source_task: source?.id || '', topic: topic.id, number, subtopics, statement_md: statement,
         answer: text(task.answer, true), solution_md: text(task.solution_md || ''), criteria_md: text(task.criteria_md || ''),
-        answer_kind: [7, 11].includes(number) || /последовательност[ьи].{0,30}цифр|набор.{0,20}цифр/i.test(statement) ? 'sequence' : 'numeric',
         response_type: 'short', grading_mode: 'auto', max_score: 1, image, show_image: !!task.show_image,
         // Правка задачи банка в редакторе: «Сохранить как работу» сверит её с карточкой.
         ...(task.edited === true && source ? { edited: true } : {}) };

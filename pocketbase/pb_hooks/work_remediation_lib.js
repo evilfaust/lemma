@@ -35,8 +35,8 @@ function submit(app, auth, id, device, body, now = Date.now()) {
     for (const row of wrong) {
       const task = row.getString('task'), raw = answers[task];
       if (typeof raw !== 'string' || raw.length > 500) throw new BadRequestError('Ответ должен быть строкой до 500 символов');
-      const correct = tx.findRecordById('tasks', task).getString('answer');
-      const checked = checker.checkAnswer(raw, correct);
+      const card = tx.findRecordById('tasks', task);
+      const checked = checker.checkTaskAnswer(raw, { answer: card.getString('answer'), statement_md: card.getString('statement_md') });
       if (checked.isCorrect) fixed++;
       responses[task] = { answer_raw: raw, is_correct: checked.isCorrect };
     }

@@ -1,4 +1,5 @@
 const lib = require('./daily_tests_lib.js');
+const { gradable } = require('./daily_test_answer_lib.js');
 const modelKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/\d+(?:[.,]\d+)?/g, '#').replace(/\s+/g, ' ').trim();
 const fileView = row => ({ id: row.id, key: row.getString('task_key'), name: row.getString('file'), url: '/api/files/' + row.collection().id + '/' + row.id + '/' + encodeURIComponent(row.getString('file')) });
 const uploads = (app, assignment) => { const a = lib.record(app, 'daily_test_assignments', assignment); const current = a.getString('current_attempt'); return lib.rows(app, 'daily_test_uploads', 'assignment = {:a}', { a: assignment }).filter(file => current ? file.getString('attempt') === current || (!file.getString('attempt') && a.getInt('attempt_epoch') === 0) : a.getInt('attempt_epoch') === 0).map(fileView); };
@@ -31,7 +32,7 @@ function childTest(app, auth, body, purpose, now) {
     const history = lib.rows(app, 'daily_tests', 'series.group = {:g} && state != "cancelled"', { g: series.getString('group') });
     for (const test of history) for (const v of lib.json(test, 'snapshot', {}).variants || []) for (const t of v.tasks) seen.add(modelKey(t.statement_md));
     tasks = tasks.filter(t => weak.has(t.key)).map(slot => {
-      const candidates = lib.rows(app, 'tasks', 'topic = {:t}', { t: slot.topic }).filter(task => task.getString('answer').trim()
+      const candidates = lib.rows(app, 'tasks', 'topic = {:t}', { t: slot.topic }).filter(task => (slot.grading_mode === 'manual' ? task.getString('answer').trim() : gradable(task.getString('answer')))
         && task.getString('statement_md').trim() && !seen.has(modelKey(task.getString('statement_md')))
         && (!slot.subtopics?.length || task.getStringSlice('subtopic').some(id => slot.subtopics.includes(id))));
       if (!candidates.length) throw new BadRequestError('№' + slot.number + ': нет новой задачи по слабой теме. Пополните банк');

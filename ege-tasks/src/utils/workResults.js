@@ -1,7 +1,7 @@
 // Экран результатов работы (v3.9.622): строка на ученика, одинаковые ошибки,
 // «что разобрать с классом», кто не сдал. Без сети и React — тест
 // workResults.test.js. Данные приносит hooks/useWorkResults.js.
-import { cleanAnswer, checkAnswer, normalizeAnswer } from './answerChecker';
+import { cleanAnswer, checkTaskAnswer, normalizeAnswer } from './answerChecker';
 import { answerModeOf, drillAnswerRows } from './drillTest';
 import { isFinishedAttempt, pickBestAttempts, studentKey, taskPositions } from './resultsExport';
 import { currentAnswer, currentScore, originalAnswer, remediationOf, remediationScore } from './workRemediation';
@@ -102,12 +102,12 @@ export function attemptCells(attempt, answers, mcTest) {
     const now = currentAnswer(attempt, answer);
     const raw = String(now.answer_raw ?? '');
     const options = Array.isArray(optionsOf.get(answer.task)) && isTest ? optionsOf.get(answer.task) : null;
-    const expected = answer.expand?.task?.answer;
+    const task = answer.expand?.task;
     const retried = remediationOf(attempt)?.answers?.[answer.task];
     const first = retried && originalAnswer(attempt, answer);
     cells[position] = cell({
       position, answer, raw, options, correct: !!now.is_correct,
-      manual: !!now.is_correct && !options && !!raw.trim() && !!expected && !checkAnswer(raw, expected).isCorrect,
+      manual: !!now.is_correct && !options && !!raw.trim() && !!task?.answer && !checkTaskAnswer(raw, task).isCorrect,
       text: options && raw ? letterOf(raw) : cleanAnswer(raw),
       full: options && raw ? shown(options[Number(raw)]?.text ?? raw, true) : shown(raw, false),
       same: options ? raw : sameAnswerKey(raw),

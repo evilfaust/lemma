@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../../services/pocketbase';
-import { checkAnswer } from '../../utils/answerChecker';
+import { checkTaskAnswer } from '../../utils/answerChecker';
 import { compressImage } from '../../utils/imageProcessing';
 import { toStoredDate } from '../../utils/classJournal';
 import { mergeScanReads } from '../../utils/scanBlank';
@@ -285,7 +285,7 @@ const ScanBlankModal = ({ open, work, onClose, onRecorded, scanEnabled = true })
       const n = i + 1;
       const raw = answers[n] || '';
       const { isCorrect: auto, normalized } = raw
-        ? checkAnswer(raw, task.answer)
+        ? checkTaskAnswer(raw, task)
         : { isCorrect: false, normalized: NaN };
       const forced = overrides[n];
       return {
@@ -305,7 +305,7 @@ const ScanBlankModal = ({ open, work, onClose, onRecorded, scanEnabled = true })
   // Клик по значку: учитель сам решает, засчитать ли ответ (другая запись
   // верного числа, описка в эталоне). Совпало с автопроверкой — снимаем.
   const toggleCorrect = (r) => {
-    const { isCorrect: auto } = r.raw ? checkAnswer(r.raw, r.task.answer) : { isCorrect: false };
+    const { isCorrect: auto } = r.raw ? checkTaskAnswer(r.raw, r.task) : { isCorrect: false };
     setOverrides(prev => {
       const next = { ...prev };
       if (!r.isCorrect === auto) delete next[r.n];

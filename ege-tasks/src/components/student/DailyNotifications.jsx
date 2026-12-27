@@ -14,7 +14,7 @@ export default function DailyNotifications({ studentId, onOpen }) {
   if (error) return <Alert type="warning" message="Не удалось загрузить уведомления" description={error} action={<Button onClick={() => setReload(v => v + 1)}>Повторить</Button>} />;
   const unread = data?.items.filter(item => !item.read) || [];
   if (!unread.length) return null;
-  return <section aria-label="Уведомления домашних тестов"><h2>Уведомления · {unread.length}</h2>
+  return <section className="student-edt-notes" aria-label="Уведомления домашних тестов"><h2>Уведомления · {unread.length}</h2>
     {unread.slice(0, 10).map(item => <p key={item.key}><Button type="link" onClick={() => onOpen(item.assignment)}>{item.text}</Button></p>)}
     <Space><Button onClick={async () => {
       try { await api.readDailyTestNotifications(unread.slice(0, 500).map(item => item.key)); setReload(v => v + 1); }

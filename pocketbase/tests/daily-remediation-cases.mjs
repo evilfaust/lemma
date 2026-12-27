@@ -35,7 +35,6 @@ export async function dailyRemediationCases({ request, owner, viewer, alice, log
   assert.equal(submitted.score, 19);
   assert.equal(submitted.remediation.available, true);
   assert.deepEqual([...submitted.remediation.keys].sort(), wrong.map(t => t.key).sort(), 'В РНО только ошибочные задания, включая пропуск');
-  assert(!JSON.stringify(submitted.remediation).includes('"answer_kind"'));
   summary = await request(myPath + '?summary=1', alice);
   assert(!summary.due.some(row => row.id === aliceA.id), 'Сданный тест уходит из «Сделать»');
   assert.equal(summary.remediation.find(row => row.id === aliceA.id)?.errors, 2, 'Предложение РНО на главной');

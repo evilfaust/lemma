@@ -72,7 +72,7 @@ export default function useWorkResults(sessionIds, sessionsVersion) {
       });
       if (!need.length) { setAnswersFailed(false); return; }
       try {
-        const rows = await api.getAnswersForHeatmap(need.map(a => a.id), { byTopic: true });
+        const rows = await api.getAnswersForHeatmap(need.map(a => a.id), { byTopic: true, statements: true });
         if (!current()) return;
         const grouped = new Map(need.map(a => [a.id, []]));
         for (const row of rows) grouped.get(row.attempt)?.push(row);
@@ -189,7 +189,7 @@ export default function useWorkResults(sessionIds, sessionsVersion) {
       const raw = String(change.value ?? '');
       patch = { answer_raw: raw, answer_normalized: Number(raw) || 0, is_correct: raw !== '' && !!options[Number(raw)]?.is_correct };
     } else if (editing) {
-      patch = regradeAnswer(change.value, answer.expand?.task?.answer);
+      patch = regradeAnswer(change.value, answer.expand?.task);
     }
     if (editing && patch.answer_raw === String(answer.answer_raw || '').trim()) return null;
 

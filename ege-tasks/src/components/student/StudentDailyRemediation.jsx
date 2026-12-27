@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Alert, Button, Input } from 'antd';
+import { Alert, Button } from 'antd';
 import MathRenderer from '../MathRenderer';
 import { api } from '../../shared/services/pocketbase';
 import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
 import { dailyError } from '../../utils/dailyTests';
 import { dailyFileUrl, dailyMediaMarkdown } from '../../utils/dailyTestMedia';
 import { dailyRemediationAnswer, dailyRemediationSummary, dailyRemediationTasks } from '../../utils/dailyRemediation';
-import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
+import { answerCells, isAnswerFilled } from '../../utils/answerCells';
+import AnswerField from './AnswerField';
+import { StudentTaskCard, StudentTestProgress, SubmitSummary } from './StudentTestLayout';
 
 /**
  * Работа над ошибками в домашнем тесте (этап 3 DAILY_TESTS_REDESIGN.md):
@@ -48,7 +50,9 @@ export default function StudentDailyRemediation({ item, student, modal, onDone, 
   });
   const [sending, setSending] = useState(false), [error, setError] = useState('');
   useBlockAppReload(true);
-  const filled = tasks.filter(task => answers[task.key]?.trim()).length;
+  const cells = Object.fromEntries(tasks.map(task => [task.key, answerCells(task.statement_md)]));
+  const isFilled = task => isAnswerFilled(answers[task.key], cells[task.key]);
+  const filled = tasks.filter(isFilled).length;
   const change = (taskKey, value) => {
     const next = { ...answers, [taskKey]: value };
     setAnswers(next);
@@ -66,7 +70,8 @@ export default function StudentDailyRemediation({ item, student, modal, onDone, 
   };
   const confirm = () => modal.confirm({
     title: 'Отправить исправления?',
-    content: `Заполнено ${filled} из ${tasks.length}. Работу над ошибками можно сдать только один раз.`,
+    content: <SubmitSummary tasks={tasks} empty={tasks.filter(task => !isFilled(task)).map(task => task.number)}
+      note="Работу над ошибками можно сдать только один раз." />,
     okText: 'Отправить', cancelText: 'Продолжить', onOk: send,
   });
   return <section className="student-edt-fix" aria-label="Работа над ошибками">
@@ -76,14 +81,14 @@ export default function StudentDailyRemediation({ item, student, modal, onDone, 
     {error && <Alert type="error" showIcon message={error} />}
     <StudentTestProgress answered={filled} total={tasks.length} />
     {tasks.map((task, index) => <StudentTaskCard key={task.key} id={`daily-fix-${index}`} number={task.number}
-      filled={!!answers[task.key]?.trim()} className="student-edt-task"
-      statement={<><MathRenderer text={dailyMediaMarkdown(task.statement_md, item.file_token)} answerBoxes />
+      filled={isFilled(task)} className="student-edt-task"
+      statement={<><MathRenderer text={dailyMediaMarkdown(cells[task.key]?.text ?? task.statement_md, item.file_token)} answerBoxes />
         {task.show_image && task.image && <img src={dailyFileUrl(task.image, item.file_token)} alt={`Чертёж к заданию ${task.number}`} />}</>}>
       <p className="student-edt-hint">Прежний ответ: {task.previous || 'пусто'}</p>
-      <label className="student-edt-answer">Новый ответ
-        <Input className="task-answer-input" aria-label={`Исправленный ответ на задание ${task.number}`} value={answers[task.key] || ''}
-          maxLength={500} disabled={sending} placeholder="Введите ответ" autoComplete="off" onChange={event => change(task.key, event.target.value)} />
-      </label>
+      <div className="student-edt-answer"><span>Новый ответ</span>
+        <AnswerField cells={cells[task.key]} label={`Исправленный ответ на задание ${task.number}`} value={answers[task.key] || ''}
+          disabled={sending} onChange={value => change(task.key, value)} />
+      </div>
     </StudentTaskCard>)}
     <footer className="student-edt-submit">
       <p>Заполнено {filled} из {tasks.length} заданий</p>

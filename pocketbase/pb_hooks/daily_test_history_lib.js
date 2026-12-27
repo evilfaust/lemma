@@ -116,7 +116,7 @@ function evaluate(a, list, responses, overrides, mode, total) {
   }
   const results = list.map(t => {
     const manual = overrides[t.key];
-    const score = manual ? manual.score : mode === 'marks' || t.grading_mode === 'manual' ? null : check(responses[t.key], t.answer, t.answer_kind) ? t.max_score : 0;
+    const score = manual ? manual.score : mode === 'marks' || t.grading_mode === 'manual' ? null : check(responses[t.key], t) ? t.max_score : 0;
     return { key: t.key, number: t.number, topic: t.topic, subtopics: t.subtopics, score, max_score: t.max_score };
   });
   return { results, score: results.reduce((sum, r) => sum + (r.score ?? 0), 0), max_score: max,
