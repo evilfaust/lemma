@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Spin, Button } from 'antd';
 import { LoadingOutlined, RightOutlined, DownOutlined, ArrowLeftOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
+import { ownAttempts } from '../../utils/ownAttempts';
 import { api } from '../../services/pocketbase';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import MathRenderer from '../MathRenderer';
@@ -274,10 +275,10 @@ function StudentProgressPage({ studentSession, initialAttemptId = null }) {
           ]);
           // Дедупликация по ID (паттерн из AchievementGallery)
           const byId = new Map();
-          [...studentAttempts, ...deviceAttempts].forEach(a => byId.set(a.id, a));
+          [...studentAttempts, ...ownAttempts(deviceAttempts, student.id)].forEach(a => byId.set(a.id, a));
           allAtts = Array.from(byId.values());
         } else if (deviceId) {
-          allAtts = await api.getAttemptsByDeviceAllWithWorks(deviceId);
+          allAtts = ownAttempts(await api.getAttemptsByDeviceAllWithWorks(deviceId), null);
         }
 
         // Только завершённые попытки

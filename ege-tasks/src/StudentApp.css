@@ -1214,6 +1214,8 @@
 .srp-issued-title { font-size: 18px; font-weight: 800; line-height: 1.2; color: #1d39c4; }
 .srp-issued-sub { margin-top: 4px; font-size: 13.5px; color: #6b7280; line-height: 1.4; }
 .srp-issued .srp-retry-btn { margin-top: 14px; }
+.srp-retry-problem { margin: 10px 0 0; font-size: 14px; color: #cf1322; }
+.student-theme-dark .srp-retry-problem { color: #ff7875; }
 
 .student-theme-dark .srp-status {
   background: #1f2233;

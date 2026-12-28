@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { Button, Dropdown } from 'antd';
+import dayjs from 'dayjs';
+import 'dayjs/locale/ru';
+import { draftProgress } from '../../utils/attemptDraft';
 import { taskOf } from '../../utils/workResults';
 import { AnswerEdit, AnswerText, GivenText, TaskLead } from './resultParts';
 
@@ -21,6 +24,7 @@ export default function StudentPanel({
   useEffect(() => setDraft(null), [attempt.id]);
 
   const items = row?.cells ? Object.values(row.cells).sort((a, b) => a.position - b.position) : [];
+  const progress = draftProgress(attempt);
   const wrong = items.filter((i) => !i.correct);
   const fixed = items.filter((i) => i.correct && i.before && !i.before.correct);
   const right = items.filter((i) => i.correct);
@@ -80,6 +84,11 @@ export default function StudentPanel({
         {attempt.student && <CardLink id={attempt.student} />}
       </div>
 
+      {progress && (
+        <p className="wr-note">
+          Работа не отправлена. Заполнено {progress.filled}{progress.total ? ` из ${progress.total}` : ''}, последнее сохранение {dayjs(attempt.updated).locale('ru').format('D MMMM, HH:mm')}.
+        </p>
+      )}
       {row && !items.length && <p className="wr-note">{answersState}</p>}
       {items.length > 0 && (
         <>

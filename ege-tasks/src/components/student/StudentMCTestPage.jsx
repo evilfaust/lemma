@@ -1,18 +1,14 @@
-import StudentDeadlineNotice from './StudentDeadlineNotice';
-import { StudentTaskCard, StudentTestProgress } from './StudentTestLayout';
-import { attemptElapsedSeconds, intakeClosedReason } from '../../utils/sessionDeadline';
-import { useEffect, useMemo, useState } from 'react';
-import { Button, Typography, Modal, App, Radio, Input } from 'antd';
-import { SendOutlined } from '@ant-design/icons';
+import { useCallback } from 'react';
+import { Button, Typography, Radio, Input } from 'antd';
+import { StudentTaskCard } from './StudentTestLayout';
+import StudentAttemptScreen from './StudentAttemptScreen';
 import MathRenderer from '../MathRenderer';
-import { api } from '../../services/pocketbase';
+import useAttemptSolving from '../../hooks/useAttemptSolving';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
-import { getRandomAchievement, checkUnlockedAchievements, getPreviouslyUnlockedIds, getPreviouslyEarnedBadgeIds } from '../../utils/achievementEngine';
+import { isFilledValue } from '../../utils/attemptDraft';
 import { gradeDrill } from '../../utils/drillTest';
-import { useBlockAppReload } from '../../student/pwa/useAppUpdate';
-import { studentWorkTitle } from '../../utils/studentWorkTitle';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 /**
@@ -30,12 +26,7 @@ function wrapOptionText(text) {
  * Страница прохождения теста с выбором ответа (MC).
  */
 const StudentMCTestPage = ({ studentSession }) => {
-  const { message } = App.useApp();
-  const [modal, modalContext] = Modal.useModal();
-  const { attempt, setAttempt, variant, tasks, session, variantError } = studentSession;
-  // Идёт тест — установленное приложение само не перезапускается (v3.9.369).
-  useBlockAppReload(attempt?.status === 'started');
-  const [answers, setAnswers] = useState({}); // { taskId: optionIndex | текст ответа }
+  const { attempt, variant, tasks, variantError } = studentSession;
   // Тренировка из генератора (v3.9.296): ответы — в attempts.drill_answers;
   // в режиме «Вписать ответ» вместо вариантов — поле ввода
   const isDrill = !!variant?.drill;
@@ -43,165 +34,28 @@ const StudentMCTestPage = ({ studentSession }) => {
   // Ответы с корнями и π (тригонометрия): на телефоне этих знаков нет — кнопки.
   // Решается на весь тест, а не на задание, — иначе кнопка подсказывала бы ответ.
   const symbolKeys = isInput && (tasks || []).some(t => /\\sqrt|\\pi/.test(t.answer || ''));
-  const [submitting, setSubmitting] = useState(false);
 
-  const storageKey = useMemo(
-    () => (attempt?.id ? `ege_student_mc_answers_${attempt.id}` : null),
-    [attempt?.id]
-  );
-
-  useEffect(() => {
-    if (!storageKey || !tasks.length) return;
-    try {
-      const savedRaw = localStorage.getItem(storageKey);
-      if (!savedRaw) return;
-      const saved = JSON.parse(savedRaw);
-      if (!saved || typeof saved !== 'object') return;
-      const validIds = new Set(tasks.map(t => t.id));
-      const restored = {};
-      Object.entries(saved).forEach(([taskId, idx]) => {
-        if (!validIds.has(taskId)) return;
-        if (Number.isInteger(idx) || (isInput && typeof idx === 'string')) restored[taskId] = idx;
-      });
-      setAnswers(restored);
-    } catch { /* ignore */ }
-  }, [storageKey, tasks, isInput]);
-
-  useEffect(() => {
-    if (!storageKey || !tasks.length) return;
-    try {
-      const has = Object.keys(answers).length > 0;
-      if (!has) localStorage.removeItem(storageKey);
-      else localStorage.setItem(storageKey, JSON.stringify(answers));
-    } catch { /* ignore */ }
-  }, [answers, storageKey, tasks.length]);
-
-  const updateAnswer = (taskId, optionIndex) => {
-    setAnswers(prev => ({ ...prev, [taskId]: optionIndex }));
-  };
-
-  const answeredCount = Object.values(answers)
-    .filter(v => (typeof v === 'string' ? v.trim() !== '' : v !== undefined)).length;
-  const testTitle = studentWorkTitle(session);
-
-  const handleSubmit = () => {
-    modal.confirm({
-      title: 'Отправить ответы?',
-      content: `Вы ответили на ${answeredCount} из ${tasks.length} вопросов.`,
-      okText: 'Отправить',
-      cancelText: 'Вернуться',
-      onOk: doSubmit,
-    });
-  };
-
-  const doSubmit = async () => {
-    setSubmitting(true);
-    try {
-      const freshSession = await api.getSession(attempt.session || session.id);
-      if (!freshSession) throw new Error('Не удалось проверить срок сдачи. Попробуйте ещё раз.');
-      const closedReason = intakeClosedReason(freshSession);
-      if (closedReason) throw new Error(closedReason);
-      const durationSeconds = attemptElapsedSeconds(attempt);
-      const durationMinutes = durationSeconds / 60;
-
-      let score = 0;
-      const answerRecords = [];
-      let drillAnswers = null;
-      if (isDrill) {
-        const graded = gradeDrill(tasks, answers, isInput ? 'input' : 'choice');
-        score = graded.score;
-        drillAnswers = graded.drill_answers;
-      } else {
-        for (const task of tasks) {
-          const optIdx = answers[task.id];
-          const opts = task.mc_options || [];
-          const chosen = (typeof optIdx === 'number') ? opts[optIdx] : null;
-          const isCorrect = !!chosen?.is_correct;
-          if (isCorrect) score++;
-          answerRecords.push({
-            attempt: attempt.id,
-            task: task.id,
-            answer_raw: typeof optIdx === 'number' ? String(optIdx) : '',
-            answer_normalized: typeof optIdx === 'number' ? optIdx : 0,
-            is_correct: isCorrect,
-          });
-        }
-      }
-
-      const percentage = tasks.length > 0 ? (score / tasks.length) * 100 : 0;
-
-      let randomBadge = null;
-      let unlocked = [];
-      if (session.achievements_enabled) {
-        const achievements = await api.getAchievements();
-        const authStudent = api.getAuthStudent();
-        let allAttempts = [];
-        if (authStudent?.id) {
-          const deviceId = localStorage.getItem('ege_device_id');
-          const [studentAttempts, deviceAttempts] = await Promise.all([
-            api.getAttemptsByStudentAll(authStudent.id),
-            deviceId ? api.getAttemptsByDeviceAll(deviceId) : Promise.resolve([]),
-          ]);
-          const byId = new Map();
-          [...studentAttempts, ...deviceAttempts].forEach(a => byId.set(a.id, a));
-          allAttempts = Array.from(byId.values());
-        } else {
-          const deviceId = localStorage.getItem('ege_device_id');
-          if (deviceId) allAttempts = await api.getAttemptsByDeviceAll(deviceId);
-        }
-        const previouslyEarnedBadgeIds = getPreviouslyEarnedBadgeIds(allAttempts);
-        randomBadge = getRandomAchievement(achievements, percentage, previouslyEarnedBadgeIds);
-        const previouslyUnlockedIds = getPreviouslyUnlockedIds(allAttempts);
-        const attemptsIncludingCurrent = allAttempts.some(a => a.id === attempt.id)
-          ? allAttempts : [...allAttempts, { id: attempt.id }];
-        unlocked = checkUnlockedAchievements(
-          achievements,
-          { percentage, durationMinutes, submittedAt: new Date().toISOString() },
-          attemptsIncludingCurrent,
-          previouslyUnlockedIds
-        );
-      }
-
-      if (!isDrill) {
-        const existingAnswers = await api.getAttemptAnswers(attempt.id);
-        const existingByTaskId = new Map(existingAnswers.map(a => [a.task, a]));
-        const toCreate = []; const toUpdate = [];
-        for (const r of answerRecords) {
-          const ex = existingByTaskId.get(r.task);
-          if (ex?.id) toUpdate.push({ id: ex.id, ...r });
-          else toCreate.push(r);
-        }
-        if (toCreate.length) await api.batchCreateAttemptAnswers(toCreate);
-        if (toUpdate.length) await api.batchUpdateAttemptAnswers(toUpdate);
-      }
-
-      const updated = await api.updateAttempt(attempt.id, {
-        ...(drillAnswers ? { drill_answers: drillAnswers } : {}),
-        status: 'submitted',
-        score,
-        total: tasks.length,
-        submitted_at: new Date().toISOString(),
-        duration_seconds: durationSeconds,
-        achievement: randomBadge?.id || null,
-        unlocked_achievements: unlocked.map(a => a.id),
-      }, { expand: 'unlocked_achievements' });
-
-      if (storageKey) localStorage.removeItem(storageKey);
-
-      setAttempt({
-        ...attempt, ...updated,
-        expand: {
-          achievement: randomBadge,
-          unlocked_achievements: updated?.expand?.unlocked_achievements ?? unlocked,
-        },
-      });
-      message.success('Ответы отправлены');
-    } catch (err) {
-      console.error('[StudentMCTest] error:', err);
-      message.error('Ошибка при отправке: ' + (err.message || ''));
+  const grade = useCallback((answers) => {
+    if (isDrill) {
+      const { score, drill_answers: drillAnswers } = gradeDrill(tasks, answers, isInput ? 'input' : 'choice');
+      return { score, drillAnswers };
     }
-    setSubmitting(false);
-  };
+    const records = tasks.map((task) => {
+      const chosen = answers[task.id];
+      const picked = typeof chosen === 'number';
+      return {
+        attempt: attempt.id,
+        task: task.id,
+        answer_raw: picked ? String(chosen) : '',
+        answer_normalized: picked ? chosen : 0,
+        is_correct: picked && !!task.mc_options?.[chosen]?.is_correct,
+      };
+    });
+    return { score: records.filter(r => r.is_correct).length, records };
+  }, [attempt?.id, isDrill, isInput, tasks]);
+
+  const solving = useAttemptSolving(studentSession, { storagePrefix: 'ege_student_mc_answers_', grade });
+  const { answers, setAnswer } = solving;
 
   if (variantError && !variant) {
     return (
@@ -211,42 +65,13 @@ const StudentMCTestPage = ({ studentSession }) => {
     );
   }
 
-  if (studentSession.deadlineExpired) return <StudentDeadlineNotice />;
-
-  if (!variant || !tasks.length) {
-    return (
-      <div className="student-skeleton">
-        <div className="student-skeleton-line" style={{ width: '50%' }} />
-        <div className="student-skeleton-line" style={{ width: '30%' }} />
-        {[1, 2, 3].map(i => (
-          <div key={i} className="student-skeleton-btn" style={{ height: 100, marginTop: 16 }} />
-        ))}
-      </div>
-    );
-  }
-
   return (
-    <div className="student-test">
-      {modalContext}
-      <div className="student-test-header">
-        <Title level={4} className="student-test-variant-title">
-          Вариант {variant.number}
-        </Title>
-        <Text className="student-test-title">{testTitle}</Text>
-        <Text className="student-test-meta">
-          {attempt.student_name}
-          {attempt?.issueNumber ? ` · Выдача №${attempt.issueNumber}` : ''}
-        </Text>
-      </div>
-
-      <StudentTestProgress answered={answeredCount} total={tasks.length} />
-
+    <StudentAttemptScreen studentSession={studentSession} solving={solving}>
       {tasks.map((task, idx) => {
         const value = answers[task.id];
-        const isFilled = typeof value === 'string' ? value.trim() !== '' : value !== undefined;
         const opts = task.mc_options || [];
         return (
-          <StudentTaskCard key={task.id} number={idx + 1} filled={isFilled} statement={<>
+          <StudentTaskCard key={task.id} number={idx + 1} filled={isFilledValue(value)} statement={<>
               <MathRenderer text={task.statement_md} />
               {(task.image_url || task.image) && (
                 <img
@@ -263,17 +88,18 @@ const StudentMCTestPage = ({ studentSession }) => {
                   placeholder={symbolKeys ? 'Ответ: 7/9, √3/2 или 5π/6' : 'Ответ: число, дробь 7/9 или 2 1/3'}
                   inputMode="text"
                   type="text"
+                  maxLength={500}
                   value={value || ''}
-                  onChange={e => updateAnswer(task.id, e.target.value)}
+                  onChange={e => setAnswer(task.id, e.target.value)}
                 />
                 {symbolKeys && ['√', 'π'].map(sym => (
-                  <Button key={sym} onClick={() => updateAnswer(task.id, `${value || ''}${sym}`)}>{sym}</Button>
+                  <Button key={sym} onClick={() => setAnswer(task.id, `${value || ''}${sym}`)}>{sym}</Button>
                 ))}
               </div>
             ) : (
               <Radio.Group
                 value={answers[task.id]}
-                onChange={(e) => updateAnswer(task.id, e.target.value)}
+                onChange={(e) => setAnswer(task.id, e.target.value)}
                 style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}
               >
                 {opts.map((opt, oi) => (
@@ -298,18 +124,7 @@ const StudentMCTestPage = ({ studentSession }) => {
           </StudentTaskCard>
         );
       })}
-
-      <div className="submit-bar">
-        <Button
-          type="primary" size="large" block
-          icon={<SendOutlined />}
-          onClick={handleSubmit}
-          loading={submitting}
-        >
-          Отправить ответы
-        </Button>
-      </div>
-    </div>
+    </StudentAttemptScreen>
   );
 };
 

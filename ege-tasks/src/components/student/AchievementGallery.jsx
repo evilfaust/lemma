@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Spin, Progress, Select, Empty, Modal, theme } from 'antd';
 import { TrophyOutlined, LockOutlined, CheckCircleFilled, ExpandOutlined, GiftOutlined, BarChartOutlined, MessageOutlined } from '@ant-design/icons';
+import { ownAttempts } from '../../utils/ownAttempts';
 import { api } from '../../services/pocketbase';
 import { getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds } from '../../utils/achievementEngine';
 import AchievementBadge from './AchievementBadge';
@@ -60,10 +61,10 @@ const AchievementGallery = ({ studentSession }) => {
             deviceId ? api.getAttemptsByDeviceAll(deviceId) : Promise.resolve([]),
           ]);
           const byId = new Map();
-          [...studentAttemptsAll, ...deviceAttemptsAll].forEach((a) => byId.set(a.id, a));
+          [...studentAttemptsAll, ...ownAttempts(deviceAttemptsAll, student.id)].forEach((a) => byId.set(a.id, a));
           allAttempts = Array.from(byId.values());
         } else if (deviceId) {
-          allAttempts = await api.getAttemptsByDeviceAll(deviceId);
+          allAttempts = ownAttempts(await api.getAttemptsByDeviceAll(deviceId), null);
         }
         setAllUserAttempts(allAttempts);
       } catch (err) {

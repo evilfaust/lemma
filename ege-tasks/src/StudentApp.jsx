@@ -369,7 +369,7 @@ function StudentScreens() {
   }, []);
 
   const [remediationAttemptId] = useState(() => new URLSearchParams(window.location.search).get('remediation'));
-  const studentSession = useStudentSession(sessionId, deviceId, student?.id || null, remediationAttemptId);
+  const studentSession = useStudentSession(authChecked ? sessionId : null, deviceId, student?.id || null, remediationAttemptId);
   const { attempt, session } = studentSession;
   const [viewOverride, setViewOverride] = useState(null); // Для ручной смены экрана (например, галерея)
   // Пароль выдал учитель → «Придумай свой пароль»; «Позже» — до конца вкладки (v3.9.294).
@@ -527,13 +527,13 @@ function StudentScreens() {
     };
     window.location.href = map[k] || '/student/';
   };
-  // Уйти посреди теста: ответы уже лежат на устройстве (localStorage попытки),
+  // Уйти посреди теста: ответы уже на устройстве и в попытке на сервере,
   // а недорешённый тест главная показывает в «Сейчас» — к нему можно вернуться.
   const confirmLeaveTest = (e) => {
     e.preventDefault();
     modal.confirm({
       title: 'Выйти на главную?',
-      content: 'Ответы сохранятся на этом телефоне — тест можно будет продолжить с главной.',
+      content: 'Ответы сохранятся — работу можно будет продолжить с главной.',
       okText: 'На главную',
       cancelText: 'Остаться',
       onOk: () => { window.location.href = '/student/'; },
@@ -601,8 +601,8 @@ function StudentScreens() {
         <Suspense fallback={<BootSpinner inline />}>
           {currentView === 'test' && (
             session?.mc_test
-              ? <StudentMCTestPage studentSession={studentSession} />
-              : <StudentTestPage studentSession={studentSession} />
+              ? <StudentMCTestPage key={attempt.id} studentSession={studentSession} />
+              : <StudentTestPage key={attempt.id} studentSession={studentSession} />
           )}
 
           {currentView === 'result' && (

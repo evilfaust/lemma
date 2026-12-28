@@ -5,10 +5,19 @@ import { shuffleOptionsWithSeed, hashStringToSeed } from '../utils/distractorGen
 import { isDrillTest, drillStudentTasks, answerModeOf } from '../utils/drillTest';
 import { sessionSettingsChanged } from '../utils/attemptRetake';
 import { orderedVariantTasks } from '../utils/workShowLink';
-
-import { deadlinePassed, intakeClosedReason } from '../utils/sessionDeadline';
+import { ownAttempts } from '../utils/ownAttempts';
+import { deadlinePassed, intakeClosedReason, noteServerTime, strictTimeLeft } from '../utils/sessionDeadline';
 
 const MC_VARIANT_MISSING = 'Не удалось открыть вариант теста. Скажи учителю — он выдаст попытку заново.';
+const VARIANT_MISSING = 'Вариант этой работы удалён. Скажи учителю — он выдаст попытку заново.';
+const NO_CONNECTION = 'Не удалось загрузить работу. Проверь интернет и нажми «Повторить».';
+
+/** Что сказать ученику: понятную причину — как есть, сбой связи или сервера — своими словами. */
+function problemText(err, notFound) {
+  if (err?.status === 404 && notFound) return notFound;
+  const text = err?.response?.message || (err?.status === undefined ? err?.message : '');
+  return /[а-яё]/i.test(text || '') ? text : NO_CONNECTION; // английские сообщения — технические
+}
 
 // Загрузка задач варианта MC-теста: getTasksByIds + прикрепляем mc_options
 async function loadMCVariantTasks(mcTest, variantNumber, attemptId, deviceId, authStudentId) {
@@ -37,7 +46,7 @@ async function loadMCVariantTasks(mcTest, variantNumber, attemptId, deviceId, au
   }
 
   const taskIds = variantData.tasks.map(t => t.task_id);
-  const taskRecords = await api.getTasksByIds(taskIds);
+  const taskRecords = await api.getTasksByIds(taskIds, { strict: true });
   const recById = new Map(taskRecords.map(t => [t.id, t]));
 
   const tasks = variantData.tasks
@@ -61,19 +70,42 @@ async function loadMCVariantTasks(mcTest, variantNumber, attemptId, deviceId, au
 }
 
 /**
+ * Задания попытки. Сбой связи бросает — тогда попытку не открываем вовсе:
+ * экран без заданий выглядел как вечная загрузка.
+ */
+async function loadAttemptContent(session, attempt, deviceId, authStudentId) {
+  if (session.mc_test) {
+    const mcTest = await api.getMCTest(session.mc_test);
+    const content = await loadMCVariantTasks(
+      mcTest, attempt.mc_variant ?? attempt.variant, attempt.id, deviceId, authStudentId,
+    );
+    return { ...content, variantError: content.variant ? null : MC_VARIANT_MISSING };
+  }
+  try {
+    const variant = await api.getVariant(attempt.variant, { strict: true });
+    if (variant) return { variant, tasks: orderedVariantTasks(variant), variantError: null };
+  } catch (err) {
+    if (err?.status !== 404) throw err;
+  }
+  // Сданную попытку без варианта показываем: балл и ответы у неё свои.
+  if (attempt.status === 'started') throw new Error(VARIANT_MISSING);
+  return { variant: null, tasks: [], variantError: null };
+}
+
+/**
  * Хук для управления сессией ученика.
  * Загружает сессию, проверяет существующую попытку, назначает вариант.
  */
 export function useStudentSession(sessionId, deviceId, authStudentId = null, remediationAttemptId = null) {
-  const [now, setNow] = useState(Date.now);
+  const [tick, setTick] = useState(0); // перерисовка в момент строгого срока
   const [session, setSession] = useState(null);
   useEffect(() => {
-    if (!session?.strict_deadline || !session.deadline) return;
-    const remaining = Date.parse(session.deadline) - Date.now();
-    if (!Number.isFinite(remaining) || remaining <= 0) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(remaining, 2147483647));
+    const remaining = strictTimeLeft(session);
+    if (remaining === null || remaining <= 0) return;
+    const timer = setTimeout(() => setTick(n => n + 1), Math.min(remaining, 2147483647));
     return () => clearTimeout(timer);
-  }, [session?.strict_deadline, session?.deadline, now]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.strict_deadline, session?.deadline, tick]);
   const [attempt, setAttempt] = useState(null);
   const [variant, setVariant] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -85,6 +117,8 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
   // Вариант попытки теста не найден в самом тесте (попытка выдана с чужим
   // вариантом) — ученику сообщение вместо вечной загрузки.
   const [variantError, setVariantError] = useState(null);
+  const [reloads, setReloads] = useState(0);
+  const reload = useCallback(() => setReloads(n => n + 1), []);
 
   const getIssueNumber = useCallback((attemptRecord, attempts = []) => {
     if (!attemptRecord?.id) return 1;
@@ -102,53 +136,60 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
 
     if (authStudentId) {
       const [studentAttempts, deviceAttempts] = await Promise.all([
-        api.getAttemptsByStudent(sessionId, authStudentId),
-        api.getAttemptsByDevice(sessionId, deviceId),
+        api.getAttemptsByStudent(sessionId, authStudentId, { strict: true }),
+        api.getAttemptsByDevice(sessionId, deviceId, { strict: true }),
       ]);
 
       const byId = new Map();
-      [...studentAttempts, ...deviceAttempts].forEach((a) => byId.set(a.id, a));
+      [...studentAttempts, ...ownAttempts(deviceAttempts, authStudentId)].forEach((a) => byId.set(a.id, a));
       return Array.from(byId.values()).sort((a, b) => new Date(b.created) - new Date(a.created));
     }
 
-    return await api.getAttemptsByDevice(sessionId, deviceId);
+    return ownAttempts(await api.getAttemptsByDevice(sessionId, deviceId, { strict: true }), null);
   }, [sessionId, deviceId, authStudentId]);
+
+  // Попытку и её задания показываем разом — между ними экран был бы пустым.
+  const showAttempt = useCallback((record, attempts, content) => {
+    setVariant(content.variant);
+    setTasks(content.tasks);
+    setVariantError(content.variantError);
+    // Номер попытки считается по попыткам этого устройства — они все
+    // среди своих (чужие попытки ученику не видны, аудит 25.10.2026).
+    setAttempt({ ...record, issueNumber: getIssueNumber(record, attempts) });
+  }, [getIssueNumber]);
 
   // Загрузка сессии и проверка существующей попытки
   useEffect(() => {
-    if (!sessionId || !deviceId) return;
+    if (!sessionId || !deviceId) return undefined;
+    // Ученик вошёл или сменился, пока шёл прежний запрос, — его ответ уже не нужен.
+    let stale = false;
 
     const init = async () => {
       setLoading(true);
       setError(null);
+      // Прежняя попытка — возможно, другого ученика: убираем до первого ответа.
+      setAttempt(null);
+      setVariant(null);
+      setTasks([]);
+      setVariantError(null);
+      setMyAttempts([]);
       try {
-        // Загрузить сессию
-        const sessionData = await api.getSession(sessionId);
-        if (!sessionData) {
-          setError('Сессия не найдена');
-          setLoading(false);
-          return;
-        }
+        const sessionData = await api.getSession(sessionId, { strict: true });
+        if (stale) return;
+        if (!sessionData) throw new Error('Работа не найдена. Проверь ссылку.');
         setSession(sessionData);
-
-        // Сбросить состояние перед переопределением попытки (например, после логина)
-        setAttempt(null);
-        setVariant(null);
-        setTasks([]);
-        setVariantError(null);
 
         // Проверить существующую попытку для ЭТОЙ сессии.
         // Для авторизованного студента учитываем и student_id, и device_id
         // (чтобы подхватывать попытки, созданные до логина на этом устройстве).
         const existingAttempts = await getAccessibleAttempts();
+        if (stale) return;
         setMyAttempts(existingAttempts);
         let existingAttempt = remediationAttemptId
           ? existingAttempts.find(a => a.id === remediationAttemptId && ['submitted', 'corrected'].includes(a.status))
           : existingAttempts[0] || null;
         if (remediationAttemptId && !existingAttempt) {
-          setError('Не удалось открыть сданную попытку для работы над ошибками. Вернитесь на главную.');
-          setLoading(false);
-          return;
+          throw new Error('Не удалось открыть сданную попытку для работы над ошибками. Вернитесь на главную.');
         }
 
         // Если попытка была создана как гостевая, привязываем ее к студенту.
@@ -166,49 +207,23 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
         if (existingAttempt?.status === 'started' && existingAttempt.started_at === '' && !intakeClosedReason(sessionData)) {
           // Попытка могла быть заранее выдана учителем. Отсчёт — с открытия учеником.
           existingAttempt = await api.updateAttempt(existingAttempt.id, { started_at: new Date().toISOString() });
+          noteServerTime(existingAttempt?.updated);
         }
         if (existingAttempt) {
-          // Номер попытки считается по попыткам этого устройства — они все
-          // среди своих (чужие попытки ученику не видны, аудит 25.10.2026).
-          setAttempt({
-            ...existingAttempt,
-            issueNumber: getIssueNumber(existingAttempt, existingAttempts),
-          });
-
-          if (sessionData.mc_test) {
-            // MC-тест: загрузить mc_test и собрать задачи с опциями
-            const mcTest = await api.getMCTest(sessionData.mc_test);
-            const { variant: mcVariant, tasks: mcTasks } = await loadMCVariantTasks(
-              mcTest,
-              existingAttempt.mc_variant ?? existingAttempt.variant,
-              existingAttempt.id,
-              deviceId,
-              authStudentId
-            );
-            if (mcVariant) {
-              setVariant(mcVariant);
-              setTasks(mcTasks);
-            } else {
-              setVariantError(MC_VARIANT_MISSING);
-            }
-          } else {
-            // Обычная работа
-            const variantData = await api.getVariant(existingAttempt.variant);
-            if (variantData) {
-              setVariant(variantData);
-              setTasks(orderedVariantTasks(variantData));
-            }
-          }
+          const content = await loadAttemptContent(sessionData, existingAttempt, deviceId, authStudentId);
+          if (stale) return;
+          showAttempt(existingAttempt, existingAttempts, content);
         }
       } catch (err) {
         console.error('Error initializing student session:', err);
-        setError('Ошибка загрузки сессии');
+        if (!stale) setError(problemText(err, 'Работа не найдена. Проверь ссылку.'));
       }
-      setLoading(false);
+      if (!stale) setLoading(false);
     };
 
     init();
-  }, [sessionId, deviceId, authStudentId, getIssueNumber, getAccessibleAttempts, remediationAttemptId]);
+    return () => { stale = true; };
+  }, [sessionId, deviceId, authStudentId, getAccessibleAttempts, showAttempt, remediationAttemptId, reloads]);
 
   // Начать новую попытку: назначить вариант и создать attempt.
   // forceNew=true — всегда создавать новую попытку (повторная попытка),
@@ -217,7 +232,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
     if (!session) return null;
 
     try {
-      const freshSession = await api.getSession(sessionId);
+      const freshSession = await api.getSession(sessionId, { strict: true });
       if (!freshSession) throw new Error('Не удалось проверить срок сдачи');
       setSession(freshSession);
       const closedReason = intakeClosedReason(freshSession);
@@ -242,24 +257,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
         if (resolvedAttempt.status === 'started' && resolvedAttempt.started_at === '') {
           resolvedAttempt = await api.updateAttempt(resolvedAttempt.id, { started_at: new Date().toISOString() });
         }
-        setAttempt({
-          ...resolvedAttempt,
-          issueNumber: getIssueNumber(resolvedAttempt, existingAttempts),
-        });
-        if (session.mc_test) {
-          const mcTest = await api.getMCTest(session.mc_test);
-          const { variant: mcVariant, tasks: mcTasks } = await loadMCVariantTasks(
-            mcTest, resolvedAttempt.mc_variant ?? resolvedAttempt.variant, resolvedAttempt.id, deviceId, authStudentId
-          );
-          if (mcVariant) { setVariant(mcVariant); setTasks(mcTasks); setVariantError(null); }
-          else setVariantError(MC_VARIANT_MISSING);
-        } else {
-          const existingVariant = await api.getVariant(resolvedAttempt.variant);
-          if (existingVariant) {
-            setVariant(existingVariant);
-            setTasks(orderedVariantTasks(existingVariant));
-          }
-        }
+        showAttempt(resolvedAttempt, existingAttempts, await loadAttemptContent(session, resolvedAttempt, deviceId, authStudentId));
         return resolvedAttempt;
       }
 
@@ -297,16 +295,13 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
         const { variant: mcVariant, tasks: mcTasks } = await loadMCVariantTasks(
           mcTest, chosenNumber, newAttempt.id, deviceId, authStudentId
         );
-        setAttempt({
-          ...newAttempt,
-          issueNumber: getIssueNumber(newAttempt, [...existingAttempts, newAttempt]),
-        });
-        if (mcVariant) { setVariant(mcVariant); setTasks(mcTasks); setVariantError(null); }
+        noteServerTime(newAttempt.created);
+        showAttempt(newAttempt, [...existingAttempts, newAttempt], { variant: mcVariant, tasks: mcTasks, variantError: null });
         return newAttempt;
       }
 
       // Получить все варианты работы
-      const allVariants = await api.getVariantsByWork(session.work);
+      const allVariants = await api.getVariantsByWork(session.work, { strict: true });
       if (allVariants.length === 0) {
         setError('В работе нет вариантов');
         return null;
@@ -349,20 +344,16 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
         total: taskList.length,
       });
 
-      setAttempt({
-        ...newAttempt,
-        issueNumber: getIssueNumber(newAttempt, [...existingAttempts, newAttempt]),
-      });
-      setVariant(chosenVariant);
-      setTasks(taskList);
+      noteServerTime(newAttempt.created);
+      showAttempt(newAttempt, [...existingAttempts, newAttempt], { variant: chosenVariant, tasks: taskList, variantError: null });
 
       return newAttempt;
     } catch (err) {
       console.error('Error starting attempt:', err);
-      setError(err?.response?.message || err.message || 'Ошибка при начале теста');
+      setError(problemText(err));
       return null;
     }
-  }, [session, sessionId, deviceId, authStudentId, getIssueNumber, getAccessibleAttempts]);
+  }, [session, sessionId, deviceId, authStudentId, showAttempt, getAccessibleAttempts]);
 
   // Во время работы и на экране результата раз в 10 с (и при возврате на вкладку)
   // перечитываем: попытку — ачивки, выданные учителем вручную; выдачу —
@@ -393,7 +384,9 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
             || JSON.stringify(fresh.unlocked_achievements) !== JSON.stringify(attempt.unlocked_achievements)
             || fresh.status !== attempt.status
             || fresh.score !== attempt.score
-            || JSON.stringify(fresh.remediation) !== JSON.stringify(attempt.remediation);
+            || JSON.stringify(fresh.remediation) !== JSON.stringify(attempt.remediation)
+            // Ответы, введённые на другом устройстве
+            || JSON.stringify(fresh.draft ?? null) !== JSON.stringify(attempt.draft ?? null);
           if (achChanged) {
             setAttempt(prev => ({ ...prev, ...fresh, issueNumber: prev?.issueNumber }));
           }
@@ -410,7 +403,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [attempt?.id, attempt?.status, attempt?.achievement, attempt?.unlocked_achievements, getAccessibleAttempts, sessionId]);
+  }, [attempt?.id, attempt?.status, attempt?.achievement, attempt?.unlocked_achievements, attempt?.draft, getAccessibleAttempts, sessionId]);
 
   // Держим список попыток ученика актуальным: при смене попытки или её статуса
   // (старт новой / отправка) перечитываем — нужно для подсчёта оставшихся
@@ -426,7 +419,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
 
   // Попытка, которую выдал учитель («Другой вариант» / «Ещё попытка тем,
   // кто ниже порога»): начатая и новее той, что сейчас на экране.
-  const expired = deadlinePassed(session, Math.max(now, Date.now()));
+  const expired = deadlinePassed(session);
   const issuedAttempt = !expired && attempt && attempt.status !== 'started'
     ? myAttempts.find((a) => a.status === 'started' && a.id !== attempt.id
       && new Date(a.created) > new Date(attempt.created)) || null
@@ -480,6 +473,7 @@ export function useStudentSession(sessionId, deviceId, authStudentId = null, rem
     tasks,
     loading,
     error,
+    reload,
     variantError,
     startAttempt,
     startRetry,

@@ -37,7 +37,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
     attempt, tasks, session,
     passingScore = 0, retryEnabled = false, maxAttempts = 0,
     attemptsUsed = 0, attemptsLeft = 0, bestAttempt = null,
-    canRetry = false, startRetry, issuedAttempt = null,
+    canRetry = false, startRetry, issuedAttempt = null, error = null,
   } = studentSession;
   const [attemptAnswers, setAttemptAnswers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -163,7 +163,8 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
       </div>
     </div>
   );
-  const retryButton = canRetry && (
+  const retryProblem = error && <p role="alert" className="srp-retry-problem">{error}</p>;
+  const retryButton = canRetry && (<>
     <Button
       type="primary"
       size="large"
@@ -174,7 +175,8 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
     >
       Пройти ещё раз
     </Button>
-  );
+    {retryProblem}
+  </>);
 
   // Попытку выдал учитель — она уже создана и ждёт ученика (v3.9.380);
   // показывается и без «Нескольких попыток».
@@ -185,6 +187,7 @@ const StudentResultPage = ({ studentSession, onNavigateToGallery }) => {
       <Button type="primary" size="large" block loading={retrying} onClick={handleRetry} className="srp-retry-btn">
         Начать попытку
       </Button>
+      {retryProblem}
     </div>
   );
 

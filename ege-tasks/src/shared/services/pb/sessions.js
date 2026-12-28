@@ -135,13 +135,15 @@ export const sessionsApi = {
     }
   },
 
-  async getSession(id) {
+  // strict — ошибку бросает: «нет связи» нельзя показывать ученику как «работа не найдена».
+  async getSession(id, { strict = false } = {}) {
     try {
       return await pb.collection('work_sessions').getOne(id, {
         expand: 'work',
       });
     } catch (error) {
       console.error('Error fetching session:', error);
+      if (strict) throw error;
       return null;
     }
   },
@@ -284,7 +286,8 @@ export const sessionsApi = {
     }
   },
 
-  async getAttemptsByDevice(sessionId, deviceId) {
+  // strict — ошибку бросает: сбой чтения, принятый за «попыток нет», даёт ученику вторую.
+  async getAttemptsByDevice(sessionId, deviceId, { strict = false } = {}) {
     try {
       return await pb.collection('attempts').getFullList({
         filter: `session = "${escapeFilter(sessionId)}" && device_id = "${escapeFilter(deviceId)}"`,
@@ -293,6 +296,7 @@ export const sessionsApi = {
       });
     } catch (error) {
       console.error('Error fetching attempts by device:', error);
+      if (strict) throw error;
       return [];
     }
   },

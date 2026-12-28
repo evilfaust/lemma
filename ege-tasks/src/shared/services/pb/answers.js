@@ -27,7 +27,7 @@ export const answersApi = {
     }
   },
 
-  async getAttemptAnswers(attemptId) {
+  async getAttemptAnswers(attemptId, { strict = false } = {}) {
     try {
       return await pb.collection('attempt_answers').getFullList({
         filter: `attempt = "${escapeFilter(attemptId)}"`,
@@ -35,6 +35,7 @@ export const answersApi = {
       });
     } catch (error) {
       console.error('Error fetching attempt answers:', error);
+      if (strict) throw error;
       return [];
     }
   },

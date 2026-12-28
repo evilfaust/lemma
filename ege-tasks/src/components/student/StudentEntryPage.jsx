@@ -45,8 +45,9 @@ const StudentEntryPage = ({ studentSession }) => {
     return (
       <Result
         status="error"
-        title="Ошибка"
-        subTitle={error || 'Сессия не найдена. Проверьте ссылку.'}
+        title="Работа не открылась"
+        subTitle={error || 'Работа не найдена. Проверь ссылку.'}
+        extra={<Button type="primary" size="large" onClick={studentSession.reload}>Повторить</Button>}
       />
     );
   }

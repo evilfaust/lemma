@@ -183,7 +183,7 @@ export const studentsApi = {
     }
   },
 
-  async getAttemptsByStudent(sessionId, studentId) {
+  async getAttemptsByStudent(sessionId, studentId, { strict = false } = {}) {
     try {
       return await pb.collection('attempts').getFullList({
         filter: `session = "${escapeFilter(sessionId)}" && student = "${escapeFilter(studentId)}"`,
@@ -192,6 +192,7 @@ export const studentsApi = {
       });
     } catch (error) {
       console.error('Error fetching student attempts:', error);
+      if (strict) throw error;
       return [];
     }
   },

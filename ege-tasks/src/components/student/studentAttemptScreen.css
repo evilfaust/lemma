@@ -1,0 +1,11 @@
+/* Низ экрана решения: сохранение, строгий срок, приём закрыт */
+.sat-line { display: flex; justify-content: space-between; gap: 12px; min-height: 20px; margin-bottom: 8px; font-size: 13px; line-height: 20px; color: #6b7280; }
+.sat-line .is-failed { color: #b45309; }
+.sat-time { margin-left: auto; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sat-time.is-hurry { color: #cf1322; }
+.sat-closed { margin: 0 0 8px; font-weight: 600; color: #cf1322; }
+.sat-sending { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 80px 16px; text-align: center; }
+.sat-sending b { font-size: 20px; }
+.student-theme-dark .sat-line { color: #a3adc2; }
+.student-theme-dark .sat-line .is-failed { color: #fbbf24; }
+.student-theme-dark :is(.sat-time.is-hurry, .sat-closed) { color: #ff7875; }

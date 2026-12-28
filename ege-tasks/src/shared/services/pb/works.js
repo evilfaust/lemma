@@ -533,13 +533,14 @@ export const worksApi = {
   },
 
   // Получить вариант по ID
-  async getVariant(id) {
+  async getVariant(id, { strict = false } = {}) {
     try {
       return await pb.collection('variants').getOne(id, {
         expand: 'work,tasks,tasks.topic',
       });
     } catch (error) {
       console.error('Error fetching variant:', error);
+      if (strict) throw error;
       return null;
     }
   },
