@@ -15,6 +15,7 @@ import { hiddenState } from '../../utils/resultsVisibility';
 import { plural } from '../../utils/todayDesk';
 import { attemptRow, solvedOf, sortRows, toDiscuss, topicOf, variantOf, worstVariant } from '../../utils/workResults';
 import AwardsModal from '../results/AwardsModal';
+import RemediationDialog from '../results/RemediationDialog';
 import ResultsHeader from '../results/ResultsHeader';
 import ResultsHeat, { HeatLegend } from '../results/ResultsHeat';
 import ResultsMatrix, { MatrixLegend } from '../results/ResultsMatrix';
@@ -46,7 +47,7 @@ function Results({
   const [heatOrder, setHeatOrder] = useState('easy');
   const [panel, setPanel] = useState(null); // { kind: 'task', position, variant, attemptId? } | { kind: 'student', attemptId }
   const [opened, setOpened] = useState(null);
-  const [dialog, setDialog] = useState(null); // export | retake | class | fix | awards | photo
+  const [dialog, setDialog] = useState(null); // export | retake | remediation | class | fix | awards | photo
   const [fix, setFix] = useState(null); // кому и какие задачи отработать — снимок на момент нажатия
 
   const mappable = canHeat(results);
@@ -246,8 +247,7 @@ function Results({
         title={title} extra={extra} narrow={narrow} results={results} attempts={attempts} lessons={expected.lessons}
         sessions={sessions} canEdit={canEdit} resultsVisible={hidden === 'none'}
         canRetake={retakeCandidates(attempts, 101).length > 0}
-        canFixClass={attempts.length > 0 && test.state === 'none'}
-        onExport={() => setDialog('export')} onRetake={() => setDialog('retake')} onFixClass={() => setDialog('class')}
+        onExport={() => setDialog('export')} onRetake={() => setDialog('retake')} onRemediation={() => setDialog('remediation')}
         onVisibility={changeVisibility} onSessionsSaved={sessionsSaved} onRelated={onRelated}
       />
 
@@ -388,6 +388,12 @@ function Results({
         open={dialog === 'retake'} onClose={() => setDialog(null)} attempts={attempts} onIssue={retakeMany}
         closed={sessions.length > 0 && sessions.every((s) => s.is_open === false)}
       />
+      {dialog === 'remediation' && (
+        <RemediationDialog
+          sessions={sessions} rows={results.rows} canFixClass={count > 0 && test.state === 'none'}
+          onFixClass={() => setDialog('class')} onSaved={sessionsSaved} onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'class' && <ClassRemediationModal open onClose={() => setDialog(null)} attempts={attempts} />}
     </div>
   );

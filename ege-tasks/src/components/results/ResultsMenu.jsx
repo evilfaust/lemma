@@ -1,26 +1,23 @@
 import { useState } from 'react';
 import { Button, Drawer, Popover } from 'antd';
 import AttemptsSetting from '../worksheet/AttemptsSetting';
-import RemediationSetting from '../worksheet/RemediationSetting';
 
 /** Меню «Действия» экрана результатов: на телефоне — шторка снизу. */
-export default function ResultsMenu({ narrow, sessions, visible, canRetake, canFixClass, canEdit, onRetake, onFixClass, onVisibility, onSessionsSaved, onRelated }) {
+export default function ResultsMenu({ narrow, sessions, visible, canRetake, canEdit, onRetake, onVisibility, onSessionsSaved, onRelated }) {
   const [open, setOpen] = useState(false);
   const run = (action) => () => { setOpen(false); action(); };
   const settings = canEdit && sessions.length > 0;
-  const actions = canEdit && (canRetake || canFixClass || settings);
+  const actions = canEdit && (canRetake || settings);
   if (!actions && !onRelated) return null;
 
   const content = (
     <div className="wr-menu">
       {canEdit && canRetake && <button type="button" onClick={run(onRetake)}>Ещё попытка…<small>тем, у кого результат ниже порога</small></button>}
-      {canEdit && canFixClass && <button type="button" onClick={run(onFixClass)}>Задачи на ошибки класса</button>}
       {settings && <button type="button" onClick={run(() => onVisibility(!visible))}>{visible ? 'Скрыть' : 'Показать'} результаты ученикам</button>}
       {settings && (
         <>
           <hr />
           <div className="wr-set"><AttemptsSetting label="Разрешить несколько попыток" sessions={sessions} onSaved={onSessionsSaved} /></div>
-          <div className="wr-set"><RemediationSetting label="Ученики исправляют ошибки сами" sessions={sessions} onSaved={onSessionsSaved} /></div>
         </>
       )}
       {onRelated && <>{actions && <hr />}<button type="button" onClick={run(onRelated)}>Эта работа в других выдачах</button></>}

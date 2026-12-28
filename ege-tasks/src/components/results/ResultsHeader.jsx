@@ -2,6 +2,7 @@ import { Button } from 'antd';
 import { GroupChip } from '../workspace/ui/Chip';
 import { isFinishedAttempt } from '../../utils/resultsExport';
 import { plural } from '../../utils/todayDesk';
+import { remediationPlan, remediationProgress } from '../../utils/remediationSetup';
 import { sourceOf } from '../../utils/workResults';
 import { dayText } from '../../utils/worksRows';
 import ResultsMenu from './ResultsMenu';
@@ -19,11 +20,13 @@ function volume({ variants, tasks, taskCount }) {
 }
 
 /** Шапка результатов: название (на своей странице), класс и урок, Excel и «Действия». */
-export default function ResultsHeader({ title, extra, narrow, results, attempts, lessons, onExport, resultsVisible, ...menu }) {
+export default function ResultsHeader({ title, extra, narrow, results, attempts, lessons, onExport, onRemediation, resultsVisible, ...menu }) {
   const groups = [...new Map(lessons.map(({ lesson }) => [lesson.group, lesson.expand?.group])).entries()].filter(([, g]) => g?.name);
   const when = lessons.length === 1 ? `урок ${dayText(lessons[0].lesson.date_plan)}`
     : lessons.length ? `${lessons.length} ${plural(lessons.length, 'урок', 'урока', 'уроков')}` : '';
   const about = [when, SOURCE[sourceOf(attempts)], volume(results)].filter(Boolean).join(' · ');
+  const plan = remediationPlan(menu.sessions);
+  const { done, total } = remediationProgress(results.rows);
   return (
     <div className="wr-hd">
       <div className="wr-hd-t">
@@ -35,6 +38,11 @@ export default function ResultsHeader({ title, extra, narrow, results, attempts,
       </div>
       <div className="wr-hd-r">
         {extra}
+        {menu.canEdit && plan.eligible.length > 0 && (
+          <Button className={`wr-rno-b${plan.available ? ' is-on' : ''}`} onClick={onRemediation}>
+            Работа над ошибками{plan.available && total > 0 ? `: ${done.length} из ${total}` : ''}
+          </Button>
+        )}
         <Button disabled={!attempts.some(isFinishedAttempt)} onClick={onExport}>Excel</Button>
         <ResultsMenu narrow={narrow} visible={resultsVisible} {...menu} />
       </div>
