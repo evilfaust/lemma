@@ -107,7 +107,11 @@ describe('окно урока: пункты единого списка', () => 
 
     expect(studentPreview({ type: 'work', id: 'w' })).toBe('Ученики не видят');
     expect(studentPreview(paper)).toMatch(/«Результаты».*внесёте результаты/);
-    expect(studentPreview({ ...hwShow, due: 'next' })).toMatch(/«Обязательно» · ДЗ к следующему уроку · условия/);
+    expect(studentPreview({ ...hwShow, due: 'next' })).toMatch(/: «ДЗ к следующему уроку» · условия/);
+    // Необязательное ДЗ в «Сделать» на главной не идёт (todoList) — учитель это видит.
+    expect(studentPreview(hwShow)).not.toMatch(/Сделать/);
+    expect(studentPreview({ ...hwShow, required: false })).toMatch(/«ДЗ к этому уроку».*«Сделать» не попадёт/);
+    expect(studentPreview({ ...online, required: false })).toMatch(/: «На уроке»(?!.*Сделать)/);
     expect(studentPreview(online, { studentFacing: false })).toBe('');
   });
 
@@ -236,7 +240,7 @@ describe('окно урока: строка материала', () => {
     );
   }
 
-  it('класс уроков не видит: добавленная работа получает открытый приём', async () => {
+  it('класс уроков не видит: работа идёт онлайн, но до сохранения урока приём не открывается', async () => {
     let latest = [];
     mockApi.getSessionsByWork.mockResolvedValue([]);
     mockApi.createSession.mockResolvedValue({ id: 'new1', work: 'w1', is_open: true });
@@ -244,9 +248,20 @@ describe('окно урока: строка материала', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Работа или тест/ }));
     fireEvent.click(await screen.findByText('Субботний тест'));
     await waitFor(() => expect(latest).toEqual([
-      { type: 'work', id: 'w1', title: 'Субботний тест', deliver: 'online', session: 'new1' },
+      { type: 'work', id: 'w1', title: 'Субботний тест', deliver: 'online', session: '' },
     ]));
-    expect(mockApi.createSession).toHaveBeenCalledWith({ work: 'w1', is_open: true, student_title: 'Субботний тест' });
+    expect(mockApi.createSession).not.toHaveBeenCalled();
+  });
+
+  it('тесты и выдачи не прочитались — сказано словами, «Повторить» дочитывает', async () => {
+    mockApi.getMCTestsLight.mockRejectedValue(new Error('нет сети'));
+    mockApi.getSessionsByWorks.mockRejectedValue(new Error('нет сети'));
+    render(<Harness initial={[]} />);
+    expect(await screen.findByText('Не загрузились: тесты, выдачи и результаты')).toBeTruthy();
+    mockApi.getMCTestsLight.mockResolvedValue([]);
+    mockApi.getSessionsByWorks.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => expect(screen.queryByText(/Не загрузились/)).toBeNull());
   });
 
   it('«Только мне» видно сразу; «Писали на бумаге» — в «Результаты», выключатель результатов', async () => {

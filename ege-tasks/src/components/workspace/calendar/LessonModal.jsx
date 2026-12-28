@@ -1,38 +1,51 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Form, Input, Modal, Popconfirm, Select, Space, Typography,
+  App, Button, Form, Input, Modal, Popconfirm, Select, Space, Typography,
 } from 'antd';
 import { FileTextOutlined, VideoCameraOutlined, RetweetOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import AttendanceRoster from '../AttendanceRoster';
 import LessonJournalBlock from './LessonJournalBlock';
 import LessonMaterialsEditor from './LessonMaterialsEditor';
-import { lessonStart } from '../lessonTime';
 import { groupOptions, resolveGroup } from './calendarUtils';
 import LessonAccessBar from './LessonAccessBar';
 import DateTimeField from './DateTimeField';
 import {
   LessonColorField, LessonStatusField, LessonSlotPicker, useLessonSlot,
 } from './LessonFormFields';
+import { legacySessionIds, readLessonItems, saveLesson } from './lessonActions';
 import useIsMobile from '../../../hooks/useIsMobile';
+import useLeaveGuard from '../../../hooks/useLeaveGuard';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
-  materialVisible, isNextDue, nextLessonFor, incomingFor, studentFacing as groupFacesStudents,
+  withMode, materialVisible, isNextDue, nextLessonFor, incomingFor, studentFacing as groupFacesStudents,
 } from '../../../utils/homework';
-import { parseStudentLink } from '../../../utils/lessonMaterials';
 import { normalizeLessonItems } from '../../../utils/lessonItems';
+import { isLessonDirty, lessonFields } from '../../../utils/lessonDraft';
 
 /**
  * Полная форма урока (создание/правка) + посещаемость + журнал + материалы + заметка.
  * Вынесена из TeacherCalendar без изменения поведения (редизайн календаря v3.9.108).
  * Материалы с v3.9.358 — один список `LessonMaterialsEditor` (раньше работа
  * добавлялась в «Материалы урока» для учителя и отдельно в «Задания-ссылки»).
+ *
+ * Сохраняет окно само (v3.9.635, `saveLesson`): только изменённые поля поверх
+ * свежей записи. `base` — что было при открытии; отличается от того, что в
+ * окне, — закрытие и любой уход спрашивают, сохранить ли. `onSaved()` —
+ * родителю закрыть окно и перечитать уроки.
  */
 export default function LessonModal({
-  open, initial, groups, works, onSave, onDelete, onCancel, onOpenNote, onOpenMaterial, onRepeat, saving, canEdit,
+  open, initial, groups, works, worksFailed, onReloadWorks, onSaved, onDelete, onCancel, onOpenNote, onOpenMaterial,
+  onRepeat, canEdit,
 }) {
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm();
+  const [base, setBase] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [textDraft, setTextDraft] = useState({ text: '', mode: 'hw' });
+  const [leaving, setLeaving] = useState(null); // куда собирались, пока спрашиваем
+  const [neighboursFailed, setNeighboursFailed] = useState(false);
   const isMobile = useIsMobile();
   const watchedGroup = Form.useWatch('group', form);
   const selectedGroup = useMemo(
@@ -56,19 +69,21 @@ export default function LessonModal({
   const loadSlot = slot.load;
 
   useEffect(() => {
-    if (open) {
-      const startDate = initial?.date_plan ? dayjs(lessonStart(initial))
-        : (initial?.slotDate ? dayjs(initial.slotDate) : dayjs());
-      form.setFieldsValue({
-        title: initial?.title || '',
-        group: initial?.group || undefined,
-        color: initial?.color || '',
-        date_plan: startDate,
-        status: initial?.status || 'planned',
-        conference_url: initial?.conference_url || '',
-      });
-      loadSlot({ timeSlot: initial?.time_slot || '', slotPair: initial?.slotPair, date: startDate });
-    }
+    setLeaving(null);
+    setTextDraft({ text: '', mode: 'hw' });
+    if (!open) { setBase(null); return; }
+    const was = lessonFields(initial);
+    form.setFieldsValue({
+      title: was.title,
+      group: was.group || undefined,
+      color: initial?.color || '',
+      date_plan: dayjs(was.date_plan),
+      status: was.status,
+      conference_url: was.conference_url,
+    });
+    loadSlot({ timeSlot: was.time_slot });
+    setVisibleToStudents(!was.hidden_from_students);
+    setBase(was);
   }, [open, initial, form, loadSlot]);
 
   // Материалы: старые записи приводятся к единому списку (utils/lessonItems.js).
@@ -77,32 +92,18 @@ export default function LessonModal({
   useEffect(() => {
     let cancelled = false;
     if (!open) return undefined;
-    const all = Array.isArray(initial?.materials) ? initial.materials : [];
-    const sessionIds = all
-      .filter((m) => m?.type === 'session' && m.id && parseStudentLink(m.id)?.type === 'session')
-      .map((m) => m.id);
-    if (!sessionIds.length) {
-      setItems(normalizeLessonItems(all));
+    // Прочитанное — это ещё не правка: материалы встают и в окно, и в `base`.
+    const show = (list) => {
+      setItems(list);
+      setBase((b) => (b ? { ...b, materials: list } : b));
       setItemsLoading(false);
-      return undefined;
-    }
+    };
+    const all = Array.isArray(initial?.materials) ? initial.materials : [];
+    if (!legacySessionIds(all).length) { show(normalizeLessonItems(all)); return undefined; }
     setItems([]);
     setItemsLoading(true);
-    api.getSessionsByIds(sessionIds)
-      .then((list) => new Map((list || []).map((x) => [x.id, x])))
-      .catch(() => new Map())
-      .then((byId) => {
-        if (cancelled) return;
-        setItems(normalizeLessonItems(all, byId));
-        setItemsLoading(false);
-      });
+    readLessonItems(all).catch(() => normalizeLessonItems(all)).then((list) => { if (!cancelled) show(list); });
     return () => { cancelled = true; };
-  }, [open, initial]);
-
-  // Флаг «показывать ученикам» живёт в самом уроке (до v3.9.291 — в витрине курса).
-  useEffect(() => {
-    if (!open) return;
-    setVisibleToStudents(!initial?.hidden_from_students);
   }, [open, initial]);
 
   // Уроки того же класса вокруг этого: куда уйдёт ДЗ «к следующему» и что
@@ -110,32 +111,96 @@ export default function LessonModal({
   const groupId = selectedGroup?.id;
   useEffect(() => {
     let cancelled = false;
+    setNeighboursFailed(false);
     if (!open || !groupId || !studentFacing) { setNeighbours([]); return undefined; }
-    const base = initial?.date_plan ? dayjs(initial.date_plan) : dayjs();
+    const around = initial?.date_plan ? dayjs(initial.date_plan) : dayjs();
     api.getLessons({
       groupId,
-      from: base.subtract(60, 'day').toISOString(),
-      to: base.add(120, 'day').toISOString(),
+      from: around.subtract(60, 'day').toISOString(),
+      to: around.add(120, 'day').toISOString(),
+      strict: true,
     })
       .then((list) => { if (!cancelled) setNeighbours(list); })
-      .catch(() => { if (!cancelled) setNeighbours([]); });
+      .catch(() => { if (!cancelled) { setNeighbours([]); setNeighboursFailed(true); } });
     return () => { cancelled = true; };
   }, [open, groupId, studentFacing, initial?.date_plan]);
 
-  const handleFinish = (v) => {
-    onSave({
-      title: v.title,
+  // Что в окне сейчас — в том же виде, что и `base`. Набранный, но не
+  // добавленный кнопкой «+» текст ученикам тоже считается: его не теряем.
+  Form.useWatch([], form); // перерисовка на каждую правку полей
+  const current = () => {
+    const v = form.getFieldsValue(true);
+    return {
+      title: v.title || '',
       group: v.group || '',
-      // Свой цвет — только у урока без класса: с классом урок красится им.
       color: v.group ? '' : (v.color || ''),
-      date_plan: v.date_plan ? v.date_plan.toISOString() : dayjs().toISOString(),
-      status: v.status || 'planned',
+      date_plan: v.date_plan ? dayjs(v.date_plan).toISOString() : '',
       time_slot: slot.code,
+      status: v.status || 'planned',
       conference_url: (v.conference_url || '').trim(),
       hidden_from_students: !visibleToStudents,
-      materials: items,
-    });
+      materials: textDraft.text && studentFacing
+        ? [...items, withMode({ type: 'text', text: textDraft.text, visible: true }, textDraft.mode)] : items,
+    };
   };
+  const dirty = !!(open && canEdit && base && !itemsLoading && isLessonDirty(base, current()));
+  const guard = useLeaveGuard(dirty); // меню, ссылки, «Назад», закрытие вкладки
+
+  // Правку поля, которое успел изменить кто-то ещё, подтверждает учитель.
+  const askConflict = (fields) => new Promise((resolve) => {
+    modal.confirm({
+      title: 'Урок успели изменить в другом месте',
+      content: `Там поменяли: ${fields.join(', ')}. Записать ваши значения вместо тех?`,
+      okText: 'Записать мои',
+      cancelText: 'Вернуться к уроку',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+
+  const busyRef = useRef(false);
+  const save = async () => {
+    if (busyRef.current) return false;
+    if (itemsLoading || !base) { message.info('Материалы урока ещё загружаются'); return false; }
+    try { await form.validateFields(); } catch { return false; }
+    if (slot.invalid) { message.warning('Конец интенсива должен быть позже начала'); return false; }
+    busyRef.current = true;
+    setSaving(true);
+    try {
+      const done = await saveLesson({ id: initial?.id, base, mine: current(), onConflict: askConflict });
+      if (!done) return false;
+      if (done.opened.length) {
+        message.success(`Урок сохранён, приём открыт: ${done.opened.join(', ')}.${studentFacing ? '' : ' Ссылка и QR-код — в самой работе, «Выдача»'}`);
+      }
+      done.warnings.forEach((w) => message.warning(w, 8));
+      onSaved?.();
+      return { ...initial, ...done.lesson, expand: initial?.expand };
+    } catch (e) {
+      console.error('Error saving lesson:', e);
+      message.error(e?.shown ? e.message : 'Не удалось сохранить урок. Правки остались в окне — попробуйте ещё раз');
+      return false;
+    } finally {
+      busyRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  // Уход из окна: чисто — сразу, с правками — сначала вопрос. Действие получает
+  // урок, каким он стал (серия и заметка берут из него тему и время).
+  const leave = (go) => { if (dirty) setLeaving({ go }); else go(initial); };
+  const asking = !!leaving || guard.pending;
+  const stay = () => { setLeaving(null); guard.stay(); };
+  const proceed = (lesson = initial) => {
+    setLeaving(null);
+    guard.allow();
+    if (leaving) leaving.go(lesson); else guard.leave();
+  };
+  const saveAndProceed = async () => {
+    const saved = await save();
+    if (saved) proceed(saved); else stay();
+  };
+
+  const onTextDraft = useCallback((d) => setTextDraft((p) => (p.text === d.text && p.mode === d.mode ? p : d)), []);
 
   // ДЗ «к следующему уроку»: куда уйдёт и что пришло к этому уроку.
   const owner = initial?.owner || teacher?.id || '';
@@ -152,11 +217,12 @@ export default function LessonModal({
   const editingExisting = initial?.id;
 
   return (
+    <>
     <Modal
       open={open}
       title={editingExisting ? 'Урок' : 'Новый урок'}
-      onCancel={onCancel}
-      onOk={() => form.submit()}
+      onCancel={() => { if (!saving) leave(() => onCancel()); }}
+      onOk={save}
       confirmLoading={saving}
       okText="Сохранить"
       cancelText="Отмена"
@@ -173,7 +239,7 @@ export default function LessonModal({
               </Popconfirm>
             )}
             {editingExisting && canEdit && onRepeat && (
-              <Button icon={<RetweetOutlined />} onClick={() => onRepeat(initial)} title="Запланировать серию занятий по расписанию">
+              <Button icon={<RetweetOutlined />} onClick={() => leave(onRepeat)} title="Запланировать серию занятий по расписанию">
                 Повторить серию
               </Button>
             )}
@@ -184,7 +250,7 @@ export default function LessonModal({
     >
       <LessonAccessBar lesson={initial} canEdit={canEdit} onShared={() => {}} />
 
-      <Form form={form} layout="vertical" onFinish={handleFinish} style={{ marginTop: 8 }} disabled={!canEdit}>
+      <Form form={form} layout="vertical" onFinish={save} style={{ marginTop: 8 }} disabled={!canEdit}>
         <Form.Item name="title" label="Тема урока" rules={[{ required: true, message: 'Введите тему' }]}>
           {/* Открыли существующий урок — клавиатура на телефоне не нужна */}
           <Input placeholder="Тема урока" maxLength={500} autoFocus={!initial?.id} />
@@ -226,8 +292,11 @@ export default function LessonModal({
         loading={itemsLoading}
         lessonId={initial?.id}
         works={works}
+        worksFailed={worksFailed}
+        onReloadWorks={onReloadWorks}
         canEdit={canEdit}
-        onOpenMaterial={onOpenMaterial}
+        onOpenMaterial={(id, type) => leave(() => onOpenMaterial?.(id, type))}
+        onTextDraft={onTextDraft}
         studentFacing={studentFacing}
         isCourse={isCourse}
         courseDone={courseDone}
@@ -237,6 +306,7 @@ export default function LessonModal({
         incoming={incoming}
         nextLesson={nextLesson}
         hasNextHw={hasNextHw}
+        neighboursFailed={neighboursFailed}
       />
 
       <div style={{ margin: '4px 0 12px', paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
@@ -258,7 +328,7 @@ export default function LessonModal({
 
       <div style={{ marginTop: 8 }}>
         {editingExisting ? (
-          <Button icon={<FileTextOutlined />} onClick={() => onOpenNote(initial)} block>
+          <Button icon={<FileTextOutlined />} onClick={() => leave(onOpenNote)} block>
             Открыть заметку урока (формулы, блоки)
           </Button>
         ) : (
@@ -269,5 +339,19 @@ export default function LessonModal({
       </div>
 
     </Modal>
+    <Modal
+      open={asking}
+      title="Сохранить правки в уроке?"
+      onCancel={stay}
+      width={460}
+      footer={[
+        <Button key="stay" onClick={stay} disabled={saving}>Вернуться</Button>,
+        <Button key="drop" danger onClick={() => proceed()} disabled={saving}>Не сохранять</Button>,
+        <Button key="save" type="primary" onClick={saveAndProceed} loading={saving}>Сохранить</Button>,
+      ]}
+    >
+      Без сохранения они пропадут. Посещаемость уже записана.
+    </Modal>
+    </>
   );
 }

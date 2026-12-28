@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Spin } from 'antd';
 import {
@@ -29,7 +29,8 @@ import LessonModal from './calendar/LessonModal';
 import CreateEventModal from './calendar/CreateEventModal';
 import QuickAddFab from './calendar/QuickAddFab';
 import QuickCaptureSheet from './calendar/QuickCaptureSheet';
-import { saveLesson } from './calendar/lessonActions';
+import useLessonWorks from './calendar/useLessonWorks';
+import { materialPath } from '../../utils/lessonMaterials';
 import useIsMobile from '../../hooks/useIsMobile';
 import { materialVisible, resolveHomework, studentFacing } from '../../utils/homework';
 import useSwipe from '../../hooks/useSwipe';
@@ -86,10 +87,8 @@ export default function TodayDashboard() {
   const [capture, setCapture] = useState(null);          // 'todo' | 'idea'
   const [editing, setEditing] = useState(null);          // LessonModal
   const [closing, setClosing] = useState(null);          // «Закрыть урок»
-  const [savingLesson, setSavingLesson] = useState(false);
   const [groups, setGroups] = useState([]);
-  const [works, setWorks] = useState([]);
-  const worksLoaded = useRef(false);
+  const { works, failed: worksFailed, load: ensureWorks } = useLessonWorks();
 
   const now = useMemo(() => new Date(nowTick), [nowTick]);
   const today = useMemo(() => dayjs(nowTick), [nowTick]);
@@ -148,11 +147,6 @@ export default function TodayDashboard() {
 
   // Классы — для выбора в формах; работы (тяжелее) — только когда открыли форму урока.
   useEffect(() => { api.getTeachingGroups().then(setGroups).catch(() => {}); }, []);
-  const ensureWorks = useCallback(() => {
-    if (worksLoaded.current) return;
-    worksLoaded.current = true;
-    api.getWorks().then(setWorks).catch(() => { worksLoaded.current = false; });
-  }, []);
 
   // Школьные мероприятия выбранного дня: многодневное (каникулы) показывается
   // в каждый день диапазона, поэтому сравниваем не дату начала, а вхождение.
@@ -243,19 +237,6 @@ export default function TodayDashboard() {
 
   // Материалы урока добавляются в самом уроке: там известны класс и дата.
   const openEdit = useCallback((l) => { ensureWorks(); setSheetLesson(null); setEditing(l); }, [ensureWorks]);
-
-  const handleSaveLesson = async (data) => {
-    setSavingLesson(true);
-    try {
-      await saveLesson(editing?.id, data);
-      setEditing(null);
-      reloadLessons();
-    } catch {
-      message.error('Не удалось сохранить урок');
-    } finally {
-      setSavingLesson(false);
-    }
-  };
 
   const handleDeleteLesson = async () => {
     if (!editing?.id) return;
@@ -485,12 +466,13 @@ export default function TodayDashboard() {
         initial={editing}
         groups={groups}
         works={works}
-        saving={savingLesson}
+        worksFailed={worksFailed}
+        onReloadWorks={ensureWorks}
         canEdit={canEdit}
-        onSave={handleSaveLesson}
+        onSaved={() => { setEditing(null); reloadLessons(); }}
         onDelete={handleDeleteLesson}
         onOpenNote={(l) => { setEditing(null); openNote(l); }}
-        onOpenMaterial={(id) => { setEditing(null); navigate(`/app/works/${id}/edit`); }}
+        onOpenMaterial={(id, type) => { setEditing(null); navigate(materialPath(id, type)); }}
         onCancel={() => setEditing(null)}
       />
 

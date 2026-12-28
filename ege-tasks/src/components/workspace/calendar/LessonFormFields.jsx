@@ -3,7 +3,7 @@ import { Form, Segmented, Typography } from 'antd';
 import { CheckCircleOutlined, ClockCircleOutlined, StopOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { Chip, GroupColorPicker } from '../ui';
-import { PAIRS, guessSlot, slotRangeFromCode } from '../lessonTime';
+import { PAIRS, guessSlot, slotCodeFrom, slotRangeFromCode } from '../lessonTime';
 import './lessonModal.css';
 
 /**
@@ -54,15 +54,13 @@ export function useLessonSlot(form, field) {
 
   /** Состояние из сохранённого урока: код слота, иначе пара из ячейки, иначе по времени. */
   const load = useCallback(({ timeSlot = '', slotPair = null, date } = {}) => {
-    const inten = /^(\d)-(\d)$/.exec(timeSlot);
-    const half = /^(\d)([ab])$/.exec(timeSlot);
-    if (inten) { setModeRaw('intensive'); setPair(inten[1]); setEndPair(inten[2]); setPart('full'); return; }
-    setModeRaw('single'); setEndPair(null);
-    if (half) { setPair(half[1]); setPart(half[2] === 'a' ? '1' : '2'); }
-    else if (timeSlot && PAIRS.some((p) => p.key === timeSlot)) { setPair(timeSlot); setPart('full'); }
-    else if (slotPair) { setPair(slotPair); setPart('full'); }
-    else if (date) { const g = guessSlot(dayjs(date).toDate()); setPair(g.pair); setPart(g.part); }
-    else { setPair(null); setPart('full'); }
+    const code = slotCodeFrom({ timeSlot, slotPair, date });
+    const inten = /^(\d)-(\d)$/.exec(code);
+    const half = /^(\d)([ab])$/.exec(code);
+    setModeRaw(inten ? 'intensive' : 'single');
+    setEndPair(inten ? inten[2] : null);
+    setPair(inten?.[1] || half?.[1] || code || null);
+    setPart(half ? (half[2] === 'a' ? '1' : '2') : 'full');
   }, []);
 
   /** Поставить слот по коду вместе со временем начала (подсказка «обычная пара класса»). */

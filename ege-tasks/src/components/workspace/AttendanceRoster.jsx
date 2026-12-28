@@ -26,14 +26,19 @@ export default function AttendanceRoster({ lessonId, groupId, canEdit, isCourse 
   const [students, setStudents] = useState([]);
   const [marks, setMarks] = useState({}); // studentId -> status
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [savingIds, setSavingIds] = useState(() => new Set());
 
   useEffect(() => {
     let cancelled = false;
     if (!lessonId || !groupId) { setStudents([]); setMarks({}); return undefined; }
     setLoading(true);
-    const loadStudents = isCourse ? api.getCourseStudents(groupId) : api.getStudentsByGroup(groupId);
-    Promise.all([loadStudents, api.getLessonAttendance(lessonId)])
+    setFailed(false);
+    // strict: «отметок нет» и «отметки не прочитались» — разные вещи.
+    const strict = { strict: true };
+    const loadStudents = isCourse ? api.getCourseStudents(groupId, strict) : api.getStudentsByGroup(groupId, strict);
+    Promise.all([loadStudents, api.getLessonAttendance(lessonId, strict)])
       .then(([st, att]) => {
         if (cancelled) return;
         setStudents(st);
@@ -41,10 +46,10 @@ export default function AttendanceRoster({ lessonId, groupId, canEdit, isCourse 
         att.forEach((r) => { if (r.student && r.status) m[r.student] = r.status; });
         setMarks(m);
       })
-      .catch(() => { if (!cancelled) message.error('Не удалось загрузить посещаемость'); })
+      .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [lessonId, groupId, message, isCourse]);
+  }, [lessonId, groupId, isCourse, attempt]);
 
   const setOne = useCallback(async (studentId, status) => {
     const prev = marks[studentId];
@@ -105,7 +110,7 @@ export default function AttendanceRoster({ lessonId, groupId, canEdit, isCourse 
             </Text>
           )}
         </Text>
-        {canEdit && students.length > 0 && (
+        {canEdit && !failed && students.length > 0 && (
           <Button size={stacked ? 'middle' : 'small'} type={stacked ? 'default' : 'text'} onClick={markAllPresent}>
             Все были
           </Button>
@@ -114,6 +119,10 @@ export default function AttendanceRoster({ lessonId, groupId, canEdit, isCourse 
 
       {loading ? (
         <div style={{ padding: '8px 0' }}><Spin size="small" /></div>
+      ) : failed ? (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          Посещаемость не загрузилась. <Button size="small" type="link" onClick={() => setAttempt((n) => n + 1)}>Повторить</Button>
+        </Text>
       ) : students.length === 0 ? (
         <Text type="secondary" style={{ fontSize: 12 }}>В группе нет учеников.</Text>
       ) : (

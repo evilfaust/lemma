@@ -1,7 +1,7 @@
-import { Children, cloneElement, useCallback, useEffect, useMemo, useState } from 'react';
+import { Children, cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, dayjsLocalizer, Views } from 'react-big-calendar';
 import withDragAndDrop from 'react-big-calendar/lib/addons/dragAndDrop';
-import { App, Button, Segmented, Select, Tooltip } from 'antd';
+import { Alert, App, Button, Segmented, Select, Tooltip } from 'antd';
 import {
   CalendarOutlined, PlusOutlined, LeftOutlined, RightOutlined,
   LayoutOutlined, ColumnHeightOutlined, CompressOutlined,
@@ -30,7 +30,7 @@ import LessonSheet from './calendar/LessonSheet';
 import QuickAddFab from './calendar/QuickAddFab';
 import QuickCaptureSheet from './calendar/QuickCaptureSheet';
 import CalendarSubscribeModal from './calendar/CalendarSubscribeModal';
-import { saveLesson } from './calendar/lessonActions';
+import { movedLesson } from './lessonTime';
 import useIsMobile from '../../hooks/useIsMobile';
 import { CalendarContext, useCalendarCtx } from './calendar/CalendarContext';
 import {
@@ -124,33 +124,42 @@ export default function TeacherCalendar() {
   const [selected, setSelected] = useState(null);       // событие в инспекторе
   const [modalOpen, setModalOpen] = useState(false);    // LessonModal
   const [editing, setEditing] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [createState, setCreateState] = useState(null); // { type, day, pair } | null
   const [repeatBase, setRepeatBase] = useState(null);   // урок для «Повторить серией»
   const [repeating, setRepeating] = useState(false);
+  const [repeatDone, setRepeatDone] = useState([]);     // даты серии, созданные до обрыва связи
   const [editingEvent, setEditingEvent] = useState(null); // школьное мероприятие в правке
   const [sheetLesson, setSheetLesson] = useState(null);   // карточка урока (телефон)
   const [capture, setCapture] = useState(null);           // быстрый ввод: 'todo' | 'idea'
+  const repeatBroken = useRef(false);
+  const [failed, setFailed] = useState([]);               // что не прочиталось — плашкой над сеткой
   const [subscribeOpen, setSubscribeOpen] = useState(false); // подписка .ics на телефон
 
+  // Каждая часть — сама по себе: не прочиталась одна — остальные видны, прежние
+  // данные на месте, а плашка говорит, чего не хватает. Пустая сетка без
+  // объяснения выглядела как «уроков нет» (v3.9.635).
+  const request = useRef(0);
   const load = useCallback(async () => {
-    try {
-      const [g, l, d, w, t, se] = await Promise.all([
-        api.getTeachingGroups(),
-        api.getLessons(),
-        api.getSessionsWithDeadline(),
-        api.getWorks(),
-        api.getTodos(),
-        api.getSchoolEvents(),
-      ]);
-      // Класс из запомненного фильтра ушёл в архив или в прошлый год —
-      // иначе календарь открывался бы пустым без видимой причины.
-      if (g.length) setGroupFilterState((id) => (id && !g.some((x) => x.id === id) ? null : id));
-      setGroups(g); setLessons(l); setDeadlines(d); setWorks(w); setTodos(t); setSchoolEvents(se);
-    } catch {
-      message.error('Не удалось загрузить календарь');
-    }
-  }, [message]);
+    const mine = ++request.current;
+    const strict = { strict: true };
+    const parts = [
+      ['классы', api.getTeachingGroups(), (g) => {
+        // Класс из запомненного фильтра ушёл в архив или в прошлый год —
+        // иначе календарь открывался бы пустым без видимой причины.
+        if (g.length) setGroupFilterState((id) => (id && !g.some((x) => x.id === id) ? null : id));
+        setGroups(g);
+      }],
+      ['уроки', api.getLessons(strict), setLessons],
+      ['дедлайны', api.getSessionsWithDeadline(strict), setDeadlines],
+      ['работы', api.getWorks(strict), setWorks],
+      ['дела', api.getTodos(strict), setTodos],
+      ['мероприятия', api.getSchoolEvents(strict), setSchoolEvents],
+    ];
+    const results = await Promise.allSettled(parts.map(([, promise]) => promise));
+    if (mine !== request.current) return; // уже идёт более свежая загрузка
+    results.forEach((res, i) => { if (res.status === 'fulfilled') parts[i][2](res.value); });
+    setFailed(parts.filter((_, i) => results[i].status === 'rejected').map(([name]) => name));
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -273,19 +282,36 @@ export default function TeacherCalendar() {
     return {};
   }, []);
 
-  // ── Drag-перенос (сохранён из прежнего календаря) ──
-  const onEventDrop = useCallback(({ event, start }) => {
+  // ── Перенос мышью ── В «Месяце» (и в строке «весь день») меняют только день,
+  // в «Дне» — ещё и время; пара урока едет вместе с ним (`movedLesson`).
+  const onEventDrop = useCallback(async ({ event, start, isAllDay }) => {
     if (!canEdit) return;
-    const r = event.resource;
-    if (r?.type === 'lesson') {
-      setLessons((prev) => prev.map((l) => (l.id === r.raw.id ? { ...l, date_plan: start.toISOString() } : l)));
-      api.updateLesson(r.raw.id, { date_plan: start.toISOString() }).catch(() => { message.error('Не удалось перенести урок'); load(); });
-    } else if (r?.type === 'deadline') {
-      setDeadlines((prev) => prev.map((s) => (s.id === r.raw.id ? { ...s, deadline: start.toISOString() } : s)));
-      api.updateSession(r.raw.id, { deadline: start.toISOString() }).catch(() => { message.error('Не удалось перенести дедлайн'); load(); });
+    const { type, raw } = event.resource || {};
+    const keepTime = view === Views.MONTH || !!isAllDay;
+    const at = (old) => {
+      const was = dayjs(old);
+      return (keepTime ? dayjs(start).hour(was.hour()).minute(was.minute()).second(was.second()) : dayjs(start)).toISOString();
+    };
+    const put = (patch) => (list) => list.map((x) => (x.id === raw.id ? { ...x, ...patch } : x));
+    try {
+      if (type === 'lesson') {
+        const patch = movedLesson(raw, start, { keepTime });
+        setLessons(put(patch));
+        await api.updateLesson(raw.id, patch);
+      } else if (type === 'deadline') {
+        const patch = { deadline: at(raw.deadline) };
+        setDeadlines(put(patch));
+        await api.updateSession(raw.id, patch);
+      } else if (type === 'todo') {
+        const patch = { due_date: at(raw.due_date) };
+        setTodos(put(patch));
+        await api.updateTodo(raw.id, patch);
+      }
+    } catch {
+      message.error(`Не удалось перенести ${{ lesson: 'урок', deadline: 'дедлайн', todo: 'дело' }[type]}`);
+      load();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit]);
+  }, [canEdit, view, load, message]);
 
   // В виде «День» выбирают время, в «Месяце» — только день (приходит полночью).
   const onSelectSlot = useCallback(({ start }) => {
@@ -314,34 +340,40 @@ export default function TeacherCalendar() {
     }
   };
 
-  // ── LessonModal save/delete/note/material ──
-  const handleSave = async (data) => {
-    setSaving(true);
-    try {
-      await saveLesson(editing?.id, data);
-      setModalOpen(false); setEditing(null); load();
-    } catch {
-      message.error('Не удалось сохранить урок');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const closeRepeat = () => { setRepeatBase(null); setRepeatDone([]); repeatBroken.current = false; };
 
-  // Серия занятий: создаём копии базового урока по расписанию.
+  // Серия занятий: создаём копии базового урока по расписанию. Связь оборвалась
+  // посередине — перед продолжением перечитываем уроки: ответ мог потеряться
+  // уже после записи, и такое занятие второй раз не создаём.
   const handleRepeat = async (payloads) => {
     setRepeating(true);
+    const done = new Set(repeatDone);
+    const stamp = (l) => dayjs(l.date_plan).valueOf();
     try {
+      if (repeatDone.length || repeatBroken.current) {
+        const existing = await api.getLessons({
+          from: payloads[0].date_plan, to: dayjs(payloads[payloads.length - 1].date_plan).add(1, 'minute').toISOString(), strict: true,
+        });
+        payloads.forEach((p) => {
+          if (existing.some((l) => stamp(l) === stamp(p) && l.title === p.title && (l.group || '') === p.group)) done.add(p.date_plan);
+        });
+      }
       for (const p of payloads) {
+        if (done.has(p.date_plan)) continue;
         // eslint-disable-next-line no-await-in-loop
         await api.createLesson(p);
+        done.add(p.date_plan);
       }
       message.success(`Создано занятий: ${payloads.length}`);
-      setRepeatBase(null);
-      load();
+      closeRepeat();
     } catch {
-      message.error('Не удалось создать серию занятий');
+      repeatBroken.current = true;
+      setRepeatDone([...done]);
+      const n = payloads.filter((p) => done.has(p.date_plan)).length;
+      message.error(`Серия создана не вся: ${n} из ${payloads.length}. Нажмите «Создать» ещё раз — добавятся только недостающие`, 8);
     } finally {
       setRepeating(false);
+      load();
     }
   };
 
@@ -406,6 +438,12 @@ export default function TeacherCalendar() {
 
   return (
     <CalendarContext.Provider value={ctx}>
+      {failed.length > 0 && (
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+          message={`Не загрузились: ${failed.join(', ')}`}
+          description="Календарь показан не полностью. Проверьте связь и повторите."
+          action={<Button size="small" onClick={load}>Повторить</Button>} />
+      )}
       {isMobile ? (
         <MobileCalendar
           events={events}
@@ -555,10 +593,11 @@ export default function TeacherCalendar() {
         open={modalOpen}
         initial={editing}
         groups={groups}
-        saving={saving}
         works={works}
+        worksFailed={failed.includes('работы')}
+        onReloadWorks={load}
         canEdit={canEdit}
-        onSave={handleSave}
+        onSaved={() => { setModalOpen(false); setEditing(null); load(); }}
         onDelete={handleDeleteLesson}
         onOpenNote={handleOpenNote}
         onOpenMaterial={handleOpenMaterial}
@@ -579,7 +618,8 @@ export default function TeacherCalendar() {
         groups={groups}
         saving={repeating}
         onConfirm={handleRepeat}
-        onCancel={() => setRepeatBase(null)}
+        done={repeatDone}
+        onCancel={closeRepeat}
       />
 
       <LessonSheet

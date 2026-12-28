@@ -134,11 +134,11 @@ export default function EventInspector({
                     </div>
                   ) : (
                     <div className="ci-mats">
-                      {mats.map((m) => (
-                        <div key={m.id} className="ci-mat" role="button" tabIndex={0}
+                      {mats.map((m, i) => (
+                        <div key={`${m.type}-${m.id || i}`} className="ci-mat" role="button" tabIndex={0}
                           onClick={() => openMaterial(m)}>
                           {m.type === 'material' ? <FileTextOutlined /> : <PaperClipOutlined />}
-                          <span className="ci-mat-title">{m.title || 'Работа'}</span>
+                          <span className="ci-mat-title">{m.title || m.text || 'Работа'}</span>
                           {matBadge(m) && <span className="ci-mat-badge">{matBadge(m)}</span>}
                           {m.type === 'material' ? <EyeOutlined className="ci-mat-action" /> : <RightOutlined className="ci-mat-action" />}
                         </div>

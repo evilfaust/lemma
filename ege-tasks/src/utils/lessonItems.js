@@ -28,7 +28,7 @@ export const WORK_TYPES = new Set(['work', 'mc_test', 'geometry_work']);
 
 /** Способы выдачи: подпись в окне и что это значит для ученика. */
 export const DELIVERIES = {
-  online: { label: 'Решать онлайн', hint: 'Приём откроется сразу, ответы проверяются автоматически' },
+  online: { label: 'Решать онлайн', hint: 'Ученики решают в кабинете, ответы проверяются автоматически' },
   show: { label: 'Только условия', hint: 'Ученик видит условия без ответов, решает в тетради' },
   paper: { label: 'Писали на бумаге', hint: 'Результаты вносите вы — ученик увидит свой балл' },
   file: { label: 'Посмотреть', hint: 'Ученик открывает файл у себя' },
@@ -154,8 +154,8 @@ export function studentSection(item, isCourse) {
   return requiredOf(item) ? 'required' : 'materials';
 }
 
-const SECTION_TITLES = { required: '«Обязательно»', materials: '«Материалы»', results: '«Результаты»' };
-const WHEN = { class: 'на уроке', hw: 'ДЗ к этому уроку', 'hw-next': 'ДЗ к следующему уроку' };
+// Группы карточки урока у ученика — LESSON_GROUPS в studentLessonPresentation.js.
+const WHEN = { class: '«На уроке»', hw: '«ДЗ к этому уроку»', 'hw-next': '«ДЗ к следующему уроку»' };
 const ACTION = {
   online: 'кнопка «Решать», после сдачи — балл',
   show: 'условия без ответов',
@@ -173,8 +173,11 @@ export function studentPreview(item, { isCourse = false, studentFacing = true } 
   const section = studentSection(item, isCourse);
   if (!section) return 'Ученики не видят';
   const d = deliveryOf(item, isCourse);
-  const when = section === 'results' ? '' : ` · ${WHEN[itemMode(item)]}`;
-  return `Ученик увидит: ${SECTION_TITLES[section]}${when} · ${ACTION[d] || ''}`.replace(/ · $/, '');
+  const mode = itemMode(item);
+  const where = section === 'results' ? '«Результаты»' : WHEN[mode];
+  // Список «Сделать» на главной ученика собирается только из обязательного ДЗ.
+  const todo = section === 'materials' && mode !== 'class' ? 'в список «Сделать» не попадёт' : '';
+  return `Ученик увидит: ${[where, ACTION[d], todo].filter(Boolean).join(' · ')}`;
 }
 
 /** Открывается ли пункт в учительском редакторе: { id, type } или null. */

@@ -224,13 +224,14 @@ export const sessionsApi = {
 
   // Выдачи по списку id — с работой/тестом (название для выгрузки) и
   // флагом results_hidden (v3.9.321).
-  async getSessionsByIds(ids = []) {
+  async getSessionsByIds(ids = [], { strict = false } = {}) {
     try {
       return await getFullListByOr('work_sessions', 'id', [...new Set(ids.filter(Boolean))], {
         expand: 'work,mc_test',
       });
     } catch (error) {
       console.error('Error fetching sessions by ids:', error);
+      if (strict) throw error;
       return [];
     }
   },

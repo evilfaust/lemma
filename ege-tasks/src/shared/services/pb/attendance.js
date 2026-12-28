@@ -8,7 +8,7 @@ import { escapeFilter } from '../../utils/escapeFilter';
 // не критичны (как заметки).
 export const attendanceApi = {
   // Отметки конкретного урока (с учеником в expand).
-  async getLessonAttendance(lessonId) {
+  async getLessonAttendance(lessonId, { strict = false } = {}) {
     try {
       if (!lessonId) return [];
       return await pb.collection('lesson_attendance').getFullList({
@@ -17,6 +17,7 @@ export const attendanceApi = {
       });
     } catch (error) {
       console.error('Error fetching lesson attendance:', error);
+      if (strict) throw error;
       return [];
     }
   },

@@ -52,6 +52,52 @@ export function guessSlot(start) {
   return { pair: null, part: 'full' };
 }
 
+/**
+ * Слот урока, который окно покажет при открытии: сохранённый код, иначе пара
+ * ячейки сетки, иначе пара по времени начала. '' — своё время.
+ */
+export function slotCodeFrom({ timeSlot = '', slotPair = null, date } = {}) {
+  if (timeSlot && slotRangeFromCode(timeSlot)) return timeSlot;
+  if (slotPair) return slotPair;
+  if (!date) return '';
+  const { pair, part } = guessSlot(new Date(date));
+  if (!pair) return '';
+  return part === '2' ? `${pair}b` : pair;
+}
+
+const minutes = (str) => { const [h, m] = str.split(':').map(Number); return h * 60 + m; };
+
+/**
+ * Урок перетащили мышью → { date_plan, time_slot }. В «Месяце» меняется только
+ * день, время и пара прежние. В «Дне» шаг сетки — полчаса, и ровно в начало
+ * пары не попасть, поэтому урок с парой садится на ближайшую (половина — на
+ * половину, интенсив сохраняет длину); урок со своим временем едет как есть.
+ */
+export function movedLesson(lesson, target, { keepTime = false } = {}) {
+  const was = lessonStart(lesson);
+  const start = new Date(target);
+  const code = lesson.time_slot || '';
+  const at = (h, m) => { start.setHours(h, m, 0, 0); return start.toISOString(); };
+  if (keepTime || hhmm(start) === hhmm(was)) {
+    return { date_plan: at(was.getHours(), was.getMinutes()), time_slot: code };
+  }
+  if (!slotRangeFromCode(code)) return { date_plan: start.toISOString(), time_slot: '' };
+
+  const inten = /^(\d)-(\d)$/.exec(code);
+  const half = /^\d[ab]$/.test(code);
+  const span = inten ? Number(inten[2]) - Number(inten[1]) : 0;
+  const options = PAIRS.flatMap((p) => {
+    if (inten) return Number(p.key) + span <= Number(PAIRS[PAIRS.length - 1].key) ? [`${p.key}-${Number(p.key) + span}`] : [];
+    if (half) return p.halves ? [`${p.key}a`, `${p.key}b`] : [];
+    return [p.key];
+  });
+  const drop = start.getHours() * 60 + start.getMinutes();
+  const away = (c) => Math.abs(minutes(slotRangeFromCode(c)[0]) - drop);
+  const next = options.reduce((best, c) => (away(c) < away(best) ? c : best));
+  const [h, m] = slotRangeFromCode(next)[0].split(':').map(Number);
+  return { date_plan: at(h, m), time_slot: next };
+}
+
 // Диапазон [старт,конец] по коду time_slot: "0"|"N"|"Na"/"Nb"|"N-M" (интенсив).
 export function slotRangeFromCode(code) {
   if (!code) return null;

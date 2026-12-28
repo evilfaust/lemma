@@ -149,7 +149,7 @@ export const lessonsApi = {
   },
 
   // Сессии выдачи с дедлайном — для событий календаря (дедлайны выдач).
-  async getSessionsWithDeadline() {
+  async getSessionsWithDeadline({ strict = false } = {}) {
     try {
       return await pb.collection('work_sessions').getFullList({
         filter: andOwner('deadline != ""'),
@@ -158,6 +158,7 @@ export const lessonsApi = {
       });
     } catch (error) {
       console.error('Error fetching sessions with deadline:', error);
+      if (strict) throw error;
       return [];
     }
   },

@@ -21,7 +21,8 @@ function parseTitleNumber(title) {
 
 // Планирование серии занятий: повторяем базовый урок по выбранным дням недели.
 // Ученикам курса вся серия сразу видна в расписании (витрина создаётся для каждого).
-export default function RepeatLessonModal({ open, base, groups = [], saving, onConfirm, onCancel }) {
+// `done` — даты (ISO), уже созданные до обрыва связи: их второй раз не создаём.
+export default function RepeatLessonModal({ open, base, groups = [], saving, done = [], onConfirm, onCancel }) {
   const baseDay = base?.date_plan ? dayjs(base.date_plan) : dayjs();
   const titleNum = parseTitleNumber(base?.title);
 
@@ -62,6 +63,9 @@ export default function RepeatLessonModal({ open, base, groups = [], saving, onC
     return out;
   }, [weekdays, count, baseDay]);
 
+  const isDone = (d) => done.includes(d.toISOString());
+  const left = occurrences.filter((d) => !isDone(d)).length;
+
   const titleFor = (k) => {
     if (numbering && titleNum) return `${titleNum.prefix}${titleNum.num + k}${titleNum.suffix}`;
     return base?.title || 'Занятие';
@@ -92,7 +96,7 @@ export default function RepeatLessonModal({ open, base, groups = [], saving, onC
       onCancel={onCancel}
       onOk={handleOk}
       confirmLoading={saving}
-      okText={occurrences.length ? `Создать ${occurrences.length} занятий` : 'Создать'}
+      okText={left ? `Создать ${left} занятий` : 'Создать'}
       okButtonProps={{ disabled: !occurrences.length }}
       cancelText="Отмена"
       width={520}
@@ -149,13 +153,13 @@ export default function RepeatLessonModal({ open, base, groups = [], saving, onC
         </Space>
 
         <div style={{ marginTop: 16 }}>
-          <Text strong>Будет создано: {occurrences.length}</Text>
+          <Text strong>Будет создано: {left}</Text>
           {occurrences.length > 0 && (
             <div style={{ marginTop: 8, maxHeight: 200, overflowY: 'auto', border: '1px solid #f0f0f0', borderRadius: 8, padding: 8 }}>
               {occurrences.map((d, i) => (
                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 4px', fontSize: 13 }}>
                   <span>{d.locale('ru').format('dd, D MMM YYYY · HH:mm')}</span>
-                  <Tag style={{ margin: 0 }}>{titleFor(i + 1)}</Tag>
+                  <Tag style={{ margin: 0 }} color={isDone(d) ? 'green' : undefined}>{titleFor(i + 1)}{isDone(d) ? ' · создано' : ''}</Tag>
                 </div>
               ))}
             </div>

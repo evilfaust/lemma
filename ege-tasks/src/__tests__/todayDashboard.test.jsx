@@ -13,7 +13,9 @@ vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ teacher: { id: 'me', name: 'Анна Петровна' }, canEdit: true, hasSection: () => false }),
 }));
 vi.mock('../components/workspace/calendar/LessonSheet', () => ({ default: () => null }));
-vi.mock('../components/workspace/calendar/LessonModal', () => ({ default: ({ open, initial }) => (open ? <div>форма урока {initial.id}</div> : null) }));
+vi.mock('../components/workspace/calendar/LessonModal', () => ({ default: ({ open, initial, onOpenMaterial }) => (open ? (
+  <div>форма урока {initial.id}<button type="button" onClick={() => onOpenMaterial('t1', 'mc_test')}>тест урока</button></div>
+) : null) }));
 vi.mock('../components/workspace/calendar/CreateEventModal', () => ({ default: () => null }));
 import TodayDashboard from '../components/workspace/TodayDashboard';
 
@@ -82,6 +84,9 @@ describe('«Сегодня»', () => {
     // Кнопка без материалов — только у «last»: прочие сегодня отменены.
     fireEvent.click(await screen.findByRole('button', { name: /Материалы/ }));
     expect(await screen.findByText('форма урока last')).toBeInTheDocument();
+    // Тест открывается в редакторе тестов, а не как работа.
+    fireEvent.click(screen.getByRole('button', { name: 'тест урока' }));
+    expect(await screen.findByText('/app/worksheets/mc-test/t1')).toBeInTheDocument();
   });
 
   it('пишет «Всё закрыто» только когда всё прочитано', async () => {

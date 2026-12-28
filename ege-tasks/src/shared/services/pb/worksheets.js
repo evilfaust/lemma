@@ -479,7 +479,7 @@ export const worksheetsApi = {
 
   // Лёгкий список тестов для выбора в уроке и журнале — без вариантов
   // (снимок заданий весит десятки КБ на тест)
-  async getMCTestsLight() {
+  async getMCTestsLight({ strict = false } = {}) {
     try {
       return await pb.collection('mc_tests').getFullList({
         sort: '-created',
@@ -488,6 +488,7 @@ export const worksheetsApi = {
       });
     } catch (error) {
       console.error('Error fetching mc_tests (light):', error);
+      if (strict) throw error;
       return [];
     }
   },
@@ -565,7 +566,7 @@ export const worksheetsApi = {
   },
 
   // Выдачи нескольких тестов одним запросом (пикер ДЗ в уроке)
-  async getSessionsByMCTests(mcTestIds = []) {
+  async getSessionsByMCTests(mcTestIds = [], { strict = false } = {}) {
     if (!mcTestIds.length) return [];
     try {
       const records = await getFullListByOr('work_sessions', 'mc_test', mcTestIds, {
@@ -574,6 +575,7 @@ export const worksheetsApi = {
       return records.sort((a, b) => new Date(b.created) - new Date(a.created));
     } catch (error) {
       console.error('Error fetching sessions by mc_tests:', error);
+      if (strict) throw error;
       return [];
     }
   },

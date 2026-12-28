@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  App, Button, Checkbox, Input, Segmented, Select, Space, Spin, Switch, Tooltip, Typography,
+  Alert, App, Button, Checkbox, Input, Segmented, Select, Space, Spin, Switch, Tooltip, Typography,
 } from 'antd';
 import {
   CheckSquareOutlined, DeleteOutlined, EditOutlined, EyeOutlined, EyeInvisibleOutlined, FileTextOutlined,
@@ -19,9 +19,8 @@ import { isTestOption, testIdOf, isGeoOption, geoIdOf, parseStudentLink } from '
 import { buildPickerItems } from '../../../utils/lessonWorkPicker';
 import {
   DELIVERIES, deliveryChoices, deliveryOf, defaultDelivery, withDelivery, hasItem, studentPreview,
-  studentSection, openTarget, resultSessionIds, deliveryWithoutAsking,
+  studentSection, openTarget, resultSessionIds, deliveryWithoutAsking, pickOpenSession,
 } from '../../../utils/lessonItems';
-import { ensureOpenSession } from '../../../utils/openSession';
 import './lessonMaterials.css';
 
 const dayLabel = (l) => (l?.date_plan ? dayjs(l.date_plan).format('D MMM, dd') : '');
@@ -55,11 +54,16 @@ const optionRender = (opt) => (
  *
  * Пункты держит окно урока (`items`/`setItems`), здесь — правка и всё, что
  * нужно для выдачи: выдачи работ и тестов, работы по геометрии, файлы заметки.
+ *
+ * 🚨 Здесь ничего не открывается ученикам (v3.9.635): приём и показ условий
+ * открывает сохранение урока (`lessonActions.saveLesson`) — «Отмена» ничего
+ * не оставляет. `onTextDraft` — набранный, но не добавленный кнопкой текст.
  */
 export default function LessonMaterialsEditor({
   items, setItems, loading, lessonId, works, canEdit, onOpenMaterial,
   studentFacing, isCourse, courseDone, group,
-  visibleToStudents, onVisibleChange, incoming = [], nextLesson, hasNextHw,
+  visibleToStudents, onVisibleChange, incoming = [], nextLesson, hasNextHw, neighboursFailed = false,
+  worksFailed = false, onReloadWorks, onTextDraft,
 }) {
   const { message } = App.useApp();
   const [mcTests, setMcTests] = useState([]);
@@ -76,61 +80,78 @@ export default function LessonMaterialsEditor({
   const [textMode, setTextMode] = useState('hw');
   const [linkOpen, setLinkOpen] = useState(false);
   const [newLink, setNewLink] = useState({ code: '', mode: 'class' });
+  const [failed, setFailed] = useState({}); // что не прочиталось: { tests, geo, … }
+  const [attempt, setAttempt] = useState(0); // «Повторить»
+  const note = useCallback((key, bad) => setFailed((p) => (!!p[key] === bad ? p : { ...p, [key]: bad })), []);
 
   const worksMap = useMemo(() => new Map((works || []).map((w) => [w.id, w.title])), [works]);
   const testsMap = useMemo(() => new Map(mcTests.map((t) => [t.id, t.title || 'Тест'])), [mcTests]);
   const geoMap = useMemo(() => new Map(geoWorks.map((w) => [w.id, w.title || 'Работа по геометрии'])), [geoWorks]);
 
+  useEffect(() => { onTextDraft?.({ text: newText.trim(), mode: textMode }); }, [newText, textMode, onTextDraft]);
+
+  // Сбой чтения не прячем: пустой список тестов выглядит как «тестов нет».
   useEffect(() => {
     let cancelled = false;
-    api.getMCTestsLight().then((l) => { if (!cancelled) setMcTests(l || []); }).catch(() => {});
-    api.getGeometryWorksLight().then((l) => { if (!cancelled) setGeoWorks(l || []); }).catch(() => {});
+    const read = (key, promise, apply) => promise
+      .then((v) => { if (!cancelled) { apply(v); note(key, false); } })
+      .catch(() => { if (!cancelled) note(key, true); });
+    read('tests', api.getMCTestsLight({ strict: true }), (l) => setMcTests(l || []));
+    read('geo', api.getGeometryWorksLight(), (l) => setGeoWorks(l || []));
     api.getProgramWorkIds().then((ids) => { if (!cancelled) setProgramWorkIds(ids); }).catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt, note]);
 
   // Выдачи работ и тестов: какие уже выданы (окно выбора), какую взять для
   // «Решать онлайн», закрыты ли результаты.
   useEffect(() => {
     let cancelled = false;
     if (!(works || []).length) { setWorkSessions({}); return undefined; }
-    api.getSessionsByWorks(works.map((w) => w.id))
+    api.getSessionsByWorks(works.map((w) => w.id), { strict: true })
       .then((sess) => {
         if (cancelled) return;
         const map = {};
         sess.forEach((s) => { (map[s.work] ||= []).push(s); });
         setWorkSessions(map);
+        note('workSessions', false);
       })
-      .catch(() => { if (!cancelled) setWorkSessions({}); });
+      .catch(() => { if (!cancelled) note('workSessions', true); });
     return () => { cancelled = true; };
-  }, [works]);
+  }, [works, attempt, note]);
 
   useEffect(() => {
     let cancelled = false;
     if (!mcTests.length) { setTestSessions({}); return undefined; }
-    api.getSessionsByMCTests(mcTests.map((t) => t.id))
+    api.getSessionsByMCTests(mcTests.map((t) => t.id), { strict: true })
       .then((sess) => {
         if (cancelled) return;
         const map = {};
         sess.forEach((x) => { (map[x.mc_test] ||= []).push(x); });
         setTestSessions(map);
+        note('testSessions', false);
       })
-      .catch(() => { if (!cancelled) setTestSessions({}); });
+      .catch(() => { if (!cancelled) note('testSessions', true); });
     return () => { cancelled = true; };
-  }, [mcTests]);
+  }, [mcTests, attempt, note]);
 
   useEffect(() => {
     let cancelled = false;
     if (!lessonId) { setNoteFiles([]); return undefined; }
     api.getLessonNote(lessonId)
-      .then((note) => {
+      .then((n) => {
         if (cancelled) return;
-        const links = Array.isArray(note?.links) ? note.links : [];
+        const links = Array.isArray(n?.links) ? n.links : [];
         setNoteFiles(links.filter((l) => l.type === 'material'));
       })
       .catch(() => { if (!cancelled) setNoteFiles([]); });
     return () => { cancelled = true; };
   }, [lessonId]);
+
+  const missing = [
+    worksFailed && 'работы', failed.tests && 'тесты', failed.geo && 'геометрия',
+    (failed.workSessions || failed.testSessions) && 'выдачи и результаты',
+  ].filter(Boolean);
+  const retry = () => { if (worksFailed) onReloadWorks?.(); setAttempt((n) => n + 1); };
 
   const pickerItems = useMemo(() => buildPickerItems({
     works, tests: mcTests, geoWorks, workSessions, testSessions, programWorkIds,
@@ -140,79 +161,9 @@ export default function LessonMaterialsEditor({
   const patch = (idx, fn) => setItems((prev) => prev.map((x, i) => (i === idx ? fn(x) : x)));
   const remove = (idx) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
-  // «Решать онлайн»: открытая выдача работы/теста или новая. Пока список
-  // выдач не загрузился (или не прочитался), ensureOpenSession спросит сам.
-  const ensureOnlineSession = async (type, id, title) => {
-    const isTest = type === 'mc_test';
-    const { session, created } = await ensureOpenSession({
-      type, id, title, sessions: (isTest ? testSessions : workSessions)[id],
-    });
-    if (created) {
-      const add = (prev) => ({ ...prev, [id]: [session, ...(prev[id] || [])] });
-      if (isTest) setTestSessions(add); else setWorkSessions(add);
-      message.success(studentFacing
-        ? 'Приём открыт: ученики решат из урока'
-        : 'Приём открыт: ссылка и QR-код — в самой работе, «Выдача»');
-    }
-    return session.id;
-  };
-
-  // «Только условия»: закрытой работе показ открывается — иначе ученик
-  // увидит «Работа недоступна». Классы показа не трогаются.
-  const openShowSharing = async (type, id) => {
-    const geo = type === 'geometry_work';
-    try {
-      const w = geo ? await api.getGeometryWork(id) : await api.getWork(id);
-      if (w && geo && !w.public) {
-        await api.setGeometryWorkSharing(id, { public: true, groups: w.groups || [] });
-        message.info('Работа по геометрии открыта ученикам по ссылке');
-      } else if (w && !geo && !w.show_open) {
-        await api.setWorkShowSharing(id, { open: true, groups: w.show_groups || [] });
-        message.info('Условия работы открыты ученикам по ссылке');
-      }
-    } catch (e) {
-      message.warning(`Не удалось открыть работу ученикам: ${e?.message || 'ошибка'}. Откройте её вручную (${geo ? 'редактор работы → «Ученикам»' : '«Мои работы» → «Показ условий»'}).`);
-    }
-  };
-
-  // Способ выдачи → пункт (с побочными действиями выдачи).
-  const deliver = async (item, d) => {
-    if (d === 'online' && !item.session) {
-      const session = await ensureOnlineSession(item.type, item.id, item.title);
-      return withDelivery(item, d, { session });
-    }
-    if (d === 'show') await openShowSharing(item.type, item.id);
-    return withDelivery(item, d);
-  };
-
-  const changeDelivery = async (idx, d) => {
-    setBusy(idx);
-    try {
-      const next = await deliver({ ...items[idx], session: d === 'online' ? items[idx].session : undefined }, d);
-      patch(idx, () => next);
-    } catch (e) {
-      message.error(`Не удалось выдать: ${e?.message || 'ошибка'}`);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  // ── добавление ───────────────────────────────────────────────────────────
-  // Класс уроков не видит — спрашивать «как получат ученики» не о чем, но приём
-  // работы открываем: ссылку и QR учитель даёт сам. Не вышло — работа всё равно
-  // попадает в урок, как «Только мне».
-  const addWithoutAsking = async (item) => {
-    setBusy('pending');
-    let added = item;
-    try {
-      added = await deliver(item, deliveryWithoutAsking(item.type, group));
-    } catch (e) {
-      message.warning(`Работа добавлена, но приём не открылся: ${e?.message || 'ошибка'}`);
-    } finally {
-      setItems((prev) => (hasItem(prev, item.type, item.id) ? prev : [...prev, added]));
-      setBusy(null);
-    }
-  };
+  // Уже открытую выдачу подставляем сразу; новой пока нет — её заведёт
+  // сохранение урока (`lessonActions.saveLesson`), оно же откроет условия.
+  const deliver = (item, d) => withDelivery(item, d, { session: item.session || pickOpenSession(sessionsOf(item))?.id });
 
   const onPickWork = (value) => {
     let type = 'work';
@@ -221,27 +172,24 @@ export default function LessonMaterialsEditor({
     if (isGeoOption(value)) { type = 'geometry_work'; id = geoIdOf(value); title = geoMap.get(id) || ''; }
     else if (isTestOption(value)) { type = 'mc_test'; id = testIdOf(value); title = testsMap.get(id) || ''; }
     if (hasItem(items, type, id)) { message.info('Эта работа уже в уроке'); return; }
-    if (!studentFacing) { addWithoutAsking({ type, id, title }); return; }
+    if (!studentFacing) {
+      // Класс уроков не видит — спрашивать «как получат ученики» не о чем, но
+      // приём работы нужен: ссылку и QR учитель даёт сам.
+      setItems((prev) => [...prev, deliver({ type, id, title }, deliveryWithoutAsking(type, group))]);
+      return;
+    }
     setPending({ type, id, title, deliver: defaultDelivery(type), mode: 'class', required: undefined });
   };
 
-  const commitPending = async () => {
+  const commitPending = () => {
     if (!pending) return;
-    setBusy('pending');
-    try {
-      let item = withMode({ type: pending.type, id: pending.id, title: pending.title }, pending.mode);
-      if (pending.deliver === 'paper') item = { type: pending.type, id: pending.id, title: pending.title };
-      item = await deliver(item, pending.deliver);
-      if (typeof pending.required === 'boolean' && pending.deliver !== 'paper' && pending.deliver !== 'none') {
-        item.required = pending.required;
-      }
-      setItems((prev) => [...prev, item]);
-      setPending(null);
-    } catch (e) {
-      message.error(`Не удалось добавить: ${e?.message || 'ошибка'}`);
-    } finally {
-      setBusy(null);
+    const own = { type: pending.type, id: pending.id, title: pending.title };
+    const item = deliver(pending.deliver === 'paper' ? own : withMode(own, pending.mode), pending.deliver);
+    if (typeof pending.required === 'boolean' && pending.deliver !== 'paper' && pending.deliver !== 'none') {
+      item.required = pending.required;
     }
+    setItems((prev) => [...prev, item]);
+    setPending(null);
   };
 
   const addText = () => {
@@ -262,7 +210,7 @@ export default function LessonMaterialsEditor({
         const type = link.type === 'geometry_view' ? 'geometry_work' : 'work';
         if (hasItem(items, type, link.id)) { message.info('Эта работа уже в уроке'); return; }
         const w = type === 'geometry_work' ? await api.getGeometryWork(link.id) : await api.getWork(link.id);
-        item = await deliver({ type, id: link.id, title: (w?.title || '').trim() }, 'show');
+        item = deliver({ type, id: link.id, title: (w?.title || '').trim() }, 'show');
       } else {
         const sess = await api.getSession(link.id);
         const title = (sess?.student_title || sess?.expand?.work?.title || '').trim();
@@ -345,6 +293,11 @@ export default function LessonMaterialsEditor({
         </Typography.Paragraph>
       )}
 
+      {missing.length > 0 && (
+        <Alert type="warning" showIcon style={{ marginBottom: 8 }} message={`Не загрузились: ${missing.join(', ')}`}
+          action={<Button size="small" onClick={retry}>Повторить</Button>} />
+      )}
+
       {studentFacing && incoming.length > 0 && (
         <div className="lm-incoming">
           <Typography.Text strong style={{ fontSize: 12 }}>📌 К этому уроку задано</Typography.Text>
@@ -374,7 +327,7 @@ export default function LessonMaterialsEditor({
               sessions={sessionsOf(item)}
               onOpen={() => { const t = openTarget(item); if (t) onOpenMaterial?.(t.id, t.type); }}
               onRemove={() => remove(idx)}
-              onDelivery={(d) => changeDelivery(idx, d)}
+              onDelivery={(d) => patch(idx, (x) => deliver(x, d))}
               onMode={(v) => patch(idx, (x) => withMode(x, v))}
               onRequired={(v) => patch(idx, (x) => ({ ...x, required: v }))}
               onSession={(sid) => patch(idx, (x) => ({ ...x, session: sid }))}
@@ -387,7 +340,9 @@ export default function LessonMaterialsEditor({
 
       {studentFacing && hasNextHw && (
         <Typography.Paragraph className="lm-next">
-          {nextLesson
+          {neighboursFailed
+            ? <>→ Не удалось проверить, к какому уроку уйдёт «ДЗ к след.»: нет связи.</>
+            : nextLesson
             ? <>→ «ДЗ к след.» ученики увидят у урока <b>{dayLabel(nextLesson)}</b>{nextLesson.title ? ` («${nextLesson.title}»)` : ''}.</>
             : <>→ Следующего урока в календаре пока нет — «ДЗ к след.» прикрепится к нему, когда урок появится.</>}
         </Typography.Paragraph>
@@ -470,7 +425,7 @@ export default function LessonMaterialsEditor({
       <DeliveryModal
         pending={pending}
         setPending={setPending}
-        busy={busy === 'pending'}
+        busy={false}
         onOk={commitPending}
       />
     </div>
@@ -553,6 +508,7 @@ function MaterialRow({
               size="small"
               className="lm-session"
               value={item.session || undefined}
+              placeholder="новая выдача"
               onChange={onSession}
               disabled={!canEdit}
               options={sessions.map((s) => ({
@@ -579,6 +535,9 @@ function MaterialRow({
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>попытки</Typography.Text>
               <AttemptsSetting compact sessions={resultSessions} onSaved={onAttemptsSaved} disabled={!canEdit || busy} />
             </Space>
+          )}
+          {d === 'online' && !legacyOnline && !item.session && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>приём откроется, когда сохраните урок</Typography.Text>
           )}
           {d === 'paper' && resultSessions.length === 0 && (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
