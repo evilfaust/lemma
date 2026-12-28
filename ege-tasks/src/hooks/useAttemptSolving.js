@@ -3,6 +3,7 @@ import { App } from 'antd';
 import { api } from '../services/pocketbase';
 import { checkUnlockedAchievements, getPreviouslyEarnedBadgeIds, getPreviouslyUnlockedIds, getRandomAchievement } from '../utils/achievementEngine';
 import { isFilledValue } from '../utils/attemptDraft';
+import { gradeAttempt, saveAttemptAnswers } from '../utils/attemptSubmission';
 import { ownAttempts } from '../utils/ownAttempts';
 import { SUBMIT_GRACE_MS, attemptElapsedSeconds, strictTimeLeft, submitClosedReason } from '../utils/sessionDeadline';
 import { useBlockAppReload } from '../student/pwa/useAppUpdate';
@@ -34,15 +35,6 @@ async function awardsFor({ attempt, session, percentage, durationSeconds }) {
   };
 }
 
-async function saveAnswers(attemptId, records) {
-  // strict: сбой чтения, принятый за «ответов нет», записал бы их второй раз
-  const existing = new Map((await api.getAttemptAnswers(attemptId, { strict: true })).map(a => [a.task, a.id]));
-  const toCreate = records.filter(r => !existing.has(r.task));
-  const toUpdate = records.filter(r => existing.has(r.task)).map(r => ({ id: existing.get(r.task), ...r }));
-  if (toCreate.length) await api.batchCreateAttemptAnswers(toCreate);
-  if (toUpdate.length) await api.batchUpdateAttemptAnswers(toUpdate);
-}
-
 function failureText(err) {
   const text = err?.response?.message || (err?.status === undefined ? err?.message : '');
   return /[а-яё]/i.test(text || '') ? text : 'Не получилось отправить: нет связи. Ответы сохранены на этом устройстве — попробуй ещё раз.';
@@ -50,14 +42,12 @@ function failureText(err) {
 
 /**
  * Решение начатой попытки: ответы с автосохранением, сдача и строгий срок.
- * Общий для обычной работы и теста; отличается только проверка:
- * grade(answers) → { score, records } — ответы в attempt_answers
- *                | { score, drillAnswers } — тренировка, ответы в самой попытке.
+ * Общее для обычной работы, теста и тренировки.
  *
  * timeUp: '' | 'sending' — срок вышел, введённое отправляется | 'over' — приём закончен.
  */
-export default function useAttemptSolving(studentSession, { storagePrefix, grade }) {
-  const { attempt, setAttempt, tasks, session, deadlineExpired } = studentSession;
+export default function useAttemptSolving(studentSession, { storagePrefix }) {
+  const { attempt, setAttempt, variant, tasks, session, deadlineExpired } = studentSession;
   const { message } = App.useApp();
   const { answers, setAnswer, saveState, pause, resume, forget } = useAttemptDraft(attempt, `${storagePrefix}${attempt?.id}`);
   const [submitting, setSubmitting] = useState(false);
@@ -74,16 +64,27 @@ export default function useAttemptSolving(studentSession, { storagePrefix, grade
     setSubmitting(true);
     try {
       await pause();
+      // Работу могли уже принять (учитель) или сдать (другое устройство, ответ
+      // сервера не дошёл), а экран ещё не знает. Второй раз не отправляем.
+      const current = await api.getAttempt(attempt.id);
+      if (current.status !== 'started') {
+        forget();
+        setAttempt({ ...attempt, ...current });
+        message.info('Работа уже сдана');
+        busy.current = false;
+        setSubmitting(false);
+        return;
+      }
       const freshSession = await api.getSession(attempt.session || session.id, { strict: true });
       const closedReason = submitClosedReason(freshSession);
       if (closedReason) throw new Error(closedReason);
 
-      const { score, records, drillAnswers } = grade(answers);
+      const { score, records, drillAnswers } = gradeAttempt({ attemptId: attempt.id, variant, tasks, answers });
       const durationSeconds = attemptElapsedSeconds(attempt);
       const percentage = tasks.length > 0 ? (score / tasks.length) * 100 : 0;
       const { badge, unlocked } = await awardsFor({ attempt, session, percentage, durationSeconds });
 
-      if (records) await saveAnswers(attempt.id, records);
+      if (records) await saveAttemptAnswers(attempt.id, records);
       const updated = await api.updateAttempt(attempt.id, {
         ...(drillAnswers ? { drill_answers: drillAnswers } : {}),
         status: 'submitted',
@@ -110,7 +111,7 @@ export default function useAttemptSolving(studentSession, { storagePrefix, grade
     }
     busy.current = false;
     setSubmitting(false);
-  }, [answers, attempt, forget, grade, message, pause, resume, session, setAttempt, tasks.length]);
+  }, [answers, attempt, forget, message, pause, resume, session, setAttempt, tasks, variant]);
 
   // Строгий срок вышел при открытом экране: отправляем введённое сами и, пока
   // сервер принимает, повторяем. Пустую работу не сдаём.

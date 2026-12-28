@@ -422,6 +422,11 @@ export const sessionsApi = {
     return attempts.length;
   },
 
+  // Попытка как она есть сейчас. Ошибка — исключение: по этой записи решают, сдавать ли работу.
+  async getAttempt(id) {
+    return pb.collection('attempts').getOne(id, { requestKey: null });
+  },
+
   async updateAttempt(id, data, options) {
     try {
       return await pb.collection('attempts').update(id, data, options);

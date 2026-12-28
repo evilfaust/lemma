@@ -172,6 +172,14 @@
 .wr-er-a i { font-style: normal; font-weight: 600; color: var(--wr-ok-ink); }
 .wr-er-a u { text-decoration: none; color: var(--ink-3); }
 .wr-er-b { display: flex; gap: 6px; }
+.wr-dr-box { background: #FFF7E6; border-radius: 8px; padding: 12px 14px; }
+.wr-dr-box b { font-weight: 600; }
+.wr-dr-box p { margin: 2px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.wr-dr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.wr-dr { border-top: 1px solid var(--rule-soft); padding: 7px 0; display: grid; grid-template-columns: 26px minmax(0, 5fr) minmax(0, 6fr); gap: 0 10px; align-items: baseline; }
+.wr-dr-n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.wr-dr .wr-er-a { line-height: 1.5; }
+.wr-dr .wr-er-t { grid-column: auto; overflow-wrap: anywhere; }
 .wr-er-t { grid-column: 2 / 4; color: var(--ink-3); font-size: 13px; }
 .wr-er-t em { font-style: normal; }
 .wr-oks { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }

@@ -1,15 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/pocketbase';
 import { shuffleArray } from '../utils/shuffle';
-import { shuffleOptionsWithSeed, hashStringToSeed } from '../utils/distractorGenerator';
-import { isDrillTest, drillStudentTasks, answerModeOf } from '../utils/drillTest';
+import { loadAttemptContent, loadMCVariantTasks } from '../utils/attemptSubmission';
 import { sessionSettingsChanged } from '../utils/attemptRetake';
 import { orderedVariantTasks } from '../utils/workShowLink';
 import { ownAttempts } from '../utils/ownAttempts';
 import { deadlinePassed, intakeClosedReason, noteServerTime, strictTimeLeft } from '../utils/sessionDeadline';
 
-const MC_VARIANT_MISSING = 'Не удалось открыть вариант теста. Скажи учителю — он выдаст попытку заново.';
-const VARIANT_MISSING = 'Вариант этой работы удалён. Скажи учителю — он выдаст попытку заново.';
 const NO_CONNECTION = 'Не удалось загрузить работу. Проверь интернет и нажми «Повторить».';
 
 /** Что сказать ученику: понятную причину — как есть, сбой связи или сервера — своими словами. */
@@ -17,79 +14,6 @@ function problemText(err, notFound) {
   if (err?.status === 404 && notFound) return notFound;
   const text = err?.response?.message || (err?.status === undefined ? err?.message : '');
   return /[а-яё]/i.test(text || '') ? text : NO_CONNECTION; // английские сообщения — технические
-}
-
-// Загрузка задач варианта MC-теста: getTasksByIds + прикрепляем mc_options
-async function loadMCVariantTasks(mcTest, variantNumber, attemptId, deviceId, authStudentId) {
-  const variantData = mcTest.variants.find(v => String(v.number) === String(variantNumber));
-  if (!variantData) return { variant: null, tasks: [] };
-
-  const seedBase = mcTest.shuffle_mode === 'per_student'
-    ? `${attemptId || authStudentId || deviceId || 'anon'}`
-    : (mcTest.id || 'fixed');
-
-  // Тренировка из генератора (v3.9.296): задания лежат в самом тесте, в банк не
-  // ходим. Ответы такой попытки пишутся в attempts.drill_answers
-  if (isDrillTest(mcTest)) {
-    return {
-      variant: {
-        id: `mc-${variantNumber}`,
-        number: variantNumber,
-        isMC: true,
-        drill: true,
-        answerMode: answerModeOf(mcTest),
-      },
-      tasks: drillStudentTasks(variantData, {
-        shuffleMode: mcTest.shuffle_mode, seedBase, variantNumber,
-      }),
-    };
-  }
-
-  const taskIds = variantData.tasks.map(t => t.task_id);
-  const taskRecords = await api.getTasksByIds(taskIds, { strict: true });
-  const recById = new Map(taskRecords.map(t => [t.id, t]));
-
-  const tasks = variantData.tasks
-    .map((t, ti) => {
-      const rec = recById.get(t.task_id);
-      if (!rec) return null;
-      const seed = hashStringToSeed(`${seedBase}-${variantNumber}-${ti}-${t.task_id}`);
-      const orderedOptions = mcTest.shuffle_mode === 'fixed'
-        ? t.options
-        : shuffleOptionsWithSeed(t.options, seed);
-      return { ...rec, mc_options: orderedOptions };
-    })
-    .filter(Boolean);
-
-  const syntheticVariant = {
-    id: `mc-${variantNumber}`,
-    number: variantNumber,
-    isMC: true,
-  };
-  return { variant: syntheticVariant, tasks };
-}
-
-/**
- * Задания попытки. Сбой связи бросает — тогда попытку не открываем вовсе:
- * экран без заданий выглядел как вечная загрузка.
- */
-async function loadAttemptContent(session, attempt, deviceId, authStudentId) {
-  if (session.mc_test) {
-    const mcTest = await api.getMCTest(session.mc_test);
-    const content = await loadMCVariantTasks(
-      mcTest, attempt.mc_variant ?? attempt.variant, attempt.id, deviceId, authStudentId,
-    );
-    return { ...content, variantError: content.variant ? null : MC_VARIANT_MISSING };
-  }
-  try {
-    const variant = await api.getVariant(attempt.variant, { strict: true });
-    if (variant) return { variant, tasks: orderedVariantTasks(variant), variantError: null };
-  } catch (err) {
-    if (err?.status !== 404) throw err;
-  }
-  // Сданную попытку без варианта показываем: балл и ответы у неё свои.
-  if (attempt.status === 'started') throw new Error(VARIANT_MISSING);
-  return { variant: null, tasks: [], variantError: null };
 }
 
 /**

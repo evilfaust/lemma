@@ -142,6 +142,22 @@ function Results({
     }
   });
 
+  const submitDraft = async (a, content) => {
+    const done = await data.write(async () => {
+      try {
+        const sent = await data.submitDraft(a.id, content);
+        if (sent) message.success(`Работа принята: ${sent.score} из ${sent.total}`);
+        else message.info('Ученик уже отправил работу сам');
+        return true;
+      } catch (err) {
+        console.error('Error submitting draft:', err);
+        message.error('Не удалось принять работу. Проверьте связь и попробуйте ещё раз');
+        return false;
+      }
+    });
+    if (done) data.reload();
+  };
+
   // ── Попытки ────────────────────────────────────────────────────────────
   const retakeOne = (a) => modal.confirm({
     title: 'Выдать другой вариант?',
@@ -351,6 +367,7 @@ function Results({
             onAttempt={openStudent} onTask={(r, position) => openTask(position, r)} onAccept={accept} onEdit={edit}
             onPhoto={() => setDialog('photo')} onRetake={() => retakeOne(attempt)}
             onAwards={() => setDialog('awards')} onDelete={() => removeOne(attempt)}
+            onSubmitDraft={submitDraft}
           />
         )}
         {dialog === 'fix' && <ClassRemediationModal open onClose={() => setDialog(null)} selection={fix} />}

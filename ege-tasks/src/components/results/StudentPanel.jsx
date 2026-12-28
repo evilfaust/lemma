@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { Button, Dropdown } from 'antd';
-import dayjs from 'dayjs';
-import 'dayjs/locale/ru';
 import { draftProgress } from '../../utils/attemptDraft';
 import { taskOf } from '../../utils/workResults';
+import DraftAnswers from './DraftAnswers';
 import { AnswerEdit, AnswerText, GivenText, TaskLead } from './resultParts';
 
 function CardLink({ id }) {
@@ -18,13 +17,12 @@ const Before = ({ before }) => <>{before.text || '(пусто)'} / </>;
 /** Одна попытка ученика: ошибки с правкой, верные — плитками. row === null — попытка ещё не сдана. */
 export default function StudentPanel({
   results, conditions, attempt, row, siblings, answersState, canEdit, saving, photo,
-  onAttempt, onTask, onAccept, onEdit, onPhoto, onRetake, onAwards, onDelete,
+  onAttempt, onTask, onAccept, onEdit, onPhoto, onRetake, onAwards, onDelete, onSubmitDraft,
 }) {
   const [draft, setDraft] = useState(null); // { position, value }
   useEffect(() => setDraft(null), [attempt.id]);
 
   const items = row?.cells ? Object.values(row.cells).sort((a, b) => a.position - b.position) : [];
-  const progress = draftProgress(attempt);
   const wrong = items.filter((i) => !i.correct);
   const fixed = items.filter((i) => i.correct && i.before && !i.before.correct);
   const right = items.filter((i) => i.correct);
@@ -84,11 +82,7 @@ export default function StudentPanel({
         {attempt.student && <CardLink id={attempt.student} />}
       </div>
 
-      {progress && (
-        <p className="wr-note">
-          Работа не отправлена. Заполнено {progress.filled}{progress.total ? ` из ${progress.total}` : ''}, последнее сохранение {dayjs(attempt.updated).locale('ru').format('D MMMM, HH:mm')}.
-        </p>
-      )}
+      {draftProgress(attempt) && <DraftAnswers attempt={attempt} canEdit={canEdit} saving={saving} onSubmit={onSubmitDraft} />}
       {row && !items.length && <p className="wr-note">{answersState}</p>}
       {items.length > 0 && (
         <>

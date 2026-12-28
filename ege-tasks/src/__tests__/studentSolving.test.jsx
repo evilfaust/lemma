@@ -5,7 +5,7 @@ import { App } from 'antd';
 
 const api = vi.hoisted(() => Object.fromEntries([
   'getSession', 'getAttemptsByStudent', 'getAttemptsByDevice', 'getVariant', 'getVariantsByWork', 'getSessionVariantLoad', 'getMCTest',
-  'getTasksByIds', 'createAttempt', 'updateAttempt', 'getAttemptAnswers', 'batchCreateAttemptAnswers', 'batchUpdateAttemptAnswers', 'getAuthStudent',
+  'getTasksByIds', 'createAttempt', 'getAttempt', 'updateAttempt', 'getAttemptAnswers', 'batchCreateAttemptAnswers', 'batchUpdateAttemptAnswers', 'getAuthStudent',
 ].map(k => [k, vi.fn()])));
 vi.mock('../services/pocketbase', () => ({ api }));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
@@ -33,6 +33,7 @@ beforeEach(() => {
   api.getVariant.mockResolvedValue(variant);
   api.getVariantsByWork.mockResolvedValue([variant]);
   api.updateAttempt.mockImplementation(async (id, data) => ({ ...mine, id, ...data }));
+  api.getAttempt.mockResolvedValue(mine);
   api.createAttempt.mockImplementation(async data => ({ ...data, id: 'new', created: new Date().toISOString() }));
   api.getAuthStudent.mockReturnValue({ id: 'B', name: 'Боря' });
 });
@@ -180,6 +181,17 @@ describe('сдача', () => {
     await waitFor(() => expect(setAttempt).toHaveBeenCalled());
     expect(api.batchCreateAttemptAnswers.mock.calls[0][0].map(r => [r.task, r.answer_raw, r.is_correct])).toEqual([['t1', '4', true], ['t2', '5', false]]);
     expect(submits()[0][1]).toMatchObject({ score: 1, total: 2, draft: null });
+    expect(localStorage.getItem('ege_student_answers_a1')).toBeNull();
+  });
+
+  it('работу уже принял учитель, а экран не знает — принятое не перезаписываем', async () => {
+    api.getAttempt.mockResolvedValue({ ...mine, status: 'submitted', score: 1 });
+    const { setAttempt } = solve({}, { ...mine, draft: packDraft({ t1: ['4', 1], t2: ['6', 1] }) });
+    await send();
+    expect(await screen.findByText('Работа уже сдана')).toBeInTheDocument();
+    expect(setAttempt).toHaveBeenCalledWith(expect.objectContaining({ status: 'submitted', score: 1 }));
+    expect(api.batchCreateAttemptAnswers).not.toHaveBeenCalled();
+    expect(submits()).toHaveLength(0);
     expect(localStorage.getItem('ege_student_answers_a1')).toBeNull();
   });
 

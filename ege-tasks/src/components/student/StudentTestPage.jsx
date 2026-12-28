@@ -1,35 +1,18 @@
-import { useCallback } from 'react';
 import { Input } from 'antd';
 import { StudentTaskCard } from './StudentTestLayout';
 import StudentAttemptScreen from './StudentAttemptScreen';
 import MathRenderer from '../MathRenderer';
 import useAttemptSolving from '../../hooks/useAttemptSolving';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
-import { checkTaskAnswer } from '../../utils/answerChecker';
 import { isFilledValue } from '../../utils/attemptDraft';
 
 /**
  * Страница прохождения обычной работы: задачи варианта с полями для ответов.
  */
 const StudentTestPage = ({ studentSession }) => {
-  const { attempt, tasks } = studentSession;
+  const { tasks } = studentSession;
 
-  const grade = useCallback((answers) => {
-    const records = tasks.map((task) => {
-      const raw = answers[task.id] || '';
-      const { isCorrect, normalized } = checkTaskAnswer(raw, task);
-      return {
-        attempt: attempt.id,
-        task: task.id,
-        answer_raw: raw,
-        answer_normalized: isNaN(normalized) ? 0 : normalized,
-        is_correct: isCorrect,
-      };
-    });
-    return { score: records.filter(r => r.is_correct).length, records };
-  }, [attempt?.id, tasks]);
-
-  const solving = useAttemptSolving(studentSession, { storagePrefix: 'ege_student_answers_', grade });
+  const solving = useAttemptSolving(studentSession, { storagePrefix: 'ege_student_answers_' });
   const { answers, setAnswer } = solving;
 
   return (

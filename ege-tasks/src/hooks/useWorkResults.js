@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/pocketbase';
 import { regradeAnswer } from '../utils/answerChecker';
+import { draftAnswers, readDraft } from '../utils/attemptDraft';
+import { gradeAttempt, saveAttemptAnswers } from '../utils/attemptSubmission';
+import { getAttemptTiming } from '../utils/attemptTiming';
 import { editDrillAnswer, setDrillAnswerCorrect } from '../utils/drillTest';
 import { isFinishedAttempt } from '../utils/resultsExport';
 import { buildResults } from '../utils/workResults';
@@ -214,9 +217,41 @@ export default function useWorkResults(sessionIds, sessionsVersion) {
     return { correct: patch.is_correct };
   }, [patchAttempt, test.data]);
 
+  /**
+   * Принять несданную попытку: введённое учеником становится ответами работы.
+   * content — задания из loadAttemptContent. Вызывать внутри write.
+   * → { score, total } | null — её уже сдали, пока панель была открыта.
+   * 🚨 Сначала ответы, потом статус: оборвётся посередине — работа останется
+   * несданной, и повтор запишет те же ответы, а не вторые.
+   */
+  const submitDraft = useCallback(async (attemptId, { variant, tasks }) => {
+    const fresh = await api.getAttempt(attemptId);
+    if (fresh.status !== 'started') return null;
+    const { score, records, drillAnswers } = gradeAttempt({
+      attemptId, variant, tasks, answers: draftAnswers(readDraft(fresh.draft)),
+    });
+    if (records) await saveAttemptAnswers(attemptId, records);
+    const sent = { status: 'submitted', submitted_at: fresh.updated };
+    const patch = {
+      ...sent, score, total: tasks.length, draft: null,
+      duration_seconds: getAttemptTiming({ ...fresh, ...sent }).seconds ?? 0,
+      ...(drillAnswers ? { drill_answers: drillAnswers } : {}),
+    };
+    const saved = await api.updateAttempt(attemptId, patch);
+    if (records) {
+      try { // вместе с баллом: иначе на миг показалась бы сданная работа без ответов
+        const rows = await api.getAnswersForHeatmap([attemptId], { byTopic: true, statements: true });
+        stamps.current.set(attemptId, { stamp: stampOf(saved), count: rows.length });
+        setAnswers(prev => new Map(prev).set(attemptId, rows));
+      } catch (err) { console.error('Error loading answers:', err); } // дочитает опрос
+    }
+    patchAttempt(attemptId, { ...patch, unlocked_achievements: saved.unlocked_achievements || [] }, saved);
+    return { score, total: tasks.length };
+  }, [patchAttempt]);
+
   return {
     attempts, answers: shownAnswers, results, ready, failed, loadedAt, answersFailed, sessions, test, saving,
     reload: load, reloadTest: useCallback(() => setTestReload(n => n + 1), []),
-    patchSessions, patchAttempt, removeAttempt, write, saveCell,
+    patchSessions, patchAttempt, removeAttempt, write, saveCell, submitDraft,
   };
 }

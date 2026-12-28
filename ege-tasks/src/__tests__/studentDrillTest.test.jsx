@@ -9,6 +9,7 @@ import { App } from 'antd';
 vi.mock('../services/pocketbase', () => ({
   api: {
     getSession: vi.fn().mockResolvedValue({ id: 'session1' }),
+    getAttempt: vi.fn(async (id) => ({ id, status: 'started' })),
     getAttemptAnswers: vi.fn().mockResolvedValue([]),
     batchCreateAttemptAnswers: vi.fn(),
     batchUpdateAttemptAnswers: vi.fn(),

@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { Button, Typography, Radio, Input } from 'antd';
 import { StudentTaskCard } from './StudentTestLayout';
 import StudentAttemptScreen from './StudentAttemptScreen';
@@ -6,7 +5,6 @@ import MathRenderer from '../MathRenderer';
 import useAttemptSolving from '../../hooks/useAttemptSolving';
 import { PB_BASE_URL } from '../../services/pocketbaseUrl';
 import { isFilledValue } from '../../utils/attemptDraft';
-import { gradeDrill } from '../../utils/drillTest';
 
 const { Text } = Typography;
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -26,7 +24,7 @@ function wrapOptionText(text) {
  * Страница прохождения теста с выбором ответа (MC).
  */
 const StudentMCTestPage = ({ studentSession }) => {
-  const { attempt, variant, tasks, variantError } = studentSession;
+  const { variant, tasks, variantError } = studentSession;
   // Тренировка из генератора (v3.9.296): ответы — в attempts.drill_answers;
   // в режиме «Вписать ответ» вместо вариантов — поле ввода
   const isDrill = !!variant?.drill;
@@ -35,26 +33,7 @@ const StudentMCTestPage = ({ studentSession }) => {
   // Решается на весь тест, а не на задание, — иначе кнопка подсказывала бы ответ.
   const symbolKeys = isInput && (tasks || []).some(t => /\\sqrt|\\pi/.test(t.answer || ''));
 
-  const grade = useCallback((answers) => {
-    if (isDrill) {
-      const { score, drill_answers: drillAnswers } = gradeDrill(tasks, answers, isInput ? 'input' : 'choice');
-      return { score, drillAnswers };
-    }
-    const records = tasks.map((task) => {
-      const chosen = answers[task.id];
-      const picked = typeof chosen === 'number';
-      return {
-        attempt: attempt.id,
-        task: task.id,
-        answer_raw: picked ? String(chosen) : '',
-        answer_normalized: picked ? chosen : 0,
-        is_correct: picked && !!task.mc_options?.[chosen]?.is_correct,
-      };
-    });
-    return { score: records.filter(r => r.is_correct).length, records };
-  }, [attempt?.id, isDrill, isInput, tasks]);
-
-  const solving = useAttemptSolving(studentSession, { storagePrefix: 'ege_student_mc_answers_', grade });
+  const solving = useAttemptSolving(studentSession, { storagePrefix: 'ege_student_mc_answers_' });
   const { answers, setAnswer } = solving;
 
   if (variantError && !variant) {
