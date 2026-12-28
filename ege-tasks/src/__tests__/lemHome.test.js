@@ -18,7 +18,7 @@ const result = (pct, hoursAgo, extra = {}) => ({
 describe('Лем на главной: позы и мелочи', () => {
   it('каждая поза из правил существует', () => {
     for (const pose of ['greeting', 'curiosity', 'idea', 'pi', 'reading', 'evening', 'night',
-      'winter', 'discovery', 'hurry', 'success', 'perfect', 'question', 'tired', 'laughter', 'wink']) {
+      'winter', 'discovery', 'hurry', 'success', 'perfect', 'question', 'tired', 'laughter', 'wink', 'eager', 'proud']) {
       expect(LEM_POSES[pose], pose).toBeTruthy();
     }
   });

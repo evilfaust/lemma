@@ -55,13 +55,13 @@ export const GREETINGS = {
 /** Позы приветствия по времени суток. */
 const DAY_POSES = {
   morning: ['greeting'],
-  day: ['greeting', 'curiosity', 'idea', 'pi', 'reading', 'wink'],
+  day: ['greeting', 'curiosity', 'idea', 'pi', 'reading', 'wink', 'eager'],
   evening: ['evening'],
   night: ['night'],
 };
 
 /** Радость за свежий результат 90–99 %. */
-export const CHEER_POSES = ['success', 'laughter'];
+export const CHEER_POSES = ['success', 'laughter', 'proud'];
 
 /** Зимние каникулы — декабрь…февраль, у остальных своей позы пока нет. */
 export function vacationPose(now = dayjs()) {
@@ -186,7 +186,7 @@ export function homeLemState({
     };
   }
 
-  // 3. Свежий результат от 90 % — радость в шапке: хвост ✓ или хохот
+  // 3. Свежий результат от 90 % — радость в шапке: хвост ✓, хохот или гордость
   //    (поза — по выдаче, устойчиво), 100 % — кубок.
   const cheer = cheerResult(results, { now: t, seen: seenCheer });
   if (cheer) {

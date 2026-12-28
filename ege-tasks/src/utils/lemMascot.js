@@ -11,6 +11,8 @@
  * правила главной — `utils/lemHome.js`.
  * Позы 27–32 (v3.9.583): хохот, скепсис, «хоть бы получилось», «ой»,
  * «обнимаю», подмигивание — разнообразят старт, итоги и ожидание.
+ * Позы 33–38: запутался, азарт, «не подглядываю», спокойствие, тихая гордость,
+ * растроган — старт, итоги, закрытые результаты и главная.
  */
 
 /** Позы: ключ = имя файла в `src/assets/lem/<ключ>.webp`, размер — для разметки без скачка. */
@@ -47,29 +49,35 @@ export const LEM_POSES = {
   oops: { title: 'Ой!', w: 331, h: 360 },
   hug: { title: 'Обнимаю', w: 360, h: 291 },
   wink: { title: 'Подмигивание', w: 275, h: 360 },
+  tangled: { title: 'Запутался', w: 360, h: 343 },
+  eager: { title: 'Азарт', w: 357, h: 360 },
+  peek: { title: 'Не подглядываю!', w: 320, h: 360 },
+  calm: { title: 'Спокойствие', w: 317, h: 360 },
+  proud: { title: 'Тихая гордость', w: 360, h: 354 },
+  moved: { title: 'Растроган', w: 298, h: 360 },
 };
 
 /** Настроения → подходящие позы. */
 export const LEM_MOODS = {
   // Перед началом работы — приветствие или любая «рабочая» поза.
-  start: ['greeting', 'greeting', 'determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery', 'hope', 'wink'],
+  start: ['greeting', 'greeting', 'determination', 'thinking', 'idea', 'question', 'curiosity', 'reading', 'pi', 'surprise', 'discovery', 'hope', 'wink', 'eager', 'calm', 'peek'],
   // Срок сдачи — в ближайшие сутки или уже прошёл (а приём открыт).
   hurry: ['hurry'],
   // 100 %.
   perfect: ['perfect'],
   // 90–99 %.
-  excellent: ['joy', 'success', 'laughter'],
+  excellent: ['joy', 'success', 'laughter', 'proud', 'moved'],
   // 70–89 %.
-  good: ['relief', 'discovery', 'success', 'wink'],
-  // 40–69 %: «почти», «ой, ошибся», не сдаёмся.
-  almost: ['almost', 'determination', 'encouragement', 'oops'],
-  // 20–39 %: огорчён, но подбадривает и обнимает.
-  low: ['sad', 'encouragement', 'hug'],
+  good: ['relief', 'discovery', 'success', 'wink', 'proud'],
+  // 40–69 %: «почти», «ой, ошибся», запутался, не сдаёмся.
+  almost: ['almost', 'determination', 'encouragement', 'oops', 'tangled'],
+  // 20–39 %: огорчён или тоже запутался, но подбадривает и обнимает.
+  low: ['sad', 'encouragement', 'hug', 'tangled'],
   // Ниже 20 %: огорчение, недовольство, скепсис — и объятие.
   veryLow: ['sad', 'displeased', 'skepticism', 'hug'],
-  // Работа сдана, результаты закрыты учителем: ждёт, надеется, благодарит
+  // Работа сдана, результаты закрыты учителем: ждёт, надеется, «не подглядывает», благодарит
   // (благодарность — с бьющимся сердцем, v3.9.587).
-  submitted: ['waiting', 'hope', 'gratitude'],
+  submitted: ['waiting', 'hope', 'gratitude', 'peek'],
 };
 
 /** Настроение по проценту верных: пороги цвета балла (70 / 40) + 100, 90 и 20. */
