@@ -138,7 +138,7 @@ describe('ответы на сервере', () => {
     solve();
     fireEvent.change(fields()[0], { target: { value: '4' } });
     await act(() => vi.advanceTimersByTimeAsync(2100));
-    expect(screen.getByText(/только на этом устройстве/)).toBeInTheDocument();
+    expect(screen.getByText('Пока на этом устройстве')).toBeInTheDocument();
     expect(readDraft(JSON.parse(localStorage.getItem('ege_student_answers_a1'))).t1[0]).toBe('4');
     await act(() => vi.advanceTimersByTimeAsync(10100));
     expect(screen.getByText('Ответы сохранены')).toBeInTheDocument();

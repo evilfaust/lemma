@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal, Spin, Typography } from 'antd';
-import { SendOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloudOutlined, SendOutlined, SyncOutlined } from '@ant-design/icons';
 import { StudentTestProgress } from './StudentTestLayout';
 import StudentDeadlineNotice from './StudentDeadlineNotice';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
@@ -12,11 +12,28 @@ const { Title, Text } = Typography;
 const DAY_MS = 86400000;
 const HURRY_MS = 5 * 60000;
 
-const SAVE_TEXT = {
-  saving: 'Сохраняем…',
-  saved: 'Ответы сохранены',
-  failed: 'Ответы пока только на этом устройстве — сохраним, когда появится связь',
+const SAVE = {
+  saving: { icon: <SyncOutlined spin />, text: 'Сохраняем…' },
+  saved: { icon: <CheckOutlined />, text: 'Ответы сохранены' },
+  failed: { icon: <CloudOutlined />, text: 'Пока на этом устройстве', hint: 'Сохраним, когда появится связь' },
+  // Приём закрыт — сервер больше не примет, обещать нечего.
+  stuck: { icon: <CloudOutlined />, text: 'Последние ответы — на этом устройстве' },
 };
+
+/** Сохранены ли ответы. Пока ничего не вписано — пусто. */
+function SaveState({ state, closed }) {
+  const { icon, text, hint } = SAVE[closed && state === 'failed' ? 'stuck' : state] || {};
+  return (
+    <span className="sat-save-slot" role="status">
+      {text && (
+        <span className={`sat-save is-${state}`}>
+          <i aria-hidden="true">{icon}</i>
+          <span><b>{text}</b>{hint && <small>{hint}</small>}</span>
+        </span>
+      )}
+    </span>
+  );
+}
 
 /** Сколько осталось до строгого срока; у обычного срока счётчика нет. */
 function TimeLeft({ session }) {
@@ -82,9 +99,7 @@ export default function StudentAttemptScreen({ studentSession, solving, note = '
       <div className="submit-bar">
         {closed && <p className="sat-closed" role="alert">Учитель закрыл приём ответов. Отправить работу сейчас нельзя.</p>}
         <div className="sat-line">
-          <span className={saveState === 'failed' ? 'is-failed' : ''} role="status">
-            {closed && saveState === 'failed' ? 'Последние ответы — только на этом устройстве' : SAVE_TEXT[saveState]}
-          </span>
+          <SaveState state={saveState} closed={closed} />
           <TimeLeft session={session} />
         </div>
         <Button type="primary" size="large" block icon={<SendOutlined />} onClick={confirm} loading={submitting} disabled={closed}>

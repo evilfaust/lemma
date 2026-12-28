@@ -46,7 +46,7 @@ export default function StudentPanel({
       {actions && draft?.position !== item.position && (
         <span className="wr-er-b">
           {item.editable && <Button size="small" disabled={saving} aria-label="Исправить ответ" onClick={() => setDraft({ position: item.position, value: item.raw })}>Исправить</Button>}
-          {!item.blank && <Button size="small" disabled={saving} onClick={() => onAccept([row], item.position)}>Засчитать</Button>}
+          <Button size="small" disabled={saving} onClick={() => onAccept([row], item.position)}>Засчитать</Button>
         </span>
       )}
       <span className="wr-er-t">

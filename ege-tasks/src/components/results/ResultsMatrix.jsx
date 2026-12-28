@@ -27,7 +27,7 @@ function Cell({ results, row, position, current, dense, onOpen }) {
       type="button"
       className={`wr-cell ${CELL_CLASS[kind]}${size}${current ? ' is-cur' : ''}`}
       onClick={() => onOpen(row, position)}
-      title={item.blank ? 'Нет ответа' : item.full?.math ? undefined : item.full?.text}
+      title={item.blank ? (item.correct ? 'Засчитано без ответа' : 'Нет ответа') : item.full?.math ? undefined : item.full?.text}
       aria-label={cellLabel(row, position)}
     >
       {text}

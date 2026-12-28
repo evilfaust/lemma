@@ -8,6 +8,9 @@ import { AnswerEdit, AnswerText, GivenText } from './resultParts';
 
 const acceptLabel = (n) => (n < 2 ? 'Засчитать' : n === 2 ? 'Засчитать обоим' : `Засчитать всем ${n}`);
 
+// Пустой ответ учитель мог засчитать: ученик ответил вслух при разборе.
+const blankText = (item) => (item.correct ? 'засчитано без ответа' : 'нет ответа');
+
 function Statement({ task, conditions }) {
   const condition = conditions.tasks.get(task?.taskId);
   const text = task?.key || task?.statement ? drillStatementMd(task) : condition?.text;
@@ -61,11 +64,12 @@ export default function TaskPanel({ results, conditions, position, variant, row,
 
       {item && canEdit && (
         <div className="wr-me">
-          <span>{row.name}: {item.blank ? 'нет ответа' : <b><GivenText item={item} /></b>}</span>
+          <span>{row.name}: {item.blank ? blankText(item) : <b><GivenText item={item} /></b>}</span>
           {draft !== null ? (
             <AnswerEdit item={item} value={draft} onChange={setDraft} onSave={save} onCancel={() => setDraft(null)} busy={saving} />
           ) : (
             <>
+              {!item.correct && <Button size="small" type="primary" disabled={saving} onClick={() => onAccept([row], position)}>Засчитать</Button>}
               {item.editable && <Button size="small" disabled={saving} aria-label="Исправить ответ" onClick={() => setDraft(item.raw)}>Исправить</Button>}
               {item.correct && <Button size="small" disabled={saving} onClick={() => onReject(row, position)}>Не засчитывать</Button>}
             </>
@@ -75,7 +79,7 @@ export default function TaskPanel({ results, conditions, position, variant, row,
 
       {groups.map((group) => (
         <div key={group.key} className={`wr-ag ${group.correct ? 'is-right' : group.blank ? 'is-empty' : 'is-wrong'}${wide ? ' is-wide' : ''}`}>
-          <span className="wr-ag-a">{group.blank ? 'нет ответа' : <GivenText item={group.item} />}</span>
+          <span className="wr-ag-a">{group.blank ? blankText(group.item) : <GivenText item={group.item} />}</span>
           <span className="wr-ag-w">
             {group.rows.map((r, i) => (
               <span key={r.key}>
@@ -84,7 +88,7 @@ export default function TaskPanel({ results, conditions, position, variant, row,
               </span>
             ))}
           </span>
-          {canEdit && !group.correct && !group.blank && (
+          {canEdit && !group.correct && !group.blank && !(item && group.rows.length === 1 && group.rows[0].id === row.id) && (
             <Button size="small" disabled={saving} onClick={() => onAccept(group.rows, position)}>{acceptLabel(group.rows.length)}</Button>
           )}
         </div>

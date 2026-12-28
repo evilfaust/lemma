@@ -167,6 +167,31 @@ describe('TeacherResultsDashboard — правка ответа', { timeout: 200
     log.mockRestore();
   });
 
+  it('опечатка у одного из двоих: «Засчитать» в его строке не трогает второго', async () => {
+    mockApi.getAttemptsBySession.mockResolvedValue([
+      ATTEMPT, { ...ATTEMPT, id: 'a2', student: 'st2', student_name: 'Волков Борис', score: 0 },
+    ]);
+    answers.push({ id: 'y1', attempt: 'a2', task: 't1', answer_raw: '17', is_correct: false, expand: { task: T1 } });
+    await openCell('1: ответ 17');
+    fireEvent.click(screen.getByRole('button', { name: 'Засчитать' }));
+    await waitFor(() => expect(mockApi.updateAttempt).toHaveBeenCalledWith('a1', { score: 2 }));
+    expect(mockApi.updateAttemptAnswer.mock.calls).toEqual([['x1', { is_correct: true }]]);
+    expect(await screen.findByRole('button', { name: 'Не засчитывать' })).toBeTruthy();
+  });
+
+  it('пустой ответ засчитывается из задания и из панели ученика, зачёт отменяется', async () => {
+    answers[0].answer_raw = '';
+    await openCell('1: нет ответа');
+    fireEvent.click(screen.getByRole('button', { name: 'Засчитать' }));
+    expect(await screen.findAllByText(/засчитано без ответа/)).toBeTruthy();
+    expect(await cell('1: верно')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Не засчитывать' }));
+    await waitFor(() => expect(mockApi.updateAttempt).toHaveBeenLastCalledWith('a1', { score: 1 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Белова Анна', hidden: true, description: 'Белова Анна' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Засчитать' }));
+    await waitFor(() => expect(mockApi.updateAttempt).toHaveBeenLastCalledWith('a1', { score: 2 }));
+  });
+
   it('балл не записался — ответ возвращается назад', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     await openCell('1: ответ 17');
