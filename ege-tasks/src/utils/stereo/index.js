@@ -16,3 +16,4 @@ export * from './measure';
 export * from './flat';
 export * from './net';
 export * from './slider';
+export * from './bestView';

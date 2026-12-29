@@ -8,6 +8,7 @@
 import { splitSideFigure } from '../components/print-sheet/sideFigure';
 import { stereoSpecFromInline } from './stereo/inline';
 import { planimSpecFromInline } from './planim/inline';
+import { ROW_MIN, normalizeItems, normalizeSectionPlace, normalizeViews } from './twoSidedPlace';
 
 /* ── Разбор текста ─────────────────────────────────────────────────────────── */
 
@@ -262,6 +263,18 @@ export const FIGURE_SIZES = [
 ];
 /** Чертёж рядом со списком, мм. */
 export const FIGURE_MM = { s: { w: 48, h: 44 }, m: { w: 62, h: 56 }, l: { w: 78, h: 70 } };
+export const ASIDE_MAX = 98;
+export const BELOW_MAX = 160;
+
+/** Чертёж раздела, мм: S/M/L или своя высота; под списком — во всю ширину. */
+export function asideSize(place, bodyMm) {
+  const base = FIGURE_MM[place.figure];
+  if (!base) return null;
+  if (place.below) return { w: bodyMm, h: place.size || base.h };
+  if (!place.size) return base;
+  const h = Math.min(place.size, ASIDE_MAX);
+  return { w: Math.round((h * 78) / 70), h };
+}
 
 const pick = (value, options, fallback) => (options.some((o) => o.value === value) ? value : fallback);
 
@@ -297,8 +310,11 @@ export function normalizeLayout(raw, sections) {
         side: pick(own.side, SECTION_SIDES, def.side),
         kind: pick(own.kind, SECTION_KINDS, def.kind),
         figure: pick(own.figure, FIGURE_SIZES, def.figure),
+        ...normalizeSectionPlace(own),
       };
     }),
+    items: normalizeItems(src.items),
+    views: normalizeViews(src.views),
   };
 }
 
@@ -311,7 +327,7 @@ export const layoutSections = (sheets) => sheets.reduce((best, s) => (s.sections
 
 /** Разделы стороны вместе со своей раскладкой. */
 export const sideSections = (sheet, layout, side) => sheet.sections
-  .map((section, i) => ({ section, place: layout.sections[i] }))
+  .map((section, index) => ({ section, place: layout.sections[index], index }))
   .filter((x) => x.place?.side === side);
 
 /** Есть ли у стороны что показать в ключе (построения — только у сетки чертежей). */
@@ -336,12 +352,16 @@ export function sheetPages(sheets, layout, indexes, { showKey = true } = {}) {
 const STEREO_FENCE = /^( {0,3}(?:`{3,}|~{3,})\s*stereo\b[^\n]*\n)([\s\S]*?)(\n {0,3}(?:`{3,}|~{3,})\s*)$/i;
 const VIEW_LINE = /^\s*(?:вид|view)\s/i;
 
+/** Текст блока ```stereo без ограждения или null (чертёж другого вида). */
+export const stereoSpec = (md) => STEREO_FENCE.exec(String(md || ''))?.[2] ?? null;
+
 /** Ракурс стереочертежа, который стоит в тексте блока. */
 const viewLine = (md) => String(md || '').split('\n').find((l) => VIEW_LINE.test(l)) || null;
 
 /**
  * Чертёж для листа: школьный вид (кроме шаров — они в нём вытянуты), а в ключе
  * ещё и без цвета, с тем же ракурсом, что на листе ученика (`like`).
+ * view — 'school', 'own' (из задачи) или свой поворот { yaw, pitch }.
  */
 export function sheetFigure(md, { view = 'school', key = false, like = null } = {}) {
   const m = STEREO_FENCE.exec(String(md || ''));
@@ -349,7 +369,8 @@ export function sheetFigure(md, { view = 'school', key = false, like = null } = 
   let lines = m[2].split('\n').filter((l) => !/^\s*(?:размер|size)\s/i.test(l));
   if (key) lines = lines.filter((l) => !/^\s*(?:цвет|color)/i.test(l));
   const ball = /(^|\s)(шар|сфера|sphere)(\s|$)/im.test(m[2]);
-  const shown = view === 'school' && !ball ? 'вид школьный' : key ? viewLine(like) : null;
+  const shown = typeof view === 'object' ? `вид ${view.yaw} ${view.pitch}`
+    : view === 'school' && !ball ? 'вид школьный' : key ? viewLine(like) : null;
   if (shown) lines = [...lines.filter((l) => !VIEW_LINE.test(l)), shown];
   return `${m[1]}${lines.join('\n')}${m[3]}`;
 }
@@ -362,15 +383,22 @@ export const GRID_FIGURE_MIN = 32;
 const GRID_FIGURE_SHARED = 52;
 
 /**
- * Свободная высота стороны → высота чертежа в сетке.
- * @returns {{ figureMm: number, overflow: boolean }}
+ * Свободная высота стороны → высота рядов сетки.
+ * @param rows   — сколько рядов делят место сами
+ * @param fixed  — высоты, заданные учителем; не помещаются — ужимаются
+ * @returns {{ figureMm: number, scale: number, overflow: boolean }} scale — для shrinkRow
  */
-export function planSide({ freeMm, rows, shared }) {
-  if (!rows) return { figureMm: 0, overflow: freeMm < -0.5 };
-  const each = freeMm / rows;
-  const figureMm = Math.floor(Math.max(GRID_FIGURE_MIN, Math.min(each, shared ? GRID_FIGURE_SHARED : GRID_FIGURE_MAX)) * 10) / 10;
-  return { figureMm, overflow: each < GRID_FIGURE_MIN };
+export function planSide({ freeMm, rows, shared, fixed = [] }) {
+  if (!rows && !fixed.length) return { figureMm: 0, scale: 1, overflow: freeMm < -0.5 };
+  const least = fixed.length * ROW_MIN;
+  const extra = fixed.reduce((a, b) => a + b, 0) - least;
+  const room = freeMm - rows * GRID_FIGURE_MIN - least;
+  const scale = extra > 0 ? Math.min(1, Math.max(0, room / extra)) : 1;
+  const each = rows ? (freeMm - least - Math.max(0, extra) * scale) / rows : GRID_FIGURE_MIN;
+  const figureMm = rows
+    ? Math.floor(Math.max(GRID_FIGURE_MIN, Math.min(each, shared ? GRID_FIGURE_SHARED : GRID_FIGURE_MAX)) * 10) / 10 : 0;
+  return { figureMm, scale, overflow: room < -0.5 };
 }
 
-/** Рядов в сетке раздела (по два пункта в ряд, один — во всю ширину). */
-export const gridRows = (count) => Math.ceil(count / 2);
+/** Заданная высота ряда на тесной стороне: всё, что сверх минимума, — в scale раз меньше. */
+export const shrinkRow = (area, scale) => (scale < 1 ? Math.floor((ROW_MIN + (area - ROW_MIN) * scale) * 10) / 10 : area);

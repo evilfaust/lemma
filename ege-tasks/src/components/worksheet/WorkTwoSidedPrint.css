@@ -89,14 +89,16 @@
 .tss-root .tss-line .tss-text { font-weight: 600; }
 
 /* Место для решения */
-.tss-room { flex: 1 1 24mm; min-height: 24mm; }
+.tss-room { position: relative; flex: 1 1 24mm; min-height: 24mm; }
+.tss-page[data-compact] .tss-room { flex-basis: 0; min-height: 0; }
+.tss-below { display: flex; justify-content: center; margin-top: 2mm; }
 .tss-section--each .tss-list-row { flex: 1 1 auto; align-items: stretch; }
 .tss-section--each .tss-list { display: flex; flex-direction: column; }
 .tss-section--each .tss-entry { flex: 1 1 auto; display: flex; flex-direction: column; }
 
 /* Сетка: у каждого пункта своя копия чертежа */
 .tss-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6mm; }
-.tss-cell { display: flex; flex-direction: column; min-width: 0; }
+.tss-cell { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .tss-cell--wide { grid-column: 1 / -1; }
 .tss-cell-figure { margin-top: auto; display: flex; align-items: center; justify-content: center; }
 
@@ -107,6 +109,59 @@
 
 .tss-answer { display: flex; gap: 1.5mm; align-items: baseline; margin: 0.5mm 0 0 6mm; font-size: calc(3.9mm * var(--ps-scale)); line-height: 1.45; }
 .tss-root .tss-answer .tss-text { font-weight: 600; }
+
+/* ── Правка на листе: только экран ────────────────────────────────────────── */
+.tss-edit { flex: 0 0 auto; max-width: 100%; cursor: pointer; border-radius: 1mm; }
+.tss-boundary { display: none; }
+@media screen {
+  .tss-edit:hover, .tss-edit:focus-visible, .tss-edit.ant-popover-open { outline: 1.5px solid #1677ff; outline-offset: 2px; }
+  .tss-boundary {
+    display: block;
+    position: absolute;
+    left: 0;
+    bottom: -7px;
+    z-index: 2;
+    width: 186mm; /* = BODY_MM: граница — во весь лист, даже из ячейки */
+    height: 13px;
+    cursor: row-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .tss-boundary::before {
+    content: '';
+    position: absolute;
+    inset: 6px 0 auto;
+    border-top: 1px dashed #91caff;
+  }
+  .tss-boundary::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 4px;
+    width: 34px;
+    height: 5px;
+    margin-left: -17px;
+    border-radius: 3px;
+    background: #91caff;
+  }
+  .tss-boundary:hover::before, .tss-boundary:focus-visible::before, .tss-boundary--moving::before { border-top: 2px solid #1677ff; }
+  .tss-boundary:hover::after, .tss-boundary:focus-visible::after, .tss-boundary--moving::after { background: #1677ff; }
+  .tss-boundary-label {
+    position: absolute;
+    right: 0;
+    bottom: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #1677ff;
+    color: #fff;
+    font-size: 12px;
+  }
+}
+.tss-panel { display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 48px); }
+.tss-panel-stage { height: 230px; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; }
+.tss-panel-stage .stereo-canvas { min-height: 0; }
+.tss-panel-row { display: flex; align-items: center; gap: 8px; }
+.tss-panel .tss-panel-hint { font-size: 12px; }
 
 @media print {
   .tss-measure { display: none !important; }

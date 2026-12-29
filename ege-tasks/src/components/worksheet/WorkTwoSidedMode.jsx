@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Segmented, Select, Space, Switch, Typography } from 'antd';
 import { api } from '../../services/pocketbase';
 import {
@@ -33,6 +33,16 @@ export default function WorkTwoSidedMode({
     return filled.includes(only) ? [only] : filled;
   }, [sheets, variants, only]);
 
+  // Панель чертежа и границы шлют правку функцией: к моменту отправки (рука
+  // остановилась, окно закрылось) раскладка могла уже измениться
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const edit = useCallback((change) => {
+    const next = change(layoutRef.current);
+    if (next === layoutRef.current) return;
+    layoutRef.current = next;
+    onChange(next);
+  }, [onChange]);
   const patch = (p) => onChange({ ...layout, ...p });
   const patchSection = (index, p) => patch({ sections: layout.sections.map((s, i) => (i === index ? { ...s, ...p } : s)) });
   const hasFigure = useCallback(
@@ -45,6 +55,8 @@ export default function WorkTwoSidedMode({
       <div className="no-print" style={{ marginBottom: 16 }}>
         <Text type="secondary">
           Один вариант — один лист А4: ученик решает прямо на нём, с двух сторон. Раскладка одна на все варианты.
+          Щёлкните по чертежу на листе, чтобы повернуть его или изменить размер. Место между заданиями меняется
+          перетаскиванием границ.
         </Text>
         <Space wrap style={{ display: 'flex', marginTop: 10 }}>
           <Input
@@ -63,6 +75,9 @@ export default function WorkTwoSidedMode({
             <Text>Стереочертежи:</Text>
             <Segmented aria-label="Вид стереочертежей" value={layout.view} onChange={(view) => patch({ view })}
               options={[{ value: 'school', label: 'Как в тетради' }, { value: 'own', label: 'Как в задаче' }]} />
+            {Object.keys(layout.views).length > 0 && (
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => patch({ views: {} })}>Сбросить свои ракурсы</Button>
+            )}
           </Space>
         </Space>
 
@@ -79,9 +94,10 @@ export default function WorkTwoSidedMode({
                   onChange={(kind) => patchSection(i, { kind })} />
                 {place.kind !== 'grid' && hasFigure(i) && (
                   <Space size={6}>
-                    <Text type="secondary">Чертёж справа:</Text>
-                    <Segmented size="small" aria-label={`Чертёж: ${name}`} value={place.figure} options={FIGURE_SIZES}
-                      onChange={(figure) => patchSection(i, { figure })} />
+                    <Text type="secondary">{place.below ? 'Чертёж под списком:' : 'Чертёж справа:'}</Text>
+                    <Segmented size="small" aria-label={`Чертёж: ${name}`} value={place.size ? undefined : place.figure} options={FIGURE_SIZES}
+                      onChange={(figure) => patchSection(i, { figure, size: undefined })} />
+                    {place.size && place.figure !== 'none' && <Text type="secondary">{Math.round(place.size)} мм</Text>}
                   </Space>
                 )}
               </Space>
@@ -138,7 +154,7 @@ export default function WorkTwoSidedMode({
         )}
       </div>
       <WorkTwoSidedPrint sheets={sheets} layout={layout} indexes={indexes} title={layout.title.trim() || workTitle}
-        classLabel={classLabel} copies={copies} showKey={showKey} onPlan={setPlan} />
+        classLabel={classLabel} copies={copies} showKey={showKey} onPlan={setPlan} onLayout={edit} />
     </>
   );
 }

@@ -1,11 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Popover } from 'antd';
 import MathRenderer from '../MathRenderer';
 import { DrawingPrintContext } from '../shared/drawingPrintContext';
 import { MM_PX } from '../../utils/workCopies';
 import { psLetterMm } from '../../utils/kimImageSize';
 import {
-  FIGURE_MM, gridRows, planSide, sheetFigure, sheetPages, sideSections,
+  ASIDE_MAX, BELOW_MAX, GRID_FIGURE_MAX, asideSize, planSide, sheetFigure, sheetPages, shrinkRow, sideSections, stereoSpec,
 } from '../../utils/twoSidedSheet';
+import {
+  FIGURE_MIN, ROOM_MIN, boundaryLimits, dropOwnView, entryGrow, hasBoundary, hasOwnView, moveBoundary, ownViewNumbers, packRows,
+  patchPlace, resetSide, rowArea, sectionGrow, setFigureHeight, setView, setWide, sideBlocks, viewOf,
+} from '../../utils/twoSidedPlace';
+import TwoSidedBoundary from './TwoSidedBoundary';
+import TwoSidedFigurePanel from './TwoSidedFigurePanel';
 import '../print-sheet/printSheet.css';
 import './WorkTwoSidedPrint.css';
 
@@ -14,6 +21,7 @@ const PAGE_MM = 296;
 const BODY_MM = 210 - 2 * 12;
 const CELL_GAP_MM = 6;
 const ITEM_FIGURE_MM = { w: 48, h: 40 };
+const ITEM_FIGURE_MAX = 120;
 
 const Text = ({ md, className = '' }) => (md
   ? <div className={`ps-task-text tss-text ${className}`}><MathRenderer text={md} /></div> : null);
@@ -57,9 +65,26 @@ function Header({ title, classLabel, variant, layout, side, isKey }) {
 
 const Answer = ({ md }) => (md ? <div className="tss-answer"><b>Ответ:</b> <Text md={md} /></div> : null);
 
-function Section({ section, place, sheetFigureMd, ctx }) {
-  const { letter, view, isKey, figureMm, measuring } = ctx;
-  const common = section.figure || sheetFigureMd;
+/**
+ * Чертёж ученического листа: щелчок открывает панель «ракурс, размер, место».
+ * Открыта ли она, помнит лист: переехав под список, чертёж монтируется заново.
+ */
+function Editable({ id, name, tools, panel, children }) {
+  if (!panel) return children;
+  return (
+    <Popover trigger="click" placement="right" autoAdjustOverflow={{ adjustX: 1, adjustY: 1, shiftX: true }} open={tools.isOpen(id)} onOpenChange={(on) => tools.setOpen(id, on)} align={{ offset: [-12, 0] }} content={() => <TwoSidedFigurePanel name={name} {...panel()} />}>
+      <div className="tss-edit" role="button" tabIndex={0} aria-label={`Настроить чертёж: ${name}`}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
+        {children}
+      </div>
+    </Popover>
+  );
+}
+
+function Section({ section, place, index, sheet, ctx }) {
+  const { letter, layout, isKey, heightOf, measuring, tools } = ctx;
+  const common = section.figure || sheet.figure;
+  const seen = (target) => viewOf(layout, sheet.number, target);
   const head = (
     <>
       {section.title && <h3 className="tss-section-title"><Text md={section.title} /></h3>}
@@ -69,25 +94,31 @@ function Section({ section, place, sheetFigureMd, ctx }) {
   );
 
   if (place.kind === 'grid') {
-    const cell = (BODY_MM - CELL_GAP_MM) / 2;
+    const rows = packRows(section.items, layout.items);
     return (
       <section className="tss-section tss-section--grid">
         {head}
         <div className="tss-grid">
-          {section.items.map((it, i) => {
-            const wide = i === section.items.length - 1 && i % 2 === 0;
+          {section.items.map((it) => {
+            const row = rows.find((nos) => nos.includes(it.no));
             const own = it.figure || (it.image ? null : common);
             const solved = isKey && it.solution;
+            const area = measuring ? 0 : heightOf(row);
+            const h = Math.min(area, layout.items[it.no]?.h ?? GRID_FIGURE_MAX);
+            const w = row.length === 1 ? BODY_MM : (BODY_MM - CELL_GAP_MM) / 2;
             return (
-              <div className={`tss-cell${wide ? ' tss-cell--wide' : ''}`} key={it.no}>
+              <div className={`tss-cell${row.length === 1 ? ' tss-cell--wide' : ''}`} key={it.no}>
                 <div className="tss-item"><b className="tss-no">{it.no}.</b><Text md={it.text} /></div>
                 {isKey && <Answer md={it.answer} />}
-                <div className="tss-cell-figure" style={{ height: `${measuring ? 0 : figureMm}mm` }}>
+                <div className="tss-cell-figure" style={{ height: `${area}mm` }}>
                   {!measuring && (
-                    <Figure md={solved ? it.solution : own} image={solved ? null : it.image} w={wide ? BODY_MM : cell} h={figureMm}
-                      letter={letter} view={view} isKey={isKey} like={own} />
+                    <Editable id={String(it.no)} tools={tools} name={`№${it.no}`} panel={(own || it.image) && tools?.gridItem(it, own, h)}>
+                      <Figure md={solved ? it.solution : own} image={solved ? null : it.image} w={w} h={h}
+                        letter={letter} view={seen(it.no)} isKey={isKey} like={own} />
+                    </Editable>
                   )}
                 </div>
+                {row[0] === it.no && tools?.boundary(String(row[0]), row.length > 1 ? `под №${row.join(' и ')}` : `под №${row[0]}`)}
               </div>
             );
           })}
@@ -96,45 +127,60 @@ function Section({ section, place, sheetFigureMd, ctx }) {
     );
   }
 
-  const size = FIGURE_MM[place.figure];
-  const aside = size && common ? common : null;
+  const size = asideSize(place, BODY_MM);
   const each = place.kind === 'each';
+  const aside = size && common ? (
+    <Editable id={`s${index}`} tools={tools} name={section.title ? `раздел ${index + 1}` : 'чертёж раздела'} panel={tools?.aside(index, place, common, size)}>
+      <Figure md={common} w={size.w} h={size.h} letter={letter} view={seen(`s${index}`)} />
+    </Editable>
+  ) : null;
   return (
-    <section className={`tss-section tss-section--${place.kind}`} style={{ '--tss-grow': Math.max(1, section.items.length) }}>
+    <section className={`tss-section tss-section--${place.kind}`} style={{ '--tss-grow': sectionGrow(section, place, layout) }}>
       <div className="tss-list-row">
         <div className="tss-list">
           {head}
-          {section.items.map((it) => (
-            <div className="tss-entry" key={it.no}>
-              <div className={`tss-item${place.kind === 'lines' ? ' tss-item--line' : ''}`}>
-                <b className="tss-no">{it.no}.</b>
-                <Text md={it.text} />
-                {place.kind === 'lines' && <span className="tss-line">{isKey && <Text md={it.answer} />}</span>}
+          {section.items.map((it) => {
+            const h = Math.min(layout.items[it.no]?.h ?? ITEM_FIGURE_MM.h, ITEM_FIGURE_MAX);
+            const own = (it.figure || it.image) && (
+              <Editable id={String(it.no)} tools={tools} name={`№${it.no}`} panel={tools?.listItem(it, h)}>
+                <Figure md={it.figure} image={it.image} w={(ITEM_FIGURE_MM.w * h) / ITEM_FIGURE_MM.h} h={h} letter={letter} view={seen(it.no)} />
+              </Editable>
+            );
+            return (
+              <div className="tss-entry" key={it.no} style={each ? { flexGrow: entryGrow(section, layout, it.no) } : undefined}>
+                <div className={`tss-item${place.kind === 'lines' ? ' tss-item--line' : ''}`}>
+                  <b className="tss-no">{it.no}.</b>
+                  <Text md={it.text} />
+                  {place.kind === 'lines' && <span className="tss-line">{isKey && <Text md={it.answer} />}</span>}
+                </div>
+                {own}
+                {isKey && place.kind !== 'lines' && <Answer md={it.answer} />}
+                {each && <div className="tss-room" data-room={it.no}>{tools?.boundary(String(it.no), `под №${it.no}`)}</div>}
               </div>
-              <Figure md={it.figure} image={it.image} {...ITEM_FIGURE_MM} letter={letter} view={view} />
-              {isKey && place.kind !== 'lines' && <Answer md={it.answer} />}
-              {each && <div className="tss-room" />}
-            </div>
-          ))}
+            );
+          })}
         </div>
-        {aside && <Figure md={aside} w={size.w} h={size.h} letter={letter} view={view} />}
+        {!place.below && aside}
       </div>
-      {place.kind === 'work' && <div className="tss-room" />}
+      {place.below && aside && <div className="tss-below">{aside}</div>}
+      {place.kind === 'work' && (
+        <div className="tss-room" data-room={`s${index}`}>{tools?.boundary(`s${index}`, `под разделом ${index + 1}`)}</div>
+      )}
     </section>
   );
 }
 
 /** Сторона листа — ОДНА разметка на замер и на печать, иначе высоты разойдутся. */
-function Side({ sheet, side, layout, title, classLabel, showVariant, isKey = false, figureMm = 0, measuring = false }) {
+function Side({ sheet, side, layout, title, classLabel, showVariant, isKey = false, heightOf, measuring = false, tools = null }) {
   const sections = sideSections(sheet, layout, side);
-  const ctx = { letter: psLetterMm(layout.fontSize / 11), view: layout.view, isKey, figureMm, measuring };
+  const ctx = { letter: psLetterMm(layout.fontSize / 11), layout, isKey, heightOf, measuring, tools };
   return (
     <>
       <Header {...{ title, classLabel, layout, side, isKey }} variant={showVariant ? sheet.number : null} />
       <div className="tss-body">
         {side === 'front' && <Text md={sheet.intro} className="tss-intro" />}
-        {sections.map(({ section, place }, i) => (
-          <Section key={i} section={section} place={place} sheetFigureMd={sheet.figure} ctx={ctx} />
+        {sections.map(({ section, place, index }) => (
+          <Section key={index} section={section} place={place} index={index} sheet={sheet} ctx={ctx} />
         ))}
       </div>
       {layout.showFooter && (
@@ -156,9 +202,12 @@ function Side({ sheet, side, layout, title, classLabel, showVariant, isKey = fal
  *
  * Ключ учителя — тот же лист с ответами и построениями из решений. Копии
  * (комплектами: 1–6, 1–6 …) — клоны готовых страниц на время печати.
+ *
+ * onLayout — раскладку можно менять прямо на листе: щелчок по чертежу — ракурс
+ * и размер, границы между заданиями — место.
  */
 export default function WorkTwoSidedPrint({
-  sheets, layout, indexes, title, classLabel = '', copies = 1, showKey = true, onPlan,
+  sheets, layout, indexes, title, classLabel = '', copies = 1, showKey = true, onPlan, onLayout,
 }) {
   const { pages, keyPages, duplex } = useMemo(
     () => sheetPages(sheets, layout, indexes, { showKey }), [sheets, layout, indexes, showKey],
@@ -195,22 +244,46 @@ export default function WorkTwoSidedPrint({
     return () => pending.forEach((img) => { img.removeEventListener('load', bump); img.removeEventListener('error', bump); });
   }, [all, sheets, layout]);
 
-  // Высота чертежей сетки — одна на все варианты: листы класса одинаковы
+  // Высоты рядов сетки — одни на все варианты: листы класса одинаковы
   const plan = useMemo(() => {
-    const figure = {};
-    const overflow = [];
-    all.forEach((p) => {
-      const sections = sideSections(sheets[p.index], layout, p.side);
-      const rows = sections.reduce((n, { section, place }) => n + (place.kind === 'grid' ? gridRows(section.items.length) : 0), 0);
-      const side = planSide({
-        freeMm: PAGE_MM - (heights[p.id] || 0), rows, shared: sections.some(({ place }) => place.kind === 'work' || place.kind === 'each'),
+    const count = (compact) => {
+      const groups = {};
+      const overflow = [];
+      all.forEach((p) => {
+        const sections = sideSections(sheets[p.index], layout, p.side);
+        const areas = sections.flatMap(({ section, place }) => (place.kind === 'grid' ? packRows(section.items, layout.items) : []))
+          .map((row) => rowArea(row, layout.items));
+        const fixed = areas.filter(Boolean);
+        const group = `${p.isKey}-${p.side}`;
+        const rooms = compact.has(group) ? sideBlocks(sections, layout).filter((b) => b.type === 'room').length : 0;
+        const freeMm = PAGE_MM - (heights[p.id] || 0) + rooms * ROOM_MIN;
+        const side = planSide({
+          freeMm, rows: areas.length - fixed.length, fixed, shared: sections.some(({ place }) => place.kind === 'work' || place.kind === 'each'),
+        });
+        const was = groups[group] || { auto: Infinity, scale: 1, freeMm: Infinity, compact: compact.has(group) };
+        groups[group] = {
+          ...was,
+          auto: areas.length > fixed.length ? Math.min(was.auto, side.figureMm) : was.auto,
+          scale: Math.min(was.scale, side.scale),
+          freeMm: areas.length ? Math.min(was.freeMm, freeMm) : was.freeMm,
+        };
+        if (side.overflow) overflow.push({ number: sheets[p.index].number, side: p.side, isKey: p.isKey });
       });
-      const group = `${p.isKey}-${p.side}`;
-      if (rows) figure[group] = Math.min(figure[group] ?? Infinity, side.figureMm);
-      if (side.overflow) overflow.push({ number: sheets[p.index].number, side: p.side, isKey: p.isKey });
-    });
-    return { figure, overflow };
+      return { groups, overflow };
+    };
+    const plain = count(new Set());
+    // Ключу место для решения не нужно: тесно — оно уступает чертежам и ответам
+    const tight = new Set(Object.keys(plain.groups).filter((g) => g.startsWith('true-') && plain.groups[g].scale < 1));
+    plain.overflow.forEach((o) => { if (o.isKey) tight.add(`true-${o.side}`); });
+    return tight.size ? count(tight) : plain;
   }, [all, heights, sheets, layout]);
+  const heightsOf = (p) => {
+    const { auto, scale } = plan.groups[`${p.isKey}-${p.side}`] || {};
+    return (row) => {
+      const area = rowArea(row, layout.items);
+      return area ? shrinkRow(area, scale) : Number.isFinite(auto) ? auto : 0;
+    };
+  };
 
   const summary = JSON.stringify({
     overflow: plan.overflow, duplex, sheetsPerSet: indexes.length, keyPages: keyPages.length,
@@ -232,15 +305,90 @@ export default function WorkTwoSidedPrint({
     return () => { window.removeEventListener('beforeprint', fill); window.removeEventListener('afterprint', clear); clear(); };
   }, [copies]);
 
+  /* ── Правка на листе ───────────────────────────────────────────────────── */
+  const pageRefs = useRef({});
+  const [openId, setOpenId] = useState(null);
+  const toolsFor = (p) => {
+    if (!onLayout || p.isKey) return null;
+    const sheet = sheets[p.index];
+    const { number } = sheet;
+    const heightOf = heightsOf(p);
+    const blocks = sideBlocks(sideSections(sheet, layout, p.side), layout);
+    const rowMm = (b) => (b.type === 'row' ? heightOf(b.nos) : 0);
+    // Замер мест для решения — в момент правки, по живой странице
+    const blockMm = () => blocks.map((b) => (b.type === 'row' ? rowMm(b)
+      : (pageRefs.current[p.id]?.querySelector(`[data-room="${b.key}"]`)?.offsetHeight || 0) / MM_PX));
+    const free = plan.groups[`false-${p.side}`]?.freeMm;
+    const spare = Number.isFinite(free) ? Math.max(0, free - blocks.reduce((s, b) => s + rowMm(b), 0)) : 0;
+
+    const viewProps = (target, md, solution, peers) => (stereoSpec(md) ? {
+      number, md, solution, peers,
+      view: viewOf(layout, number, target),
+      own: hasOwnView(layout, number, target),
+      ownNumbers: ownViewNumbers(layout, target),
+      manyVariants: sheets.length > 1,
+      onView: (view, only) => onLayout((l) => setView(l, { number, target, only }, view)),
+      onDropOwn: () => onLayout((l) => dropOwnView(l, number, target)),
+    } : null);
+    const sameItem = (no) => sheets.flatMap((s) => s.sections.flatMap((sec) => sec.items
+      .filter((it) => it.no === no).map((it) => ({ md: it.figure || sec.figure || s.figure, solution: it.solution }))));
+
+    const panelId = (id) => `${p.id}:${id}`;
+    return {
+      isOpen: (id) => openId === panelId(id),
+      setOpen: (id, on) => setOpenId((was) => (on ? panelId(id) : was === panelId(id) ? null : was)),
+      boundary: (key, where) => {
+        const i = blocks.findIndex((b) => b.key === key);
+        if (i < 0 || !hasBoundary(blocks, i)) return null;
+        return (
+          <TwoSidedBoundary name={`Граница ${where}`} limits={() => boundaryLimits(blocks, blockMm(), i, spare)}
+            onMove={(d) => { const mm = blockMm(); onLayout((l) => moveBoundary(l, blocks, mm, i, d, spare)); }}
+            onReset={() => onLayout((l) => resetSide(l, blocks))} />
+        );
+      },
+      gridItem: (it, md, h) => () => {
+        const wide = !!layout.items[it.no]?.wide;
+        const row = blocks.find((b) => b.nos?.includes(it.no));
+        const setH = (value) => onLayout((l) => setFigureHeight(l, blocks, blockMm(), it.no, value, spare));
+        return {
+          size: {
+            value: h, auto: !layout.items[it.no]?.h, min: FIGURE_MIN, max: Math.min(rowMm(row) + spare, row.nos.length > 1 ? 90 : BELOW_MAX),
+            onChange: setH, onAuto: () => setH(null),
+          },
+          toggle: { label: 'Задание во всю ширину листа', checked: wide, onChange: (v) => onLayout((l) => setWide(l, it.no, v)) },
+          view: viewProps(it.no, md, it.solution, sameItem(it.no)),
+        };
+      },
+      listItem: (it, h) => () => {
+        const setH = (value) => onLayout((l) => setFigureHeight(l, [], [], it.no, value, 0));
+        return {
+          size: { value: h, auto: !layout.items[it.no]?.h, min: FIGURE_MIN, max: ITEM_FIGURE_MAX, onChange: setH, onAuto: () => setH(null) },
+          view: viewProps(it.no, it.figure, it.solution, sameItem(it.no)),
+        };
+      },
+      aside: (index, place, md, size) => () => ({
+        size: {
+          value: size.h, auto: !place.size, min: FIGURE_MIN, max: place.below ? BELOW_MAX : ASIDE_MAX,
+          onChange: (value) => onLayout((l) => patchPlace(l, index, { size: value })),
+          onAuto: () => onLayout((l) => patchPlace(l, index, { size: null })),
+        },
+        toggle: { label: 'Под списком, а не справа', checked: !!place.below, onChange: (below) => onLayout((l) => patchPlace(l, index, { below })) },
+        view: viewProps(`s${index}`, md, null, sheets.map((s) => ({ md: s.sections[index]?.figure || s.figure }))),
+      }),
+    };
+  };
+
   const page = (p) => (
     <section
       key={p.id}
+      ref={(el) => { pageRefs.current[p.id] = el; }}
       className="tss-page"
       data-side={p.side}
       data-key={p.isKey || undefined}
+      data-compact={plan.groups[`${p.isKey}-${p.side}`]?.compact || undefined}
       aria-label={`${p.isKey ? 'Ключ, в' : 'В'}ариант ${sheets[p.index].number}, ${p.side === 'front' ? 'лицо' : 'оборот'}`}
     >
-      <Side sheet={sheets[p.index]} side={p.side} isKey={p.isKey} figureMm={plan.figure[`${p.isKey}-${p.side}`] ?? 0} {...common} />
+      <Side sheet={sheets[p.index]} side={p.side} isKey={p.isKey} heightOf={heightsOf(p)} tools={toolsFor(p)} {...common} />
     </section>
   );
 
