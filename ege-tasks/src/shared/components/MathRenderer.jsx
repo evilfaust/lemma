@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -10,6 +11,8 @@ import StereoSVG from '../../components/shared/StereoSVG';
 import PlanimSVG from '../../components/shared/PlanimSVG';
 import { stereoSpecFromInline, STEREO_INLINE_WIDTH } from '../../utils/stereo/inline';
 import { planimSpecFromInline, PLANIM_INLINE_WIDTH } from '../../utils/planim/inline';
+import { FigureSlotContext } from '../../components/shared/drawingPrintContext';
+import { takeFigureMark } from '../../utils/figureMark';
 import { prepareMarkdownTables } from '../../utils/markdownTables';
 import { keepListNumbers } from '../../utils/listNumbers';
 import remarkTableModifiers, { rehypeTableTitles } from '../../utils/remarkTableModifiers';
@@ -91,10 +94,14 @@ const rehypeKatexOptions = {
  * - размер картинки: ![подпись](адрес){S|M|L|XL} (utils/remarkImageSize.js)
  */
 const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => {
+  const slot = useContext(FigureSlotContext);
   const sourceText = text ?? content;
   if (!sourceText) return null;
 
   const processedText = preprocessLatex(keepListNumbers(prepareMarkdownTables(sourceText)));
+
+  // Помеченный чертёж печатного листа получает своё место (FigureSlotContext)
+  const placed = (key, kind, inline, node) => (key != null && slot ? slot(key, { kind, inline, node }) : node);
 
   // Кастомные компоненты для react-markdown
   const components = {
@@ -109,16 +116,21 @@ const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => 
         return <GridPaperSVG spec={drawing.spec} style={{ margin: '8px 0' }} />;
       }
       if (drawing) {
+        const { key, spec } = takeFigureMark(drawing.spec);
         return (
           // `mr-figure` — зацепка для печатных листов: по ней (и только по ней)
           // масштабируются встроенные чертежи. Общего правила по svg в тексте
           // быть НЕ должно — оно схлопывает радикал KaTeX.
           <span className="mr-figure" style={{ display: 'block', textAlign: 'center', margin: '8px 0' }}>
-            {drawing.kind === 'plot' && <CoordPlotSVG spec={drawing.spec} />}
-            {drawing.kind === 'chart' && <ChartBlockSVG spec={drawing.spec} />}
-            {drawing.kind === 'numline' && <NumberLineSVG spec={drawing.spec} />}
-            {drawing.kind === 'stereo' && <StereoSVG spec={drawing.spec} />}
-            {drawing.kind === 'planim' && <PlanimSVG spec={drawing.spec} />}
+            {placed(key, drawing.kind, false, (
+              <>
+                {drawing.kind === 'plot' && <CoordPlotSVG spec={spec} />}
+                {drawing.kind === 'chart' && <ChartBlockSVG spec={spec} />}
+                {drawing.kind === 'numline' && <NumberLineSVG spec={spec} />}
+                {drawing.kind === 'stereo' && <StereoSVG spec={spec} />}
+                {drawing.kind === 'planim' && <PlanimSVG spec={spec} />}
+              </>
+            ))}
           </span>
         );
       }
@@ -129,7 +141,14 @@ const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => 
     // через `pre` выше и сюда не доходит.
     code: ({ className, children, ...props }) => {
       const raw = Array.isArray(children) ? children.join('') : children;
-      const str = String(raw ?? '');
+      const source = String(raw ?? '');
+      const lead = className ? null : /^(stereo|planim|plot|vectors|chart|numline):/i.exec(source);
+      const { key, spec } = takeFigureMark(lead ? source.slice(lead[0].length) : '');
+      if (key != null) {
+        const node = components.code({ children: `${lead[0]} ${spec}` });
+        return placed(key, lead[1].toLowerCase(), true, node);
+      }
+      const str = source;
       if (!className && /^numline:/i.test(str)) {
         return <NumberLineSVG spec={str.replace(/^numline:\s*/i, '')} width={200} />;
       }
@@ -153,6 +172,10 @@ const MathRenderer = ({ text, content, inline = true, answerBoxes = false }) => 
         return <GridPaperSVG spec={str.replace(/^(grid|cells|клетка):\s*/i, '')} />;
       }
       return <code className={className} {...props}>{children}</code>;
+    },
+    img: ({ node: _node, alt, ...props }) => {
+      const { key, spec } = takeFigureMark(alt);
+      return placed(key, 'image', true, <img alt={key == null ? alt : spec} {...props} />);
     },
     p: ({ children, ...props }) => (
       <p {...props} style={{ margin: 0 }}>

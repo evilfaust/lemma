@@ -157,12 +157,6 @@
     font-size: 12px;
   }
 }
-.tss-panel { display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 48px); }
-.tss-panel-stage { height: 230px; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; }
-.tss-panel-stage .stereo-canvas { min-height: 0; }
-.tss-panel-row { display: flex; align-items: center; gap: 8px; }
-.tss-panel .tss-panel-hint { font-size: 12px; }
-
 @media print {
   .tss-measure { display: none !important; }
   .tss-page {

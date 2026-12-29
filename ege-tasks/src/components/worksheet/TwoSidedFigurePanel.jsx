@@ -6,6 +6,8 @@ import {
 } from '../../utils/stereo';
 import { sheetFigure, stereoSpec } from '../../utils/twoSidedSheet';
 
+import './figurePanel.css';
+
 const { Text } = Typography;
 // Уже этой доли радиуса тела сечение на бумаге — почти линия
 const EDGE_ON = 0.2;
@@ -17,7 +19,7 @@ const sceneOf = (md, view, like) => {
   return { model: evaluateScene(scene), camera };
 };
 
-function RangeRow({ label, value, auto, min, max, onChange, onAuto }) {
+export function RangeRow({ label, value, auto, min, max, onChange, onAuto }) {
   const [local, setLocal] = useState(value);
   useEffect(() => setLocal(value), [value]);
   return (
@@ -34,7 +36,7 @@ function RangeRow({ label, value, auto, min, max, onChange, onAuto }) {
 }
 
 /** Ракурс: чертёж крутят мышью, на лист он уходит, когда рука остановилась. */
-function ViewEditor({ name, number, md, solution, view, own, ownNumbers, manyVariants, peers, onView, onDropOwn }) {
+export function ViewEditor({ name, number, md, solution, view, own, ownNumbers, manyVariants, peers, pickFrom, onView, onDropOwn }) {
   const [only, setOnly] = useState(own);
   const [withSolution, setWithSolution] = useState(true);
   const shown = useMemo(
@@ -65,7 +67,7 @@ function ViewEditor({ name, number, md, solution, view, own, ownNumbers, manyVar
   const camera = turning || shown.camera;
   const narrow = solution ? sectionWidth(sceneOf(solution, view, md).model, camera) < EDGE_ON : false;
   const pickBest = () => {
-    const list = only || !manyVariants ? [{ md, solution }] : peers;
+    const list = pickFrom ? pickFrom() : only || !manyVariants ? [{ md, solution }] : peers;
     const found = bestView(list.map((p) => sceneOf(p.solution || p.md, 'own')?.model));
     if (found) choose(found);
   };

@@ -586,6 +586,12 @@
 .ps-task-aside--drawing.ps-task-aside--fit { width: auto; }
 .ps-task-text .ps-task-aside .mr-figure .drawing-print { width: auto; }
 
+/* Личный размер чертежа (utils/sheetFigures). Обёртка не участвует в вёрстке —
+   только несёт переменные размера и метку для щелчка (SheetFigureLayer). */
+.ps-fig { display: contents; }
+.ps-task-text .ps-fig--own img,
+.ps-task-text .ps-task-aside .ps-fig--own img { width: 100%; max-width: min(100%, var(--ps-fig-w)); max-height: none; }
+
 /* Маркеры списка висят левее строки и рядом с левым рисунком легли бы на
    него. Список-flow-root встаёт справа от рисунка целиком, маркеры — в его
    собственном отступе. */

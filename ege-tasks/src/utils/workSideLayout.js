@@ -2,6 +2,8 @@
 // целиком. Здесь только раскладка вариантов по листам — без DOM, под тестом
 // workSideBySidePrint.test.jsx.
 
+import { takeFigureMark } from './figureMark';
+
 /** Что стоит слева и справа на листе. */
 export const SIDE_PAIRINGS = [
   { value: 'pairs', label: 'Два разных варианта' },
@@ -61,7 +63,8 @@ export function planimOfStatement(md) {
   const text = md || '';
   const blocks = [...text.matchAll(PLANIM_BLOCK)];
   if (blocks.length !== 1) return null;
-  return { spec: blocks[0][2], withText: text.replace(blocks[0][0], '').trim() !== '' };
+  const { key, spec } = takeFigureMark(blocks[0][2]);
+  return { ...(key != null ? { key } : {}), spec, withText: text.replace(blocks[0][0], '').trim() !== '' };
 }
 
 /**
@@ -74,13 +77,15 @@ export function stripDrawingHeights(tasks, {
   availMm, naturalMm, padMm = 3, textMm = 9, minMm = 14,
 }) {
   const parts = tasks.map(t => planimOfStatement(t?.statement_md));
-  const naturals = parts.map((p) => {
-    if (!p) return null;
+  // Своя высота чертежа (task.figures) — занятое место, в дележе он не участвует
+  const own = parts.map((p, i) => (p && tasks[i].figures?.items?.[p.key]?.size) || 0);
+  const naturals = parts.map((p, i) => {
+    if (!p || own[i]) return null;
     const h = naturalMm(p.spec);
     return Number.isFinite(h) && h > 0 ? h : null;
   });
   const fixed = tasks.length * padMm
-    + parts.reduce((s, p, i) => s + ((!p || naturals[i] == null || p.withText) ? textMm : 0), 0);
+    + parts.reduce((s, p, i) => s + own[i] + ((!p || (naturals[i] == null && !own[i]) || p.withText) ? textMm : 0), 0);
   const drawn = naturals.filter(h => h != null).sort((a, b) => a - b);
   let rest = Math.max(0, availMm - fixed);
   let left = drawn.length;

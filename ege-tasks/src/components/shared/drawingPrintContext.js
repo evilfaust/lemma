@@ -6,3 +6,8 @@ import { createContext } from 'react';
 // высотой letterMm — как буквы формул в условии. Без провайдера — обычный
 // «резиновый» чертёж для экрана.
 export const DrawingPrintContext = createContext(null);
+
+// Чертёж с меткой «%fig N» (utils/sheetFigures) MathRenderer отдаёт сюда:
+// (key, { kind, inline, node }) => элемент. Печатный лист ставит чертежу свой
+// размер и помечает место для щелчка. Без провайдера чертёж рисуется как есть.
+export const FigureSlotContext = createContext(null);

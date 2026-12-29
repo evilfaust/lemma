@@ -5,10 +5,13 @@ import useStatementImages from '../../hooks/useStatementImages';
 import { printPaged } from '../../utils/printPage';
 import { rewriteImageUrls } from '../TaskStatementRenderer';
 import PrintSheet from '../print-sheet/PrintSheet';
+import { hasFigure } from '../print-sheet/SheetTask';
 import AppearanceSection from './oral-generator/AppearanceSection';
 import WorkSideBySidePrint from './WorkSideBySidePrint';
 import WorkCopiesPrint from './WorkCopiesPrint';
 import WorkTwoSidedMode from './WorkTwoSidedMode';
+import SheetFigureLayer from './SheetFigureLayer';
+import { dropFigureSizes, normalizeFigures, variantsWithFigures } from '../../utils/sheetFigures';
 import { isTwoSided, savedLayout } from '../../utils/twoSidedSheet';
 import { COPIES_FONT_OPTIONS, COPIES_PER_PAGE_OPTIONS, normalizePerPage, normalizeVariantMode } from '../../utils/workCopies';
 import { SheetLineSpacingControl, sheetOptions } from '../trig/sheetOptions';
@@ -193,7 +196,7 @@ export default function WorkPrintPreview({
     }),
   })), [variants, imagesByTask]);
 
-  // ── Двусторонний лист: режим и раскладка живут в самой работе ─────────────
+  // ── Раскладка, которая живёт в самой работе: двусторонний лист и чертежи ──
   const [layout, setLayout] = useState(() => work?.print_layout || null);
   const twoSided = isTwoSided(layout);
   const [saveState, setSaveState] = useState('');
@@ -211,13 +214,33 @@ export default function WorkPrintPreview({
     if (mounted.current && !pending.current.value) setSaveState(state);
   }, []);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; flushLayout(); }; }, [flushLayout]);
+  const layoutRef = useRef(layout);
   const changeLayout = (next, on = true) => {
-    const value = savedLayout(next || {}, on);
+    // Двусторонний лист о настройках чертежей других режимов не знает — не теряем
+    const kept = next?.figures || layoutRef.current?.figures;
+    const value = savedLayout({ ...next, ...(kept ? { figures: kept } : {}) }, on);
+    layoutRef.current = value;
     setLayout(value);
     if (!onSaveLayout) return;
     setSaveState('saving');
     clearTimeout(pending.current.timer);
     pending.current = { value, timer: setTimeout(flushLayout, 700) };
+  };
+  const figureMode = ['side', 'copies'].includes(cfg.printLayout) ? cfg.printLayout : 'sheet';
+  const rawFigures = layout?.figures;
+  const figures = useMemo(() => normalizeFigures(rawFigures), [rawFigures]);
+  const markedVariants = useMemo(() => variantsWithFigures(sheetVariants, figures, figureMode), [sheetVariants, figures, figureMode]);
+  const changeFigures = (change) => {
+    const raw = layoutRef.current;
+    const prev = normalizeFigures(raw?.figures);
+    const next = change(prev);
+    if (JSON.stringify(next) !== JSON.stringify(prev)) changeLayout({ ...raw, figures: next }, isTwoSided(raw));
+  };
+  // S/M/L/XL у задачи — выбор заново: личные миллиметры её чертежей уступают
+  const setTaskFigureSize = (vi, ti, value) => {
+    const id = variants[vi]?.tasks?.[ti]?.id;
+    if (id) changeFigures((all) => dropFigureSizes(all, id, figureMode));
+    onSetTaskOption(vi, ti, 'kimImageSize', value);
   };
   const setMode = (value) => {
     if (value === 'twoSided') { changeLayout(layout); return; }
@@ -233,6 +256,7 @@ export default function WorkPrintPreview({
 
   const tasksCount = Math.max(0, ...variants.map((v) => v.tasks?.length || 0));
   const empty = !variants.some((v) => v.tasks?.length);
+  const hasDrawings = useMemo(() => allTasks.some(hasFigure), [allTasks]);
 
   return (
     <div className="work-print">
@@ -524,6 +548,20 @@ export default function WorkPrintPreview({
           variantsCount={variants.length}
           tasksCount={tasksCount}
         />}
+
+        {!twoSided && !empty && hasDrawings && (
+          <Space wrap size={8} style={{ display: 'flex', margin: '8px 0 12px' }}>
+            <Text type="secondary">Щёлкните по чертежу на листе, чтобы изменить его размер, а стереочертёж — ещё и повернуть.</Text>
+            {Object.keys(figures).length > 0 && (
+              <>
+                <Button size="small" type="link" style={{ padding: 0 }} onClick={() => changeFigures(() => ({}))}>Сбросить настройки чертежей</Button>
+                {!onSaveLayout && <Text type="secondary">Настройки действуют, пока открыта печать.</Text>}
+                {onSaveLayout && saveState === 'saved' && <Text type="secondary">Сохранено в работе</Text>}
+              </>
+            )}
+            {onSaveLayout && saveState === 'failed' && <Text type="danger">Настройка чертежей не сохранилась в работе — проверьте связь и измените её ещё раз.</Text>}
+          </Space>
+        )}
       </div>
 
       {empty ? (
@@ -539,100 +577,106 @@ export default function WorkPrintPreview({
           showKey={cfg.showAnswersPage}
           onShowKey={setter('showAnswersPage')}
         />
-      ) : cfg.printLayout === 'copies' ? (
-        <WorkCopiesPrint
-          variants={sheetVariants}
-          title={cfg.meta.title || workTitle}
-          // В поле «Класс» — само значение: «Класс 8», а не «Класс 8 класс».
-          classLabel={cfg.meta.classLabel || (work?.class ? String(work.class) : '')}
-          perPage={cfg.copiesPerPage}
-          variantMode={copiesVariant}
-          fontSize={cfg.copiesFontSize}
-          fontFamily={cfg.fontFamily}
-          hideTaskPrefixes={cfg.copiesHideTaskPrefixes}
-          taskSeparators={cfg.copiesSeparators}
-          spread={cfg.copiesSpread}
-          answerLine={cfg.copiesAnswerLine}
-          figureSize={cfg.copiesFigureSize}
-          figurePlacement={cfg.copiesFigurePlacement}
-          cutLines={cfg.copiesCutLines}
-          showName={cfg.copiesShowName}
-          showClass={cfg.copiesShowClass}
-          showDate={cfg.copiesShowDate}
-          showVariantLabel={cfg.showVariantLabel}
-          showAnswersPage={cfg.showAnswersPage}
-          onEditTask={editFromSheet}
-          onPlan={setCopiesPlan}
-        />
-      ) : cfg.printLayout === 'side' ? (
-        <WorkSideBySidePrint
-          variants={sheetVariants}
-          title={cfg.meta.title || workTitle}
-          classLabel={cfg.meta.classLabel || (work?.class ? `${work.class} класс` : '')}
-          fontSize={cfg.sideFontSize}
-          hideTaskPrefixes={cfg.sideHideTaskPrefixes}
-          lineSpacing={cfg.sideLineSpacing}
-          taskSeparators={cfg.sideTaskSeparators}
-          showName={cfg.sideShowName}
-          showClass={cfg.sideShowClass}
-          showDate={cfg.sideShowDate}
-          showAnswersPage={cfg.showAnswersPage}
-          pairing={cfg.sidePairing}
-          figureSize={cfg.sideFigureSize}
-          spread={cfg.sideSpread}
-          figureAlign={cfg.sideFigureAlign}
-          showVariantLabel={cfg.showVariantLabel}
-          onEditTask={editFromSheet}
-        />
       ) : (
-        <PrintSheet
-          variants={sheetVariants}
-          variantLabel={cfg.variantLabel || 'Вариант'}
-          headerMode={cfg.headerMode}
-          layout="workbook"
-          columns={cfg.columns}
-          margins={cfg.margins}
-          pageFormat={cfg.pageFormat}
-          showAnswersPage={cfg.showAnswersPage}
-          meta={{
-            ...cfg.meta,
-            title: cfg.meta.title || workTitle,
-            showStudentFields: cfg.showStudentInfo,
-            showVariant: cfg.showVariantLabel,
-          }}
-          options={{
-            answerStyle: cfg.answerStyle,
-            solutionSpace: cfg.solutionSpace,
-            solutionFill: cfg.solutionFill,
-            solutionFrame: cfg.solutionFrame,
-            gridTone: cfg.gridTone,
-            tasksPerPage: cfg.tasksPerPage,
-            fitFigures: cfg.fitFigures,
-            hideTaskPrefixes: cfg.hideTaskPrefixes,
-            showTaskCode: cfg.showTaskCode,
-            showAnswersInline: cfg.showAnswersInline,
-            fontScale: cfg.fontScale,
-            fontFamily: cfg.fontFamily,
-            italic: cfg.italic,
-            showFooter: cfg.showFooter,
-            figureSize: cfg.figureSize,
-            showFigures: cfg.showFigures,
-            figurePlacement: cfg.figurePlacement,
-          }}
-          editing={{
-            // Правят исходную задачу работы, а не копию с подменёнными картинками.
-            onEditTask: onEditTask
-              ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }
-              : undefined,
-            onReplaceTask: onReplaceTask
-              ? (vi, ti) => { const full = variants[vi]?.tasks?.[ti]; if (full) onReplaceTask(vi, ti, full); }
-              : undefined,
-            onSetFigureSize: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'kimImageSize', v) : undefined,
-            onSetFigurePlacement: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'figurePlacement', v) : undefined,
-            onSetShowFigure: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'showFigure', v) : undefined,
-            onSetSolutionSpace: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'solutionSpace', v) : undefined,
-          }}
-        />
+        <SheetFigureLayer variants={sheetVariants} mode={figureMode} figures={figures} onChange={changeFigures}
+          warning={cfg.printLayout === 'copies' && copiesPlan?.overflow.length > 0
+            ? 'Вариант не помещается в полосу: последние задачи обрежутся. Уменьшите чертёж или число копий на листе.' : ''}>
+          {cfg.printLayout === 'copies' ? (
+            <WorkCopiesPrint
+              variants={markedVariants}
+              title={cfg.meta.title || workTitle}
+              // В поле «Класс» — само значение: «Класс 8», а не «Класс 8 класс».
+              classLabel={cfg.meta.classLabel || (work?.class ? String(work.class) : '')}
+              perPage={cfg.copiesPerPage}
+              variantMode={copiesVariant}
+              fontSize={cfg.copiesFontSize}
+              fontFamily={cfg.fontFamily}
+              hideTaskPrefixes={cfg.copiesHideTaskPrefixes}
+              taskSeparators={cfg.copiesSeparators}
+              spread={cfg.copiesSpread}
+              answerLine={cfg.copiesAnswerLine}
+              figureSize={cfg.copiesFigureSize}
+              figurePlacement={cfg.copiesFigurePlacement}
+              cutLines={cfg.copiesCutLines}
+              showName={cfg.copiesShowName}
+              showClass={cfg.copiesShowClass}
+              showDate={cfg.copiesShowDate}
+              showVariantLabel={cfg.showVariantLabel}
+              showAnswersPage={cfg.showAnswersPage}
+              onEditTask={editFromSheet}
+              onPlan={setCopiesPlan}
+            />
+          ) : cfg.printLayout === 'side' ? (
+            <WorkSideBySidePrint
+              variants={markedVariants}
+              title={cfg.meta.title || workTitle}
+              classLabel={cfg.meta.classLabel || (work?.class ? `${work.class} класс` : '')}
+              fontSize={cfg.sideFontSize}
+              hideTaskPrefixes={cfg.sideHideTaskPrefixes}
+              lineSpacing={cfg.sideLineSpacing}
+              taskSeparators={cfg.sideTaskSeparators}
+              showName={cfg.sideShowName}
+              showClass={cfg.sideShowClass}
+              showDate={cfg.sideShowDate}
+              showAnswersPage={cfg.showAnswersPage}
+              pairing={cfg.sidePairing}
+              figureSize={cfg.sideFigureSize}
+              spread={cfg.sideSpread}
+              figureAlign={cfg.sideFigureAlign}
+              showVariantLabel={cfg.showVariantLabel}
+              onEditTask={editFromSheet}
+            />
+          ) : (
+            <PrintSheet
+              variants={markedVariants}
+              variantLabel={cfg.variantLabel || 'Вариант'}
+              headerMode={cfg.headerMode}
+              layout="workbook"
+              columns={cfg.columns}
+              margins={cfg.margins}
+              pageFormat={cfg.pageFormat}
+              showAnswersPage={cfg.showAnswersPage}
+              meta={{
+                ...cfg.meta,
+                title: cfg.meta.title || workTitle,
+                showStudentFields: cfg.showStudentInfo,
+                showVariant: cfg.showVariantLabel,
+              }}
+              options={{
+                answerStyle: cfg.answerStyle,
+                solutionSpace: cfg.solutionSpace,
+                solutionFill: cfg.solutionFill,
+                solutionFrame: cfg.solutionFrame,
+                gridTone: cfg.gridTone,
+                tasksPerPage: cfg.tasksPerPage,
+                fitFigures: cfg.fitFigures,
+                hideTaskPrefixes: cfg.hideTaskPrefixes,
+                showTaskCode: cfg.showTaskCode,
+                showAnswersInline: cfg.showAnswersInline,
+                fontScale: cfg.fontScale,
+                fontFamily: cfg.fontFamily,
+                italic: cfg.italic,
+                showFooter: cfg.showFooter,
+                figureSize: cfg.figureSize,
+                showFigures: cfg.showFigures,
+                figurePlacement: cfg.figurePlacement,
+              }}
+              editing={{
+                // Правят исходную задачу работы, а не копию с подменёнными картинками.
+                onEditTask: onEditTask
+                  ? (t) => { const full = variants.flatMap((v) => v.tasks || []).find((x) => x.id === t.id); if (full) onEditTask(full); }
+                  : undefined,
+                onReplaceTask: onReplaceTask
+                  ? (vi, ti) => { const full = variants[vi]?.tasks?.[ti]; if (full) onReplaceTask(vi, ti, full); }
+                  : undefined,
+                onSetFigureSize: onSetTaskOption ? setTaskFigureSize : undefined,
+                onSetFigurePlacement: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'figurePlacement', v) : undefined,
+                onSetShowFigure: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'showFigure', v) : undefined,
+                onSetSolutionSpace: onSetTaskOption ? (vi, ti, v) => onSetTaskOption(vi, ti, 'solutionSpace', v) : undefined,
+              }}
+            />
+          )}
+        </SheetFigureLayer>
       )}
     </div>
   );

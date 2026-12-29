@@ -33,6 +33,9 @@ const DEFAULT_OPTIONS = {
   gridTone: 'dark',         // линии клетки/линейки: 'dark' | 'light' | 'dots'
 };
 
+// Меньше этой доли остальные чертежи ради заданных вручную не ужимаем
+const OWN_FIT_MIN = 0.55;
+
 /* ── Страницы одного варианта ───────────────────────────────────────────────*/
 function VariantPages({
   variant, variantIndex, meta, headerMode, layout, options, variantLabel,
@@ -78,12 +81,16 @@ function VariantPages({
     meta.eyebrow, meta.classLabel, meta.dateLabel, meta.duration,
     meta.showStudentFields, meta.showClassField,
     tail ? '1' : '0',
-    tasks.map(t => `${t.__key}|${t.statement_md || ''}|${t.answer || ''}|${t.has_image ? 1 : 0}|${t.figureUrl ? t.figureUrl.length : 0}|${t.kimImageSize || 'm'}|${t.figurePlacement || ''}|${t.showFigure === false ? 0 : 1}|${t.solutionSpace ?? ''}`).join('§'),
+    tasks.map(t => `${t.__key}|${t.statement_md || ''}|${t.answer || ''}|${t.has_image ? 1 : 0}|${t.figureUrl ? t.figureUrl.length : 0}|${t.kimImageSize || 'm'}|${t.figurePlacement || ''}|${t.showFigure === false ? 0 : 1}|${t.solutionSpace ?? ''}|${t.figures ? JSON.stringify(t.figures.items) : ''}`).join('§'),
   ].join('¦'), [tasks, layout, headerMode, options, meta, tail, columns, margins, pageFormat]);
 
   // Смена оформления начинает подгонку с выбранного учителем размера.
   // Шрифты и картинки при загрузке могут потребовать дополнительного уменьшения.
+  // Размеры, заданные у чертежей вручную, подгонка не меняет — ужимаются остальные.
+  // Не хватает и этого — оставляем листу обычные размеры, а задачи переходят
+  // на следующий (кроме задачи длиннее листа: ей помогает только уменьшение).
   const [figureFit, setFigureFit] = useState({ key: '', scale: 1 });
+  const ownSizes = tasks.some((t) => Object.keys(t.figures?.items || {}).length > 0);
   const fitFigures = fitMode && options.fitFigures && options.showFigures !== false;
   const figureScale = fitFigures && figureFit.key === measureKey ? figureFit.scale : 1;
 
@@ -129,8 +136,11 @@ function VariantPages({
         return p.items.length === Math.min(count, tasks.length - i * count)
           && used <= (i === 0 ? firstCap : restCap);
       });
-      if (fitFigures && !fits && figureScale > 0.1) {
-        setFigureFit({ key: measureKey, scale: Math.max(0.1, Math.round(figureScale * 0.85 * 1000) / 1000) });
+      const fit = figureFit.key === measureKey ? figureFit : { scale: 1 };
+      if (fitFigures && !fits && !fit.gaveUp && figureScale > 0.1) {
+        const long = fit.long ?? tasks.some((t) => (heights.get(t.__key) || 0) > restCap);
+        if (ownSizes && !long && figureScale * 0.85 < OWN_FIT_MIN) setFigureFit({ key: measureKey, scale: 1, gaveUp: true });
+        else setFigureFit({ key: measureKey, long, scale: Math.max(0.1, Math.round(figureScale * 0.85 * 1000) / 1000) });
         return;
       }
       setPages(raw.map((p, i) => ({
@@ -159,7 +169,7 @@ function VariantPages({
     setPages(tail
       ? attachTail(raw, tailPx, firstCap, restCap, withSolution, TASK_GAP_PX)
       : raw.map(p => ({ ...p, tail: false })));
-  }, [measureKey, tick, figureScale]);
+  }, [measureKey, tick, figureScale, figureFit.gaveUp]);
 
   // 🚨 Чертежи грузятся асинхронно. Пока <img> не загружен, его высота — 0
   // (kimImageImgStyle задаёт только max-height), и задача с чертежом меряется
@@ -239,8 +249,10 @@ function VariantPages({
 
       {fitFigures && list.some(page => page.fitOverflow) && (
         <div className="ps-fit-warning no-print" role="status">
-          Уменьшения рисунков недостаточно для {options.tasksPerPage} задач на листе.
-          Уменьшите кегль, место для решения у отдельных задач или число задач на листе.
+          {ownSizes
+            ? `С заданными размерами чертежей ${options.tasksPerPage} задач на листе не помещаются — часть перешла дальше. `
+            : `Уменьшения рисунков недостаточно для ${options.tasksPerPage} задач на листе. `}
+          Уменьшите {ownSizes ? 'чертежи, ' : ''}кегль, место для решения у отдельных задач или число задач на листе.
         </div>
       )}
 

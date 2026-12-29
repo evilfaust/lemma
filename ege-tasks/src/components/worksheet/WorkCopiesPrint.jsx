@@ -75,7 +75,7 @@ export default function WorkCopiesPrint({
   const measureRefs = useRef({});
   const measureKey = useMemo(() => JSON.stringify([
     indexes, title, classLabel, showVariant, showName, showClass, showDate, options, fontFamily,
-    taskSeparators, indexes.map(i => (variants[i]?.tasks || []).map(t => `${t.id}|${t.statement_md}`)),
+    taskSeparators, indexes.map(i => (variants[i]?.tasks || []).map(t => `${t.id}|${t.statement_md}|${JSON.stringify(t.figures?.items || {})}`)),
   ]), [indexes, title, classLabel, showVariant, showName, showClass, showDate, options, fontFamily,
     taskSeparators, variants]);
 

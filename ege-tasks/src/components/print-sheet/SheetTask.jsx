@@ -10,7 +10,8 @@ import { filterTaskText } from '../../utils/filterTaskText';
 import {
   figureSizeVars, drawingBoxMm, psLetterMm, KIM_IMAGE_SIZE_OPTIONS,
 } from '../../utils/kimImageSize';
-import { DrawingPrintContext } from '../shared/drawingPrintContext';
+import { DrawingPrintContext, FigureSlotContext } from '../shared/drawingPrintContext';
+import { EXTERNAL_FIGURE, figureMarkOf } from '../../utils/figureMark';
 import SolutionFill, { NotchFrame } from './SolutionFill';
 import {
   BODY_W_MM, MM, NUM_COL_MM, NUM_COL_WIDE_MM, SOLUTION_GAP_MM, SOLUTION_SPACE_MM, SOLUTION_SPACE_OPTIONS,
@@ -63,6 +64,10 @@ function useSideGap(active, asideRef, textRef) {
   }, [active, asideRef, textRef]);
   return gap;
 }
+
+// Чертёж сбоку со своим размером: шире трети-половины полосы (SIDE_CFG), но
+// тексту рядом место остаётся.
+const OWN_ASIDE_SHARE = 0.7;
 
 // Место чертежа у одной задачи — в том порядке, в каком он встанет на листе.
 const PLACEMENT_OPTIONS = [
@@ -178,6 +183,39 @@ export default function SheetTask({
   // чертёж вписывается в долю высоты полосы, а не в шкалу S/M/L/XL.
   const belowPlace = drawingPlace ? { ...drawingPlace, letterMm } : printPlace(false);
   const sidePlace = printPlace(true);
+
+  // Личный размер чертежа (task.figures, utils/sheetFigures), мм: построенный под
+  // лист (```planim / ```stereo блоком) — высота, остальные — ширина. Подгонка
+  // «N на лист» (figureScale) его не трогает: учитель выбрал точно. Обёртка
+  // без своей рамки (display: contents): вёрстка та же, а щелчок узнаёт чертёж.
+  const figures = task.figures;
+  const sizeOf = (key) => (key != null && figures?.items?.[key]?.size ? figures.items[key].size : 0);
+  const isBuilt = (kind, inline) => !inline && (kind === 'stereo' || kind === 'planim');
+  const slotIn = (isAside) => (figures ? (key, { kind, inline, node }) => {
+    const mm = sizeOf(key);
+    const built = isBuilt(kind, inline);
+    const vars = !mm ? null : built ? { '--ps-fig-w': '100%' }
+      : { '--ps-fig-w': `${mm}mm`, '--ps-fig-cell-w': `${mm}mm`, '--ps-fig-h': 'none' };
+    return (
+      <span className={mm ? 'ps-fig ps-fig--own' : 'ps-fig'} style={vars || undefined}
+        data-fig={`${figures.at}:${key}`} data-fig-by={built ? 'h' : 'w'}>
+        {mm && built ? (
+          <DrawingPrintContext.Provider value={{ widthMm: textWidthMm * (isAside ? OWN_ASIDE_SHARE : 1), heightMm: mm, letterMm: psLetterMm(options.fontScale) }}>
+            {node}
+          </DrawingPrintContext.Provider>
+        ) : node}
+      </span>
+    );
+  } : null);
+  const external = (isAside) => {
+    const img = <img src={imageUrl} alt="" />;
+    return figures ? slotIn(isAside)(EXTERNAL_FIGURE, { kind: 'image', inline: false, node: img }) : img;
+  };
+  const asideMm = aside ? sizeOf(aside.kind === 'external' ? EXTERNAL_FIGURE : figureMarkOf(aside.md)) : 0;
+  const asideStyle = !asideMm ? undefined : aside.kind === 'drawing' && FIT_FENCE.test(aside.md)
+    ? { maxWidth: `${OWN_ASIDE_SHARE * 100}%` } : { width: `${asideMm}mm`, maxWidth: `${OWN_ASIDE_SHARE * 100}%` };
+  const imageMm = sizeOf(EXTERNAL_FIGURE);
+
   const asideFits = aside?.kind === 'drawing' && FIT_FENCE.test(aside.md);
 
   // Место для решения обтекает чертёж сбоку: начинается сразу под текстом и
@@ -220,18 +258,22 @@ export default function SheetTask({
   // Рисунок идёт в разметке ПЕРВЫМ: float обтекает только то, что после него.
   const statement = aside ? (
     <div className={`ps-task-text ps-task-text--side ps-task-text--side-${placement}${notch ? ' ps-task-text--wrapfill' : ''}`}>
-      <div ref={asideRef} className={`ps-task-aside ps-task-aside--${aside.kind === 'drawing' ? 'drawing' : 'image'}${asideFits ? ' ps-task-aside--fit' : ''}`}>
+      <div ref={asideRef} className={`ps-task-aside ps-task-aside--${aside.kind === 'drawing' ? 'drawing' : 'image'}${asideFits ? ' ps-task-aside--fit' : ''}`} style={asideStyle}>
         {aside.kind === 'external'
-          ? <img src={imageUrl} alt="" />
+          ? external(true)
           : (
             <DrawingPrintContext.Provider value={sidePlace}>
-              <MathRenderer text={aside.md} />
+              <FigureSlotContext.Provider value={slotIn(true)}>
+                <MathRenderer text={aside.md} />
+              </FigureSlotContext.Provider>
             </DrawingPrintContext.Provider>
           )}
       </div>
       <div ref={sideTextRef} className="ps-task-side-text">
         <DrawingPrintContext.Provider value={belowPlace}>
-          <MathRenderer text={side.text} />
+          <FigureSlotContext.Provider value={slotIn(false)}>
+            <MathRenderer text={side.text} />
+          </FigureSlotContext.Provider>
         </DrawingPrintContext.Provider>
         {code}
       </div>
@@ -240,11 +282,13 @@ export default function SheetTask({
   ) : (
     <div className="ps-task-text">
       <DrawingPrintContext.Provider value={belowPlace}>
-        <MathRenderer text={text} />
+        <FigureSlotContext.Provider value={slotIn(false)}>
+          <MathRenderer text={text} />
+        </FigureSlotContext.Provider>
       </DrawingPrintContext.Provider>
       {figureVisible && imageUrl && (
-        <div className="ps-task-image">
-          <img src={imageUrl} alt="" />
+        <div className="ps-task-image" style={imageMm ? { maxWidth: `min(100%, ${imageMm}mm)` } : undefined}>
+          {external(false)}
         </div>
       )}
       {code}

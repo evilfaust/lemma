@@ -1,0 +1,16 @@
+/* Панель чертежа — общая у всех режимов печати работы. */
+.tss-panel { display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 48px); }
+.tss-panel-stage { height: 230px; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; }
+.tss-panel-stage .stereo-canvas { min-height: 0; }
+.tss-panel-row { display: flex; align-items: center; gap: 8px; }
+.tss-panel .tss-panel-hint { font-size: 12px; }
+
+
+/* Щелчок по чертежу листа (SheetFigureLayer): только экран. */
+.sheet-figure-frame { position: absolute; pointer-events: none; outline: 1.5px solid #1677ff; outline-offset: 3px; border-radius: 1mm; }
+/* Точка отсчёта рамки — только на экране: в печати .ps-root встаёт от начала листа. */
+@media screen {
+  .sheet-figures { position: relative; }
+  .sheet-figures [data-fig] > * { cursor: pointer; }
+  .sheet-figures [data-fig]:hover svg, .sheet-figures [data-fig]:hover img { outline: 1.5px solid #91caff; outline-offset: 3px; border-radius: 1mm; }
+}
