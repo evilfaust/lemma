@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { Button, Dropdown } from 'antd';
+import { Button, Dropdown, Tooltip } from 'antd';
+import { CheckOutlined, EditOutlined } from '@ant-design/icons';
 import { draftProgress } from '../../utils/attemptDraft';
 import { taskOf } from '../../utils/workResults';
 import DraftAnswers from './DraftAnswers';
@@ -45,8 +46,14 @@ export default function StudentPanel({
       </span>
       {actions && draft?.position !== item.position && (
         <span className="wr-er-b">
-          {item.editable && <Button size="small" disabled={saving} aria-label="Исправить ответ" onClick={() => setDraft({ position: item.position, value: item.raw })}>Исправить</Button>}
-          <Button size="small" disabled={saving} onClick={() => onAccept([row], item.position)}>Засчитать</Button>
+          {item.editable && (
+            <Tooltip title="Исправить ответ">
+              <Button size="small" icon={<EditOutlined />} disabled={saving} aria-label="Исправить ответ" onClick={() => setDraft({ position: item.position, value: item.raw })} />
+            </Tooltip>
+          )}
+          <Tooltip title="Засчитать">
+            <Button size="small" className="wr-er-ok" icon={<CheckOutlined />} disabled={saving} aria-label="Засчитать" onClick={() => onAccept([row], item.position)} />
+          </Tooltip>
         </span>
       )}
       <span className="wr-er-t">

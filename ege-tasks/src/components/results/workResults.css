@@ -171,7 +171,10 @@
 .wr-er-a b { font-weight: 600; color: var(--wr-bad-ink); }
 .wr-er-a i { font-style: normal; font-weight: 600; color: var(--wr-ok-ink); }
 .wr-er-a u { text-decoration: none; color: var(--ink-3); }
-.wr-er-b { display: flex; gap: 6px; }
+.wr-er-b { display: flex; gap: 8px; }
+.wr-er-b .ant-btn { width: 32px; height: 28px; color: var(--ink-2); }
+.wr-er-b .wr-er-ok:not(:disabled) { border-color: transparent; background: var(--wr-ok); color: var(--wr-ok-ink); }
+.wr-er-b .wr-er-ok:not(:disabled):hover { border-color: var(--wr-ok-ink); background: var(--wr-ok); color: var(--wr-ok-ink); }
 .wr-dr-box { background: #FFF7E6; border-radius: 8px; padding: 12px 14px; }
 .wr-dr-box b { font-weight: 600; }
 .wr-dr-box p { margin: 2px 0 0; color: var(--ink-2); font-size: 13.5px; }
@@ -252,9 +255,8 @@
   .wr-pn .ant-drawer-body .ant-btn-sm { height: 36px; }
   .wr-ic { width: 42px; height: 42px; }
   .wr-ag { grid-template-columns: 62px 1fr auto; }
-  .wr-er { grid-template-columns: 30px 1fr; }
-  .wr-er-t { grid-column: 2; }
-  .wr-er-b { grid-column: 2; order: 1; margin-top: 4px; }
+  .wr-er { grid-template-columns: 30px 1fr auto; }
+  .wr-pn .wr-er-b .ant-btn { width: 40px; height: 36px; }
   .wr-sheet .ant-drawer-content { border-radius: 14px 14px 0 0; }
   .wr-sheet .ant-drawer-body { padding: 10px 8px 18px; }
   .wr-menu { width: 100%; }
