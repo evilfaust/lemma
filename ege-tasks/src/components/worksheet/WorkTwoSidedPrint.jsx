@@ -137,12 +137,14 @@ function Side({ sheet, side, layout, title, classLabel, showVariant, isKey = fal
           <Section key={i} section={section} place={place} sheetFigureMd={sheet.figure} ctx={ctx} />
         ))}
       </div>
-      <footer className="tss-footer">
-        <span>Lemma</span>
-        <span>
-          {showVariant ? `Вариант ${sheet.number} · ` : ''}{isKey ? 'для учителя' : side === 'front' ? 'лицевая сторона' : 'оборот'}
-        </span>
-      </footer>
+      {layout.showFooter && (
+        <footer className="tss-footer">
+          <span>Lemma</span>
+          <span>
+            {showVariant ? `Вариант ${sheet.number} · ` : ''}{isKey ? 'для учителя' : side === 'front' ? 'лицевая сторона' : 'оборот'}
+          </span>
+        </footer>
+      )}
     </>
   );
 }

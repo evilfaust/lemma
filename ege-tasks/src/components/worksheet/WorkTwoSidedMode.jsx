@@ -92,6 +92,7 @@ export default function WorkTwoSidedMode({
         <Space wrap style={{ display: 'flex', marginTop: 12 }} size={14}>
           {[
             ['showName', 'Фамилия, имя'], ['showClass', 'Класс'], ['showDate', 'Дата'], ['nameOnBack', 'Фамилия и на обороте'],
+            ['showFooter', 'Нижний колонтитул'],
           ].map(([key, label]) => (
             <Space size={6} key={key}>
               <Switch size="small" aria-label={label} checked={layout[key]} onChange={(value) => patch({ [key]: value })} />

@@ -289,6 +289,7 @@ export function normalizeLayout(raw, sections) {
     showClass: flag('showClass', true),
     showDate: flag('showDate', true),
     nameOnBack: flag('nameOnBack', true),
+    showFooter: flag('showFooter', true),
     sections: sections.map((s, i) => {
       const def = defaultSection(s, i);
       const own = src.sections?.[i] || {};

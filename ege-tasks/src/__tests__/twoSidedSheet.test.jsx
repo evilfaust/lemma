@@ -159,6 +159,17 @@ describe('двусторонний лист: окно печати', () => {
     expect(pages(show().container)).toHaveLength(0);
   });
 
+  it('нижний колонтитул по умолчанию есть; выключается на листах, в ключе и в замере, выбор хранится в работе', async () => {
+    const onSaveLayout = vi.fn(() => Promise.resolve());
+    const { container } = show({ onSaveLayout, work: { ...work, print_layout: { mode: 'two-sided', showDate: false } } });
+    expect(container.querySelectorAll('.tss-set .tss-footer')).toHaveLength(6);
+    fireEvent.click(screen.getByLabelText('Нижний колонтитул'));
+    expect(container.querySelectorAll('.tss-footer')).toHaveLength(0);
+    expect(pages(container)).toHaveLength(4);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(onSaveLayout.mock.calls[0][0]).toMatchObject({ mode: 'two-sided', showDate: false, showFooter: false });
+  });
+
   it('уход с экрана не теряет последнюю правку, сбой сохранения виден', async () => {
     const onSaveLayout = vi.fn(() => Promise.reject(new Error('нет связи')));
     const { unmount } = show({ onSaveLayout, work: { ...work, print_layout: { mode: 'two-sided' } } });
