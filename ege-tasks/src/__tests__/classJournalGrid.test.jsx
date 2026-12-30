@@ -1400,3 +1400,135 @@ describe('ClassJournal — отметки не теряются', () => {
     expect(onSave).toHaveBeenCalledWith(students[0], '9', '');
   });
 });
+
+// ── Удобство и карточка ученика (v3.9.647) ─────────────────────────────────
+
+describe('JournalGrid — открытие и сортировка', () => {
+  it('открывается на последних прошедших колонках, будущие остаются правее', () => {
+    const day = (i) => `2026-09-${String(i + 1).padStart(2, '0')}`;
+    const many = [
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, key: `m:x${i}`, scale: 'grade', title: `К${i}`, day: day(i) })),
+      { id: 'f', key: 'm:f', scale: 'grade', title: 'Год', day: '2999-05-31' },
+    ];
+    const grid = buildGrid(students, many, indexMarks([]), new Map());
+    const { region } = renderGrid({ rows: grid.rows, columns: many, colStats: grid.colStats, openKey: 'g1|all' });
+    // 190 имён + 20 прошедших по 84 + 2 итога по 56; ширина окна в jsdom — 0.
+    expect(region.scrollLeft).toBe(190 + 20 * 84 + 112);
+  });
+
+  it('заголовки «Ср.» и «Долги» сортируют, направление видно и слышно', () => {
+    const onSort = vi.fn();
+    const { container } = renderGrid({ sort: { by: 'debts', dir: 'desc' }, onSort });
+    fireEvent.click(within(container.querySelector('thead')).getByRole('button', { name: 'Ср.' }));
+    expect(onSort).toHaveBeenCalledWith('avg');
+    expect(container.querySelector('th[aria-sort]')).toHaveTextContent('Долги');
+    expect(container.querySelector('th[aria-sort]')).toHaveAttribute('aria-sort', 'descending');
+  });
+});
+
+describe('ClassJournal — удобство и карточка ученика', () => {
+  const names = (container) => [...container.querySelectorAll('.cj-table tbody .cj-name__link')].map((b) => b.textContent);
+  const at = (container, r, c) => container.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+
+  beforeEach(() => {
+    apiMock.getJournalAttempts.mockResolvedValue([]);
+    apiMock.getJournalColumns.mockResolvedValue([
+      { id: 'c1', group: 'g1', owner: 't1', source: 'manual', title: 'Опрос', date: '2026-09-09 12:00:00.000Z', scale: 'grade', created: '1' },
+      { id: 'c2', group: 'g1', owner: 't1', source: 'manual', title: 'Диктант', date: '2026-09-16 12:00:00.000Z', scale: 'grade', created: '2' },
+    ]);
+    apiMock.getJournalMarks.mockResolvedValue([
+      { id: 'm1', col: 'c1', student: 's1', value: '3', comment: 'Путает знаки' },
+      { id: 'm2', col: 'c1', student: 's2', value: '5', comment: '' },
+      { id: 'm3', col: 'c2', student: 's2', value: 'н', comment: '' },
+    ]);
+  });
+
+  it('сортировка по среднему; отметка попадает своему ученику, строки не переезжают', async () => {
+    const { container } = renderScreen();
+    await screen.findByText('Борисов Илья');
+    expect(names(container)).toEqual(['Алексеева Мария', 'Борисов Илья']);
+    fireEvent.click(screen.getByRole('button', { name: 'Ср.' }));
+    expect(names(container)).toEqual(['Борисов Илья', 'Алексеева Мария']);
+
+    // Борисов сверху: двойка роняет его средний ниже Алексеевой.
+    fireEvent.mouseDown(at(container, 0, 0));
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '2' });
+    await act(async () => { fireEvent.keyDown(at(container, 0, 0).querySelector('input'), { key: 'Enter' }); });
+    expect(apiMock.saveJournalMark).toHaveBeenCalledWith({ colId: 'c1', studentId: 's2', value: '2', comment: '' }, 'm2');
+    expect(names(container)).toEqual(['Борисов Илья', 'Алексеева Мария']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ср.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ср.' }));
+    expect(names(container)).toEqual(['Алексеева Мария', 'Борисов Илья']);
+  });
+
+  it('столбец в журнал не по алфавиту — сначала вопрос', async () => {
+    const { container } = renderScreen();
+    await screen.findByText('Борисов Илья');
+    fireEvent.click(screen.getByRole('button', { name: 'Долги' }));
+    const paste = () => {
+      fireEvent.mouseDown(at(container, 0, 1));
+      act(() => { fireEvent.paste(container.querySelector('.cj-scroll'), { clipboardData: { getData: () => '4\n5' } }); });
+    };
+    paste();
+    const back = await screen.findByRole('button', { name: 'Не вставлять, вернуть алфавит' });
+    expect(apiMock.saveJournalMark).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(back); });
+    expect(names(container)).toEqual(['Алексеева Мария', 'Борисов Илья']);
+    paste();
+    await waitFor(() => expect(apiMock.saveJournalMark).toHaveBeenCalledTimes(2));
+    expect(apiMock.saveJournalMark).toHaveBeenCalledWith({ colId: 'c2', studentId: 's1', value: '4', comment: '' }, null);
+  });
+
+  it('«Обновить» приносит новое, журнал при этом не пропадает', async () => {
+    const { container } = renderScreen();
+    await screen.findByText('Борисов Илья');
+    apiMock.getJournalMarks.mockResolvedValue([{ id: 'm9', col: 'c2', student: 's1', value: '5', comment: '' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Обновить журнал' }));
+    expect(container.querySelector('.cj-table')).not.toBeNull();
+    await waitFor(() => expect(at(container, 0, 1)).toHaveTextContent('5'));
+    expect(at(container, 0, 0)).toHaveTextContent('');
+  });
+
+  it('клик по долгам: карточка со списком, строка списка ведёт к клетке', async () => {
+    const { container } = renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Борисов Илья, долгов: 1. Показать список' }));
+    const card = await screen.findByRole('dialog');
+    expect(within(card).getByText('За весь год')).toBeInTheDocument();
+    const debts = within(card).getByRole('region', { name: 'Долги' });
+    expect(within(debts).getAllByRole('listitem')).toHaveLength(1);
+    expect(debts).toHaveTextContent('Диктант');
+    expect(debts).toHaveTextContent('не писал');
+    await act(async () => { fireEvent.click(within(debts).getByRole('button', { name: 'Диктант' })); });
+    await waitFor(() => expect(at(container, 1, 1).className).toMatch(/is-sel/));
+    // Клавиши сразу идут в сетку, а не в кнопку, с которой открыли карточку.
+    expect(document.activeElement).toBe(container.querySelector('.cj-scroll'));
+  });
+
+  it('клик по имени остаётся в журнале; комментарий виден, правка отражается', async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Алексеева Мария' }));
+    const card = await screen.findByRole('dialog');
+    expect(within(card).getByText('Путает знаки')).toBeInTheDocument();
+    expect(within(card).getByText('Долгов нет')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Страница ученика' })).toBeInTheDocument();
+  });
+
+  it('клетка в свёрнутом зачёте — блок раскрывается, сохранённая свёртка не меняется', async () => {
+    localStorage.setItem('journal.collapsedBlocks', JSON.stringify(['z']));
+    apiMock.getJournalBlocks.mockResolvedValue([{ id: 'z', group: 'g1', owner: 't1', kind: 'credit', title: 'Логарифмы', date_from: '2026-10-10' }]);
+    apiMock.getJournalColumns.mockResolvedValue([
+      { id: 'p1', group: 'g1', owner: 't1', source: 'manual', title: 'Билет', date: '2026-10-10', scale: 'grade', block: 'z', role: 'work', created: '1' },
+      { id: 't', group: 'g1', owner: 't1', source: 'manual', title: 'Итог', date: '2026-10-10', scale: 'grade', block: 'z', role: 'total', created: '2' },
+    ]);
+    apiMock.getJournalMarks.mockResolvedValue([{ id: 'm1', col: 'p1', student: 's2', value: 'н', comment: '' }]);
+    const { container } = renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Борисов Илья, долгов: 1/ }));
+    expect(at(container, 0, 1)).toBeNull();
+    const card = await screen.findByRole('dialog');
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Зачёт «Логарифмы»' })); });
+    await waitFor(() => expect(at(container, 1, 0)?.className).toMatch(/is-sel/));
+    expect(at(container, 1, 1)).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem('journal.collapsedBlocks'))).toEqual(['z']);
+  });
+});

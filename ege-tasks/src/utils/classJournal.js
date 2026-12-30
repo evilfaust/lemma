@@ -1719,30 +1719,32 @@ export function closedBlocks(columns, cells) {
 }
 
 /**
- * Долги ученика → { absences, waits, retakes, overdue }. Зачёт или экзамен —
- * один долг, сколько бы частей в нём ни было: пропущен один раз, сдавать один
- * раз. Причину берём у итога, а если он пуст — у первой несданной части.
+ * Долги ученика списком → [{ kind: absences|waits|retakes|overdue, col, cell }].
+ * Зачёт или экзамен — один долг, сколько бы частей в нём ни было: пропущен один
+ * раз, сдавать один раз. Причину берём у итога, а если он пуст — у первой
+ * несданной части. Число в колонке «Долги» — длина этого списка.
  */
-function countDebts(columns, cells, closed) {
-  const debts = { absences: 0, waits: 0, retakes: 0, overdue: 0 };
-  const exams = new Map();
+export function listDebts(columns, cells, closed = closedBlocks(columns, cells)) {
+  const debts = [];
+  const exams = new Map(); // блок → место его долга в списке
   columns.forEach((col, i) => {
     const cell = cells[i];
     if (!cell || col.hidden) return;
     const isTotal = col.role === 'total';
     if (col.blockId && !isTotal && closed.has(col.blockId)) return;
-    const debt = debtOf(cell);
-    if (!debt) return;
-    if (!col.blockId || !isExamBlock({ kind: col.blockKind })) debts[debt] += 1;
-    else if (isTotal || !exams.has(col.blockId)) exams.set(col.blockId, debt);
+    const kind = debtOf(cell);
+    if (!kind) return;
+    const debt = { kind, col, cell };
+    if (!col.blockId || !isExamBlock({ kind: col.blockKind })) debts.push(debt);
+    else if (!exams.has(col.blockId)) exams.set(col.blockId, debts.push(debt) - 1);
+    else if (isTotal) debts[exams.get(col.blockId)] = debt;
   });
-  for (const debt of exams.values()) debts[debt] += 1;
   return debts;
 }
 
 /**
  * Сводка строки: взвешенный средний балл и долги («н», «w», дозачёт и не сдал
- * онлайн в срок; правило — `countDebts`). Скрытые колонки не считаются, даже
+ * онлайн в срок; правило и сам список `debtList` — `listDebts`). Скрытые колонки не считаются, даже
  * когда их показывают: иначе средний менялся бы от галочки «показать скрытые».
  * Интенсив входит в средний только итогом — его работы и дни уже в нём учтены.
  * closed — блоки, закрытые итогом (`closedBlocks`): итог бывает и вне columns.
@@ -1762,11 +1764,10 @@ export function summarizeRow(columns, cells, closed = closedBlocks(columns, cell
       count += 1;
     }
   });
-  const debts = countDebts(columns, cells, closed);
-  return {
-    avg: wsum ? sum / wsum : null, count, ...debts,
-    debts: debts.absences + debts.overdue + debts.waits + debts.retakes,
-  };
+  const debtList = listDebts(columns, cells, closed);
+  const byKind = { absences: 0, waits: 0, retakes: 0, overdue: 0 };
+  for (const { kind } of debtList) byKind[kind] += 1;
+  return { avg: wsum ? sum / wsum : null, count, ...byKind, debts: debtList.length, debtList };
 }
 
 /** Сводка колонки: сколько клеток заполнено, средняя оценка класса, сколько пересдали. */
@@ -1910,6 +1911,49 @@ export function journalStudents(roster = [], former = []) {
     .map((s) => ({ ...s, former: true }))
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru'));
   return [...roster, ...extra];
+}
+
+/**
+ * Порядок строк журнала → id учеников. by: 'name' — как в составе класса,
+ * 'avg' | 'debts' — по сводке; dir: 'asc' | 'desc'. Без среднего — после всех,
+ * при любом направлении; выбывшие — в самом конце. Равные остаются по алфавиту.
+ */
+export function rowOrder(rows, { by = 'name', dir = 'desc' } = {}) {
+  const sign = dir === 'asc' ? 1 : -1;
+  const value = (row) => (by === 'avg' ? row.summary.avg : row.summary.debts);
+  const list = by === 'name' ? rows : [...rows].sort((a, b) => {
+    const former = Number(!!a.student.former) - Number(!!b.student.former);
+    if (former) return former;
+    const x = value(a);
+    const y = value(b);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return sign * (x - y);
+  });
+  return list.map((row) => row.student.id);
+}
+
+/** Строки в заданном порядке (`rowOrder`); кого в нём нет — следом, как были. */
+export function orderRows(rows, order) {
+  const place = new Map(order.map((id, i) => [id, i]));
+  const at = (row) => place.get(row.student.id) ?? order.length;
+  return [...rows].sort((a, b) => at(a) - at(b));
+}
+
+/** Следующая сортировка по нажатию на заголовок: больше → меньше → по алфавиту. */
+export function nextSort(sort, by) {
+  if (by === 'name' || (sort.by === by && sort.dir === 'asc')) return { by: 'name', dir: 'asc' };
+  return { by, dir: sort.by === by ? 'asc' : 'desc' };
+}
+
+/**
+ * Последняя колонка, до которой дошёл день today, — на ней журнал открывается.
+ * Свёрнутая тема своей даты не имеет, её работы уже были. −1 — таких нет.
+ */
+export function lastReachedColumn(columns, today) {
+  for (let i = columns.length - 1; i >= 0; i -= 1) {
+    if (columns[i].topicSummary || (columns[i].day && columns[i].day <= today)) return i;
+  }
+  return -1;
 }
 
 // ─── Запись отметок ─────────────────────────────────────────────────────────

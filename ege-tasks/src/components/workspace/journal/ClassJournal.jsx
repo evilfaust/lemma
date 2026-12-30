@@ -7,6 +7,7 @@ import {
   ExportOutlined, EyeInvisibleOutlined, EyeOutlined, FireOutlined, FormatPainterOutlined, MobileOutlined,
   MergeCellsOutlined, MoreOutlined, PlusOutlined, SettingOutlined, ShrinkOutlined, ArrowsAltOutlined, UnorderedListOutlined,
   RobotOutlined, TrophyOutlined, AuditOutlined, UndoOutlined, FlagOutlined, CalculatorOutlined, FolderAddOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -16,23 +17,24 @@ import useIsMobile from '../../../hooks/useIsMobile';
 import useLeaveGuard from '../../../hooks/useLeaveGuard';
 import { academicYearStartDate, currentAcademicYear } from '../../../utils/academicYear';
 import {
-  buildGrid, collectOnline, columnMonths, columnScale, findSheetColumn, indexAttendance, indexMarks, inPeriod,
-  journalStudents, sheetColumnPreset, findRefColumn, geometryWorkColumnPreset,
-  journalTable, markKey, mergeColumns, parseCellInput, parseClipboard, planPaste, SCALE_LABELS,
+  buildGrid, columnMonths, columnScale, findSheetColumn, indexAttendance, indexMarks, inPeriod,
+  sheetColumnPreset, findRefColumn, geometryWorkColumnPreset,
+  journalTable, markKey, parseCellInput, parseClipboard, planPaste, SCALE_LABELS,
   suggestNextTitle, toCsv, toStoredDate, toTsv, yearWindow, formatNumber, dayOf,
   ALL_YEARS, groupsOfYear, journalGroupYear, journalYears, pickGroupForYear,
   isExamBlock, blockKindLabel, retakeHistoryComment, rangePeriod, parsePeriodRange, monthRange,
   retakeTargets, ATTESTATION_CATEGORY, periodColumns, periodLabel, planAttestationFill,
   suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
   shortDay, journalColumnGroup, missingCells, overlayMarks, undoStep, planUndo, planFill, inputTotal,
+  rowOrder, orderRows, nextSort,
 } from '../../../utils/classJournal';
 import { mapSkip, projectExamRatings, ratingOf, targetGroups } from '../../../utils/examRating';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
-import { collectDailyJournal } from '../../../utils/dailyTestJournal';
-import { collectVacationJournal } from '../../../utils/vacationJournal';
-import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
-import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 import { journalLessonSessionIds } from '../../../utils/journalLessonLinks';
+import { journalColumns, journalOnline, studentReport } from '../../../utils/journalStudent';
+import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
+import { DAILY_FILTERS } from '../../../utils/journalDailyFilter';
+import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
 import { EmptyState } from '../ui';
 import JournalGrid from './JournalGrid';
 import JournalColumnModal, { lessonOptionLabel } from './JournalColumnModal';
@@ -49,6 +51,8 @@ import AttestationModal from './AttestationModal';
 import JournalTopicModal from './JournalTopicModal';
 import JournalGapsBar from './JournalGapsBar';
 import JournalUnsavedBar from './JournalUnsavedBar';
+import JournalStudentCard from './JournalStudentCard';
+import loadJournal from './loadJournal';
 import './journal.css';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
@@ -173,6 +177,10 @@ export default function ClassJournal() {
   const [topicModal, setTopicModal] = useState(null);
   const [topicSaving, setTopicSaving] = useState(false);
   const [topicStudent, setTopicStudent] = useState(null);
+  const [sort, setSort] = useState({ by: 'name', dir: 'asc' });
+  const [panel, setPanel] = useState(null); // карточка ученика: { studentId, open }
+  const [focusCell, setFocusCell] = useState(null); // клетка, к которой ведёт карточка
+  const pendingShow = useRef(null);
   const [expandedTopics, setExpandedTopics] = useState(() => {
     try { return new Set(JSON.parse(readLS(LS_EXPANDED_TOPICS) || '[]')); } catch { return new Set(); }
   });
@@ -246,90 +254,22 @@ export default function ClassJournal() {
     const startedAt = writeNo.current;
     setLoading(true);
     setLoadError(false);
-    // Что не загрузилось: журнал откроется и без этого, но «н», долги и средний
-    // будут неполными — учитель должен об этом знать.
-    const problems = [];
-    const soft = (what, fallback) => (e) => {
-      console.error(`journal: ${what}`, e);
-      if (e?.status !== 404) problems.push(what);
-      return fallback;
-    };
     try {
-      let missing = false;
-      const soft404 = (e) => {
-        if (e?.status === 404) { missing = true; return []; }
-        throw e;
-      };
-      const rosterPromise = group?.kind === 'course'
-        ? api.getCourseMembers(gid).then((ms) => ms
-          .filter((m) => m.active !== false && m.expand?.student)
-          .map((m) => m.expand.student)
-          .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru')))
-        : api.getStudentsByGroup(gid);
-      const window = yearWindow(group?.year);
-      // Интенсивы — своя миграция (1786600000): без неё журнал работает, но
-      // заводить интенсивы негде.
-      let blocksMissing = false;
-      const [roster, stored, marks, lessons, blocks, daily] = await Promise.all([
-        rosterPromise,
-        api.getJournalColumns(gid).catch(soft404),
-        api.getJournalMarks(gid).catch(soft404),
-        api.getJournalLessons(gid, window).catch(soft('уроки', [])),
-        api.getJournalBlocks(gid).catch((e) => {
-          if (e?.status === 404) { blocksMissing = true; return []; }
-          throw e;
-        }),
-        api.getDailyTestJournal ? api.getDailyTestJournal(gid).catch(e => {
-          if (e?.status === 404) return { tests: [], assignments: [], missing: true };
-          throw e;
-        }) : Promise.resolve({ tests: [], assignments: [] }),
-      ]);
-      // Каникулы (v3.9.551): без них журнал работает как раньше.
-      const vacation = await Promise.resolve()
-        .then(() => api.getGroupVacationJournal?.(gid))
-        .catch(soft('каникулярные задания', null)) || null;
-
-      // Выбывшие из класса с отметками в журнале остаются строкой «выбыл».
-      const inRoster = new Set(roster.map((s) => s.id));
-      const formerIds = [...new Set([...marks.map((m) => m.student), ...daily.assignments.map(a => a.student)])].filter((id) => !inRoster.has(id));
-      const former = formerIds.length ? await api.getJournalStudentsByIds(formerIds).catch(soft('выбывшие ученики', [])) : [];
-      for (const id of formerIds) if (!former.some(s => s.id === id)) {
-        const assigned = daily.assignments.find(a => a.student === id);
-        if (assigned) former.push({ id, name: assigned.student_name, status: 'left' });
-      }
-      const students = journalStudents(roster, former);
-
-      const withAccount = students.filter((s) => !s.external).map((s) => s.id);
-      const assignedWorks = stored.filter((c) => c.source === 'work' && c.work).map((c) => c.work);
-      const assignedSessions = stored.filter((c) => c.source === 'session' && c.session).map((c) => c.session);
-      const [attempts, deadlines] = await Promise.all([
-        api.getJournalAttempts(withAccount, window)
-          .catch(soft('онлайн-результаты', [])),
-        api.getJournalWorkDeadlines(assignedWorks, assignedSessions, window).catch(soft('сроки сдачи', new Map())),
-      ]);
-      const sessions = new Map(attempts.map(a => a.expand?.session).filter(Boolean).map(s => [s.id, s]));
-      const missingSessions = journalLessonSessionIds(stored, lessons).filter(id => !sessions.has(id));
-      if (missingSessions.length) {
-        const rows = await api.getSessionsByIds(missingSessions, { strict: true }).catch(soft('выдачи работ', []));
-        for (const session of rows) sessions.set(session.id, session);
-      }
-      const linkedColumns = mergeColumns(stored, collectOnline(attempts).columns, { lessons, groupId: gid, sessions });
-      const lessonIds = [...new Set(linkedColumns.map(c => c.lessonId).filter(Boolean))];
-      const attendance = await api.getJournalAttendance(lessonIds).catch(soft('посещаемость', []));
+      const fresh = await loadJournal(group || { id: gid });
       if (seq !== loadSeq.current) return;
 
       // Очереди и версии клеток не сбрасываем: запись прошлого класса может ещё
       // идти, и её сбой не должен пройти незамеченным.
-      for (const m of marks) serverIds.current.set(markKey(m.col, m.student), m.id);
+      for (const m of fresh.marks) serverIds.current.set(markKey(m.col, m.student), m.id);
       setData({
-        groupId: gid, group, students, columns: stored, attempts, deadlines, lessons, sessions, attendance, missing,
-        marks: overlayMarks(marks, [
+        ...fresh,
+        loadNo: seq,
+        marks: overlayMarks(fresh.marks, [
           ...[...lastWrites.current.values()].filter((w) => !w.done || w.at > startedAt).map((w) => w.entry),
           ...unsavedRef.current.values(),
         ].filter((e) => e.gid === gid && e.colId)),
-        blocks, blocksMissing: blocksMissing || missing, daily, vacation, problems,
       });
-      if (daily.missing) message.warning('Серверный модуль журнала ЕДТ ещё не установлен');
+      if (fresh.daily.missing) message.warning('Серверный модуль журнала ЕДТ ещё не установлен');
     } catch (e) {
       if (seq === loadSeq.current) {
         console.error('journal load failed', e);
@@ -361,20 +301,18 @@ export default function ClassJournal() {
   }, [pending]);
 
   // ── Производные ───────────────────────────────────────────────────────────
-  // Личные работы каникулярных программ — одной колонкой на кампанию (v3.9.551).
-  const online = useMemo(() => collectVacationJournal(
-    collectDailyJournal(collectOnline(data?.attempts || []), data?.daily),
-    { ...(data?.vacation || {}), attempts: data?.attempts || [], students: data?.students || [] },
-  ), [data?.attempts, data?.daily, data?.vacation, data?.students]);
+  const online = useMemo(() => journalOnline({
+    attempts: data?.attempts, daily: data?.daily, vacation: data?.vacation, students: data?.students,
+  }), [data?.attempts, data?.daily, data?.vacation, data?.students]);
   const lessonsById = useMemo(() => new Map((data?.lessons || []).map((l) => [l.id, l])), [data?.lessons]);
   const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
   const eventBlocks = useMemo(() => blocks.filter((block) => !isTopicBlock(block)), [blocks]);
   const blocksById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const allColumns = useMemo(
-    () => mergeColumns(data?.columns || [], online.columns, {
-      sessionDeadlines: data?.deadlines || new Map(), blocks,
-      lessons: data?.lessons || [], groupId: data?.groupId, sessions: data?.sessions,
-    })
+    () => journalColumns({
+      columns: data?.columns, deadlines: data?.deadlines, blocks,
+      lessons: data?.lessons, groupId: data?.groupId, sessions: data?.sessions,
+    }, online)
       // Подпись урока — для подсказки в шапке колонки.
       .map((c) => (c.lessonId
         ? { ...c, lessonLabel: lessonOptionLabel(lessonsById.get(c.lessonId)) || 'урок календаря' }
@@ -420,10 +358,23 @@ export default function ClassJournal() {
   const { ratings, reload: reloadRatings } = useExamRatings({
     data, allColumns, marksIndex, attendance: attendanceIndex,
   });
+  // Порядок строк ставится нажатием на заголовок, сменой отбора и обновлением —
+  // но не отметкой: иначе строка уезжала бы из-под рук посреди ввода столбца.
+  const order = useMemo(
+    () => rowOrder(sourceGrid.rows, sort),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sort, data?.loadNo, period, showHidden, dailyFilter.mode],
+  );
   const { columns, grid } = useMemo(() => {
     const shown = projectJournalTopics(sourceColumns, sourceGrid, blocksById, expandedTopics);
-    return projectExamRatings(shown.columns, shown.grid, ratings);
-  }, [sourceColumns, sourceGrid, blocksById, expandedTopics, ratings]);
+    const rated = projectExamRatings(shown.columns, shown.grid, ratings);
+    return { columns: rated.columns, grid: { ...rated.grid, rows: orderRows(rated.grid.rows, order) } };
+  }, [sourceColumns, sourceGrid, blocksById, expandedTopics, ratings, order]);
+  // Карточка ученика — по тем же колонкам, что и сводка его строки.
+  const panelStudent = panel && data?.students.find((s) => s.id === panel.studentId);
+  const panelReport = useMemo(() => (panelStudent ? studentReport(panelStudent, periodSet, {
+    marksIndex, onlineCells: online.cells, mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
+  }) : null), [panelStudent, periodSet, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns]);
   // Считается по живым отметкам: вписали — подсветка с клетки уходит.
   const gaps = useMemo(() => (gapIds && data ? missingCells({
     columns: data.columns, marks: data.marks, attendance: data.attendance, only: gapIds,
@@ -733,28 +684,43 @@ export default function ClassJournal() {
       }
     };
     const apply = (list) => { writeCells(list); report(list); };
-    if (!erased.length) { apply(items); return; }
-    // Пустая ячейка в чужой таблице — чаще «нет отметки», чем «сотри мою».
-    const ask = modal.confirm({
-      title: `Вставка сотрёт отметки: ${erased.length}`,
-      content: (
-        <div>
-          <p>На их месте в скопированном столбце пустые ячейки:</p>
-          <ul style={{ paddingLeft: 18, margin: 0 }}>
-            {erased.slice(0, 6).map((it) => <li key={`${it.col.key}|${it.student.id}`}>{it.student.name} · {it.col.title}</li>)}
-          </ul>
-          {erased.length > 6 && <p style={{ marginTop: 6 }}>…и ещё {erased.length - 6}</p>}
-        </div>
-      ),
+    const proceed = () => {
+      if (!erased.length) { apply(items); return; }
+      // Пустая ячейка в чужой таблице — чаще «нет отметки», чем «сотри мою».
+      const ask = modal.confirm({
+        title: `Вставка сотрёт отметки: ${erased.length}`,
+        content: (
+          <div>
+            <p>На их месте в скопированном столбце пустые ячейки:</p>
+            <ul style={{ paddingLeft: 18, margin: 0 }}>
+              {erased.slice(0, 6).map((it) => <li key={`${it.col.key}|${it.student.id}`}>{it.student.name} · {it.col.title}</li>)}
+            </ul>
+            {erased.length > 6 && <p style={{ marginTop: 6 }}>…и ещё {erased.length - 6}</p>}
+          </div>
+        ),
+        footer: () => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
+            <Button onClick={() => ask.destroy()}>Не вставлять</Button>
+            <Button danger onClick={() => { ask.destroy(); apply(items); }}>Вставить и стереть</Button>
+            <Button type="primary" onClick={() => { ask.destroy(); apply(items.filter((it) => it.value)); }}>Оставить эти отметки</Button>
+          </div>
+        ),
+      });
+    };
+    // Чужой столбец почти всегда по алфавиту, а строки сейчас стоят иначе:
+    // отметки молча достались бы другим ученикам.
+    if (sort.by === 'name' || block.length < 2 || !items.length) { proceed(); return; }
+    const check = modal.confirm({
+      title: `Строки журнала стоят ${sort.by === 'avg' ? 'по среднему' : 'по долгам'}, а не по алфавиту`,
+      content: 'Если в скопированной таблице ученики идут в другом порядке, отметки достанутся не тем.',
       footer: () => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-          <Button onClick={() => ask.destroy()}>Не вставлять</Button>
-          <Button danger onClick={() => { ask.destroy(); apply(items); }}>Вставить и стереть</Button>
-          <Button type="primary" onClick={() => { ask.destroy(); apply(items.filter((it) => it.value)); }}>Оставить эти отметки</Button>
+          <Button onClick={() => { check.destroy(); proceed(); }}>Вставить в этом порядке</Button>
+          <Button type="primary" onClick={() => { check.destroy(); setSort({ by: 'name', dir: 'asc' }); }}>Не вставлять, вернуть алфавит</Button>
         </div>
       ),
     });
-  }, [canEdit, grid, columns, writeCells, modal, message]);
+  }, [canEdit, grid, columns, writeCells, modal, message, sort.by]);
 
   // ── Колонки ───────────────────────────────────────────────────────────────
   const canManage = useCallback(
@@ -1748,6 +1714,7 @@ export default function ClassJournal() {
     setGapIds(null);
     setTopicModal(null);
     setTopicStudent(null);
+    setPanel(null);
   };
   // Экзамен другого класса связан — свой блок обновляем, второй класс дочитает хук.
   const onExamLinked = ({ block, target, created, students, skipped }) => {
@@ -1768,6 +1735,8 @@ export default function ClassJournal() {
       },
     });
   };
+  const openPanel = useCallback((student) => setPanel({ studentId: student.id, open: true }), []);
+  const refresh = () => { load(groupId); reloadRatings(); };
   const changeYear = (y) => {
     setYear(y);
     const next = pickGroupForYear(groups, y, currentYear, groupId);
@@ -1864,6 +1833,15 @@ export default function ClassJournal() {
           title="Отменить последнюю правку отметок (Ctrl+Z)"
         />
       )}
+      {journalReady && (
+        <Button
+          icon={<ReloadOutlined />}
+          loading={loading}
+          onClick={refresh}
+          aria-label="Обновить журнал"
+          title="Обновить: новые сдачи учеников и отметки второго учителя"
+        />
+      )}
       {canManageTopics && journalReady && !data.blocksMissing && allColumns.some(
         (column) => !column.blockId && !column.topicId && !column.period && canManage(column),
       ) && (
@@ -1922,6 +1900,28 @@ export default function ClassJournal() {
       )}
     </div>
   );
+
+  const periodNote = period === 'all' ? 'За весь год'
+    : months.find((m) => m.key === period)?.label || periodLabel(period);
+  const dailyNote = dailyFilter.mode === 'all' ? ''
+    : DAILY_FILTERS.find((f) => f.value === dailyFilter.mode)?.label.toLowerCase();
+  // Клетка ждёт закрытия панели: закрываясь, та возвращает фокус туда, откуда
+  // её открыли, и отобрала бы его у сетки.
+  const showCell = (col) => {
+    pendingShow.current = { col, studentId: panel.studentId };
+    setPanel((p) => ({ ...p, open: false }));
+  };
+  const onPanelClosed = () => {
+    setPanel(null);
+    const target = pendingShow.current;
+    pendingShow.current = null;
+    if (!target) return;
+    const { col, studentId } = target;
+    // Свёрнутое раскрываем на этот раз, сохранённый выбор свёрток не меняем.
+    if (col.blockId) setCollapsed((prev) => new Set([...prev].filter((id) => id !== col.blockId)));
+    if (col.topicId) setExpandedTopics((prev) => new Set([...prev, col.topicId]));
+    setFocusCell({ key: col.key, studentId });
+  };
 
   let body;
   if (groupsLoading || (loading && !journalReady)) {
@@ -2014,7 +2014,11 @@ export default function ClassJournal() {
           onPaste={handlePaste}
           onUndo={undoLast}
           unsaved={unsaved}
-          onOpenStudent={(s) => navigate(`/app/students/${s.id}`)}
+          onOpenStudent={openPanel}
+          sort={sort}
+          onSort={(by) => setSort((prev) => nextSort(prev, by))}
+          openKey={`${groupId}|${period}|${dailyFilter.mode}`}
+          focusCell={focusCell}
           blocks={blocksById}
           blockMenuFor={blockMenuFor}
           onBlockMenu={onBlockMenu}
@@ -2022,6 +2026,7 @@ export default function ClassJournal() {
           onOpenTopicStudent={(topicId, student) => setTopicStudent({ topicId, studentId: student.id })}
         />
         <div className="cj-legend">
+          <span>клик по имени или числу долгов — карточка ученика, по «Ср.» и «Долги» — сортировка</span>
           <span><EditOutlined /> ввод учителем</span>
           <span><MobileOutlined /> онлайн — из попыток</span>
           <span><i className="cj-legend-flag cj-legend-flag--override" /> исправлено вручную</span>
@@ -2148,6 +2153,20 @@ export default function ClassJournal() {
             </ul>
           </>
         )}
+      </Drawer>
+      <Drawer
+        open={!!panel?.open && !!panelStudent}
+        title={panelStudent?.name || ''}
+        width="min(520px, 100vw)"
+        onClose={() => setPanel((p) => p && { ...p, open: false })}
+        afterOpenChange={(open) => { if (!open) onPanelClosed(); }}
+        extra={panelStudent && (
+          <Button type="link" onClick={() => navigate(`/app/students/${panelStudent.id}?tab=journal`)}>
+            Страница ученика
+          </Button>
+        )}
+      >
+        {panelReport && <JournalStudentCard report={panelReport} scope={[periodNote, dailyNote].filter(Boolean).join(', ')} onShow={showCell} />}
       </Drawer>
       <JournalColumnModal
         open={!!colModal}

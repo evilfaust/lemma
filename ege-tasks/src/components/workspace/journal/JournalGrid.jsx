@@ -1,13 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, Dropdown } from 'antd';
 import {
-  CalendarOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, EyeInvisibleOutlined, FlagOutlined, MobileOutlined,
+  CalendarOutlined, CaretDownOutlined, CaretUpOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, EyeInvisibleOutlined, FlagOutlined, MobileOutlined,
   MoreOutlined, RightOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import {
   shortDay, headerSpans, formatAvg, formatNumber, GRADE_TONE, columnWeight, editText,
   startsBlockSection, viewBadge, roleLabel, isExamBlock, PART_FORMAT_LABELS, periodLabel, isTopicBlock,
-  journalColumnGroup, markKey,
+  journalColumnGroup, markKey, lastReachedColumn, localDay,
 } from '../../../utils/classJournal';
 import { groupHex } from '../ui';
 
@@ -29,6 +29,8 @@ const NAME_W = 190;
 const COL_W = 84;
 const TOPIC_W = 153;
 const SUM_W = 56;
+
+const SORT_TIP = 'Клик — сортировка: больше → меньше → по алфавиту. Пока вы вносите отметки, строки не переезжают';
 
 function baseScaleLabel(col) {
   if (col.computed === 'place') return col.commonWith > 1 ? `классов: ${col.commonWith}` : 'в классе';
@@ -111,7 +113,12 @@ const Row = memo(function Row({
   return (
     <tr className={student.former ? 'cj-row--former' : undefined}>
       <td className="cj-name" title={student.name}>
-        <button type="button" className="cj-name__link" onClick={() => onOpenStudent?.(student)}>
+        <button
+          type="button"
+          className="cj-name__link"
+          title={`${student.name || ''}\nОтметки, долги и комментарии`}
+          onClick={() => onOpenStudent?.(student)}
+        >
           {student.name || '—'}
         </button>
         {student.former && <span className="cj-name__tag">выбыл</span>}
@@ -171,14 +178,37 @@ const Row = memo(function Row({
             summary.waits ? `вейтинг: ${summary.waits}` : null,
             summary.retakes ? `дозачёт: ${summary.retakes}` : null,
             `не сдал онлайн в срок: ${summary.overdue}`,
+            'клик — список',
           ].filter(Boolean).join(', ')
           : undefined}
       >
-        {summary.debts ? <span className="cj-debt">{summary.debts}</span> : <span className="cj-none">—</span>}
+        {summary.debts ? (
+          <button
+            type="button"
+            className="cj-debt"
+            aria-label={`${student.name}, долгов: ${summary.debts}. Показать список`}
+            onClick={() => onOpenStudent?.(student)}
+          >
+            {summary.debts}
+          </button>
+        ) : <span className="cj-none">—</span>}
       </td>
     </tr>
   );
 });
+
+// Заголовок, по которому сортируются строки.
+function SortButton({ by, sort, onSort, children }) {
+  const active = sort?.by === by && by !== 'name';
+  return (
+    <button type="button" className="cj-sort" disabled={!onSort} onClick={() => onSort?.(by)}>
+      {children}
+      {active && (sort.dir === 'asc' ? <CaretUpOutlined aria-hidden="true" /> : <CaretDownOutlined aria-hidden="true" />)}
+    </button>
+  );
+}
+
+const ariaSort = (sort, by) => (sort?.by === by ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined);
 
 export default function JournalGrid({
   rows,
@@ -199,6 +229,10 @@ export default function JournalGrid({
   gapsKey = null, // новый ключ — перейти к первой из них
   onUndo, // Ctrl+Z — отменить последнюю правку
   unsaved = null, // Map markKey → … — отметки, которые не записались
+  sort = null, // { by: name|avg|debts, dir } — порядок строк, сами строки уже в нём
+  onSort,
+  openKey = null, // новый ключ — прокрутить к последним прошедшим колонкам
+  focusCell = null, // { key, studentId } — выбрать клетку и показать её
 }) {
   const { message } = App.useApp();
   const scrollRef = useRef(null);
@@ -210,6 +244,7 @@ export default function JournalGrid({
   const nRows = rows.length;
   const nCols = columns.length;
   const columnKeys = columns.map((col) => col.key).join('|');
+  const rowKeys = rows.map((row) => row.student.id).join('|');
 
   // Состояние правки дублируется в ref: blur редактора приходит синхронно
   // посреди нашего же focus() — по state он ещё «открыт», по ref уже нет.
@@ -218,11 +253,12 @@ export default function JournalGrid({
     setEdit(editRef.current);
   }, []);
 
-  // При свёртке, смене периода и скрытии меняются позиции колонок.
+  // Свёртка, период, скрытие и сортировка меняют места колонок и строк:
+  // прежний выбор указывал бы уже на другую клетку.
   useEffect(() => {
     setSel(null);
     setEditBoth(null);
-  }, [nRows, columnKeys, setEditBoth]);
+  }, [rowKeys, columnKeys, setEditBoth]);
 
   useEffect(() => {
     if (!sel) return;
@@ -247,6 +283,21 @@ export default function JournalGrid({
     scrollRef.current?.querySelector(`td[data-r="${r}"][data-c="${c}"]`)
       ?.scrollIntoView?.({ block: 'center', inline: 'center' });
   }, [gapsKey, gaps, rows, columns]);
+
+  // Из карточки ученика — к его клетке. Колонка могла быть в свёрнутом блоке:
+  // тогда ждём, пока её раскроют.
+  const shownCell = useRef(null);
+  useEffect(() => {
+    if (!focusCell || shownCell.current === focusCell) return;
+    const r = rows.findIndex((row) => row.student.id === focusCell.studentId);
+    const c = columns.findIndex((col) => col.key === focusCell.key);
+    if (r < 0 || c < 0) return;
+    shownCell.current = focusCell;
+    setSel({ r, c });
+    focusGrid();
+    scrollRef.current?.querySelector(`td[data-r="${r}"][data-c="${c}"]`)
+      ?.scrollIntoView?.({ block: 'center', inline: 'center' });
+  }, [focusCell, rows, columns]);
 
   const initialText = (r, c) => {
     const cell = rows[r]?.cells[c];
@@ -451,7 +502,21 @@ export default function JournalGrid({
     col.topicId ? 'cj-intopic' : '',
     col.role === 'total' || col.period || col.computed ? 'cj-role-total' : '',
   ].filter(Boolean).join(' ')), [columns]);
-  const tableWidth = NAME_W + nCols * COL_W + singleColumnTopics.size * (TOPIC_W - COL_W) + 2 * SUM_W;
+  const widthOf = (col) => (singleColumnTopics.has(col.topicId) ? TOPIC_W : COL_W);
+  const tableWidth = NAME_W + columns.reduce((sum, col) => sum + widthOf(col), 0) + 2 * SUM_W;
+
+  // Открыли класс или период — сразу видны последние колонки, а не сентябрь.
+  // Будущие (итог четверти, каникулы) остаются правее. До отрисовки: иначе
+  // таблица мигнёт началом года.
+  const openedKey = useRef(null);
+  useLayoutEffect(() => {
+    if (!openKey || openedKey.current === openKey || !scrollRef.current) return;
+    openedKey.current = openKey;
+    const last = lastReachedColumn(columns, localDay(new Date().toISOString()));
+    const right = columns.slice(0, last + 1).reduce((sum, col) => sum + widthOf(col), NAME_W);
+    scrollRef.current.scrollLeft = Math.max(0, right + 2 * SUM_W - scrollRef.current.clientWidth);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey]);
 
   // Итоги класса — без выбывших (их строки видны, но класс уже не их).
   const classAvg = useMemo(() => {
@@ -477,13 +542,15 @@ export default function JournalGrid({
         <table className="cj-table" lang="ru" style={{ width: tableWidth }}>
           <colgroup>
             <col style={{ width: NAME_W }} />
-            {columns.map((col) => <col key={col.key} style={{ width: singleColumnTopics.has(col.topicId) ? TOPIC_W : COL_W }} />)}
+            {columns.map((col) => <col key={col.key} style={{ width: widthOf(col) }} />)}
             <col style={{ width: SUM_W }} />
             <col style={{ width: SUM_W }} />
           </colgroup>
           <thead>
             <tr className="cj-months">
-              <th className="cj-corner" rowSpan={2}>Ученик</th>
+              <th className="cj-corner" rowSpan={2} title="Клик — порядок по алфавиту">
+                <SortButton by="name" sort={sort} onSort={onSort}>Ученик</SortButton>
+              </th>
               {spans.map((s, i) => {
                 if (!s.blockId) return <th key={`${s.key}-${i}`} colSpan={s.span}>{s.label}</th>;
                 const block = blocks.get(s.blockId);
@@ -534,8 +601,12 @@ export default function JournalGrid({
                   </th>
                 );
               })}
-              <th className="cj-sumh cj-sum--avg" rowSpan={2} title="Средняя оценка: взвешенная по весам колонок, зачёт и «н» не входят">Ср.</th>
-              <th className="cj-sumh" rowSpan={2} title="Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок. Зачёт или экзамен — один долг; поставлен итог — долга нет">Долги</th>
+              <th className="cj-sumh cj-sum--avg" rowSpan={2} aria-sort={ariaSort(sort, 'avg')} title={`Средняя оценка: взвешенная по весам колонок, зачёт и «н» не входят\n${SORT_TIP}`}>
+                <SortButton by="avg" sort={sort} onSort={onSort}>Ср.</SortButton>
+              </th>
+              <th className="cj-sumh" rowSpan={2} aria-sort={ariaSort(sort, 'debts')} title={`Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок. Зачёт или экзамен — один долг; поставлен итог — долга нет\n${SORT_TIP}`}>
+                <SortButton by="debts" sort={sort} onSort={onSort}>Долги</SortButton>
+              </th>
             </tr>
             <tr className="cj-cols">
               {columns.map((col, c) => {

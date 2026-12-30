@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Button, Table, Tag, Progress, Space, Spin, Typography, Popover, Segmented, Modal, Input, Checkbox, Select, Tabs, message } from 'antd';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircleOutlined, CopyOutlined, FileAddOutlined } from '@ant-design/icons';
@@ -16,6 +16,9 @@ import MathRenderer from './MathRenderer';
 import { AttemptDetails, ScoreChart } from './StudentDetailCharts';
 import { averageAttemptDuration, formatAttemptDuration, getAttemptTiming } from '../utils/attemptTiming';
 import './StudentDetailPage.css';
+
+// Журнал тянет свои расчёты — грузим с вкладкой.
+const StudentJournalTab = lazy(() => import('./workspace/journal/StudentJournalTab'));
 
 const PDF_SERVICE_URL = import.meta.env.VITE_PDF_SERVICE_URL || 'http://localhost:3001';
 
@@ -66,7 +69,7 @@ const MEMBERSHIP_STATUS = {
 };
 
 // Вкладки карточки — в адресе ?tab= (ссылку можно дать на нужную вкладку).
-export const STUDENT_TABS = ['overview', 'errors', 'works', 'lessons', 'awards', 'history'];
+export const STUDENT_TABS = ['overview', 'journal', 'errors', 'works', 'lessons', 'awards', 'history'];
 
 function TabLabel({ text, count }) {
   return (
@@ -813,6 +816,15 @@ function StudentDetailPage({ studentId, onBack, onOpenWork, onOpenNote }) {
                   )}
                 </div>
               </>
+            ),
+          },
+          {
+            key: 'journal',
+            label: 'Журнал',
+            children: (
+              <Suspense fallback={<Spin />}>
+                <StudentJournalTab key={student.id} student={student} />
+              </Suspense>
             ),
           },
           {

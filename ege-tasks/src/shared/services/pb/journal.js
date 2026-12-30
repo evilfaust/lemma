@@ -275,6 +275,23 @@ export const journalApi = {
     });
   },
 
+  // Все классы, где ученик числился или получал отметки, — для вкладки «Журнал»
+  // на его странице. Сбой не глотаем: «классов нет» и «не прочиталось» —
+  // разные вещи. Какие из них открыты учителю, решает `getTeachingGroups`.
+  async getStudentJournalGroupIds(studentId) {
+    const mine = `student = "${escapeFilter(studentId)}"`;
+    const [memberships, courses, marks] = await Promise.all([
+      pb.collection('group_memberships').getFullList({ filter: mine, fields: 'id,group' }),
+      pb.collection('course_members').getFullList({ filter: mine, fields: 'id,course' }),
+      pb.collection(MARKS).getFullList({ filter: mine, expand: 'col', fields: 'id,expand.col.group' }),
+    ]);
+    return [...new Set([
+      ...memberships.map((m) => m.group),
+      ...courses.map((m) => m.course),
+      ...marks.map((m) => m.expand?.col?.group),
+    ].filter(Boolean))];
+  },
+
   // Ученики по id — выбывшие из класса, у которых в журнале остались отметки.
   async getJournalStudentsByIds(ids = []) {
     if (!ids.length) return [];

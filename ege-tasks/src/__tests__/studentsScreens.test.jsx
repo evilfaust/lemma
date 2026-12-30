@@ -129,11 +129,11 @@ describe('карточка ученика вкладками', () => {
     </AntApp>,
   );
 
-  it('шесть вкладок; вкладка пишется в адрес, ссылка открывает нужную', async () => {
+  it('семь вкладок; вкладка пишется в адрес, ссылка открывает нужную', async () => {
     renderCard();
     expect(await screen.findByRole('heading', { name: 'Анна Смирнова' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Обзор', expect.stringMatching(/^Ошибки/), 'Работы2', 'Уроки', 'Награды', 'История обучения']);
+    expect(tabs).toEqual(['Обзор', 'Журнал', expect.stringMatching(/^Ошибки/), 'Работы2', 'Уроки', 'Награды', 'История обучения']);
     expect(screen.getByText(/Результаты по темам/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'История обучения' }));
