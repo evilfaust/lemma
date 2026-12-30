@@ -1,5 +1,5 @@
 import { Button, Dropdown, Segmented, Tooltip } from 'antd';
-import { RedoOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
+import { FunctionOutlined, RedoOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
 import FieldInsertToolbar from '../shared/FieldInsertToolbar';
 import FieldHelp from '../shared/FieldHelp';
 import TableModifiersHelp from '../shared/TableModifiersHelp';
@@ -13,9 +13,10 @@ const CRITERIA = { value: 'criteria_md', label: 'Критерии' };
  * Решение» (у второй части — и «Критерии»): само оно переходит за курсором.
  * @param repairs — пункты «Починить»: [{ key, label, hint, onClick }]
  * @param history — useToolUndo: правки инструментов и ИИ
+ * @param latexOpen / onLatex — панель «LaTeX» (LatexPanel) под предпросмотром
  */
 export default function TaskEditorToolbar({
-  tools, field, onField, withCriteria, repairs, repairing, history, onUndo, mode, onMode,
+  tools, field, onField, withCriteria, repairs, repairing, history, onUndo, mode, onMode, latexOpen, onLatex,
 }) {
   const insert = (md) => tools.insertSnippet(field, md);
   return (
@@ -27,6 +28,10 @@ export default function TaskEditorToolbar({
         <FieldInsertToolbar tools={tools} field={field} items={INSERT_ITEMS} compact />
       </span>
       <span className="task-editor-toolbar-rest">
+        <Tooltip title="Как записать систему, угол, вектор, логарифм… Поиск по-русски, щелчок вставляет по курсору">
+          <Button size="small" type="text" icon={<FunctionOutlined />} className={latexOpen ? 'is-open' : undefined}
+            aria-label="LaTeX" aria-pressed={latexOpen} onClick={onLatex}>LaTeX</Button>
+        </Tooltip>
         <Button size="small" type="text" icon={<UndoOutlined />} aria-label="Отменить правку инструмента" disabled={!history.undoLabel || repairing}
           title={history.undoLabel ? `Отменить: ${history.undoLabel}` : 'Отменить последнюю правку инструмента или ИИ'} onClick={onUndo} />
         <Button size="small" type="text" icon={<RedoOutlined />} aria-label="Вернуть правку инструмента" disabled={!history.redoLabel || repairing}

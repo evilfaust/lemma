@@ -3,6 +3,7 @@ import { Modal, Form, Input, InputNumber, Button, Space, Popconfirm, Spin, Alert
 import {
   CopyOutlined, SaveOutlined, DeleteOutlined, ExclamationCircleOutlined, PlusOutlined, ExportOutlined, LeftOutlined, ReloadOutlined, RightOutlined,
 } from '@ant-design/icons';
+import LatexPanel from './task-editor/LatexPanel';
 import TaskEditorPreview, { scoreText } from './task-editor/TaskEditorPreview';
 import TaskPicture from './task-editor/TaskPicture';
 import TaskProperties, { EXAM_TYPES } from './task-editor/TaskProperties';
@@ -87,6 +88,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, onCopied, nav
   // 'removed' — убрали. Раскрытый инструмент (imageTool) — ещё не правка.
   const [imageChange, setImageChange] = useState(null);
   const [imageTool, setImageTool] = useState(null);
+  const [latexOpen, setLatexOpen] = useState(false);
   const statementTextAreaRef = useRef(null);
   const solutionTextAreaRef = useRef(null);
   const criteriaTextAreaRef = useRef(null);
@@ -241,7 +243,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, onCopied, nav
       setGeneratedCode('');
       setTaskImages(NO_IMAGES);
       // Соседнюю задачу читаем с начала, а не с места, где кончили прошлую.
-      [columnsRef.current?.closest('.ant-modal-body'), ...(columnsRef.current?.children || []), ...(columnsRef.current?.querySelectorAll('.task-editor-fields') || [])]
+      [columnsRef.current?.closest('.ant-modal-body'), ...(columnsRef.current?.children || []), ...(columnsRef.current?.querySelectorAll('.task-editor-fields, .task-editor-preview') || [])]
         .forEach((el) => { if (el) el.scrollTop = 0; });
       // Картинки task_images — для подмены адресов в предпросмотре.
       if (task) loadTaskImages(task.id);
@@ -563,6 +565,7 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, onCopied, nav
               tools={inserts} field={targetField} onField={setActiveField} withCriteria={withCriteria}
               repairs={repairs} repairing={repairing} history={history} onUndo={undoTool}
               mode={fieldMode} onMode={toggleCodeEditor}
+              latexOpen={latexOpen} onLatex={() => setLatexOpen((shown) => !shown)}
             />
             <div className="task-editor-fields">
               <div {...fieldProps('statement_md')}>
@@ -651,17 +654,22 @@ const TaskEditModal = ({ task, visible, onClose, onSave, onDelete, onCopied, nav
               )}
             </div>
           </section>
-          <TaskEditorPreview
-            code={task?.code || generatedCode}
-            statement={formValues?.statement_md}
-            answer={formValues?.answer}
-            solution={formValues?.solution_md}
-            criteria={formValues?.criteria_md}
-            maxScore={maxScore}
-            part2={part2}
-            imageUrl={attachedImageUrl}
-            images={taskImages}
-          />
+          <div className="task-editor-side">
+            <TaskEditorPreview
+              code={task?.code || generatedCode}
+              statement={formValues?.statement_md}
+              answer={formValues?.answer}
+              solution={formValues?.solution_md}
+              criteria={formValues?.criteria_md}
+              maxScore={maxScore}
+              part2={part2}
+              imageUrl={attachedImageUrl}
+              images={taskImages}
+            />
+            {latexOpen && (
+              <LatexPanel onInsert={(tex) => inserts.insertLatex(targetField, tex)} onClose={() => setLatexOpen(false)} />
+            )}
+          </div>
         </div>
       </Form>
 

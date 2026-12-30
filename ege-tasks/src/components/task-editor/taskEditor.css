@@ -148,8 +148,17 @@
   min-height: 0;
 }
 
+.task-editor-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
 .task-editor-content,
-.task-editor-preview {
+.task-editor-preview,
+.latex-panel {
   min-width: 0;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
@@ -233,6 +242,7 @@
   margin-right: 6px;
 }
 
+.task-editor-toolbar .ant-btn.is-open,
 .task-editor-toolbar .ant-btn:not(:disabled):hover {
   color: #2459d3;
   background: #e9effb;
@@ -253,7 +263,7 @@
 }
 
 /* Подписи кнопок вставки — только когда всей панели хватает двух строк. */
-@container (max-width: 820px) {
+@container (max-width: 880px) {
   .task-editor-toolbar-insert .ant-btn > span:not(.ant-btn-icon) {
     display: none;
   }
@@ -308,6 +318,8 @@
 }
 
 .task-editor-preview {
+  flex: 1 1 0;
+  min-height: 0;
   padding: 12px 16px 16px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -410,6 +422,7 @@
   .task-editor-content,
   .task-editor-fields,
   .task-editor-preview {
+    flex: 0 0 auto;
     overflow: visible;
     scrollbar-gutter: auto;
   }

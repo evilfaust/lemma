@@ -5,23 +5,11 @@ import {
 } from '@ant-design/icons';
 import FieldInsertToolbar from '../shared/FieldInsertToolbar';
 import TdfText from './TdfText';
+import { insideMath } from '../../utils/latexInsert';
 import { TDF_SNIPPETS } from '../../utils/tdfMarkup';
 
 const { Text } = Typography;
 const btn = { fontWeight: 400 };
-
-/** Курсор внутри формулы `$…$` / `$$…$$`? Считаем неэкранированные доллары. */
-function insideMath(text, pos) {
-  let open = false;
-  for (let i = 0; i < pos && i < text.length; i++) {
-    if (text[i] === '\\') { i += 1; continue; }
-    if (text[i] === '$') {
-      if (text[i + 1] === '$') i += 1;
-      open = !open;
-    }
-  }
-  return open;
-}
 
 const HELP = [
   {

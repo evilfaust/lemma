@@ -11,6 +11,7 @@ import {
 } from '../utils/plotSnippet';
 import { specToNumlineState } from '../utils/numberLine';
 import { insertAtCaret } from '../utils/caretInsert';
+import { insertTex } from '../utils/latexInsert';
 import { fixLatexRoots } from '../utils/fixLatexRoots';
 import { stereoBlockMarkdown } from '../utils/stereo/dsl';
 import { planimBlockMarkdown } from '../utils/planim/dsl';
@@ -123,16 +124,30 @@ export default function useFieldInserts({ form, fields = {}, onEdit }) {
     onEditRef.current?.(before, changes, label);
   }, [form]);
 
+  /** Курсор (или выделение) в поле после вставки — и в «Тексте», и в «Коде». */
+  const putCaret = useCallback((field, start, end = start) => {
+    caretRef.current[field] = { start, end };
+    const code = fieldsRef.current[field]?.ref?.current?.select;
+    const el = textAreaOf(field);
+    if (code) setTimeout(() => code(start, end), 0);
+    else if (el) setTimeout(() => { el.focus(); el.setSelectionRange(start, end); }, 0);
+  }, []);
+
   const insertSnippet = useCallback((field, snippet) => {
     if (!field) return;
     const cur = form.getFieldValue(field) || '';
     const { text, caret } = insertAtCaret(cur, fieldCaret(field), snippet);
     write({ [field]: text }, 'вставка');
     // Курсор — за вставленным куском: следующий чертёж не ляжет поверх этого.
-    caretRef.current[field] = { start: caret, end: caret };
-    const el = textAreaOf(field);
-    if (el) setTimeout(() => { el.focus(); el.setSelectionRange(caret, caret); }, 0);
-  }, [form, fieldCaret, write]);
+    putCaret(field, caret);
+  }, [form, fieldCaret, write, putCaret]);
+
+  /** Команда из панели «LaTeX»: вне формулы — сразу с долларами. */
+  const insertLatex = useCallback((field, tex) => {
+    const { text, start, end } = insertTex(form.getFieldValue(field), fieldCaret(field), tex);
+    write({ [field]: text }, 'вставка LaTeX');
+    putCaret(field, start, end);
+  }, [form, fieldCaret, write, putCaret]);
 
   // Замена куска поля (правка уже вставленного чертежа). Обрамляющие переводы
   // строки у блочного сниппета срезаем — они уже есть вокруг найденного блока.
@@ -435,7 +450,7 @@ export default function useFieldInserts({ form, fields = {}, onEdit }) {
   );
 
   return {
-    onCaret, fieldCaret, resetCarets, insertSnippet, replaceRange,
+    onCaret, fieldCaret, resetCarets, insertSnippet, insertLatex, replaceRange,
     openNumline, openPlot, openChart, openGrid, openStereo, openPlanim, openImage, onImageFiles, tableMenu, fixRootsIn,
     modals,
   };

@@ -330,6 +330,35 @@ describe('одна панель инструментов', () => {
     expect(statement()).toHaveValue('Было');
   });
 
+  it('справочник LaTeX: находит по-русски, вставляет в поле с курсором, отменяется', async () => {
+    await open();
+    const solution = screen.getByPlaceholderText('Введите решение задачи...');
+    fireEvent.focus(solution);
+    fireEvent.click(screen.getByRole('button', { name: 'LaTeX' }));
+    const panel = screen.getByRole('region', { name: 'Справочник LaTeX' });
+    const search = within(panel).getByRole('textbox', { name: 'Найти команду LaTeX' });
+    fireEvent.change(search, { target: { value: 'корень' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Вставить: квадратный корень' }));
+    expect(solution).toHaveValue('$\\sqrt{x}$');
+    await waitFor(() => expect(solution).toHaveFocus());
+    expect([solution.selectionStart, solution.selectionEnd]).toEqual([7, 8]);
+
+    // Образец выделен: следующая команда встаёт вокруг него.
+    fireEvent.change(search, { target: { value: 'параллельные прямые' } });
+    fireEvent.change(search, { target: { value: 'дробь' } });
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 13 });
+    expect(solution).toHaveValue('$\\sqrt{\\frac{x}{b}}$');
+    expect(statement()).toHaveValue('Было');
+
+    // Esc в справочнике закрывает его, а не задачу с правками.
+    press('Escape', search);
+    expect(screen.queryByRole('region', { name: 'Справочник LaTeX' })).toBeNull();
+    expect(screen.queryByText('Сохранить правки в задаче?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить правку инструмента' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить правку инструмента' }));
+    expect(solution).toHaveValue('');
+  });
+
   it('поле можно выбрать и на самой панели; у другой задачи — снова условие', async () => {
     const { again } = await open();
     fireEvent.click(target('Решение'));

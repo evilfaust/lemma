@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
@@ -20,10 +20,23 @@ const katexLinter = linter(
  * Наружу выглядит как контролируемое поле: props value / onChange(value).
  * basicSetup у @uiw/react-codemirror включает searchKeymap → Ctrl+F (поиск)
  * и Ctrl+H (замена) работают из коробки.
+ *
+ * ref — { select(start, end) }: после вставки извне CodeMirror меняет документ
+ * целиком и уводит курсор в начало, поэтому его ставят отсюда.
  */
-export default function LatexCodeMirror({
+const LatexCodeMirror = forwardRef(function LatexCodeMirror({
   value = '', onChange, onCaret, onImageFiles, placeholder = '', minRows = 4, maxRows = 24,
-}) {
+}, ref) {
+  const editorRef = useRef(null);
+  useImperativeHandle(ref, () => ({
+    select: (start, end) => {
+      const view = editorRef.current?.view;
+      if (!view) return;
+      const max = view.state.doc.length;
+      view.focus();
+      view.dispatch({ selection: { anchor: Math.min(start, max), head: Math.min(end, max) } });
+    },
+  }), []);
   const lineHeightPx = 21; // примерная высота строки CM при дефолтном шрифте
   // Расширения собираются один раз — свежий колбэк берём из ref.
   const imageFilesRef = useRef(onImageFiles);
@@ -48,6 +61,7 @@ export default function LatexCodeMirror({
 
   return (
     <CodeMirror
+      ref={editorRef}
       value={value}
       onChange={(val) => onChange?.(val)}
       onUpdate={(vu) => {
@@ -77,4 +91,6 @@ export default function LatexCodeMirror({
       }}
     />
   );
-}
+});
+
+export default LatexCodeMirror;
