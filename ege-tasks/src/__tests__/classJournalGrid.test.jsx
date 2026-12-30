@@ -51,6 +51,8 @@ vi.mock('../contexts/AuthContext', () => ({
 // eslint-disable-next-line import/first
 import JournalGrid from '../components/workspace/journal/JournalGrid';
 // eslint-disable-next-line import/first
+import JournalColumnEntry from '../components/workspace/journal/JournalColumnEntry';
+// eslint-disable-next-line import/first
 import ClassJournal from '../components/workspace/journal/ClassJournal';
 // eslint-disable-next-line import/first
 import LessonJournalBlock from '../components/workspace/calendar/LessonJournalBlock';
@@ -1281,5 +1283,120 @@ describe('ClassJournal — аттестация', () => {
     await waitFor(() => expect(apiMock.saveJournalMark).toHaveBeenCalledWith(
       { colId: 'c9', studentId: 's1', value: '5', comment: '' }, null,
     ));
+  });
+});
+
+// ── Сохранность отметок (v3.9.646) ──────────────────────────────────────────
+
+describe('ClassJournal — отметки не теряются', () => {
+  const at = (container, r, c) => container.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+  const type = async (container, r, c, value) => {
+    fireEvent.mouseDown(at(container, r, c));
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: value[0] });
+    const input = at(container, r, c).querySelector('input');
+    fireEvent.change(input, { target: { value } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+  };
+  const paste = (container, text) => act(async () => {
+    fireEvent.paste(container.querySelector('.cj-scroll'), { clipboardData: { getData: () => text } });
+  });
+  const open = async () => {
+    const view = renderScreen();
+    await screen.findByText('Борисов Илья');
+    return view.container;
+  };
+
+  it('не записалось — отметка помечена, «Повторить» дописывает', async () => {
+    const container = await open();
+    apiMock.saveJournalMark.mockRejectedValueOnce(new Error('сеть'));
+    await type(container, 1, 0, '15');
+    expect(await screen.findByText('Не сохранилось на сервере, отметок: 1')).toBeInTheDocument();
+    expect(at(container, 1, 0).textContent).toBe('15');
+    expect(at(container, 1, 0).className).toMatch(/is-unsaved/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Повторить' })); });
+    await waitFor(() => expect(screen.queryByText(/Не сохранилось на сервере/)).toBeNull());
+    expect(apiMock.saveJournalMark).toHaveBeenCalledTimes(2);
+    expect(at(container, 1, 0).className).not.toMatch(/is-unsaved/);
+    expect(at(container, 1, 0).textContent).toBe('15');
+  });
+
+  it('связь вернулась — дописывается само; «Вернуть как на сервере» убирает набранное', async () => {
+    const container = await open();
+    apiMock.saveJournalMark.mockRejectedValueOnce(new Error('сеть'));
+    await type(container, 1, 0, '15');
+    await screen.findByText(/Не сохранилось на сервере/);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screen.queryByText(/Не сохранилось на сервере/)).toBeNull());
+
+    apiMock.saveJournalMark.mockRejectedValueOnce(new Error('сеть'));
+    await type(container, 0, 0, '12');
+    await screen.findByText(/Не сохранилось на сервере/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Вернуть как на сервере' })); });
+    await waitFor(() => expect(at(container, 0, 0).textContent).toBe('18'));
+    expect(screen.queryByText(/Не сохранилось на сервере/)).toBeNull();
+  });
+
+  it('онлайн-работа не закрепилась — набранное ждёт «Повторить»', async () => {
+    const container = await open();
+    apiMock.createJournalColumn.mockRejectedValueOnce(new Error('сеть'));
+    await type(container, 1, 1, '70');
+    await screen.findByText('Не сохранилось на сервере, отметок: 1');
+    expect(screen.getByText(/Борисов Илья, «Тест: степени»: 70/)).toBeInTheDocument();
+    expect(apiMock.saveJournalMark).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Повторить' })); });
+    await waitFor(() => expect(screen.queryByText(/Не сохранилось на сервере/)).toBeNull());
+    expect(apiMock.saveJournalMark).toHaveBeenCalledWith({ colId: 'c9', studentId: 's2', value: '70', comment: '' }, null);
+  });
+
+  it('Ctrl+Z возвращает прежнюю отметку, в русской раскладке тоже', async () => {
+    const container = await open();
+    await type(container, 0, 0, '12');
+    await waitFor(() => expect(at(container, 0, 0).textContent).toBe('12'));
+    await act(async () => { fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: 'я', code: 'KeyZ', ctrlKey: true }); });
+    await waitFor(() => expect(at(container, 0, 0).textContent).toBe('18'));
+    expect(apiMock.saveJournalMark).toHaveBeenLastCalledWith({ colId: 'c1', studentId: 's1', value: '18', comment: '' }, 'new');
+    expect(screen.getByRole('button', { name: 'Отменить последнюю правку' })).toBeDisabled();
+  });
+
+  it('вставка с пустой ячейкой спрашивает и по умолчанию не стирает', async () => {
+    const container = await open();
+    fireEvent.mouseDown(at(container, 0, 0));
+    await paste(container, '\n17');
+    await screen.findAllByText('Вставка сотрёт отметки: 1');
+    expect(document.querySelectorAll('.ant-modal-confirm')).toHaveLength(1);
+    expect(apiMock.saveJournalMark).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Оставить эти отметки' })); });
+    await waitFor(() => expect(apiMock.saveJournalMark).toHaveBeenCalledTimes(1));
+    expect(apiMock.saveJournalMark).toHaveBeenCalledWith({ colId: 'c1', studentId: 's2', value: '17', comment: '' }, null);
+    expect(at(container, 0, 0).textContent).toBe('18');
+  });
+
+  it('журнал не загрузился — «Повторить»; часть данных — предупреждение', async () => {
+    apiMock.getJournalMarks.mockRejectedValueOnce(new Error('сеть'));
+    apiMock.getJournalLessons.mockRejectedValue(new Error('сеть'));
+    renderScreen();
+    await screen.findByText('Не удалось загрузить журнал');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Повторить' })); });
+    await screen.findByText('Борисов Илья');
+    expect(screen.getByText('Загрузилось не всё: уроки')).toBeInTheDocument();
+  });
+
+  it('список классов не загрузился — это не «нет классов»', async () => {
+    apiMock.getTeachingGroups.mockRejectedValueOnce(new Error('сеть'));
+    renderScreen();
+    await screen.findByText('Классы не загрузились');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Повторить' })); });
+    expect(await screen.findByText('Борисов Илья')).toBeInTheDocument();
+  });
+
+  it('«Ввод списком» закрыли клавишей Esc из поля — набранное записано', async () => {
+    const onSave = vi.fn(() => null);
+    const grid = buildGrid(students, cols, new Map(), new Map());
+    const props = { colIndex: 0, rows: grid.rows, canEdit: true, onClose: vi.fn(), onSave };
+    const { rerender } = render(<AntApp><JournalColumnEntry open column={cols[0]} {...props} /></AntApp>);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Алексеева Мария' }), { target: { value: '9' } });
+    rerender(<AntApp><JournalColumnEntry open={false} column={null} {...props} /></AntApp>);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(students[0], '9', '');
   });
 });

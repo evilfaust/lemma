@@ -493,7 +493,9 @@ export default function JournalColumnModal({
             name="view"
             label="Показывать в журнале"
             extra={view
-              ? `Клетки этой колонки всегда в виде «${VIEW_LABELS[view].toLowerCase()}». ${online ? 'Правка' : 'Ввод'} — по-прежнему ${online ? 'в процентах' : SCALE_LABELS[scale].toLowerCase()}, меняется только показ.`
+              ? `Клетки этой колонки всегда в виде «${VIEW_LABELS[view].toLowerCase()}». ${online
+                ? (view === 'points' ? 'Правка — тоже в баллах, процент — со знаком: «90%».' : 'Правка — в процентах.')
+                : `Ввод — по-прежнему ${SCALE_LABELS[scale].toLowerCase()}, меняется только показ.`}`
               : 'Как общий переключатель журнала над таблицей.'}
           >
             <Segmented

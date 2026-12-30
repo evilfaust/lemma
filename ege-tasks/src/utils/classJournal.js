@@ -390,14 +390,33 @@ function canon(n) {
 }
 
 /**
+ * Онлайн-колонка в виде «Баллы» (v3.9.312) хранит правку процентом, но видит
+ * учитель баллы — и набирает их же: «9» рядом с «8» — это 9 баллов, а не 9 %.
+ * → сколько всего баллов (попытка ученика, иначе самая полная попытка класса);
+ * 0 — никто не сдавал, всего баллов неизвестно; null — вводятся не баллы.
+ */
+export function inputTotal(col, cell = null) {
+  if (!isOnlineSource(col?.source) || col.view !== 'points') return null;
+  return Number(cell?.status?.total) || Number(col.total) || 0;
+}
+
+const withInputTotal = (col, cell) => {
+  const total = inputTotal(col, cell);
+  return total == null ? col : { ...col, inputTotal: total };
+};
+
+/**
  * Разбор ввода учителя по шкале колонки.
  * «9/11» — пересдача (попытки по порядку), «/11» — пересдача к тому, что уже
  * стоит в клетке (prev). paste — вставка из чужой таблицы: там «18/20» в
  * колонке «из 20» — баллы из максимума, а не две попытки.
+ * cell — клетка ученика: у онлайн-колонки в виде «Баллы» из неё берётся число
+ * заданий (`inputTotal`).
  * → { ok: true, stored } (stored '' = очистить клетку) | { ok: false, error }
  */
-export function parseCellInput(raw, col, { prev = '', paste = false } = {}) {
+export function parseCellInput(raw, column, { prev = '', paste = false, cell = null } = {}) {
   const s = String(raw ?? '').trim().toLowerCase();
+  const col = withInputTotal(column, cell);
   if (!s) return { ok: true, stored: '' };
   if (ABSENT_ALIASES.has(s)) return { ok: true, stored: ABSENT };
   if (WAIT_ALIASES.has(s)) return { ok: true, stored: WAIT };
@@ -461,6 +480,14 @@ function parseSingle(s, col, scale) {
 
   if (scale === 'percent') {
     const n = parseNumber(s.replace(/%$/, ''));
+    if (col.inputTotal != null && !s.endsWith('%')) {
+      const total = col.inputTotal;
+      if (!total) {
+        return { ok: false, error: `Работу ещё никто не сдал, сколько в ней баллов — неизвестно. Введите процент со знаком: «90%»${tail}` };
+      }
+      if (n != null && n <= total) return { ok: true, stored: canon((n * 100) / total) };
+      return { ok: false, error: `Баллы — число от 0 до ${formatNumber(total)} или процент со знаком: «90%»${tail}` };
+    }
     if (n != null && n <= 100) return { ok: true, stored: canon(n) };
     return { ok: false, error: `Проценты — число от 0 до 100${tail}` };
   }
@@ -481,9 +508,9 @@ function parseSingle(s, col, scale) {
 }
 
 /** Текст для редактора, когда учитель правит уже стоящую отметку. */
-export function editText(col, stored) {
+export function editText(col, stored, cell = null) {
   const parts = splitAttempts(stored);
-  if (parts.length > 1) return parts.map((p) => editText(col, p)).join(ATTEMPT_SEP);
+  if (parts.length > 1) return parts.map((p) => editText(col, p, cell)).join(ATTEMPT_SEP);
   const { value, absent, wait, skip, mod, retake } = decodeValue(stored);
   if (absent) return ABSENT;
   if (wait) return WAIT;
@@ -492,6 +519,8 @@ export function editText(col, stored) {
   if (mod) return `${value}${mod}`;
   if (value == null) return '';
   if (columnScale(col) === 'pass') return value >= 1 ? 'з' : 'нз';
+  const total = inputTotal(col, cell);
+  if (total != null) return total ? formatNumber((value * total) / 100) : `${formatNumber(value)}%`;
   return formatNumber(value);
 }
 
@@ -664,10 +693,12 @@ export function collectOnline(attempts = []) {
         // Тест без работы (генератор, A/B/C/D): открывается в редакторе тестов.
         mcTestId: sess.work ? '' : (sess.mc_test || ''),
         title: sessionTitle(sess),
+        total: 0, // всего баллов — по самой полной попытке класса
         sessions: new Map(),
       };
       columns.set(key, info);
     }
+    info.total = Math.max(info.total, Number(att.total) || 0);
     let si = info.sessions.get(sess.id);
     if (!si) {
       si = { id: sess.id, created: sess.created, deadline: sess.deadline || '', students: new Set() };
@@ -756,7 +787,8 @@ export function onlineStatus(col, agg, { now = new Date(), assigned = false } = 
  *   thresholds, weight, no_avg, hidden, category, note, owner, workId,
  *   sessionId, mcTestId, deadline, classDeadline, assigned, created, record }
  * sessionDeadlines — Map<key, срок> выдач работ, которые учитель завёл в журнал
- * сам: по такой работе ещё может не быть ни одной попытки, а срок уже идёт.
+ * сам: по такой работе ещё может не быть ни одной попытки, а срок уже идёт
+ * (только однозначный срок — `api.getJournalWorkDeadlines`).
  * blocks — интенсивы класса (`journal_blocks`): их колонки идут подряд, от
  * первого дня интенсива, зачёт и итог — в конце (`compareColumns`).
  */
@@ -808,7 +840,10 @@ export function mergeColumns(stored = [], online = new Map(), {
       format: PART_FORMATS.includes(rec.format) ? rec.format : '',
       // Аттестация (v3.9.414): оценка за период '2026-09-01..2026-10-26'.
       period: !isOnline && parsePeriodRange(rec.period) ? rec.period : '',
-      deadline: info?.deadline || sessionDeadlines.get(key) || '',
+      total: info?.total || 0,
+      // Класс уже решает — его выдачи известны, и срок только их: у другого
+      // класса та же работа со своим сроком дала бы здесь ложные долги.
+      deadline: info?.deadline || (info?.sessions?.size ? '' : sessionDeadlines.get(key)) || '',
       classDeadline: info?.classDeadline || '',
       // Работа выдана классу целиком (учитель сам завёл колонку) — срок
       // касается каждого. Закреплённая ради правки одной клетки — нет.
@@ -850,6 +885,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       role: '',
       format: '',
       period: '',
+      total: info.total || 0,
       deadline: info.deadline,
       classDeadline: info.classDeadline,
       assigned: false,
@@ -876,6 +912,7 @@ export function mergeColumns(stored = [], online = new Map(), {
     const block = blocksById.get(col.blockId);
     if (isTopicBlock(block)) col.topicId = block.id;
     if (!block || col.topicId) { col.blockId = ''; col.role = ''; }
+    else col.blockKind = blockKind(block);
   }
   return sortJournalColumns(out, blocksById);
 }
@@ -1013,9 +1050,13 @@ export function periodLabel(period) {
   return r ? rangeLabel(r.from, r.to) : '';
 }
 
-/** Средний → оценка: дробная часть от `edge` — вверх (4,5 → 5 при 0,5). */
-export function roundAverage(avg, edge = DEFAULT_ROUND_EDGE) {
-  if (avg == null || !Number.isFinite(avg)) return null;
+/**
+ * Средний → оценка: дробная часть от `edge` — вверх (4,5 → 5 при 0,5). Считаем
+ * от того же числа, что на экране (два знака): «4,50» не может дать «4».
+ */
+export function roundAverage(exact, edge = DEFAULT_ROUND_EDGE) {
+  if (exact == null || !Number.isFinite(exact)) return null;
+  const avg = Number(exact.toFixed(2));
   const whole = Math.floor(avg + 1e-9);
   const grade = avg - whole >= edge - 1e-9 ? whole + 1 : whole;
   return Math.min(5, Math.max(1, grade));
@@ -1530,9 +1571,10 @@ function markText(col, { value, absent, mod, retake }, { view, views, mode, stat
   const grade = gradeOfValue(col, value);
   if ((view === 'grade' || (!views && mode === 'grade')) && grade != null) return String(grade);
   if (view === 'percent') return `${formatNumber(Math.round(percentOf(col, value)))}%`;
-  if (view === 'points' && col.online && status?.total) {
+  if (view === 'points' && col.online) {
     // Правка поверх попытки хранится процентом — в баллы по числу заданий.
-    return formatNumber((value * status.total) / 100);
+    const total = Number(status?.total) || Number(col.total) || 0;
+    if (total) return formatNumber((value * total) / 100);
   }
   if (columnScale(col) === 'percent') return `${formatNumber(value)}%`;
   return formatNumber(value);
@@ -1653,27 +1695,65 @@ export function resolveCell(col, mark, agg, {
   };
 }
 
+// Чем клетка попадает в «Долги»: не писал, вейтинг, дозачёт, не сдал в срок.
+function debtOf(cell) {
+  if (cell.absent) return 'absences';
+  if (cell.wait) return 'waits';
+  if (cell.retake) return 'retakes';
+  return cell.kind === 'online' && cell.status?.kind === 'overdue' ? 'overdue' : null;
+}
+
 /**
- * Сводка строки: взвешенный средний балл и долги («н», «w» и не сдал онлайн в
- * срок). Скрытые колонки не считаются, даже когда их показывают: иначе средний
- * менялся бы от галочки «показать скрытые». Интенсив входит в средний только
- * итогом — его работы и дни уже в нём учтены.
+ * Блоки, закрытые итогом: учитель поставил оценку, зачёт или «—». Несданные
+ * части такого зачёта (интенсива) долгом больше не считаются. «н» и «w» в
+ * итоге ничего не закрывают; оценка с точкой закрывает части, но сама — долг.
  */
-export function summarizeRow(columns, cells) {
+export function closedBlocks(columns, cells) {
+  const closed = new Set();
+  columns.forEach((col, i) => {
+    const cell = cells[i];
+    if (!col.blockId || col.role !== 'total' || col.hidden || !cell) return;
+    if (cell.value != null || cell.skip) closed.add(col.blockId);
+  });
+  return closed;
+}
+
+/**
+ * Долги ученика → { absences, waits, retakes, overdue }. Зачёт или экзамен —
+ * один долг, сколько бы частей в нём ни было: пропущен один раз, сдавать один
+ * раз. Причину берём у итога, а если он пуст — у первой несданной части.
+ */
+function countDebts(columns, cells, closed) {
+  const debts = { absences: 0, waits: 0, retakes: 0, overdue: 0 };
+  const exams = new Map();
+  columns.forEach((col, i) => {
+    const cell = cells[i];
+    if (!cell || col.hidden) return;
+    const isTotal = col.role === 'total';
+    if (col.blockId && !isTotal && closed.has(col.blockId)) return;
+    const debt = debtOf(cell);
+    if (!debt) return;
+    if (!col.blockId || !isExamBlock({ kind: col.blockKind })) debts[debt] += 1;
+    else if (isTotal || !exams.has(col.blockId)) exams.set(col.blockId, debt);
+  });
+  for (const debt of exams.values()) debts[debt] += 1;
+  return debts;
+}
+
+/**
+ * Сводка строки: взвешенный средний балл и долги («н», «w», дозачёт и не сдал
+ * онлайн в срок; правило — `countDebts`). Скрытые колонки не считаются, даже
+ * когда их показывают: иначе средний менялся бы от галочки «показать скрытые».
+ * Интенсив входит в средний только итогом — его работы и дни уже в нём учтены.
+ * closed — блоки, закрытые итогом (`closedBlocks`): итог бывает и вне columns.
+ */
+export function summarizeRow(columns, cells, closed = closedBlocks(columns, cells)) {
   let sum = 0;
   let wsum = 0;
-  let absences = 0;
-  let overdue = 0;
-  let waits = 0;
-  let retakes = 0;
   let count = 0;
   columns.forEach((col, i) => {
     const cell = cells[i];
     if (!cell || col.hidden) return;
-    if (cell.absent) absences += 1;
-    if (cell.wait) waits += 1;
-    if (cell.retake) retakes += 1;
-    if (cell.kind === 'online' && cell.status?.kind === 'overdue') overdue += 1;
     // Аттестация — итог периода, а не ещё одна отметка в нём.
     const w = (col.blockId && col.role !== 'total') || col.period ? 0 : columnWeight(col);
     if (cell.grade != null && w > 0) {
@@ -1682,8 +1762,10 @@ export function summarizeRow(columns, cells) {
       count += 1;
     }
   });
+  const debts = countDebts(columns, cells, closed);
   return {
-    avg: wsum ? sum / wsum : null, count, absences, overdue, waits, retakes, debts: absences + overdue + waits + retakes,
+    avg: wsum ? sum / wsum : null, count, ...debts,
+    debts: debts.absences + debts.overdue + debts.waits + debts.retakes,
   };
 }
 
@@ -1708,11 +1790,12 @@ export function summarizeColumn(cells) {
  * onlineCells — `collectOnline(...).cells`, attendance — `indexAttendance`
  * (посещаемость уроков, к которым привязаны колонки). Выбывшие (`former`)
  * видны строкой, но в сводки класса («внесено N из M», средний по классу) не
- * входят.
+ * входят. summaryColumns — колонки для сводки строки, если на экране не все:
+ * свёрнутый зачёт долгов не прощает.
  */
 export function buildGrid(students, columns, marksIndex, onlineCells, {
   mode = 'raw', now = new Date(), attendance = new Map(), blocks = [], blockColumns = null,
-  views = true, allColumns = null,
+  views = true, allColumns = null, summaryColumns = columns,
 } = {}) {
   const cellOf = (col, student) => resolveCell(
     col,
@@ -1736,17 +1819,19 @@ export function buildGrid(students, columns, marksIndex, onlineCells, {
     .map((col, i) => (col.period ? { i, cols: periodColumns(allColumns || columns, col.period) } : null))
     .filter(Boolean);
   const indexOf = new Map(columns.map((c, i) => [c.key, i]));
+  const totals = inBlocks.filter((c) => c.role === 'total');
   const rows = students.map((student) => {
     const cells = columns.map((col) => cellOf(col, student));
+    const cellFor = (c) => (indexOf.has(c.key) ? cells[indexOf.get(c.key)] : cellOf(c, student));
     if (inBlocks.length) applyIntensiveHints(columns, cells, inBlocks, blocksById, (col) => {
       const i = columns.indexOf(col);
       return i >= 0 ? cells[i] : cellOf(col, student);
     });
     for (const { i, cols } of attest) {
-      const own = cols.map((c) => (indexOf.has(c.key) ? cells[indexOf.get(c.key)] : cellOf(c, student)));
-      cells[i] = withPeriodAverage(columns[i], cells[i], summarizeRow(cols, own));
+      cells[i] = withPeriodAverage(columns[i], cells[i], summarizeRow(cols, cols.map(cellFor)));
     }
-    return { student, cells, summary: summarizeRow(columns, cells) };
+    const closed = closedBlocks(totals, totals.map(cellFor));
+    return { student, cells, summary: summarizeRow(summaryColumns, summaryColumns.map(cellFor), closed) };
   });
   const current = rows.filter((r) => !r.student.former);
   const colStats = columns.map((_, c) => summarizeColumn(current.map((r) => r.cells[c])));
@@ -1825,6 +1910,62 @@ export function journalStudents(roster = [], former = []) {
     .map((s) => ({ ...s, former: true }))
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru'));
   return [...roster, ...extra];
+}
+
+// ─── Запись отметок ─────────────────────────────────────────────────────────
+
+/**
+ * Отметки с правками поверх: записи { colId, studentId, value, comment };
+ * пустые значение и комментарий — отметки нет. Так на экран ложится ещё не
+ * записанное и то, что записать не удалось.
+ */
+export function overlayMarks(marks = [], entries = []) {
+  if (!entries.length) return marks;
+  const byKey = new Map(marks.map((m) => [markKey(m.col, m.student), m]));
+  for (const e of entries) {
+    const key = markKey(e.colId, e.studentId);
+    if (!e.value && !e.comment) byKey.delete(key);
+    else {
+      const prev = byKey.get(key) || { id: `tmp:${key}`, col: e.colId, student: e.studentId };
+      byKey.set(key, { ...prev, value: e.value, comment: e.comment });
+    }
+  }
+  return [...byKey.values()];
+}
+
+const markState = (m) => ({ value: m?.value || '', comment: m?.comment || '' });
+const sameMark = (a, b) => a.value === b.value && a.comment === b.comment;
+
+/** Правка для «Отменить»: что было в клетках и что стало. Нет изменений — null. */
+export function undoStep(entries, marksIndex) {
+  const cells = entries.map((e) => ({
+    colId: e.colId, studentId: e.studentId,
+    before: markState(marksIndex.get(markKey(e.colId, e.studentId))), after: markState(e),
+  })).filter((c) => !sameMark(c.before, c.after));
+  return cells.length ? cells : null;
+}
+
+/**
+ * Что записать, чтобы отменить правку. Клетку, которую после неё изменили ещё
+ * раз, и клетку удалённой колонки не трогаем. → { entries, skipped }
+ */
+export function planUndo(cells, marksIndex, columnIds) {
+  const entries = cells
+    .filter((c) => columnIds.has(c.colId)
+      && sameMark(markState(marksIndex.get(markKey(c.colId, c.studentId))), c.after))
+    .map((c) => ({ colId: c.colId, studentId: c.studentId, ...c.before }));
+  return { entries, skipped: cells.length - entries.length };
+}
+
+/**
+ * «Заполнить пустые»: кому ставить значение. Кто не был на уроке колонки («н»
+ * из посещаемости), не заполняется — клетка у него не пустая. Выбывших не
+ * трогаем. → { rows, absent }
+ */
+export function planFill(rows, index) {
+  const open = rows.filter((row) => !row.student.former && !row.cells[index]?.stored);
+  const fill = open.filter((row) => row.cells[index]?.kind !== 'absent');
+  return { rows: fill, absent: open.length - fill.length };
 }
 
 // ─── Вставка из таблицы ─────────────────────────────────────────────────────

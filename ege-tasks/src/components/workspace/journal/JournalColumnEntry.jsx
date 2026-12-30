@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Drawer, Input, Tooltip, Typography } from 'antd';
+import { App, Button, Drawer, Input, Tooltip, Typography } from 'antd';
 import { MessageOutlined } from '@ant-design/icons';
 import {
   ABSENT, SKIP, WAIT, columnScale, editText, formatNumber, shortDay,
@@ -20,8 +20,9 @@ function quickValues(col) {
 }
 
 function EntryRow({ col, row, colIndex, canEdit, onSave, inputRef, onNext }) {
+  const { message } = App.useApp();
   const cell = row.cells[colIndex];
-  const initial = cell.stored ? editText(col, cell.stored) : '';
+  const initial = cell.stored ? editText(col, cell.stored, cell) : '';
   const [text, setText] = useState(initial);
   const [comment, setComment] = useState(cell.comment || '');
   const [showComment, setShowComment] = useState(!!cell.comment);
@@ -39,6 +40,16 @@ function EntryRow({ col, row, colIndex, canEdit, onSave, inputRef, onNext }) {
     setError('');
     return true;
   };
+
+  // Окно закрыли клавишей Esc прямо из поля: blur при этом не приходит, а
+  // набранное терять нельзя.
+  const flushRef = useRef(null);
+  flushRef.current = () => {
+    if (!canEdit || (text === savedRef.current.text && comment === savedRef.current.comment)) return;
+    const err = onSave(row.student, text, comment);
+    if (err) message.warning(`«${text}» не записано — ${row.student.name}. ${err}`, 6);
+  };
+  useEffect(() => () => flushRef.current(), []);
 
   const quick = (value) => {
     setText(value);

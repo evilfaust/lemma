@@ -12,7 +12,10 @@ export function collectDailyJournal(online, { tests = [], assignments = [] } = {
   }
   for (const assignment of assignments) {
     const test = byId.get(assignment.test);
-    if (test) cells.set(`${assignment.student}|d:${test.id}`, { daily: { test, assignment } });
+    if (!test) continue;
+    cells.set(`${assignment.student}|d:${test.id}`, { daily: { test, assignment } });
+    const info = columns.get(`d:${test.id}`);
+    if (info) info.total = Math.max(info.total || 0, Number(assignment.max_score) || 0);
   }
   return { columns, cells };
 }

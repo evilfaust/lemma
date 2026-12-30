@@ -159,11 +159,19 @@ export const journalApi = {
   async saveJournalMark({ colId, studentId, value = '', comment = '' }, existingId = null) {
     const empty = !value && !comment;
     if (existingId) {
-      if (empty) {
-        await pb.collection(MARKS).delete(existingId);
-        return null;
+      try {
+        if (empty) {
+          await pb.collection(MARKS).delete(existingId);
+          return null;
+        }
+        return await pb.collection(MARKS).update(existingId, { value, comment });
+      } catch (e) {
+        // Клетку тем временем очистили (второй учитель, другая вкладка):
+        // записи нет — пишем заново, повторять запрос к ней бесполезно.
+        // Но 404 — это и «нет прав»: очистку, которой не было, за успех не выдаём.
+        if (e?.status !== 404) throw e;
+        if (empty && await pb.collection(MARKS).getOne(existingId).then(() => true, () => false)) throw e;
       }
-      return pb.collection(MARKS).update(existingId, { value, comment });
     }
     if (empty) return null;
     try {
@@ -196,17 +204,23 @@ export const journalApi = {
   },
 
   // Сроки выдач работ, которые учитель завёл в журнал сам (по ним ещё может
-  // не быть попыток). → Map<'w:<workId>', самый поздний срок>
-  async getJournalWorkDeadlines(workIds = [], sessionIds = []) {
+  // не быть попыток). Чья выдача — по записи не узнать, поэтому срок берём,
+  // только если он у всех выдач года один: чужой срок сделал бы должниками
+  // весь класс. window — `yearWindow(group.year)`. → Map<'w:<workId>', срок>
+  async getJournalWorkDeadlines(workIds = [], sessionIds = [], window = null) {
     const map = new Map();
     if (workIds.length) {
       const sessions = await getFullListByOr('work_sessions', 'work', workIds, {
         fields: 'id,work,deadline',
-      });
+      }, { extraFilter: window ? `created >= "${window.from}" && created < "${window.to}"` : '' });
+      const byWork = new Map();
       for (const s of sessions) {
-        if (!s.deadline) continue;
-        const key = `w:${s.work}`;
-        if (!map.has(key) || s.deadline > map.get(key)) map.set(key, s.deadline);
+        if (!byWork.has(s.work)) byWork.set(s.work, new Set());
+        byWork.get(s.work).add(s.deadline || '');
+      }
+      for (const [work, deadlines] of byWork) {
+        const [deadline] = deadlines;
+        if (deadlines.size === 1 && deadline) map.set(`w:${work}`, deadline);
       }
     }
     // Тест без работы (v3.9.299) — колонка по выдаче, срок — её собственный

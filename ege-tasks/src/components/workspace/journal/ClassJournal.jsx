@@ -6,13 +6,14 @@ import {
   CalendarOutlined, ClearOutlined, CopyOutlined, DeleteOutlined, DownOutlined, DownloadOutlined, EditOutlined,
   ExportOutlined, EyeInvisibleOutlined, EyeOutlined, FireOutlined, FormatPainterOutlined, MobileOutlined,
   MergeCellsOutlined, MoreOutlined, PlusOutlined, SettingOutlined, ShrinkOutlined, ArrowsAltOutlined, UnorderedListOutlined,
-  RobotOutlined, TrophyOutlined, AuditOutlined, FlagOutlined, CalculatorOutlined, FolderAddOutlined,
+  RobotOutlined, TrophyOutlined, AuditOutlined, UndoOutlined, FlagOutlined, CalculatorOutlined, FolderAddOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
 import useIsMobile from '../../../hooks/useIsMobile';
+import useLeaveGuard from '../../../hooks/useLeaveGuard';
 import { academicYearStartDate, currentAcademicYear } from '../../../utils/academicYear';
 import {
   buildGrid, collectOnline, columnMonths, columnScale, findSheetColumn, indexAttendance, indexMarks, inPeriod,
@@ -23,7 +24,7 @@ import {
   isExamBlock, blockKindLabel, retakeHistoryComment, rangePeriod, parsePeriodRange, monthRange,
   retakeTargets, ATTESTATION_CATEGORY, periodColumns, periodLabel, planAttestationFill,
   suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
-  shortDay, journalColumnGroup, missingCells,
+  shortDay, journalColumnGroup, missingCells, overlayMarks, undoStep, planUndo, planFill, inputTotal,
 } from '../../../utils/classJournal';
 import { mapSkip, projectExamRatings, ratingOf, targetGroups } from '../../../utils/examRating';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
@@ -47,6 +48,7 @@ import RetakeMergeModal from './RetakeMergeModal';
 import AttestationModal from './AttestationModal';
 import JournalTopicModal from './JournalTopicModal';
 import JournalGapsBar from './JournalGapsBar';
+import JournalUnsavedBar from './JournalUnsavedBar';
 import './journal.css';
 
 // Дата пересдачи в комментарии клетки — сегодняшняя.
@@ -59,6 +61,7 @@ const LS_MODE = 'journal.mode';
 const LS_COLLAPSED = 'journal.collapsedBlocks';
 const LS_EXPANDED_TOPICS = 'journal.expandedTopics';
 const RANGE = 'range';
+const UNDO_LIMIT = 50;
 const NO_RATING_FIELD = 'Рейтинг не сохранился: на сервере ещё нет поля (миграция 1796700000)';
 
 // Готовые промежутки у выбора дат; «с 1 сентября» — начало учебного года.
@@ -134,6 +137,22 @@ export default function ClassJournal() {
   const [period, setPeriod] = useState('all');
   const [showHidden, setShowHidden] = useState(false);
   const [pending, setPending] = useState(0);
+  const [groupsError, setGroupsError] = useState(false);
+  const [groupsTry, setGroupsTry] = useState(0); // «Повторить» у списка классов
+  const [loadError, setLoadError] = useState(false);
+  // Отметки, которые не удалось записать: ключ клетки → { colId, studentId,
+  // value, comment, gid }. Остаются на экране, пока не запишутся или учитель
+  // сам от них не откажется; смену класса переживают. У онлайн-работы, которую
+  // не удалось закрепить колонкой, вместо colId — сама колонка (`col`).
+  const [unsaved, setUnsavedState] = useState(() => new Map());
+  const unsavedRef = useRef(unsaved);
+  const setUnsaved = useCallback((fn) => {
+    const next = new Map(unsavedRef.current);
+    fn(next);
+    unsavedRef.current = next;
+    setUnsavedState(next);
+  }, []);
+  const [undoStack, setUndoStack] = useState([]); // правки класса: [клетки «было → стало»]
   const [colModal, setColModal] = useState(null); // { column } — null-колонка = новая
   const [dailyAction, setDailyAction] = useState(null); // ЕДТ: { key: daily-control | daily-credit, col }
   const [colSaving, setColSaving] = useState(false);
@@ -169,9 +188,15 @@ export default function ClassJournal() {
   const dataRef = useRef(null);
   dataRef.current = data;
   const loadSeq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // Очередь записи по клеткам: правки одной клетки уходят строго по порядку,
   // а на экран ложится ответ только на последнюю — иначе быстрые «5 → 4»
   // могли вернуться с сервера наоборот.
+  // Последняя запись каждой клетки: журнал, перечитанный посреди записи, не
+  // должен вернуть на экран то, что было до неё.
+  const writeNo = useRef(0);
+  const lastWrites = useRef(new Map()); // key → { entry, gid, at, done }
   const serverIds = useRef(new Map());
   const versions = useRef(new Map());
   const queues = useRef(new Map());
@@ -180,6 +205,8 @@ export default function ClassJournal() {
   // ── Классы ────────────────────────────────────────────────────────────────
   useEffect(() => {
     let alive = true;
+    setGroupsLoading(true);
+    setGroupsError(false);
     (async () => {
       try {
         // Журнал — и исторический экран: прошлогодний (архивный) класс открывается.
@@ -203,20 +230,30 @@ export default function ClassJournal() {
         setGroupId(pick?.id || null);
         setYear(pick ? journalGroupYear(pick, currentYear) : currentYear);
       } catch {
-        message.error('Не удалось загрузить классы');
+        if (alive) setGroupsError(true);
       } finally {
         if (alive) setGroupsLoading(false);
       }
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [groupsTry]);
 
   // ── Загрузка журнала класса ───────────────────────────────────────────────
   const load = useCallback(async (gid) => {
     const group = groups.find((g) => g.id === gid) || null;
     const seq = ++loadSeq.current;
+    const startedAt = writeNo.current;
     setLoading(true);
+    setLoadError(false);
+    // Что не загрузилось: журнал откроется и без этого, но «н», долги и средний
+    // будут неполными — учитель должен об этом знать.
+    const problems = [];
+    const soft = (what, fallback) => (e) => {
+      console.error(`journal: ${what}`, e);
+      if (e?.status !== 404) problems.push(what);
+      return fallback;
+    };
     try {
       let missing = false;
       const soft404 = (e) => {
@@ -237,7 +274,7 @@ export default function ClassJournal() {
         rosterPromise,
         api.getJournalColumns(gid).catch(soft404),
         api.getJournalMarks(gid).catch(soft404),
-        api.getJournalLessons(gid, window).catch(() => []),
+        api.getJournalLessons(gid, window).catch(soft('уроки', [])),
         api.getJournalBlocks(gid).catch((e) => {
           if (e?.status === 404) { blocksMissing = true; return []; }
           throw e;
@@ -250,53 +287,58 @@ export default function ClassJournal() {
       // Каникулы (v3.9.551): без них журнал работает как раньше.
       const vacation = await Promise.resolve()
         .then(() => api.getGroupVacationJournal?.(gid))
-        .catch(() => null) || null;
+        .catch(soft('каникулярные задания', null)) || null;
 
       // Выбывшие из класса с отметками в журнале остаются строкой «выбыл».
       const inRoster = new Set(roster.map((s) => s.id));
       const formerIds = [...new Set([...marks.map((m) => m.student), ...daily.assignments.map(a => a.student)])].filter((id) => !inRoster.has(id));
-      const former = formerIds.length ? await api.getJournalStudentsByIds(formerIds).catch(() => []) : [];
+      const former = formerIds.length ? await api.getJournalStudentsByIds(formerIds).catch(soft('выбывшие ученики', [])) : [];
       for (const id of formerIds) if (!former.some(s => s.id === id)) {
         const assigned = daily.assignments.find(a => a.student === id);
         if (assigned) former.push({ id, name: assigned.student_name, status: 'left' });
       }
       const students = journalStudents(roster, former);
 
-      let onlineFailed = false;
       const withAccount = students.filter((s) => !s.external).map((s) => s.id);
       const assignedWorks = stored.filter((c) => c.source === 'work' && c.work).map((c) => c.work);
       const assignedSessions = stored.filter((c) => c.source === 'session' && c.session).map((c) => c.session);
       const [attempts, deadlines] = await Promise.all([
         api.getJournalAttempts(withAccount, window)
-          .catch(() => { onlineFailed = true; return []; }),
-        api.getJournalWorkDeadlines(assignedWorks, assignedSessions).catch(() => new Map()),
+          .catch(soft('онлайн-результаты', [])),
+        api.getJournalWorkDeadlines(assignedWorks, assignedSessions, window).catch(soft('сроки сдачи', new Map())),
       ]);
       const sessions = new Map(attempts.map(a => a.expand?.session).filter(Boolean).map(s => [s.id, s]));
       const missingSessions = journalLessonSessionIds(stored, lessons).filter(id => !sessions.has(id));
       if (missingSessions.length) {
-        const rows = await api.getSessionsByIds(missingSessions);
+        const rows = await api.getSessionsByIds(missingSessions, { strict: true }).catch(soft('выдачи работ', []));
         for (const session of rows) sessions.set(session.id, session);
       }
       const linkedColumns = mergeColumns(stored, collectOnline(attempts).columns, { lessons, groupId: gid, sessions });
       const lessonIds = [...new Set(linkedColumns.map(c => c.lessonId).filter(Boolean))];
-      const attendance = await api.getJournalAttendance(lessonIds).catch(() => []);
+      const attendance = await api.getJournalAttendance(lessonIds).catch(soft('посещаемость', []));
       if (seq !== loadSeq.current) return;
 
-      serverIds.current = new Map(marks.map((m) => [markKey(m.col, m.student), m.id]));
-      versions.current = new Map();
-      queues.current = new Map();
-      materializing.current = new Map();
+      // Очереди и версии клеток не сбрасываем: запись прошлого класса может ещё
+      // идти, и её сбой не должен пройти незамеченным.
+      for (const m of marks) serverIds.current.set(markKey(m.col, m.student), m.id);
       setData({
-        groupId: gid, group, students, columns: stored, marks, attempts, deadlines, lessons, sessions, attendance, missing,
-        blocks, blocksMissing: blocksMissing || missing, daily, vacation,
+        groupId: gid, group, students, columns: stored, attempts, deadlines, lessons, sessions, attendance, missing,
+        marks: overlayMarks(marks, [
+          ...[...lastWrites.current.values()].filter((w) => !w.done || w.at > startedAt).map((w) => w.entry),
+          ...unsavedRef.current.values(),
+        ].filter((e) => e.gid === gid && e.colId)),
+        blocks, blocksMissing: blocksMissing || missing, daily, vacation, problems,
       });
-      if (onlineFailed) message.warning('Онлайн-результаты не загрузились — показаны только ручные колонки');
       if (daily.missing) message.warning('Серверный модуль журнала ЕДТ ещё не установлен');
     } catch (e) {
       if (seq === loadSeq.current) {
         console.error('journal load failed', e);
-        message.error('Не удалось загрузить журнал');
-        setData(null);
+        // Перечитать открытый журнал не вышло — то, что на экране, не убираем.
+        if (dataRef.current?.groupId === gid) message.error('Не удалось обновить журнал — на экране прежние данные');
+        else {
+          setLoadError(true);
+          setData(null);
+        }
       }
     } finally {
       if (seq === loadSeq.current) setLoading(false);
@@ -306,8 +348,11 @@ export default function ClassJournal() {
   useEffect(() => {
     if (groupId) load(groupId);
   }, [groupId, load]);
+  useEffect(() => { setUndoStack([]); }, [groupId]);
 
-  // Незаписанные отметки — не отпускаем со страницы молча.
+  // Не записалось — спрашиваем перед любым уходом из журнала. Пока запись идёт,
+  // держим только закрытие вкладки: внутри приложения она дойдёт и так.
+  const guard = useLeaveGuard(unsaved.size > 0);
   useEffect(() => {
     if (!pending) return undefined;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -354,19 +399,23 @@ export default function ClassJournal() {
     setPeriod((p) => (parsePeriodRange(p) ? p
       : monthRange(p) || rangePeriod(dayjs().startOf('month').format('YYYY-MM-DD'), dayjs().format('YYYY-MM-DD'))));
   }, []);
+  const periodSet = useMemo(
+    () => sortJournalColumns(allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period) && dailyFilter.keep(c)), blocksById),
+    [allColumns, showHidden, period, blocksById, dailyFilter.keep],
+  );
+  // Свёрнутые части в сетке не видны, но в долгах ученика остаются.
   const sourceColumns = useMemo(
-    () => sortJournalColumns(allColumns.filter((c) => (showHidden || !c.hidden) && inPeriod(c, period) && dailyFilter.keep(c)
-      && !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))), blocksById),
-    [allColumns, showHidden, period, collapsed, blocksById, dailyFilter.keep],
+    () => periodSet.filter((c) => !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))),
+    [periodSet, collapsed],
   );
   const blockColumns = useMemo(() => allColumns.filter((c) => c.blockId), [allColumns]);
   const marksIndex = useMemo(() => indexMarks(data?.marks || []), [data?.marks]);
   const attendanceIndex = useMemo(() => indexAttendance(data?.attendance || []), [data?.attendance]);
   const sourceGrid = useMemo(
     () => buildGrid(data?.students || [], sourceColumns, marksIndex, online.cells, {
-      mode, attendance: attendanceIndex, blocks, blockColumns, allColumns,
+      mode, attendance: attendanceIndex, blocks, blockColumns, allColumns, summaryColumns: periodSet,
     }),
-    [data?.students, sourceColumns, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns],
+    [data?.students, sourceColumns, periodSet, marksIndex, online, mode, attendanceIndex, blocks, blockColumns, allColumns],
   );
   const { ratings, reload: reloadRatings } = useExamRatings({
     data, allColumns, marksIndex, attendance: attendanceIndex,
@@ -404,83 +453,123 @@ export default function ClassJournal() {
     setData((d) => (d && d.groupId === gid ? fn(d) : d));
   }, []);
 
-  const applyLocal = useCallback((entries) => {
-    setData((d) => {
-      if (!d) return d;
-      const byKey = new Map(d.marks.map((m) => [markKey(m.col, m.student), m]));
-      for (const e of entries) {
-        const key = markKey(e.colId, e.studentId);
-        if (!e.value && !e.comment) byKey.delete(key);
-        else {
-          const prev = byKey.get(key) || { id: `tmp:${key}`, col: e.colId, student: e.studentId };
-          byKey.set(key, { ...prev, value: e.value, comment: e.comment });
-        }
-      }
-      return { ...d, marks: [...byKey.values()] };
-    });
-  }, []);
-
-  const settle = useCallback((colId, studentId, rec) => {
-    setData((d) => {
-      if (!d) return d;
+  const settle = useCallback((gid, colId, studentId, rec) => {
+    patchData(gid, (d) => {
       const key = markKey(colId, studentId);
       const rest = d.marks.filter((m) => markKey(m.col, m.student) !== key);
       return { ...d, marks: rec ? [...rest, rec] : rest };
     });
-  }, []);
-
-  const saveCell = useCallback((entry) => {
-    const key = markKey(entry.colId, entry.studentId);
-    const ver = (versions.current.get(key) || 0) + 1;
-    versions.current.set(key, ver);
-    const prev = queues.current.get(key) || Promise.resolve();
-    const run = prev.then(async () => {
-      const rec = await api.saveJournalMark(entry, serverIds.current.get(key) || null);
-      if (rec) serverIds.current.set(key, rec.id);
-      else serverIds.current.delete(key);
-      if (versions.current.get(key) === ver) settle(entry.colId, entry.studentId, rec);
-    });
-    queues.current.set(key, run.catch(() => {}));
-    return run;
-  }, [settle]);
-
-  const reloadMarks = useCallback(async () => {
-    const gid = dataRef.current?.groupId;
-    if (!gid) return;
-    try {
-      const marks = await api.getJournalMarks(gid);
-      serverIds.current = new Map(marks.map((m) => [markKey(m.col, m.student), m.id]));
-      patchData(gid, (d) => ({ ...d, marks }));
-    } catch { /* сеть — оставим как есть */ }
   }, [patchData]);
 
-  const persist = useCallback(async (entries) => {
-    if (!entries.length) return;
-    applyLocal(entries);
+  // Записать клетку. → true — записана (или её уже сменила более новая правка),
+  // false — нет: тогда она остаётся в `unsaved`.
+  const saveCell = useCallback((gid, entry) => {
+    const { colId, studentId, value, comment } = entry;
+    const key = markKey(colId, studentId);
+    const ver = (versions.current.get(key) || 0) + 1;
+    versions.current.set(key, ver);
+    const isLast = () => versions.current.get(key) === ver;
+    const write = { entry: { colId, studentId, value, comment, gid }, at: ++writeNo.current, done: false };
+    lastWrites.current.set(key, write);
+    const prev = queues.current.get(key) || Promise.resolve();
+    const run = prev.then(async () => {
+      try {
+        const rec = await api.saveJournalMark({ colId, studentId, value, comment }, serverIds.current.get(key) || null);
+        if (rec) serverIds.current.set(key, rec.id);
+        else serverIds.current.delete(key);
+        if (isLast()) settle(gid, colId, studentId, rec);
+        return true;
+      } catch (err) {
+        console.error('journal mark save failed', err);
+        if (!isLast()) return true;
+        setUnsaved((map) => map.set(key, write.entry));
+        return false;
+      } finally {
+        write.done = true;
+        write.at = ++writeNo.current;
+      }
+    });
+    queues.current.set(key, run);
+    return run;
+  }, [settle, setUnsaved]);
+
+  // undo: false — правка, которую «Отменить» вернуть не сможет или не должна.
+  // → сколько отметок не записалось.
+  const persist = useCallback(async (entries, { undo = true, gid = dataRef.current?.groupId } = {}) => {
+    if (!entries.length) return 0;
+    if (undo && gid === dataRef.current?.groupId) {
+      const step = undoStep(entries, indexMarks(dataRef.current?.marks || []));
+      if (step) setUndoStack((list) => [...list, step].slice(-UNDO_LIMIT));
+    }
+    patchData(gid, (d) => ({ ...d, marks: overlayMarks(d.marks, entries) }));
+    if (unsavedRef.current.size) {
+      setUnsaved((map) => entries.forEach((e) => map.delete(markKey(e.colId, e.studentId))));
+    }
     setPending((n) => n + entries.length);
     let failed = 0;
-    await runLimited(entries.map((e) => () => saveCell(e).catch((err) => {
-      console.error('journal mark save failed', err);
-      failed += 1;
-    })));
+    await runLimited(entries.map((e) => async () => { if (!await saveCell(gid, e)) failed += 1; }));
     setPending((n) => n - entries.length);
     if (failed) {
-      message.error(`Не сохранилось отметок: ${failed}. Журнал перечитан с сервера — проверьте клетки.`);
-      reloadMarks();
+      message.error({
+        key: 'journal-unsaved',
+        content: mounted.current
+          ? `Не сохранилось отметок: ${failed}. Они остались в журнале — нажмите «Повторить».`
+          : `Не сохранилось отметок: ${failed}. Журнал уже закрыт — откройте его и внесите их заново.`,
+      });
     }
     return failed;
-  }, [applyLocal, saveCell, reloadMarks, message]);
+  }, [patchData, saveCell, setUnsaved, message]);
+
+  // Отказаться от незаписанного: на экран — то, что действительно на сервере.
+  const discardUnsaved = async () => {
+    const gid = dataRef.current?.groupId;
+    try {
+      const marks = gid ? await api.getJournalMarks(gid) : [];
+      for (const m of marks) serverIds.current.set(markKey(m.col, m.student), m.id);
+      setUnsaved((map) => map.clear());
+      patchData(gid, (d) => ({ ...d, marks }));
+    } catch {
+      message.error('Нет связи с сервером — отметки оставлены на экране');
+    }
+  };
+
+  const undoLast = useCallback(() => {
+    const step = undoStack[undoStack.length - 1];
+    const d = dataRef.current;
+    if (!step || !d) return;
+    setUndoStack((list) => list.slice(0, -1));
+    const { entries, skipped } = planUndo(step, indexMarks(d.marks), new Set(d.columns.map((c) => c.id)));
+    if (!entries.length) {
+      message.info('Отменить нельзя: эти клетки уже изменили или колонку удалили');
+      return;
+    }
+    persist(entries, { undo: false });
+    const [one] = entries;
+    message.info(entries.length === 1
+      ? `Отменено: ${d.students.find((x) => x.id === one.studentId)?.name || 'ученик'}, «${d.columns.find((c) => c.id === one.colId)?.title || ''}»`
+      : `Отменено, клеток: ${entries.length}${skipped ? `; изменённые позже не тронуты: ${skipped}` : ''}`);
+  }, [undoStack, persist, message]);
+
+  // Удалённая колонка: её отметки больше не ждут записи.
+  const forgetColumns = useCallback((ids) => {
+    const gone = (key) => ids.has(key.split('|')[0]);
+    for (const key of [...lastWrites.current.keys()]) if (gone(key)) lastWrites.current.delete(key);
+    for (const key of [...serverIds.current.keys()]) if (gone(key)) serverIds.current.delete(key);
+    if ([...unsavedRef.current.keys()].some(gone)) {
+      setUnsaved((map) => { for (const key of [...map.keys()]) if (gone(key)) map.delete(key); });
+    }
+  }, [setUnsaved]);
 
   // Найденная по попыткам онлайн-колонка записи в БД не имеет — заводим её
   // при первой правке (клетки, настроек, «скрыть»).
-  const ensureColumnId = useCallback(async (col) => {
+  const ensureColumnId = useCallback(async (col, gid = dataRef.current?.groupId) => {
     if (col.id) return col.id;
     // Каникулы (v3.9.551) не закрепляются: колонка считается из кампании.
     if (col.readOnly) throw new Error('Колонка только для чтения');
-    const known = dataRef.current?.columns.find((c) => sameOnline(col, c));
+    const known = dataRef.current?.groupId === gid && dataRef.current.columns.find((c) => sameOnline(col, c));
     if (known) return known.id;
-    if (materializing.current.has(col.key)) return materializing.current.get(col.key);
-    const gid = dataRef.current?.groupId;
+    const jobKey = `${gid}|${col.key}`;
+    if (materializing.current.has(jobKey)) return materializing.current.get(jobKey);
     const job = (async () => {
       try {
         const rec = await api.createJournalColumn({
@@ -507,33 +596,70 @@ export default function ClassJournal() {
         return rec.id;
       }
     })();
-    materializing.current.set(col.key, job);
+    materializing.current.set(jobKey, job);
     try {
       return await job;
     } finally {
-      materializing.current.delete(col.key);
+      materializing.current.delete(jobKey);
     }
   }, [patchData]);
 
   // items: [{ col, student, value, comment }]
-  const writeCells = useCallback(async (items) => {
+  const writeCells = useCallback(async (items, { undo = true, gid = dataRef.current?.groupId } = {}) => {
     if (!items.length) return;
     const ids = new Map();
-    try {
-      const virtual = new Map(items.filter((it) => !it.col.id).map((it) => [it.col.key, it.col]));
-      for (const col of virtual.values()) ids.set(col.key, await ensureColumnId(col));
-    } catch (e) {
-      console.error('journal column materialize failed', e);
-      message.error('Не удалось закрепить онлайн-работу в журнале');
-      return;
+    const virtual = new Map(items.filter((it) => !it.col.id).map((it) => [it.col.key, it.col]));
+    for (const col of virtual.values()) {
+      try {
+        ids.set(col.key, await ensureColumnId(col, gid));
+      } catch (e) {
+        console.error('journal column materialize failed', e);
+      }
     }
-    await persist(items.map((it) => ({
-      colId: it.col.id || ids.get(it.col.key),
+    // Работу не закрепили — отметки к ней ждут «Повторить» вместе с остальными.
+    const colIdOf = (it) => it.col.id || ids.get(it.col.key);
+    const lost = items.filter((it) => !colIdOf(it));
+    if (lost.length || unsavedRef.current.size) {
+      setUnsaved((map) => {
+        for (const it of items) map.delete(markKey(it.col.key, it.student.id));
+        for (const it of lost) {
+          map.set(markKey(it.col.key, it.student.id), {
+            col: it.col, studentId: it.student.id, value: it.value, comment: it.comment, gid,
+          });
+        }
+      });
+    }
+    if (lost.length) {
+      message.error({
+        key: 'journal-unsaved',
+        content: `Не сохранилось отметок: ${lost.length} — онлайн-работа не закрепилась в журнале. Нажмите «Повторить».`,
+      });
+    }
+    await persist(items.filter(colIdOf).map((it) => ({
+      colId: colIdOf(it),
       studentId: it.student.id,
       value: it.value,
       comment: it.comment,
-    })));
-  }, [ensureColumnId, persist, message]);
+    })), { undo, gid });
+  }, [ensureColumnId, persist, setUnsaved, message]);
+
+  const retryUnsaved = useCallback(() => {
+    const byGroup = new Map();
+    for (const e of unsavedRef.current.values()) byGroup.set(e.gid, [...(byGroup.get(e.gid) || []), e]);
+    for (const [gid, entries] of byGroup) {
+      persist(entries.filter((e) => e.colId)
+        .map(({ colId, studentId, value, comment }) => ({ colId, studentId, value, comment })), { undo: false, gid });
+      writeCells(entries.filter((e) => !e.colId)
+        .map((e) => ({ col: e.col, student: { id: e.studentId }, value: e.value, comment: e.comment })), { undo: false, gid });
+    }
+  }, [persist, writeCells]);
+
+  // Связь вернулась — дописываем сами.
+  useEffect(() => {
+    if (!unsaved.size) return undefined;
+    window.addEventListener('online', retryUnsaved);
+    return () => window.removeEventListener('online', retryUnsaved);
+  }, [unsaved.size, retryUnsaved]);
 
   const commitCell = useCallback((c, r, raw) => {
     const col = columns[c];
@@ -543,7 +669,7 @@ export default function ClassJournal() {
     if (col.readOnly) return 'Колонка считается сама — правится на странице задания';
     if (!canEdit) return 'Нет прав на правку журнала';
     const cell = row.cells[c];
-    const parsed = parseCellInput(raw, col, { prev: cell.stored });
+    const parsed = parseCellInput(raw, col, { prev: cell.stored, cell });
     if (!parsed.ok) return parsed.error;
     if ((cell.stored || '') === parsed.stored) return null;
     // Сдал дозачёт — оценка с точкой уходит в комментарий; пересдача через
@@ -580,28 +706,54 @@ export default function ClassJournal() {
         comment: retakeHistoryComment(cell.stored, parsed.stored, cell.comment || '', { day: today() }),
       });
     }
-    writeCells(items);
-
-    const notes = [];
-    if (items.length) notes.push(`вставлено: ${items.length}`);
-    if (skippedOnline) notes.push(`пропущено в онлайн-колонках: ${skippedOnline}`);
-    if (plan.clipped) notes.push(`не поместилось в таблицу: ${plan.clipped}`);
-    if (errors.length) {
-      modal.warning({
-        title: `Не подошло к шкале колонки: ${errors.length}`,
-        content: (
-          <div>
-            {notes.length > 0 && <p>{notes.join(' · ')}</p>}
-            <ul style={{ paddingLeft: 18, margin: 0 }}>
-              {errors.slice(0, 8).map((e) => <li key={e}>{e}</li>)}
-            </ul>
-            {errors.length > 8 && <p style={{ marginTop: 6 }}>…и ещё {errors.length - 8}</p>}
-          </div>
-        ),
-      });
-    } else if (notes.length) {
-      message.info(notes.join(' · '));
-    }
+    const erased = items.filter((it) => !it.value);
+    const report = (written) => {
+      const typed = written.filter((it) => it.value).length;
+      const notes = [];
+      if (typed) notes.push(`вставлено: ${typed}`);
+      if (written.length > typed) notes.push(`стёрто: ${written.length - typed}`);
+      if (written.length < items.length) notes.push(`оставлено на месте пустых ячеек: ${items.length - written.length}`);
+      if (skippedOnline) notes.push(`пропущено в онлайн-колонках: ${skippedOnline}`);
+      if (plan.clipped) notes.push(`не поместилось в таблицу: ${plan.clipped}`);
+      if (errors.length) {
+        modal.warning({
+          title: `Не подошло к шкале колонки: ${errors.length}`,
+          content: (
+            <div>
+              {notes.length > 0 && <p>{notes.join(' · ')}</p>}
+              <ul style={{ paddingLeft: 18, margin: 0 }}>
+                {errors.slice(0, 8).map((e) => <li key={e}>{e}</li>)}
+              </ul>
+              {errors.length > 8 && <p style={{ marginTop: 6 }}>…и ещё {errors.length - 8}</p>}
+            </div>
+          ),
+        });
+      } else if (notes.length) {
+        message.info(notes.join(' · '));
+      }
+    };
+    const apply = (list) => { writeCells(list); report(list); };
+    if (!erased.length) { apply(items); return; }
+    // Пустая ячейка в чужой таблице — чаще «нет отметки», чем «сотри мою».
+    const ask = modal.confirm({
+      title: `Вставка сотрёт отметки: ${erased.length}`,
+      content: (
+        <div>
+          <p>На их месте в скопированном столбце пустые ячейки:</p>
+          <ul style={{ paddingLeft: 18, margin: 0 }}>
+            {erased.slice(0, 6).map((it) => <li key={`${it.col.key}|${it.student.id}`}>{it.student.name} · {it.col.title}</li>)}
+          </ul>
+          {erased.length > 6 && <p style={{ marginTop: 6 }}>…и ещё {erased.length - 6}</p>}
+        </div>
+      ),
+      footer: () => (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
+          <Button onClick={() => ask.destroy()}>Не вставлять</Button>
+          <Button danger onClick={() => { ask.destroy(); apply(items); }}>Вставить и стереть</Button>
+          <Button type="primary" onClick={() => { ask.destroy(); apply(items.filter((it) => it.value)); }}>Оставить эти отметки</Button>
+        </div>
+      ),
+    });
   }, [canEdit, grid, columns, writeCells, modal, message]);
 
   // ── Колонки ───────────────────────────────────────────────────────────────
@@ -638,12 +790,15 @@ export default function ClassJournal() {
   const loadLessonAttendance = useCallback(async (gid, lessonId) => {
     if (!lessonId) return;
     const rows = await api.getJournalAttendance([lessonId]).catch(() => null);
-    if (!rows) return;
+    if (!rows) {
+      message.warning('Посещаемость урока не загрузилась — «н» в колонке пока нет, обновите страницу');
+      return;
+    }
     patchData(gid, (d) => ({
       ...d,
       attendance: [...(d.attendance || []).filter((r) => r.lesson !== lessonId), ...rows],
     }));
-  }, [patchData]);
+  }, [patchData, message]);
 
   // Работа в интенсив: настройки его последней работы (в интенсиве работы
   // дня повторяются: «У/с», «Д/з»…), название — то же.
@@ -708,7 +863,7 @@ export default function ClassJournal() {
         replaceColumn(gid, rec);
         if (values.assigned && (col.workId || col.sessionId)) {
           const dl = await api.getJournalWorkDeadlines(
-            col.workId ? [col.workId] : [], col.workId ? [] : [col.sessionId],
+            col.workId ? [col.workId] : [], col.workId ? [] : [col.sessionId], yearWindow(group?.year),
           ).catch(() => new Map());
           patchData(gid, (d) => ({ ...d, deadlines: new Map([...(d.deadlines || []), ...dl]) }));
         }
@@ -732,9 +887,7 @@ export default function ClassJournal() {
         columns: d.columns.filter((c) => c.id !== col.id),
         marks: d.marks.filter((m) => m.col !== col.id),
       }));
-      for (const key of [...serverIds.current.keys()]) {
-        if (key.startsWith(`${col.id}|`)) serverIds.current.delete(key);
-      }
+      forgetColumns(new Set([col.id]));
       setColModal(null);
       message.success(col.online ? 'Колонка убрана из журнала' : 'Колонка удалена');
     } catch (e) {
@@ -805,9 +958,10 @@ export default function ClassJournal() {
     [retakeColumn, allColumns],
   );
   const mergeRetake = async (target, retake, plan) => {
+    // Без «Отменить»: колонка пересдачи удалится, и вернуть было бы нечего.
     const failed = await persist(plan.writes.map((w) => ({
       colId: target.id, studentId: w.studentId, value: w.value, comment: w.comment,
-    })));
+    })), { undo: false });
     if (failed) {
       message.error(`Колонка «${retake.title}» не удалена: часть отметок не перенеслась`);
       return;
@@ -903,7 +1057,7 @@ export default function ClassJournal() {
         });
         patchData(gid, (d) => ({ ...d, columns: [...d.columns, rec] }));
       }
-      const dl = await api.getJournalWorkDeadlines([work.id]).catch(() => new Map());
+      const dl = await api.getJournalWorkDeadlines([work.id], [], yearWindow(group?.year)).catch(() => new Map());
       patchData(gid, (d) => ({ ...d, deadlines: new Map([...(d.deadlines || []), ...dl]) }));
       setWorkModal(false);
       setPeriod('all');
@@ -919,8 +1073,12 @@ export default function ClassJournal() {
   const addTestColumn = async (test) => {
     const gid = data?.groupId;
     try {
-      const sessions = await api.getSessionsByMCTest(test.id);
-      const session = sessions[0]
+      // Выдач бывает несколько — берём ту, что уже идёт в этом классе. Сбой
+      // чтения — ошибка, а не повод завести вторую выдачу.
+      const sessions = await api.getSessionsByMCTest(test.id, { strict: true });
+      const solving = new Set(allColumns.map((c) => c.sessionId).filter(Boolean));
+      const inLessons = new Set(journalLessonSessionIds([], dataRef.current?.lessons || []));
+      const session = sessions.find((x) => solving.has(x.id)) || sessions.find((x) => inLessons.has(x.id)) || sessions[0]
         || await api.createMCTestSession(test.id, { student_title: test.title || 'Тест' });
       const existing = dataRef.current?.columns.find((c) => c.session === session.id);
       if (existing) {
@@ -1145,19 +1303,15 @@ export default function ClassJournal() {
           : d.columns.map((c) => (ownIds.has(c.id) ? { ...c, block: '', role: '' } : c)),
         marks: withColumns ? d.marks.filter((m) => !ownIds.has(m.col)) : d.marks,
       }));
-      if (withColumns) {
-        for (const key of [...serverIds.current.keys()]) {
-          if (ownIds.has(key.split('|')[0])) serverIds.current.delete(key);
-        }
-      }
+      if (withColumns) forgetColumns(ownIds);
       setBlockModal(null);
       setExamModal(null);
       const label = blockKindLabel(block);
       message.success(withColumns ? `${label} удалён вместе с колонками` : `${label} удалён, колонки остались в журнале`);
     } catch (e) {
       console.error('journal block delete failed', e);
-      message.error('Не удалось удалить');
-      reloadMarks();
+      message.error('Удалилось не всё — журнал перечитан с сервера');
+      load(gid); // часть колонок уже могла удалиться
     }
   };
 
@@ -1489,7 +1643,7 @@ export default function ClassJournal() {
     if (!entryColumn) return null;
     const row = grid.rows.find((x) => x.student.id === student.id);
     const cell = row?.cells[entryIndex];
-    const parsed = parseCellInput(raw, entryColumn, { prev: cell?.stored });
+    const parsed = parseCellInput(raw, entryColumn, { prev: cell?.stored, cell });
     if (!parsed.ok) return parsed.error;
     const note = String(comment || '').trim();
     if ((cell?.stored || '') === parsed.stored && (cell?.comment || '') === note) return null;
@@ -1509,12 +1663,15 @@ export default function ClassJournal() {
       return;
     }
     const c = columns.findIndex((x) => x.key === col.key);
-    const items = c < 0 ? [] : grid.rows
-      .filter((row) => !row.student.former && !row.cells[c]?.stored)
+    const { rows, absent } = c < 0 ? { rows: [], absent: 0 } : planFill(grid.rows, c);
+    const items = rows
       .map((row) => ({ col, student: row.student, value: parsed.stored, comment: row.cells[c]?.comment || '' }));
     writeCells(items);
     setFill(null);
-    message.success(items.length ? `Заполнено клеток: ${items.length}` : 'Пустых клеток нет');
+    message.success([
+      items.length ? `Заполнено клеток: ${items.length}` : 'Пустых клеток нет',
+      absent ? `не были на уроке, оставлена «н»: ${absent}` : null,
+    ].filter(Boolean).join(' · '));
   };
 
   // ── Выгрузка ──────────────────────────────────────────────────────────────
@@ -1629,6 +1786,7 @@ export default function ClassJournal() {
     if (scale === 'pass') return '«+» — зачёт, «−» — незачёт';
     if (scale === 'grade') return 'Оценка 1–5, можно «4+», «4−»';
     if (scale === 'points') return `Баллы от 0 до ${formatNumber(fill.column.max_score) || '…'}`;
+    if (inputTotal(fill.column)) return `Баллы от 0 до ${formatNumber(inputTotal(fill.column))} или процент: «90%»`;
     return 'Проценты 0–100';
   })() : '';
 
@@ -1697,6 +1855,15 @@ export default function ClassJournal() {
       )}
       <span className="cj-toolbar__spacer" />
       {pending > 0 && <span className="cj-saving">Сохраняю…</span>}
+      {canEdit && journalReady && !data.missing && (
+        <Button
+          icon={<UndoOutlined />}
+          disabled={!undoStack.length}
+          onClick={undoLast}
+          aria-label="Отменить последнюю правку"
+          title="Отменить последнюю правку отметок (Ctrl+Z)"
+        />
+      )}
       {canManageTopics && journalReady && !data.blocksMissing && allColumns.some(
         (column) => !column.blockId && !column.topicId && !column.period && canManage(column),
       ) && (
@@ -1759,6 +1926,15 @@ export default function ClassJournal() {
   let body;
   if (groupsLoading || (loading && !journalReady)) {
     body = <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>;
+  } else if (groupsError) {
+    body = (
+      <EmptyState
+        title="Классы не загрузились"
+        description="Нет связи с сервером. Проверьте интернет и повторите."
+        cta="Повторить"
+        onCta={() => setGroupsTry((n) => n + 1)}
+      />
+    );
   } else if (!groups.length) {
     body = (
       <EmptyState
@@ -1778,7 +1954,14 @@ export default function ClassJournal() {
       />
     );
   } else if (!journalReady) {
-    body = null;
+    body = loadError ? (
+      <EmptyState
+        title="Не удалось загрузить журнал"
+        description="Отметки на сервере целы. Проверьте интернет и повторите."
+        cta="Повторить"
+        onCta={() => load(groupId)}
+      />
+    ) : null;
   } else if (!data.students.length) {
     body = (
       <EmptyState
@@ -1829,6 +2012,8 @@ export default function ClassJournal() {
           onMenu={onMenu}
           onCommit={commitCell}
           onPaste={handlePaste}
+          onUndo={undoLast}
+          unsaved={unsaved}
           onOpenStudent={(s) => navigate(`/app/students/${s.id}`)}
           blocks={blocksById}
           blockMenuFor={blockMenuFor}
@@ -1865,6 +2050,7 @@ export default function ClassJournal() {
           {canEdit && !isMobile && (
             <span>
               <kbd>Enter</kbd> вниз · <kbd>Tab</kbd> вправо · <kbd>Ctrl</kbd>+<kbd>V</kbd> вставка столбца из таблицы
+              {' '}· <kbd>Ctrl</kbd>+<kbd>Z</kbd> отменить
             </span>
           )}
         </div>
@@ -1884,8 +2070,39 @@ export default function ClassJournal() {
           description="На сервере ещё нет таблиц журнала (миграция 1786500000). Онлайн-работы показаны, добавлять свои колонки можно будет после её применения."
         />
       )}
+      {unsaved.size > 0 && (
+        <JournalUnsavedBar
+          entries={[...unsaved.values()]}
+          data={data}
+          groups={groups}
+          busy={pending > 0}
+          onRetry={retryUnsaved}
+          onDiscard={discardUnsaved}
+        />
+      )}
+      {journalReady && data.problems.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`Загрузилось не всё: ${data.problems.join(', ')}`}
+          description="Без этого «н», долги и средний могут быть неполными."
+          action={<Button size="small" loading={loading} onClick={() => load(groupId)}>Повторить</Button>}
+        />
+      )}
       {body}
 
+      <Modal
+        open={guard.pending}
+        title="Есть несохранённые отметки"
+        okText="Остаться"
+        cancelText="Уйти без них"
+        cancelButtonProps={{ danger: true, onClick: guard.leave }}
+        onOk={guard.stay}
+        onCancel={guard.stay}
+      >
+        Не записались на сервер: {unsaved.size}. Если уйти сейчас, их придётся вносить заново.
+      </Modal>
       {topicModal && journalReady && (
         <JournalTopicModal
           topic={topic}
@@ -2070,8 +2287,9 @@ export default function ClassJournal() {
         destroyOnHidden
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-          Значение ляжет во все пустые клетки колонки ({SCALE_LABELS[columnScale(fill?.column)]?.toLowerCase()}).
-          Заполненные не тронутся — удобно поставить всем зачёт и поправить исключения.
+          Значение ляжет во все пустые клетки колонки ({inputTotal(fill?.column) ? 'баллы' : SCALE_LABELS[columnScale(fill?.column)]?.toLowerCase()}).
+          Заполненные не тронутся, у кого «н» из посещаемости — тоже. Удобно поставить всем зачёт
+          и поправить исключения.
         </Text>
         <Input
           autoFocus

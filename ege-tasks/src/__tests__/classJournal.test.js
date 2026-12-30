@@ -10,6 +10,7 @@ import {
   formatAvg, indexAttendance, lessonDay, sheetColumnPreset, findSheetColumn,
   WAIT, SKIP, headerSpans, rangeLabel, intensiveDays, intensiveSummary, finalShareOf,
   startsBlockSection, formatGrade, columnViews, columnView, viewBadge,
+  roundAverage, overlayMarks, undoStep, planUndo, planFill,
 } from '../utils/classJournal';
 
 const pts = (max = 20, extra = {}) => ({ scale: 'points', max_score: max, ...extra });
@@ -813,5 +814,103 @@ describe('учебный год в выборе класса', () => {
     expect(pickGroupForYear(groups, ALL_YEARS, CUR, 'b').id).toBe('b');
     expect(pickGroupForYear(groups, '2025/2026', CUR, 'a').id).toBe('c');
     expect(pickGroupForYear(groups, '2024/2025', CUR, 'a')).toBe(null);
+  });
+});
+
+// ── Сохранность отметок и верные долги (v3.9.646) ───────────────────────────
+
+describe('Долги: зачёт и экзамен — один долг', () => {
+  const part = (id, over = {}) => ({ id, key: `m:${id}`, title: id, blockId: 'b1', blockKind: 'exam', role: 'work', scale: 'grade', ...over });
+  const parts = [part('p1'), part('p2'), part('p3'), part('tot', { role: 'total' })];
+  const row = (values, columns = parts) => summarizeRow(columns, columns.map((c, i) => resolveCell(c, values[i] ? { value: values[i] } : undefined)));
+
+  it('пропущенный экзамен — один долг, сколько бы частей в нём ни было', () => {
+    expect(row(['н', 'н', 'н', 'н'])).toMatchObject({ absences: 1, debts: 1 });
+    expect(row(['5', 'н', 'w', ''])).toMatchObject({ debts: 1 });
+  });
+  it('причина — у итога, если он есть', () => {
+    expect(row(['н', 'н', 'н', 'w'])).toMatchObject({ absences: 0, waits: 1, debts: 1 });
+  });
+  it('поставленный итог или «—» долг закрывает, оценка с точкой — нет', () => {
+    expect(row(['н', 'н', 'н', '4']).debts).toBe(0);
+    expect(row(['н', 'н', 'н', '—']).debts).toBe(0);
+    expect(row(['н', 'н', 'н', '.4'])).toMatchObject({ retakes: 1, debts: 1 });
+  });
+  it('работы интенсива — каждая свой долг, пока нет итога', () => {
+    const intensive = parts.map((c) => ({ ...c, blockKind: 'intensive' }));
+    expect(row(['н', 'w', '', ''], intensive).debts).toBe(2);
+    expect(row(['н', 'w', '', '4'], intensive).debts).toBe(0);
+  });
+  it('свёрнутый экзамен долгов не прячет; итог вне периода их закрывает', () => {
+    const block = { id: 'b1', kind: 'exam', title: 'Зачёт' };
+    const debtsOf = (values, visible) => {
+      const marks = indexMarks(parts.flatMap((c, i) => (values[i] ? [{ col: c.id, student: 's1', value: values[i] }] : [])));
+      return buildGrid([{ id: 's1', name: 'А' }], visible, marks, new Map(), {
+        blocks: [block], blockColumns: parts, summaryColumns: parts.slice(0, 3),
+      }).rows[0].summary.debts;
+    };
+    expect(debtsOf(['н', 'н', 'н', ''], [parts[3]])).toBe(1);
+    expect(debtsOf(['н', 'н', 'н', ''], parts)).toBe(1);
+    expect(debtsOf(['н', 'н', 'н', '4'], parts.slice(0, 3))).toBe(0);
+  });
+});
+
+describe('Онлайн-колонка в баллах: ввод тоже в баллах', () => {
+  const col = { source: 'work', online: true, view: 'points', total: 10 };
+  const cell = { status: { total: 9 } };
+  it('балл хранится процентом и возвращается баллом', () => {
+    expect(parseCellInput('9', col)).toEqual({ ok: true, stored: '90' });
+    expect(parseCellInput('6', col, { cell }).stored).toBe('66.67');
+    expect(editText(col, '66.67', cell)).toBe('6');
+    expect(parseCellInput('7/9', col).stored).toBe('70/90');
+  });
+  it('процент — со знаком; больше максимума — ошибка', () => {
+    expect(parseCellInput('90%', col)).toEqual({ ok: true, stored: '90' });
+    expect(parseCellInput('11', col).ok).toBe(false);
+  });
+  it('никто не сдавал — просит процент; без вида «Баллы» всё по-прежнему', () => {
+    expect(parseCellInput('9', { ...col, total: 0 }).error).toMatch(/процент/);
+    expect(editText({ ...col, total: 0 }, '90')).toBe('90%');
+    expect(parseCellInput('70', { source: 'work', online: true })).toEqual({ ok: true, stored: '70' });
+  });
+});
+
+describe('Чужой срок, округление, запись', () => {
+  const stored = [{ id: 'c1', source: 'work', work: 'w1', title: 'Р', assigned: true }];
+  const foreign = new Map([['w:w1', '2026-09-20 00:00:00.000Z']]);
+  it('класс уже решает — срок только его выдачи', () => {
+    const online = collectOnline([attempt('st1', session('w'))]).columns;
+    expect(mergeColumns(stored, online, { sessionDeadlines: foreign }).find((c) => c.id === 'c1').deadline).toBe('');
+    expect(mergeColumns(stored, new Map(), { sessionDeadlines: foreign }).find((c) => c.id === 'c1').deadline).toBe('2026-09-20 00:00:00.000Z');
+  });
+  it('показано «4,50» — значит «5»', () => {
+    expect(roundAverage(4.496)).toBe(5);
+    expect(roundAverage(4.494)).toBe(4);
+  });
+  it('overlayMarks: незаписанное поверх сервера, пустое — убирает', () => {
+    const marks = [{ id: 'm1', col: 'c', student: 'a', value: '5' }, { id: 'm2', col: 'c', student: 'b', value: '4' }];
+    const out = overlayMarks(marks, [
+      { colId: 'c', studentId: 'a', value: '3', comment: '' }, { colId: 'c', studentId: 'b', value: '', comment: '' },
+    ]);
+    expect(out).toEqual([{ id: 'm1', col: 'c', student: 'a', value: '3', comment: '' }]);
+  });
+  it('отмена возвращает прежнее, но не трогает изменённое позже и удалённую колонку', () => {
+    const entries = ['a', 'b'].map((studentId) => ({ colId: 'c', studentId, value: '3', comment: '' }));
+    const step = undoStep(entries, indexMarks([{ col: 'c', student: 'a', value: '5', comment: 'к' }]));
+    const now = indexMarks([{ col: 'c', student: 'a', value: '3' }, { col: 'c', student: 'b', value: '4' }]);
+    expect(planUndo(step, now, new Set(['c']))).toEqual({
+      entries: [{ colId: 'c', studentId: 'a', value: '5', comment: 'к' }], skipped: 1,
+    });
+    expect(planUndo(step, now, new Set()).entries).toEqual([]);
+    expect(undoStep([{ colId: 'c', studentId: 'a', value: '5', comment: 'к' }], indexMarks([{ col: 'c', student: 'a', value: '5', comment: 'к' }]))).toBeNull();
+  });
+  it('«Заполнить пустые» пропускает отсутствовавших и выбывших', () => {
+    const rows = [
+      { student: { id: 'a' }, cells: [{ kind: 'empty' }] }, { student: { id: 'b' }, cells: [{ kind: 'absent' }] },
+      { student: { id: 'c' }, cells: [{ stored: '5' }] }, { student: { id: 'd', former: true }, cells: [{ kind: 'empty' }] },
+    ];
+    const plan = planFill(rows, 0);
+    expect(plan.rows.map((x) => x.student.id)).toEqual(['a']);
+    expect(plan.absent).toBe(1);
   });
 });

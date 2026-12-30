@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dropdown } from 'antd';
+import { App, Dropdown } from 'antd';
 import {
   CalendarOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, EyeInvisibleOutlined, FlagOutlined, MobileOutlined,
   MoreOutlined, RightOutlined, TrophyOutlined,
@@ -17,7 +17,8 @@ import { groupHex } from '../ui';
  *   клик — выбрать клетку, двойной клик / Enter / F2 — править;
  *   цифра или буква — сразу ввод поверх; Enter — записать и вниз,
  *   Tab — вправо, Esc — отмена, Delete — очистить; Ctrl+V — вставить блок
- *   из Google Таблиц/Excel начиная с выбранной клетки; Ctrl+C — значение.
+ *   из Google Таблиц/Excel начиная с выбранной клетки; Ctrl+C — значение;
+ *   Ctrl+Z — отменить последнюю правку.
  *
  * Запись — через `onCommit(c, r, raw)`: родитель разбирает ввод по шкале
  * колонки и возвращает текст ошибки (редактор остаётся открытым) или null.
@@ -90,8 +91,9 @@ function boundaryClass(columns, c) {
   return '';
 }
 
-function cellClass(cell, selected, error, extra, gap) {
+function cellClass(cell, selected, error, extra, gap, unsaved) {
   const cls = ['cj-cell'];
+  if (unsaved) cls.push('is-unsaved');
   if (gap) cls.push('is-gap');
   if (extra) cls.push(extra);
   if (cell.tone) cls.push(`cj-t-${cell.tone}`);
@@ -102,7 +104,7 @@ function cellClass(cell, selected, error, extra, gap) {
 }
 
 const Row = memo(function Row({
-  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps, onOpenTopicStudent, gaps,
+  r, row, columns, colClass, selC, edit, onOpenStudent, editorProps, onOpenTopicStudent, gaps, unsaved,
 }) {
   const { student, cells, summary } = row;
   const avgTone = summary.avg != null ? GRADE_TONE[Math.round(summary.avg)] : null;
@@ -118,13 +120,15 @@ const Row = memo(function Row({
         const cell = cells[c];
         const editing = edit && edit.c === c;
         const gap = !!col.id && !!gaps?.has(markKey(col.id, student.id));
+        const lost = !!col.id && !!unsaved?.has(markKey(col.id, student.id));
         return (
           <td
             key={col.key}
             data-r={r}
             data-c={c}
-            className={cellClass(cell, selC === c || editing, editing && edit.error, colClass[c], gap)}
-            title={editing ? edit.error || undefined : cell.tip || (gap ? 'Нет отметки' : undefined)}
+            className={cellClass(cell, selC === c || editing, editing && edit.error, colClass[c], gap, lost)}
+            title={editing ? edit.error || undefined
+              : [lost ? 'Не сохранено на сервере' : null, cell.tip].filter(Boolean).join('\n') || (gap ? 'Нет отметки' : undefined)}
           >
             {col.topicSummary ? (
               <button
@@ -193,7 +197,10 @@ export default function JournalGrid({
   onOpenTopicStudent,
   gaps = null, // Set markKey — подсвеченные пустые клетки
   gapsKey = null, // новый ключ — перейти к первой из них
+  onUndo, // Ctrl+Z — отменить последнюю правку
+  unsaved = null, // Map markKey → … — отметки, которые не записались
 }) {
+  const { message } = App.useApp();
   const scrollRef = useRef(null);
   const [sel, setSel] = useState(null); // { r, c }
   const [edit, setEdit] = useState(null); // { r, c, text, replace, error }
@@ -243,7 +250,7 @@ export default function JournalGrid({
 
   const initialText = (r, c) => {
     const cell = rows[r]?.cells[c];
-    return cell?.stored ? editText(columns[c], cell.stored) : '';
+    return cell?.stored ? editText(columns[c], cell.stored, cell) : '';
   };
 
   const moveFrom = (from, dir) => {
@@ -314,6 +321,8 @@ export default function JournalGrid({
     const err = onCommit(cur.c, cur.r, cur.text);
     setEditBoth(null);
     setStatus(err ? `${describe(cur.r, cur.c)}: ${err} — не записано` : '');
+    // Строка под таблицей может быть за краем экрана, а набранное уже убрано.
+    if (err) message.warning(`«${cur.text}» не записано — ${describe(cur.r, cur.c)}. ${err}`, 6);
   };
 
   const onEditorPaste = (e) => {
@@ -349,6 +358,12 @@ export default function JournalGrid({
     // Клавиши с кнопок внутри сетки (шапка колонки, имя ученика) — их собственные.
     if (e.target !== e.currentTarget) return;
     if (editRef.current || !nRows || !nCols) return;
+    // По коду клавиши: в русской раскладке key — «я».
+    if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      if (canEdit) onUndo?.();
+      return;
+    }
     const { key } = e;
     if (!sel) {
       if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) {
@@ -520,7 +535,7 @@ export default function JournalGrid({
                 );
               })}
               <th className="cj-sumh cj-sum--avg" rowSpan={2} title="Средняя оценка: взвешенная по весам колонок, зачёт и «н» не входят">Ср.</th>
-              <th className="cj-sumh" rowSpan={2} title="Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок">Долги</th>
+              <th className="cj-sumh" rowSpan={2} title="Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок. Зачёт или экзамен — один долг; поставлен итог — долга нет">Долги</th>
             </tr>
             <tr className="cj-cols">
               {columns.map((col, c) => {
@@ -585,6 +600,7 @@ export default function JournalGrid({
                 onOpenTopicStudent={onOpenTopicStudent}
                 editorProps={editorProps}
                 gaps={gaps}
+                unsaved={unsaved}
               />
             ))}
           </tbody>
