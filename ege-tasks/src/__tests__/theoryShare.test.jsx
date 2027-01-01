@@ -227,6 +227,9 @@ describe('окно «Доступ к статье»', () => {
   });
 });
 
+// Файл из Библиотеки материалов: прямая ссылка без `?token=` — с ним картинка скоро перестала бы открываться.
+const LIBRARY_IMAGE = /^https:\/\/files\.l\.oipav\.ru\/api\/files\/materials\/[a-z0-9]{15}\/[\w.-]+\.(jpe?g|png|webp)$/;
+
 describe.each([
   ['stereo', 8],
   ['stereo-gen', 5],
@@ -235,11 +238,12 @@ describe.each([
   const dir = resolve(__dirname, `../../public/help/${topic}`);
   const md = readFileSync(resolve(dir, 'article.md'), 'utf8');
 
-  it('каждая картинка статьи лежит в своей папке public/help', () => {
+  it('каждая картинка статьи — в своей папке public/help или в Библиотеке', () => {
     const srcs = [...md.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
     expect(srcs.length).toBeGreaterThanOrEqual(minImages);
     for (const src of srcs) {
-      expect(src.startsWith(`/help/${topic}/`)).toBe(true);
+      if (LIBRARY_IMAGE.test(src)) continue;
+      expect(src.startsWith(`/help/${topic}/`), src).toBe(true);
       expect(existsSync(resolve(dir, src.replace(`/help/${topic}/`, '')))).toBe(true);
     }
   });
