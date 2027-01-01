@@ -22,6 +22,7 @@ const PITCH_PER_PX = 0.35;
  * @param getDragTarget — (pt, frame) → цель или null: нажатие на неё и
  *   перетаскивание двигают объект (точку), а не крутят чертёж
  * @param onDrag    — ({ phase: 'start'|'move'|'end', x, y, frame, target })
+ * @param onContextMenu — правый клик ({ x, y, frame }); без него — меню браузера
  * @param wheelZoom — 'always' (редактор, эфир) или 'modifier' — масштаб только
  *   с Ctrl/⌘, а простое колёсико листает страницу (блок в статье теории)
  * @param showHidden — скрытые точки (scene.hidden) видны бледными: редактор
@@ -34,6 +35,7 @@ export default function StereoCanvas({
   onClick,
   onHover,
   onDoubleClick,
+  onContextMenu,
   getDragTarget,
   onDrag,
   highlight = null,
@@ -193,6 +195,13 @@ export default function StereoCanvas({
         onPointerMove={handleMove}
         onPointerUp={handleUp}
         onPointerCancel={handleUp}
+        onContextMenu={onContextMenu && ((e) => {
+          e.preventDefault();
+          // Ctrl+клик на Mac — тоже правый клик: начатое нажатие не должно стать обычным.
+          gesture.current.pointers.clear();
+          gesture.current.mode = null;
+          if (frameRef.current) onContextMenu({ ...local(e), frame: frameRef.current });
+        })}
         onDoubleClick={onDoubleClick && ((e) => {
           if (frameRef.current) onDoubleClick({ ...local(e), frame: frameRef.current });
         })}

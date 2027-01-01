@@ -1,6 +1,6 @@
 import { Modal, Tabs } from 'antd';
 import {
-  TOOLS, toolHint, COMMAND_HELP, KEY_HELP, LESSON_HELP, DSL_HELP,
+  TOOLS, TOOL_GROUPS, toolHint, COMMAND_HELP, KEY_HELP, LESSON_HELP, DSL_HELP,
 } from '../../utils/stereo';
 
 /**
@@ -36,19 +36,27 @@ export default function StereoHelpModal({ open, onClose, onInsert }) {
       label: 'Инструменты',
       children: (
         <>
-          <p className="stereo-help__lead">Кнопки справа от чертежа. Буква — горячая клавиша.</p>
-          <dl className="stereo-help__list">
-            {TOOLS.map((t) => (
-              <div key={t.key} className="stereo-help__row">
-                <dt>
-                  <span className="stereo-help__glyph">{t.glyph}</span>
-                  {t.label}
-                  <kbd>{t.hot}</kbd>
-                </dt>
-                <dd>{t.key === 'rotate' ? 'Тянуть — вращать, колёсико — масштаб; точки на рёбрах можно перетаскивать' : toolHint(t.key, [])}</dd>
-              </div>
-            ))}
-          </dl>
+          <p className="stereo-help__lead">
+            Полоса слева от чертежа: частые инструменты всегда на виду, остальные — в группах
+            (кнопка группы берёт последний выбранный в ней). Буква или цифра — горячая клавиша.
+          </p>
+          {[['main', 'Всегда на виду'], ...TOOL_GROUPS.map((g) => [g, g]), ['end', 'Внизу полосы']].map(([group, title]) => (
+            <section key={group}>
+              <h4 className="stereo-help__h">{title}</h4>
+              <dl className="stereo-help__list">
+                {TOOLS.filter((t) => t.group === group).map((t) => (
+                  <div key={t.key} className="stereo-help__row">
+                    <dt>
+                      <span className="stereo-help__glyph">{t.glyph}</span>
+                      {t.name || t.label}
+                      <kbd>{t.hot}</kbd>
+                    </dt>
+                    <dd>{t.key === 'rotate' ? 'Тянуть — вращать, колёсико — масштаб; точки на рёбрах можно перетаскивать' : toolHint(t.key, [])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
         </>
       ),
     },
@@ -58,7 +66,7 @@ export default function StereoHelpModal({ open, onClose, onInsert }) {
       children: (
         <>
           <p className="stereo-help__lead">
-            Пишутся в строке под инструментами, Enter — выполнить. Имена точек —
+            Пишутся в строке под чертежом, Enter — выполнить. Имена точек —
             латиницей (русские А, В, С… тоже понимаются), A1 = A₁.
             {onInsert && ' Клик по команде — вставить её в строку.'}
           </p>

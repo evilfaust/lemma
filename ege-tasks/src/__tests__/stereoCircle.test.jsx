@@ -90,7 +90,8 @@ it('делит окружность на видимую и скрытую дуг
 
 it('показывает способы построения при выборе инструмента клавишей B', () => {
   render(<AntApp><StereoEditor embedded /></AntApp>);
-  expect(screen.getByTitle('Окружность (B)')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Построения' }));
+  expect(screen.getByRole('button', { name: /Окружность/ })).toBeTruthy();
   fireEvent.keyDown(window, { key: 'b', code: 'KeyB' });
   expect(screen.getByText('Через три точки')).toBeTruthy();
   fireEvent.click(screen.getByText('По центру'));

@@ -167,37 +167,66 @@
 
 /* --- редактор ---------------------------------------------------------------- */
 
+/* Полоса инструментов слева · строка подсказки, чертёж и команды · панель справа.
+   Полоса и меню — классы planim-* (общий вид с планиметрией). */
+.stereo-editor-wrap { container-type: inline-size; }
 .stereo-editor {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
+  grid-template-columns: 64px minmax(0, 1fr) 300px;
+  gap: 12px;
   align-items: start;
 }
+.stereo-editor button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.stereo-editor .stereo-rail { gap: 1px; }
+.stereo-editor .stereo-rail .planim-rail__btn { padding: 5px 0 4px; }
+.stereo-editor .stereo-rail .planim-rail__glyph { font-size: 17px; white-space: nowrap; }
+.stereo-editor .stereo-rail__sep { height: 1px; margin: 3px 8px; background: var(--lemma-border, #e5e7eb); }
+.stereo-editor .stereo-flyout { min-width: 260px; }
+.stereo-editor .stereo-flyout.is-up { top: auto; bottom: 0; }
+.stereo-editor .stereo-flyout .planim-flyout__tool { grid-template-columns: 36px 1fr auto; }
+.stereo-editor .stereo-flyout .planim-flyout__tool:disabled { opacity: 0.45; cursor: default; }
+.stereo-editor__main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.stereo-editor__bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  height: 76px;
+  box-sizing: border-box;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--lemma-border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--lemma-surface, #fff);
+}
+.stereo-editor__info { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+/* Длинная подсказка целиком — во всплывающей строке (title). */
+.stereo-editor__hint {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  flex: none;
+  font-size: 13px;
+  line-height: 17px;
+}
+.stereo-editor__info:has(.stereo-editor__opts:empty) .stereo-editor__hint { -webkit-line-clamp: 3; }
+.stereo-editor__opts { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.stereo-editor__opts:empty { display: none; }
+.stereo-editor__opts > * { flex: none; }
+.stereo-editor__opts .stereo-angle-style,
+.stereo-editor__opts .stereo-palette { border: 0; padding: 0; flex-wrap: nowrap; white-space: nowrap; }
+.stereo-editor__opts .stereo-palette { padding: 2px; }
+.stereo-editor__opts .stereo-palette__swatch { width: 20px; height: 20px; flex: none; }
+.stereo-editor__opts .stereo-cmd-help { margin-top: 0; }
+.stereo-editor__undo { flex: none; }
+.stereo-editor__cmd .stereo-cmd-help { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stereo-editor .stereo-ctxmenu { max-width: 260px; z-index: 5; }
+.stereo-ctxmenu__colors { display: grid; grid-template-columns: repeat(5, 24px); gap: 7px; padding: 8px; }
+.stereo-ctxmenu .stereo-ctxmenu__colors .stereo-palette__swatch { padding: 0; border: 2px solid #fff; border-radius: 50%; }
 .stereo-editor__stage {
   position: relative;
   border: 1px solid var(--lemma-border, #e5e7eb);
   border-radius: 12px;
   background: #fff;
-}
-.stereo-editor__hint {
-  position: absolute;
-  left: 12px;
-  top: 10px;
-  right: 12px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  pointer-events: none;
-  z-index: 2;
-}
-.stereo-editor__hint > * { pointer-events: auto; }
-.stereo-editor__badge {
-  background: rgba(17, 24, 39, 0.82);
-  color: #fff;
-  border-radius: 999px;
-  padding: 3px 12px;
-  font-size: 13px;
 }
 .stereo-editor__notice {
   position: absolute;
@@ -209,12 +238,18 @@
 }
 .stereo-editor__camera {
   position: absolute;
+  left: 10px;
   right: 10px;
   bottom: 10px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
   z-index: 2;
+  pointer-events: none; /* пустая часть строки не мешает крутить чертёж */
 }
+.stereo-editor__camera > * { pointer-events: auto; }
+.stereo-editor__camera .ant-btn { padding-inline: 5px; }
 .stereo-editor__panel {
   display: flex;
   flex-direction: column;
@@ -230,34 +265,6 @@
 .stereo-slider__row { display: flex; gap: 10px; align-items: center; }
 .stereo-slider__row .ant-slider { flex: 1; margin-block: 6px; }
 .stereo-slider__row output { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
-.stereo-tools {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-.stereo-tool {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 4px;
-  border: 1px solid var(--lemma-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1.2;
-  color: #1f2937;
-  transition: border-color 0.15s, background 0.15s;
-}
-.stereo-tool:hover { border-color: #93c5fd; }
-.stereo-tool.is-active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
-.stereo-tool__glyph { font-size: 17px; line-height: 1; font-family: 'Times New Roman', serif; }
-.stereo-tool__key {
-  font-size: 10px;
-  color: #6b7280;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
 .stereo-cmd-error { color: #dc2626; font-size: 12px; margin-top: 4px; }
 .stereo-cmd-help { font-size: 12px; color: #6b7280; margin-top: 4px; }
 .stereo-cmd-help code { font-size: 12px; }
@@ -305,9 +312,21 @@
 .stereo-step__del { opacity: 0; transition: opacity 0.15s; }
 .stereo-step:hover .stereo-step__del { opacity: 1; }
 
-@media (max-width: 960px) {
-  .stereo-editor { grid-template-columns: minmax(0, 1fr); }
+.stereo-editor__panel .stereo-steps { max-height: min(56vh, 620px); }
+
+/* Узко: панель уходит под чертёж, потом и полоса — строкой сверху. */
+@container (max-width: 860px) {
+  .stereo-editor { grid-template-columns: 64px minmax(0, 1fr); }
+  .stereo-editor__panel { grid-column: 1 / -1; }
 }
+@container (max-width: 560px) {
+  .stereo-editor { grid-template-columns: minmax(0, 1fr); }
+  .stereo-editor .stereo-rail { flex-direction: row; flex-wrap: wrap; }
+  .stereo-editor .stereo-rail .planim-rail__group, .stereo-rail > .planim-rail__btn { flex: 1 0 52px; }
+  .stereo-editor .stereo-rail__sep { display: none; }
+  .stereo-editor .stereo-flyout, .stereo-editor .stereo-flyout.is-up { left: 0; top: calc(100% + 6px); bottom: auto; }
+}
+[data-theme='dark'] .stereo-editor__bar { background: #1f2937; }
 
 [data-theme='dark'] .stereo-editor__stage,
 [data-theme='dark'] .stereo-canvas { background: #fff; }
@@ -678,8 +697,6 @@
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
-.stereo-embedded .stereo-editor { grid-template-columns: minmax(0, 1fr) 300px; }
-.stereo-embedded .stereo-steps { max-height: 220px; }
 
 /* --- справка (кнопка «?») ------------------------------------------------------ */
 .stereo-help .ant-tabs-content-holder { max-height: min(62vh, 640px); overflow-y: auto; padding-right: 4px; }

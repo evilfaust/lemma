@@ -54,44 +54,55 @@ function groundPoint(ray, size) {
   return r.kind === 'point' ? r.point : null;
 }
 
+/**
+ * Инструменты по местам на полосе: `main` — частые, всегда на виду; группы —
+ * списком по клику (TOOL_GROUPS); `end` — внизу полосы. Порядок — как на экране.
+ * `name` — полное название для списка группы и справки, если `label` короткий.
+ */
 export const TOOLS = [
-  { key: 'rotate', label: 'Вращать', glyph: '⟳', hot: 'V' },
-  { key: 'point', label: 'Точка', glyph: '•', hot: 'P' },
-  { key: 'mid', label: 'Середина', glyph: '½', hot: 'M' },
-  { key: 'segment', label: 'Отрезок', glyph: '—', hot: 'S' },
-  { key: 'line', label: 'Прямая', glyph: '↔', hot: 'L' },
-  { key: 'intersect', label: 'Пересечь', glyph: '∩', hot: 'I' },
-  { key: 'trace', label: 'След', glyph: '↧', hot: 'T' },
-  { key: 'planeLine', label: 'Линия плоскостей', glyph: '◧∩', hot: 'X' },
-  { key: 'parallel', label: 'Параллельная', glyph: '∥', hot: 'A' },
-  { key: 'perp', label: 'Перпендикуляр', glyph: '⊥', hot: 'H' },
-  { key: 'perpPlane', label: 'Плоскость ⊥', glyph: '◧⊥', hot: 'N' },
-  { key: 'parPlane', label: 'Плоскость ∥', glyph: '◧∥', hot: 'J' },
-  { key: 'commonPerp', label: 'Общий ⊥', glyph: '⊥⊥', hot: '1' },
-  { key: 'symmetry', label: 'Симметрия', glyph: '•|•', hot: 'Z' },
-  { key: 'shift', label: 'Перенос', glyph: '•→•', hot: '0' },
-  { key: 'angle', label: 'Угол', glyph: '∠', hot: 'E' },
-  { key: 'dihedral', label: 'Двугранный угол', glyph: '◣', hot: '2' },
-  { key: 'length', label: 'Длина', glyph: '↦', hot: 'Y' },
-  { key: 'vector', label: 'Вектор', glyph: '↗', hot: '3' },
-  { key: 'axes', label: 'Оси', glyph: '⊹', hot: '4' },
-  { key: 'coords', label: 'Координаты', glyph: '(x;y)', hot: '5' },
-  { key: 'planeEq', label: 'Уравнение плоскости', glyph: 'ax=0', hot: '6' },
-  { key: 'normal', label: 'Нормаль', glyph: 'n⃗', hot: '7' },
-  { key: 'vecCoords', label: 'Координаты вектора', glyph: '{x;y}', hot: '8' },
-  { key: 'section', label: 'Сечение', glyph: '▱', hot: 'C' },
-  { key: 'plane', label: 'Плоскость', glyph: '◧', hot: 'G' },
-  { key: 'circle', label: 'Окружность', glyph: '○', hot: 'B' },
-  { key: 'fill', label: 'Закрасить', glyph: '◆', hot: 'F' },
-  { key: 'extract', label: 'Вынести', glyph: '▱→', hot: '9' },
-  { key: 'level', label: 'Жидкость', glyph: '≋', hot: 'Q' },
-  { key: 'color', label: 'Цвет', glyph: '◉', hot: 'O' },
-  { key: 'measure', label: 'Измерить', glyph: '⟷', hot: 'U' },
-  { key: 'rename', label: 'Имя', glyph: 'Aa', hot: 'R' },
-  { key: 'hide', label: 'Скрыть', glyph: '◌', hot: 'K' },
-  { key: 'erase', label: 'Удалить', glyph: '⌫', hot: 'D' },
-  { key: 'attention', label: 'Внимание', glyph: '!', hot: 'W' },
+  { key: 'rotate', label: 'Вращать', glyph: '⟳', hot: 'V', group: 'main' },
+  { key: 'point', label: 'Точка', glyph: '•', hot: 'P', group: 'main' },
+  { key: 'segment', label: 'Отрезок', glyph: '—', hot: 'S', group: 'main' },
+  { key: 'line', label: 'Прямая', glyph: '↔', hot: 'L', group: 'main' },
+  { key: 'intersect', label: 'Пересечь', glyph: '∩', hot: 'I', group: 'main' },
+  { key: 'section', label: 'Сечение', glyph: '▱', hot: 'C', group: 'main' },
+  { key: 'mid', label: 'Середина', glyph: '½', hot: 'M', group: 'Построения' },
+  { key: 'parallel', label: 'Параллельная', glyph: '∥', hot: 'A', group: 'Построения' },
+  { key: 'perp', label: 'Перпендикуляр', glyph: '⊥', hot: 'H', group: 'Построения' },
+  { key: 'commonPerp', label: 'Общий ⊥', glyph: '⊥⊥', hot: '1', group: 'Построения', name: 'Общий перпендикуляр' },
+  { key: 'trace', label: 'След', glyph: '↧', hot: 'T', group: 'Построения', name: 'След прямой на грани' },
+  { key: 'circle', label: 'Окружность', glyph: '○', hot: 'B', group: 'Построения' },
+  { key: 'symmetry', label: 'Симметрия', glyph: '•|•', hot: 'Z', group: 'Построения' },
+  { key: 'shift', label: 'Перенос', glyph: '•→•', hot: '0', group: 'Построения' },
+  { key: 'plane', label: 'Плоскость', glyph: '◧', hot: 'G', group: 'Плоскости' },
+  { key: 'parPlane', label: 'Плоскость ∥', glyph: '◧∥', hot: 'J', group: 'Плоскости', name: 'Параллельная плоскость' },
+  { key: 'perpPlane', label: 'Плоскость ⊥', glyph: '◧⊥', hot: 'N', group: 'Плоскости', name: 'Перпендикулярная плоскость' },
+  { key: 'planeLine', label: 'Линия плоскостей', glyph: '◧∩', hot: 'X', group: 'Плоскости', name: 'Линия пересечения плоскостей' },
+  { key: 'extract', label: 'Вынести', glyph: '▱→', hot: '9', group: 'Плоскости', name: 'Вынести плоскость рядом' },
+  { key: 'angle', label: 'Угол', glyph: '∠', hot: 'E', group: 'Величины' },
+  { key: 'dihedral', label: 'Двугранный угол', glyph: '◣', hot: '2', group: 'Величины' },
+  { key: 'length', label: 'Длина', glyph: '↦', hot: 'Y', group: 'Величины', name: 'Подписать длину' },
+  { key: 'measure', label: 'Измерить', glyph: '⟷', hot: 'U', group: 'Величины', name: 'Измерить (видно только вам)' },
+  { key: 'axes', label: 'Оси', glyph: '⊹', hot: '4', group: 'Координаты', name: 'Оси координат' },
+  { key: 'vector', label: 'Вектор', glyph: '↗', hot: '3', group: 'Координаты' },
+  { key: 'coords', label: 'Координаты', glyph: '(x;y)', hot: '5', group: 'Координаты', name: 'Координаты точки' },
+  { key: 'vecCoords', label: 'Координаты вектора', glyph: '{x;y}', hot: '8', group: 'Координаты' },
+  { key: 'planeEq', label: 'Уравнение плоскости', glyph: 'ax=0', hot: '6', group: 'Координаты' },
+  { key: 'normal', label: 'Нормаль', glyph: 'n', hot: '7', group: 'Координаты' },
+  { key: 'color', label: 'Цвет', glyph: '◉', hot: 'O', group: 'Вид' },
+  { key: 'fill', label: 'Закрасить', glyph: '◆', hot: 'F', group: 'Вид' },
+  { key: 'hide', label: 'Скрыть', glyph: '◌', hot: 'K', group: 'Вид' },
+  { key: 'rename', label: 'Имя', glyph: 'Aa', hot: 'R', group: 'Вид', name: 'Имя точки' },
+  { key: 'level', label: 'Жидкость', glyph: '≋', hot: 'Q', group: 'Вид' },
+  { key: 'erase', label: 'Удалить', glyph: '⌫', hot: 'D', group: 'end' },
+  { key: 'attention', label: 'Внимание', glyph: '!', hot: 'W', group: 'end' },
 ];
+
+/** Группы полосы инструментов — в порядке показа. */
+export const TOOL_GROUPS = ['Построения', 'Плоскости', 'Величины', 'Координаты', 'Вид'];
+
+/** Что работает во время показа по шагам: построения там не меняются. */
+export const REPLAY_TOOLS = ['rotate', 'extract', 'measure', 'attention', 'view'];
 
 const SNAPS = [
   { t: 0.5, ratio: [1, 1] },
@@ -227,7 +238,7 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
         ? `${names.join('')} — кликните по первой точке или Enter, чтобы закрасить`
         : 'Выберите вершины многоугольника по порядку';
     case 'level': return 'Кликните по боковому ребру или стенке на нужной высоте (или по точке) — сосуд наполнится до этого уровня; в двух сосудах — у каждого свой';
-    case 'attention': return 'Кликните по точке или прямой — она замигает у всех учеников';
+    case 'attention': return 'Кликните по точке или прямой — она замигает у всех учеников (кнопка есть только во время эфира)';
     case 'measure': {
       const first = pending[0];
       if (first) {
@@ -806,6 +817,42 @@ export function stepOfTarget(model, target) {
   else if (target.kind === 'line') step = model.lines.find((l) => l.id === target.id)?.step ?? -1;
   else if (target.kind === 'poly') step = model.polys.find((pg) => pg.id === target.id)?.step ?? -1;
   return step >= 0 ? model.steps[step]?.op.id || null : null;
+}
+
+/**
+ * Правый клик: что под курсором и что с этим можно сделать. Действия — те же,
+ * что у инструментов «Цвет», «Скрыть», «Имя», «Удалить», «Вынести» (их и
+ * спрашиваем), только инструмент менять не нужно.
+ * @returns {null | {
+ *   kind, name?, segment?: [string, string], polyId?,
+ *   paint?, paintLine?, hide?, hideLine?, rename?, erase?, view?, extract?,
+ * }} null — пустое место
+ */
+export function contextActions(model, hit) {
+  const kind = ['point', 'circle', 'line', 'poly', 'face'].find((k) => hit[k]);
+  if (!kind) return null;
+  // Только выбранный объект: иначе инструмент взял бы то, что за ним.
+  const only = (shift = false) => ({ [kind]: hit[kind], ray: hit.ray, shift });
+  const ask = (tool, shift) => toolClick(tool, [], only(shift), model);
+  const out = {
+    kind,
+    paint: ask('color').paint,
+    hide: ask('hide').hide,
+    erase: ask('erase').erase,
+    view: ask('view').view,
+    extract: ask('extract').extract,
+  };
+  if (kind === 'point') {
+    out.name = hit.point;
+    out.rename = ask('rename').rename;
+  }
+  if (kind === 'line') {
+    out.segment = segmentAt(model, hit.line, hit.line.pos);
+    out.paintLine = ask('color', true).paint;
+    out.hideLine = ask('hide', true).hide;
+  }
+  if (kind === 'poly') out.polyId = hit.poly.id;
+  return out;
 }
 
 /**

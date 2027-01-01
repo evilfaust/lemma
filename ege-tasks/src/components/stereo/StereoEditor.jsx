@@ -20,7 +20,7 @@ import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
   evaluateScene, removeOpCascade,
   parseCommand, describeOp, DEFAULT_CAMERA, SCHOOL_CAMERA, DEFAULT_BODY, BODY_KINDS, bodyTitle,
-  TOOLS, toolHint, toolClick, finishPending,
+  TOOLS, toolHint, toolClick, contextActions, finishPending,
   chooseHit, lineHitParam, snapPosition, pickPoint, pickLine, pickFace, pickPoly, pickCircle, pickCircleTarget, cameraFacing,
   renderStereo, stereoSvgString, isTeachingNotice,
   prettyName, draggableOp, lineOfOp, dragPosition, setOpPosition, dragOpPatch, setOpFields,
@@ -35,6 +35,8 @@ import { plural } from '../../utils/plural';
 import { takeStereoOpenRequest } from '../../utils/stereo/dsl';
 import StereoMeasures from './StereoMeasures';
 import StereoSlider from './StereoSlider';
+import StereoToolRail from './StereoToolRail';
+import StereoContextMenu from './StereoContextMenu';
 import StereoBodiesForm from './StereoBodiesForm';
 import StereoDimensionInput from './StereoDimensionInput';
 import './stereo.css';
@@ -65,6 +67,15 @@ function loadDraft() {
     return null;
   }
 }
+
+/** Цвет объекта по ответу инструмента «Цвет» ('' — не покрашен). */
+const colorOf = (sc, t) => (t.poly ? sc.polyColors?.[t.poly]
+  : t.segment ? sc.segmentColors?.[t.segment]
+    : t.line ? sc.lineColors?.[t.line] : sc.colors?.[t.name]) || '';
+/** Скрыт ли объект — по ответу инструмента «Скрыть». Точку может прятать и само тело. */
+const isHidden = (sc, t, model) => (t.name
+  ? !!model.points[t.name]?.concealed
+  : !!(t.segment ? sc.hiddenSegments : sc.hiddenLines)?.includes(t.segment || t.line));
 
 const PICTURE = { width: 900, height: 720 };
 
@@ -180,6 +191,8 @@ export default function StereoEditor({
   // Система координат для «Координат», «Уравнения» и «Нормали» (id шага осей)
   const [frameId, setFrameId] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
+  const [ctxMenu, setCtxMenu] = useState(null); // правый клик: { x, y, actions }
+  const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
   // Измерения — только учителю: не шаги, в сцену и эфир не попадают.
   const [measures, setMeasures] = useState([]);
   const [measureHover, setMeasureHover] = useState(null);
@@ -412,6 +425,24 @@ export default function StereoEditor({
   const frameTool = FRAME_OPS.includes(tool);
   const activeFrame = frames.length > 1 ? (frames.find((f) => f.id === frameId) || frames[frames.length - 1]).id : null;
 
+  // --- оформление -------------------------------------------------------------
+  // Скрыть точку, кусок прямой или прямую целиком; скрытое — вернуть.
+  const toggleHidden = useCallback((target) => {
+    const sc = sceneRef.current;
+    if (target.name) setScene(setPointsHidden(sc, [target.name], !isHidden(sc, target, model)));
+    else if (target.segment) setScene(setLinesHidden(sc, [target.segment], !isHidden(sc, target, model), 'hiddenSegments'));
+    else if (target.line) setScene(setLinesHidden(sc, [target.line], !isHidden(sc, target, model), 'hiddenLines'));
+  }, [setScene, model]);
+  // Покрасить; тем же цветом ещё раз — снять.
+  const togglePaint = useCallback((target, color) => {
+    const sc = sceneRef.current;
+    const next = colorOf(sc, target) === color ? '' : color;
+    if (target.poly) setScene(setPolyColors(sc, [target.poly], next));
+    else if (target.segment) setScene(setSegmentColors(sc, [target.segment], next));
+    else if (target.line) setScene(setLineColors(sc, [target.line], next));
+    else setScene(setPointColors(sc, [target.name], next));
+  }, [setScene]);
+
   // --- клики по чертежу -----------------------------------------------------
   const handleClick = useCallback(({ x, y, frame, shiftKey }) => {
     if (tool === 'rotate' || (replay && tool !== 'attention' && tool !== 'view' && tool !== 'extract' && tool !== 'measure')) return;
@@ -427,16 +458,10 @@ export default function StereoEditor({
       commit(op);
     } else if (r.op?.type === 'lengthMark') {
       const text = lengthLabelText(lengthText);
-      if (!text) showNotice('error', 'Впишите подпись в поле под инструментами: 4, √17, h, a√3');
+      if (!text) showNotice('error', 'Впишите подпись в поле над чертежом: 4, √17, h, a√3');
       else commit(lengthDim ? { ...r.op, text, dim: true } : { ...r.op, text });
     } else if (r.op) commit(r.op);
-    if (r.hide) {
-      // Повторный клик возвращает: точку, кусок прямой или прямую целиком.
-      const sc = sceneRef.current;
-      if (r.hide.name) setScene(setPointsHidden(sc, [r.hide.name], !(sc.hidden || []).includes(r.hide.name)));
-      else if (r.hide.segment) setScene(setLinesHidden(sc, [r.hide.segment], !(sc.hiddenSegments || []).includes(r.hide.segment), 'hiddenSegments'));
-      else if (r.hide.line) setScene(setLinesHidden(sc, [r.hide.line], !(sc.hiddenLines || []).includes(r.hide.line), 'hiddenLines'));
-    }
+    if (r.hide) toggleHidden(r.hide);
     if (r.attention) attention(r.attention);
     if (r.rename) setRenameTarget(r.rename.name);
     if (r.erase) deleteStep(r.erase.opId);
@@ -450,24 +475,8 @@ export default function StereoEditor({
       setAside({ type: 'flat', key: r.extract });
       selectTool('rotate');
     }
-    if (r.paint) {
-      // Повторный клик тем же цветом снимает выделение.
-      const sc = sceneRef.current;
-      if (r.paint.poly) {
-        const cur = sc.polyColors?.[r.paint.poly];
-        setScene(setPolyColors(sc, [r.paint.poly], cur === paintColor ? '' : paintColor));
-      } else if (r.paint.segment) {
-        const cur = sc.segmentColors?.[r.paint.segment];
-        setScene(setSegmentColors(sc, [r.paint.segment], cur === paintColor ? '' : paintColor));
-      } else if (r.paint.line) {
-        const cur = sc.lineColors?.[r.paint.line];
-        setScene(setLineColors(sc, [r.paint.line], cur === paintColor ? '' : paintColor));
-      } else {
-        const cur = sc.colors?.[r.paint.name];
-        setScene(setPointColors(sc, [r.paint.name], cur === paintColor ? '' : paintColor));
-      }
-    }
-  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, setScene, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius, activeFrame, pointLength, vectorSign, bySteps]);
+    if (r.paint) togglePaint(r.paint, paintColor);
+  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, toggleHidden, togglePaint, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius, activeFrame, pointLength, vectorSign, bySteps]);
 
   // --- пошаговый показ ----------------------------------------------------------
   const stepsTotal = scene.ops.length;
@@ -739,8 +748,250 @@ export default function StereoEditor({
 
   const hint = toolHint(tool, pending, circleMode);
 
+  // --- правый клик --------------------------------------------------------------
+  // Чертёж изменился или повернулся — меню уже не о том месте.
+  useEffect(() => { setCtxMenu(null); }, [scene, camera, replay]);
+  const openCtxMenu = ({ x, y, frame }) => {
+    setCtxMenu(null);
+    if (replay) return;
+    const actions = contextActions(model, buildHit(frame, x, y, false, model, 'erase'));
+    if (actions) setCtxMenu({ x, y, actions });
+  };
+  const ctxTitle = ({ kind, name, segment, polyId, erase }) => {
+    if (kind === 'point') return `Точка ${prettyName(name)}`;
+    if (segment) return `Отрезок ${segment.map(prettyName).join('')}`;
+    if (kind === 'line') return 'Прямая';
+    const op = model.opsById[polyId] || model.opsById[erase?.opId];
+    if (op) return describeOp(op, model.opsById);
+    return kind === 'face' ? 'Грань' : 'Плоскость';
+  };
+  const ctxItems = (a) => {
+    const step = a.erase && model.opsById[a.erase.opId];
+    return [
+      a.hide && !a.hide.line && {
+        key: 'hide',
+        label: `${isHidden(scene, a.hide, model) ? 'Показать' : 'Скрыть'}${a.segment ? ' отрезок' : ''}`,
+        run: () => toggleHidden(a.hide),
+      },
+      a.hideLine && {
+        key: 'hideLine',
+        label: `${isHidden(scene, a.hideLine, model) ? 'Показать' : 'Скрыть'} прямую целиком`,
+        run: () => toggleHidden(a.hideLine),
+      },
+      a.rename && { key: 'rename', label: 'Переименовать', run: () => setRenameTarget(a.rename.name) },
+      step?.type === 'section' && { key: 'steps', label: 'Построить по шагам', run: () => buildSection(step.id) },
+      a.view && { key: 'view', label: 'Посмотреть прямо', run: () => setCamera((c) => cameraFacing(a.view.normal, c)) },
+      a.extract && { key: 'extract', label: 'Вынести рядом', run: () => setAside({ type: 'flat', key: a.extract }) },
+      a.erase && { key: 'erase', label: 'Удалить', danger: true, run: () => deleteStep(a.erase.opId) },
+    ].filter(Boolean);
+  };
+
+  // Настройки выбранного инструмента — в строке над чертежом, рядом с подсказкой.
+  const toolOptions = (
+    <>
+      {tool === 'point' && (
+        <div className="stereo-angle-style" aria-label="Точка по длине">
+          <span>Расстояние от конца:</span>
+          <StereoDimensionInput
+            size="small"
+            aria-label="Расстояние от конца отрезка"
+            placeholder="на глаз; или 3, 2√3"
+            value={pointLength}
+            allowClear
+            onChange={(e) => setPointLength(e.target.value)}
+          />
+          {pointLength.trim() && <span className="stereo-cmd-help">от того конца, к которому ближе клик</span>}
+        </div>
+      )}
+
+      {tool === 'section' && (
+        <div className="stereo-angle-style">
+          <Segmented
+            size="small"
+            aria-label="Как строить сечение"
+            value={bySteps ? 'steps' : 'once'}
+            options={[{ value: 'once', label: 'Сразу' }, { value: 'steps', label: 'По шагам' }]}
+            onChange={(v) => setBySteps(v === 'steps')}
+          />
+          {bySteps && <span className="stereo-cmd-help">следы и параллельные — отдельными шагами</span>}
+        </div>
+      )}
+
+      {tool === 'vector' && pending[0]?.kind === 'line' && (
+        <div className="stereo-angle-style">
+          <Segmented
+            size="small"
+            aria-label="Что построить из двух векторов"
+            value={vectorSign}
+            options={[{ value: '+', label: 'Сумма' }, { value: '-', label: 'Разность' }]}
+            onChange={setVectorSign}
+          />
+        </div>
+      )}
+
+      {tool === 'circle' && (
+        <div className="stereo-angle-style">
+          <Segmented
+            size="small"
+            aria-label="Способ построения окружности"
+            value={circleMode}
+            options={[
+              { value: 'through', label: 'Через три точки' },
+              { value: 'center', label: 'По центру' },
+              { value: 'radius', label: 'По радиусу' },
+            ]}
+            onChange={(mode) => {
+              setCircleMode(mode);
+              setPending([]);
+            }}
+          />
+          {circleMode === 'radius' && (
+            <StereoDimensionInput
+              size="small"
+              aria-label="Радиус окружности"
+              placeholder="Например, 2√3"
+              value={circleRadius}
+              onChange={(e) => setCircleRadius(e.target.value)}
+            />
+          )}
+          {circleMode === 'center' && pending.length === 2 && (
+            <Button size="small" onClick={completePending}>Горизонтальная окружность</Button>
+          )}
+        </div>
+      )}
+
+      {tool === 'color' && (
+        <div className="stereo-palette" role="radiogroup" aria-label="Цвет точек, прямых и сечений">
+          {POINT_COLORS.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              role="radio"
+              aria-checked={paintColor === c.key}
+              aria-label={c.label}
+              title={c.label}
+              className={`stereo-palette__swatch${paintColor === c.key ? ' is-active' : ''}`}
+              style={{ background: c.hex }}
+              onClick={() => setPaintColor(c.key)}
+            />
+          ))}
+          <Button
+            size="small"
+            type="text"
+            disabled={!scene.colors && !scene.lineColors && !scene.segmentColors && !scene.polyColors}
+            onClick={() => setScene((sc) => setPolyColors(
+              setSegmentColors(
+                setLineColors(
+                  setPointColors(sc, Object.keys(sc.colors || {}), ''),
+                  Object.keys(sc.lineColors || {}),
+                  '',
+                ),
+                Object.keys(sc.segmentColors || {}),
+                '',
+              ),
+              Object.keys(sc.polyColors || {}),
+              '',
+            ))}
+          >
+            Снять все
+          </Button>
+        </div>
+      )}
+
+      {(tool === 'angle' || tool === 'dihedral') && (
+        <div className="stereo-angle-style" aria-label="Оформление угла">
+          <span>Подпись:</span>
+          {['', 'α', 'β', 'γ', 'φ'].map((l) => (
+            <Button
+              key={l || 'none'}
+              size="small"
+              type={angleLabel === l ? 'primary' : 'default'}
+              onClick={() => setAngleLabel(l)}
+              style={{ fontFamily: l ? "'Times New Roman', serif" : undefined, fontStyle: l ? 'italic' : undefined }}
+            >
+              {l || 'нет'}
+            </Button>
+          ))}
+          <Input
+            size="small"
+            value={['', 'α', 'β', 'γ', 'φ'].includes(angleLabel) ? '' : angleLabel}
+            placeholder="своя"
+            maxLength={12}
+            onChange={(e) => setAngleLabel(e.target.value)}
+            style={{ width: 64 }}
+            aria-label="Своя подпись угла"
+          />
+          <span>Дуги:</span>
+          <Segmented
+            size="small"
+            value={angleArcs}
+            onChange={setAngleArcs}
+            options={[1, 2, 3].map((n) => ({ value: n, label: '◠'.repeat(n) }))}
+          />
+        </div>
+      )}
+
+      {frameTool && (
+        <div className="stereo-angle-style" aria-label="Система координат">
+          {frames.length === 0 && (
+            <>
+              <span>Нужна система координат:</span>
+              <Button size="small" onClick={() => selectTool('axes')}>Построить оси</Button>
+            </>
+          )}
+          {frames.length === 1 && <span>Система с началом {prettyName(frames[0].center)}</span>}
+          {frames.length > 1 && (
+            <>
+              <span>Система координат:</span>
+              <Segmented
+                size="small"
+                value={activeFrame}
+                onChange={setFrameId}
+                options={frames.map((f, i) => ({
+                  value: f.id,
+                  label: `${i + 1}: начало ${prettyName(f.center)}`,
+                }))}
+              />
+            </>
+          )}
+          {tool === 'coords' && frames.length > 0 && (
+            <Button
+              size="small"
+              disabled={replay}
+              onClick={() => commit({ id: newOpId(), type: 'coords', all: true, ...(activeFrame ? { frame: activeFrame } : {}) })}
+            >
+              Все точки
+            </Button>
+          )}
+        </div>
+      )}
+
+      {tool === 'length' && (
+        <div className="stereo-angle-style" aria-label="Подпись длины">
+          <span>Подпись:</span>
+          <Input
+            size="small"
+            value={lengthText}
+            placeholder="4, √17, h, a√3"
+            maxLength={16}
+            onChange={(e) => setLengthText(e.target.value)}
+            style={{ width: 120 }}
+            aria-label="Подпись длины"
+          />
+          <Button size="small" onClick={() => setLengthText((t) => `${t}√`)} title="Корень">√</Button>
+          <Segmented
+            size="small"
+            value={lengthDim ? 'dim' : 'text'}
+            onChange={(v) => setLengthDim(v === 'dim')}
+            options={[{ value: 'text', label: 'у отрезка' }, { value: 'dim', label: '↔ стрелкой' }]}
+          />
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <div className={embedded ? 'stereo-embedded' : undefined}>
+    <div className={`stereo-editor-wrap${embedded ? ' stereo-embedded' : ''}`}>
       {embedded ? (
         <div className="stereo-embedded__bar">
           <Space wrap size={6}>
@@ -801,321 +1052,105 @@ export default function StereoEditor({
       )}
 
       <div className="stereo-editor">
-        <div
-          className="stereo-editor__stage"
-          style={{ height: embedded ? 'clamp(380px, 62vh, 720px)' : 'clamp(420px, 72vh, 820px)' }}
-        >
-          <StereoSectionView
-            model={shownModel}
-            camera={camera}
-            onCameraChange={setCamera}
-            onClick={handleClick}
-            onHover={handleHover}
-            onDoubleClick={({ x, y, frame }) => {
-              // Двойной клик по точке — переименовать; по пустому месту — сброс ракурса.
-              const name = pickPoint(frame, x, y);
-              if (name) setRenameTarget(name);
-              else if (tool === 'rotate') setCamera(DEFAULT_CAMERA);
-            }}
-            highlight={highlight}
-            flashStep={flashStep}
-            pulse={pulse}
-            showHidden
-            cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : tool === 'rotate' ? 'grab' : 'crosshair'}
-            getDragTarget={getDragTarget}
-            onDrag={handleDrag}
-            sideViews
-            aside={aside}
-            onAside={setAside}
-          >
-            {(split) => !split && (
-              <>
-                <div className="stereo-editor__hint">
-                  <span className="stereo-editor__badge">
-                    {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
-                  </span>
-                  {pending.length > 0 && (
-                    <Button size="small" onClick={() => setPending([])}>Сбросить выбор (Esc)</Button>
-                  )}
-                </div>
-                <div className="stereo-editor__camera">
-                  {CAMERA_PRESETS.map((p) => (
-                    <Button key={p.key} size="small" title={p.hint} onClick={() => setCamera(p.cam)}>{p.label}</Button>
-                  ))}
-                  <Button size="small" title="Подобрать поворот: точки не сливаются, сечение не видно ребром" onClick={lookBest}>Удачный</Button>
-                  <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
-                    <Button
-                      size="small"
-                      type={tool === 'view' ? 'primary' : 'default'}
-                      onClick={() => selectTool(tool === 'view' ? 'rotate' : 'view')}
-                    >
-                      ⊥ На плоскость
-                    </Button>
-                  </Tooltip>
-                </div>
-              </>
-            )}
-          </StereoSectionView>
-          {notice && (
-            <div className="stereo-editor__notice">
-              <Alert
-                type={notice.type === 'error' ? 'warning' : 'info'}
-                showIcon
-                message={notice.text}
-                closable
-                onClose={() => setNotice(null)}
-              />
-            </div>
-          )}
-        </div>
+        <StereoToolRail tool={tool} onSelect={selectTool} live={live.isLive} replay={replay} />
 
-        <div className="stereo-editor__panel">
-          {!embedded && <StereoLivePanel live={live} camera={camera} />}
-          {bodyList.length > 0 && (
-            <Space direction="vertical" size={4} role="group" aria-label="Тела на чертеже">
-              <strong>Тела на чертеже</strong>
-              <Space wrap size={[12, 4]}>
-                {bodyList.map((part, i) => (
-                  <Checkbox
-                    key={i}
-                    checked={!model.hiddenBodies.has(i)}
-                    onChange={(e) => setScene((sc) => setBodyHidden(sc, i, !e.target.checked))}
-                  >
-                    {i + 1}. {BODY_KINDS[part.kind].label}
-                  </Checkbox>
-                ))}
-              </Space>
+        <div className="stereo-editor__main">
+          <div className="stereo-editor__bar" aria-label="Подсказка и настройки инструмента">
+            {/* Высота постоянна: иначе чертёж прыгал бы при смене инструмента. */}
+            <div className="stereo-editor__info">
+              <span className="stereo-editor__hint" title={replay ? undefined : hint}>
+                {replay ? `Показ по шагам: ${viewStep} из ${stepsTotal} · ← → листать · Esc — выйти` : hint}
+              </span>
+              <div className="stereo-editor__opts">
+                {pending.length > 0 && (
+                  <Button size="small" onClick={() => setPending([])}>Сбросить выбор (Esc)</Button>
+                )}
+                {!replay && toolOptions}
+              </div>
+            </div>
+            <Space size={4} className="stereo-editor__undo">
+              <Tooltip title="Отменить последний шаг (Ctrl+Z)">
+                <Button size="small" icon={<UndoOutlined />} onClick={undo} disabled={!scene.ops.length && !historyRef.current.length} aria-label="Отменить" />
+              </Tooltip>
+              <Tooltip title="Повторить отменённое (Ctrl+Shift+Z или Ctrl+Y)">
+                <Button size="small" icon={<RedoOutlined />} onClick={redo} disabled={!futureRef.current.length} aria-label="Повторить" />
+              </Tooltip>
             </Space>
-          )}
-          {(scene.ops.length > 0 || bodyList.length > 0) && (
-            <StereoSlider scene={scene} disabled={replay} onStart={startSlide} onChange={slide} onEnd={endSlide} />
-          )}
-          <div className="stereo-tools" role="toolbar" aria-label="Инструменты построения">
-            {TOOLS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className={`stereo-tool${tool === t.key ? ' is-active' : ''}`}
-                onClick={() => selectTool(t.key)}
-                title={`${t.label} (${t.hot})`}
-              >
-                <span className="stereo-tool__glyph">{t.glyph}</span>
-                <span>{t.label}</span>
-                <span className="stereo-tool__key">{t.hot}</span>
-              </button>
-            ))}
+          </div>
+          <div
+            className="stereo-editor__stage"
+            style={{ height: embedded ? 'clamp(360px, 56vh, 720px)' : 'clamp(400px, 64vh, 820px)' }}
+          >
+            <StereoSectionView
+              model={shownModel}
+              camera={camera}
+              onCameraChange={setCamera}
+              onClick={handleClick}
+              onHover={handleHover}
+              onDoubleClick={({ x, y, frame }) => {
+                // Двойной клик по точке — переименовать; по пустому месту — сброс ракурса.
+                const name = pickPoint(frame, x, y);
+                if (name) setRenameTarget(name);
+                else if (tool === 'rotate') setCamera(DEFAULT_CAMERA);
+              }}
+              onContextMenu={openCtxMenu}
+              highlight={highlight}
+              flashStep={flashStep}
+              pulse={pulse}
+              showHidden
+              cursor={dragging ? 'grabbing' : hoverMovable ? 'move' : tool === 'rotate' ? 'grab' : 'crosshair'}
+              getDragTarget={getDragTarget}
+              onDrag={handleDrag}
+              sideViews
+              aside={aside}
+              onAside={setAside}
+            >
+              {(split) => !split && (
+                <>
+                  <div className="stereo-editor__camera">
+                    {CAMERA_PRESETS.map((p) => (
+                      <Button key={p.key} size="small" title={p.hint} onClick={() => setCamera(p.cam)}>{p.label}</Button>
+                    ))}
+                    <Button size="small" title="Подобрать поворот: точки не сливаются, сечение не видно ребром" onClick={lookBest}>Удачный</Button>
+                    <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
+                      <Button
+                        size="small"
+                        type={tool === 'view' ? 'primary' : 'default'}
+                        onClick={() => selectTool(tool === 'view' ? 'rotate' : 'view')}
+                      >
+                        ⊥ На плоскость
+                      </Button>
+                    </Tooltip>
+                  </div>
+                  {ctxMenu && (
+                    <StereoContextMenu
+                      key={`${ctxMenu.x}:${ctxMenu.y}`}
+                      at={ctxMenu}
+                      title={ctxTitle(ctxMenu.actions)}
+                      color={ctxMenu.actions.paint ? colorOf(scene, ctxMenu.actions.paint) : undefined}
+                      wholeLine={!!ctxMenu.actions.segment}
+                      onColor={(c, { whole }) => togglePaint((whole && ctxMenu.actions.paintLine) || ctxMenu.actions.paint, c)}
+                      items={ctxItems(ctxMenu.actions)}
+                      onClose={closeCtxMenu}
+                    />
+                  )}
+                </>
+              )}
+            </StereoSectionView>
+            {notice && (
+              <div className="stereo-editor__notice">
+                <Alert
+                  type={notice.type === 'error' ? 'warning' : 'info'}
+                  showIcon
+                  message={notice.text}
+                  closable
+                  onClose={() => setNotice(null)}
+                />
+              </div>
+            )}
           </div>
 
-          {tool === 'point' && (
-            <div className="stereo-angle-style" aria-label="Точка по длине">
-              <span>Расстояние от конца:</span>
-              <StereoDimensionInput
-                size="small"
-                aria-label="Расстояние от конца отрезка"
-                placeholder="на глаз; или 3, 2√3"
-                value={pointLength}
-                allowClear
-                onChange={(e) => setPointLength(e.target.value)}
-              />
-              {pointLength.trim() && <span className="stereo-cmd-help">от того конца, к которому ближе клик</span>}
-            </div>
-          )}
-
-          {tool === 'section' && (
-            <div className="stereo-angle-style">
-              <Segmented
-                size="small"
-                aria-label="Как строить сечение"
-                value={bySteps ? 'steps' : 'once'}
-                options={[{ value: 'once', label: 'Сразу' }, { value: 'steps', label: 'По шагам' }]}
-                onChange={(v) => setBySteps(v === 'steps')}
-              />
-              {bySteps && <span className="stereo-cmd-help">следы и параллельные — отдельными шагами</span>}
-            </div>
-          )}
-
-          {tool === 'vector' && pending[0]?.kind === 'line' && (
-            <div className="stereo-angle-style">
-              <Segmented
-                size="small"
-                aria-label="Что построить из двух векторов"
-                value={vectorSign}
-                options={[{ value: '+', label: 'Сумма' }, { value: '-', label: 'Разность' }]}
-                onChange={setVectorSign}
-              />
-            </div>
-          )}
-
-          {tool === 'circle' && (
-            <div className="stereo-angle-style">
-              <Segmented
-                size="small"
-                aria-label="Способ построения окружности"
-                value={circleMode}
-                options={[
-                  { value: 'through', label: 'Через три точки' },
-                  { value: 'center', label: 'По центру' },
-                  { value: 'radius', label: 'По радиусу' },
-                ]}
-                onChange={(mode) => {
-                  setCircleMode(mode);
-                  setPending([]);
-                }}
-              />
-              {circleMode === 'radius' && (
-                <StereoDimensionInput
-                  size="small"
-                  aria-label="Радиус окружности"
-                  placeholder="Например, 2√3"
-                  value={circleRadius}
-                  onChange={(e) => setCircleRadius(e.target.value)}
-                />
-              )}
-              {circleMode === 'center' && pending.length === 2 && (
-                <Button size="small" onClick={completePending}>Горизонтальная окружность</Button>
-              )}
-            </div>
-          )}
-
-          {tool === 'color' && (
-            <div className="stereo-palette" role="radiogroup" aria-label="Цвет точек, прямых и сечений">
-              {POINT_COLORS.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={paintColor === c.key}
-                  aria-label={c.label}
-                  title={c.label}
-                  className={`stereo-palette__swatch${paintColor === c.key ? ' is-active' : ''}`}
-                  style={{ background: c.hex }}
-                  onClick={() => setPaintColor(c.key)}
-                />
-              ))}
-              <Button
-                size="small"
-                type="text"
-                disabled={!scene.colors && !scene.lineColors && !scene.segmentColors && !scene.polyColors}
-                onClick={() => setScene((sc) => setPolyColors(
-                  setSegmentColors(
-                    setLineColors(
-                      setPointColors(sc, Object.keys(sc.colors || {}), ''),
-                      Object.keys(sc.lineColors || {}),
-                      '',
-                    ),
-                    Object.keys(sc.segmentColors || {}),
-                    '',
-                  ),
-                  Object.keys(sc.polyColors || {}),
-                  '',
-                ))}
-              >
-                Снять все
-              </Button>
-            </div>
-          )}
-
-          {(tool === 'angle' || tool === 'dihedral') && (
-            <div className="stereo-angle-style" aria-label="Оформление угла">
-              <span>Подпись:</span>
-              {['', 'α', 'β', 'γ', 'φ'].map((l) => (
-                <Button
-                  key={l || 'none'}
-                  size="small"
-                  type={angleLabel === l ? 'primary' : 'default'}
-                  onClick={() => setAngleLabel(l)}
-                  style={{ fontFamily: l ? "'Times New Roman', serif" : undefined, fontStyle: l ? 'italic' : undefined }}
-                >
-                  {l || 'нет'}
-                </Button>
-              ))}
-              <Input
-                size="small"
-                value={['', 'α', 'β', 'γ', 'φ'].includes(angleLabel) ? '' : angleLabel}
-                placeholder="своя"
-                maxLength={12}
-                onChange={(e) => setAngleLabel(e.target.value)}
-                style={{ width: 64 }}
-                aria-label="Своя подпись угла"
-              />
-              <span>Дуги:</span>
-              <Segmented
-                size="small"
-                value={angleArcs}
-                onChange={setAngleArcs}
-                options={[1, 2, 3].map((n) => ({ value: n, label: '◠'.repeat(n) }))}
-              />
-            </div>
-          )}
-
-          {frameTool && (
-            <div className="stereo-angle-style" aria-label="Система координат">
-              {frames.length === 0 && (
-                <>
-                  <span>Нужна система координат:</span>
-                  <Button size="small" onClick={() => selectTool('axes')}>Построить оси</Button>
-                </>
-              )}
-              {frames.length === 1 && <span>Система с началом {prettyName(frames[0].center)}</span>}
-              {frames.length > 1 && (
-                <>
-                  <span>Система координат:</span>
-                  <Segmented
-                    size="small"
-                    value={activeFrame}
-                    onChange={setFrameId}
-                    options={frames.map((f, i) => ({
-                      value: f.id,
-                      label: `${i + 1}: начало ${prettyName(f.center)}`,
-                    }))}
-                  />
-                </>
-              )}
-              {tool === 'coords' && frames.length > 0 && (
-                <Button
-                  size="small"
-                  disabled={replay}
-                  onClick={() => commit({ id: newOpId(), type: 'coords', all: true, ...(activeFrame ? { frame: activeFrame } : {}) })}
-                >
-                  Все точки
-                </Button>
-              )}
-            </div>
-          )}
-
-          {tool === 'length' && (
-            <div className="stereo-angle-style" aria-label="Подпись длины">
-              <span>Подпись:</span>
-              <Input
-                size="small"
-                value={lengthText}
-                placeholder="4, √17, h, a√3"
-                maxLength={16}
-                onChange={(e) => setLengthText(e.target.value)}
-                style={{ width: 120 }}
-                aria-label="Подпись длины"
-              />
-              <Button size="small" onClick={() => setLengthText((t) => `${t}√`)} title="Корень">√</Button>
-              <Segmented
-                size="small"
-                value={lengthDim ? 'dim' : 'text'}
-                onChange={(v) => setLengthDim(v === 'dim')}
-                options={[{ value: 'text', label: 'у отрезка' }, { value: 'dim', label: '↔ стрелкой' }]}
-              />
-            </div>
-          )}
-
-          {(measures.length > 0 || tool === 'measure') && (
-            <StereoMeasures
-              model={model}
-              measures={measures}
-              onRemove={(id) => setMeasures((list) => list.filter((m) => m.id !== id))}
-              onClear={() => setMeasures([])}
-              onHover={setMeasureHover}
-            />
-          )}
-
-          <div>
+          <div className="stereo-editor__cmd">
             <Space.Compact style={{ width: '100%' }}>
               <Input
                 ref={cmdRef}
@@ -1141,17 +1176,43 @@ export default function StereoEditor({
                 </div>
               )}
           </div>
+        </div>
+
+        <div className="stereo-editor__panel">
+          {!embedded && <StereoLivePanel live={live} camera={camera} />}
+          {bodyList.length > 0 && (
+            <Space direction="vertical" size={4} role="group" aria-label="Тела на чертеже">
+              <strong>Тела на чертеже</strong>
+              <Space wrap size={[12, 4]}>
+                {bodyList.map((part, i) => (
+                  <Checkbox
+                    key={i}
+                    checked={!model.hiddenBodies.has(i)}
+                    onChange={(e) => setScene((sc) => setBodyHidden(sc, i, !e.target.checked))}
+                  >
+                    {i + 1}. {BODY_KINDS[part.kind].label}
+                  </Checkbox>
+                ))}
+              </Space>
+            </Space>
+          )}
+          {(scene.ops.length > 0 || bodyList.length > 0) && (
+            <StereoSlider scene={scene} disabled={replay} onStart={startSlide} onChange={slide} onEnd={endSlide} />
+          )}
+          {(measures.length > 0 || tool === 'measure') && (
+            <StereoMeasures
+              model={model}
+              measures={measures}
+              onRemove={(id) => setMeasures((list) => list.filter((m) => m.id !== id))}
+              onClear={() => setMeasures([])}
+              onHover={setMeasureHover}
+            />
+          )}
 
           <div>
             <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 6 }}>
               <strong>Шаги построения</strong>
               <Space size={4}>
-                <Tooltip title="Отменить последний шаг (Ctrl+Z)">
-                  <Button size="small" icon={<UndoOutlined />} onClick={undo} disabled={!scene.ops.length && !historyRef.current.length} aria-label="Отменить" />
-                </Tooltip>
-                <Tooltip title="Повторить отменённое (Ctrl+Shift+Z или Ctrl+Y)">
-                  <Button size="small" icon={<RedoOutlined />} onClick={redo} disabled={!futureRef.current.length} aria-label="Повторить" />
-                </Tooltip>
                 <Tooltip title="Очистить построения">
                   <Button size="small" icon={<DeleteOutlined />} onClick={clearAll} disabled={!scene.ops.length} />
                 </Tooltip>
@@ -1175,7 +1236,7 @@ export default function StereoEditor({
             )}
             {model.steps.length === 0 ? (
               <div className="stereo-cmd-help">
-                Пока пусто. Выберите инструмент справа или напишите команду —
+                Пока пусто. Выберите инструмент слева или напишите команду —
                 новые точки и прямые появятся на чертеже.
               </div>
             ) : (
