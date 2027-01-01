@@ -102,14 +102,23 @@ describe('скил lemma-drawings: блоки и однострочники', ()
 });
 
 // ── planim: команды из таблиц ────────────────────────────────────────────────
-const FIGURE_RE = /^(треугольник|прямоугольн|равнобедренн|равносторонн|квадрат|параллелограмм|ромб|трапеция|правильный)/;
+const FIGURE_RE = /^(треугольник|прямоугольн|равнобедренн|равносторонн|квадрат|параллелограмм|ромб|трапеция|правильный|вписанный четыр|описанный четыр)/;
 const PLANIM_BASE = [
   'A = (0; 0)', 'B = (1; 4)', 'C = (6; 0)', 'D = (5; -3)',
   'O = (1; 1)', 'окружность O 1,5', 'AC', 'AB',
 ];
+// Командам, которым нужны точки на окружности или движение, — свой чертёж.
+const ON_CIRCLE = 'O = (0; 0)\nокружность O 3\nA на окр(O) 20\nB на окр(O) 140\nC на окр(O) 250';
+const PLANIM_OWN = {
+  'D: AD=3 BD=4': 'A = (0; 0)\nB = (5; 0)\nD: AD=3 BD=4',
+  'след M по K': 'A = (0; 0)\nB = (5; 0)\nC = (2; 4)\nK на AB 1:2\nM = середина CK\nслед M по K',
+  'ползунок K': 'A = (0; 0)\nB = (5; 0)\nK на AB 1:2\nползунок K',
+};
 const definedBy = (cmd) => (/^([A-Z]\d*)\s*(=|на\s|в\s)/.exec(cmd) || [])[1];
 
 function planimSample(cmd) {
+  if (PLANIM_OWN[cmd]) return PLANIM_OWN[cmd];
+  if (/дуг[аи] /.test(cmd) && /[A-Z]{2} окр\(O\)/.test(cmd)) return `${ON_CIRCLE}\n${cmd}`;
   if (FIGURE_RE.test(cmd)) return cmd;
   const own = definedBy(cmd);
   const base = PLANIM_BASE.filter((l) => !own || !new RegExp(`(^|\\s)${own}(\\s|$)`).test(l));
