@@ -1,0 +1,34 @@
+# Профиль `lemma-chat` — переписка из раздела «Гермес» в Lemma.
+# 🚨 Единственный набор — инструменты Lemma (lemma_tools.py, только чтение): ни
+# терминала, ни файлов, ни сети. В переписку попадают чужие тексты задач, а
+# раздел открывается из браузера, поэтому ничего сюда не добавлять.
+_config_version: 59
+model:
+  provider: openai-codex
+  default: gpt-6.3-astra
+  base_url: https://chatgpt.com/backend-api/codex
+  api_mode: codex_responses
+agent:
+  reasoning_effort: low
+  max_turns: 30
+  # Этот набор Гермес добавляет сам даже к пустому списку.
+  disabled_toolsets: [mobile_device]
+# Инструментов мало: показываем сразу все, без лишнего шага поиска по ним.
+tools:
+  tool_search:
+    enabled: "off"
+platform_toolsets:
+  cli: [lemma]
+mcp_servers:
+  lemma:
+    command: /usr/bin/python3
+    args: ["-I", "/home/faust/.hermes/lemma-jobs/lemma_tools.py"]
+    timeout: 120
+    sampling:
+      enabled: false
+plugins:
+  enabled: []
+  disabled: [google]
+memory:
+  memory_enabled: false
+  user_profile_enabled: false

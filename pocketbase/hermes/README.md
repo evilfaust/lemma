@@ -1,9 +1,14 @@
-# Поручения Lemma для Гермеса
+# Поручения и переписка Lemma для Гермеса
+
+Один исполнитель `lemma_jobs.py` на компьютере Гермеса берёт из Lemma и поручения, и вопросы — по одному за раз.
+Пока он занят поручением (до нескольких минут), вопрос ждёт.
+
+## Поручение «Работа над ошибками»
 
 Кнопка «Поручить Гермесу» в результатах работы кладёт поручение в `hermes_jobs`; `lemma_jobs.py` забирает его,
 один раз спрашивает Гермеса и возвращает черновик. Вид поручения один — `remediation` (работа над ошибками).
 
-- Наружу ничего не открыто: скрипт сам обращается к Lemma раз в 15 секунд. Нет поручений — модель не запускается.
+- Наружу ничего не открыто: скрипт сам обращается к Lemma: за поручением раз в 15 секунд, за вопросом — раз в 5 (2, пока идёт переписка). Нет поручений — модель не запускается.
 - Гермес работает в профиле `lemma` с пустым списком наборов: ни терминала, ни файлов, ни сети. Тексты задач — чужие,
   поэтому инструменты не включать. Проверка: в `state.db` профиля у последней сессии `"tools": []`.
 - Запрос выполняет уже работающий бот (`hermes-telegram` обслуживает все профили). При первом поручении после
@@ -11,18 +16,31 @@
 - В запросе нет имён учеников, названия работы и папки. Пожелание учителя уходит как написано.
 - Кнопку видит только учитель из `LEMMA_HERMES_TRAINING_OWNER`.
 
+## Раздел «Гермес» — переписка (3.9.652)
+
+- Вопрос и пустой ответ лежат в `hermes_messages`; исполнитель получает вопрос вместе с последними сообщениями. Сессии
+  Гермеса не храним: вся переписка — в Lemma.
+- Профиль `lemma-chat` видит только инструменты `lemma_tools.py` — чтение Lemma через навык `lemma-training`.
+  🚨 Записывающих команд туда не добавлять: в вопрос попадают чужие тексты. Проверка: в `state.db` профиля у последней
+  сессии в `tools` только `mcp__lemma__*`.
+- Черновик работы — блок ```` ```работа ```` в ответе; правила — `CHAT_RULES` в `lemma_jobs.py`, разбор —
+  `pb_hooks/hermes_chat_text.js` (менять вместе). Там же вырезаются картинки и чужие адреса.
+- Имена учеников в переписке уходят в модель.
+
 ## Установка
 
-Сервер: `pb_migrations/1797100000_hermes_jobs.js`, `pb_hooks/hermes_jobs.pb.js`, `pb_hooks/hermes_jobs_lib.js`, перезапуск.
+Сервер: `pb_migrations/1797100000_hermes_jobs.js`, `pb_hooks/hermes_jobs.pb.js`, `pb_hooks/hermes_jobs_lib.js`;
+для переписки — `1797200000_hermes_chats.js`, `hermes_chat.pb.js`, `hermes_chat_lib.js`, `hermes_chat_text.js`. Перезапуск.
 
 Компьютер Гермеса:
 
 1. `hermes profile create lemma --no-skills --no-alias`, затем `profile.config.yaml` → `~/.hermes/profiles/lemma/config.yaml`.
    `.env` профиля опустошить: Гермес копирует туда ключи, поручениям они не нужны.
-2. `lemma_jobs.py` → `~/.hermes/lemma-jobs/`, `lemma-jobs.service` → `~/.config/systemd/user/`.
+   Так же `lemma-chat` с `profile-chat.config.yaml` (путь к `lemma_tools.py` в нём полный).
+2. `lemma_jobs.py` и `lemma_tools.py` → `~/.hermes/lemma-jobs/`, `lemma-jobs.service` → `~/.config/systemd/user/`.
 3. `systemctl --user daemon-reload && systemctl --user enable --now lemma-jobs`.
 
 Ключ — прежний `~/.config/hermes/lemma-training.key`. Журнал: `journalctl --user -u lemma-jobs`.
 Выключить: `systemctl --user disable --now lemma-jobs` — поручения останутся в очереди.
 
-Тест всего пути: `POCKETBASE_BIN=… node pocketbase/tests/hermes-jobs.integration.mjs`.
+Тест всего пути: `POCKETBASE_BIN=… node pocketbase/tests/hermes-jobs.integration.mjs`, переписка — `hermes-chat.integration.mjs`.

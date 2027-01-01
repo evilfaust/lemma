@@ -17,7 +17,7 @@ import {
   MenuFoldOutlined, MenuUnfoldOutlined,
   ExperimentOutlined, HomeOutlined, CalendarOutlined, ProfileOutlined,
   FilterOutlined, CodeSandboxOutlined, RadiusSettingOutlined,
-  BorderOutlined, IdcardOutlined,
+  BorderOutlined, IdcardOutlined, MessageOutlined,
 } from '@ant-design/icons';
 // ── Ленивая загрузка страниц-компонентов ────────────────────────────────────
 // Все компоненты ниже используются ТОЛЬКО как элементы маршрутов (через page-
@@ -63,6 +63,7 @@ const ListokView = lazy(() => import('./components/listki/ListokView'));
 const ListokEditor = lazy(() => import('./components/listki/ListokEditor'));
 const TaskImporter = lazy(() => import('./components/TaskImporter'));
 const WorkManager = lazy(() => import('./components/WorkManager'));
+const HermesPage = lazy(() => import('./components/hermes/HermesPage'));
 const WorkResultsPage = lazy(() => import('./components/works/WorkResultsPage'));
 const WorkImporter = lazy(() => import('./components/work-import/WorkImporter'));
 const WorkEditorPage = lazy(() => import('./components/WorkEditorPage'));
@@ -139,6 +140,7 @@ const UserManager = lazy(() => import('./components/auth/UserManager'));
 const AuditLogPage = lazy(() => import('./components/auth/AuditLogPage'));
 import { useVersionSync } from './shared/version/useVersionSync';
 import { filtersToSearch, parseFiltersFromSearch } from './utils/taskListLink';
+import { useHermesAccess } from './hooks/useHermesChat';
 import { filterMenuItems, menuParents, WORKSPACE_MORE } from './utils/menuAccess';
 import {
   buildTaskGeneratorMenu, TASK_GENERATOR_CATALOG, TASK_GENERATOR_MENU_GROUP, TASK_GENERATORS,
@@ -252,6 +254,7 @@ export const R = {
   INTERVAL_LAB:        '/app/lab/intervals',
   EXAM_TICKETS:        '/app/lab/tickets',
   // Администрирование
+  HERMES:              '/app/hermes',
   ADMIN_USERS:         '/app/admin/users',
   ADMIN_AUDIT:         '/app/admin/audit',
 };
@@ -279,6 +282,7 @@ const ROUTE_META = [
   { re: /^\/app\/ktp\/[^/]+$/,    menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП' },
   { re: /^\/app\/ktp$/,           menuKey: 'ktp', menuGroup: 'workspace-group', title: 'КТП — планирование' },
   { re: /^\/app\/calendar$/,      menuKey: 'calendar', menuGroup: 'workspace-group', title: 'Календарь' },
+  { re: /^\/app\/hermes$/,        menuKey: 'hermes', title: 'Гермес', noMargin: true },
   { re: /^\/app\/notes$/,         menuKey: 'notes', menuGroup: 'workspace-group', title: 'Заметки', noMargin: true },
   { re: /^\/app\/todos$/,         menuKey: 'todos', menuGroup: 'workspace-group', title: 'Дела' },
   { re: /^\/app\/materials$/,     menuKey: 'materials', menuGroup: 'workspace-group', title: 'Библиотека материалов' },
@@ -427,6 +431,7 @@ const MENU_KEY_PATH = {
   excalidraw:               R.EXCALIDRAW,
   'lab-trainers':           R.LAB_TRAINERS,
   'exam-tickets':           R.EXAM_TICKETS,
+  hermes:                   R.HERMES,
   'admin-users':            R.ADMIN_USERS,
   'admin-audit':            R.ADMIN_AUDIT,
 };
@@ -665,7 +670,9 @@ function AppLayout() {
   const meta = getRouteMeta(location.pathname);
   const { menuKey = '', menuGroup, title = '', noMargin = false } = meta;
 
-  const { hasSection, canEdit } = useAuth();
+  const { hasSection, canEdit, isSuperAdmin } = useAuth();
+  // Раздел только владельца Гермеса: решает сервер, остальных не спрашиваем.
+  const showHermes = useHermesAccess(isSuperAdmin);
   const canShowTaskBasket = canEdit && ['tasks', 'bank', 'work-manager'].includes(menuKey);
   const generatorMenu = useMemo(() => buildTaskGeneratorMenu(hasSection), [hasSection]);
   const pathname = location.pathname.replace(/\/$/, '');
@@ -733,6 +740,7 @@ function AppLayout() {
         },
       ],
     },
+    ...(showHermes ? [{ key: 'hermes', icon: <MessageOutlined />, label: 'Гермес' }] : []),
     { key: 'tasks',  icon: <FileTextOutlined />,  label: 'Все задачи', section: 'tasks' },
     { key: 'bank',   icon: <DatabaseOutlined />,   label: 'Банк задач', section: 'tasks' },
     ...(generatorMenu.items.length ? [{
@@ -1179,6 +1187,7 @@ function App() {
             {/* Администрирование — только superadmin */}
             <Route element={<ProtectedRoute requireSuperAdmin />}>
               <Route element={<AppLayout />}>
+                <Route path={R.HERMES} element={<HermesPage />} />
                 <Route path={R.ADMIN_USERS} element={<UserManager />} />
                 <Route path={R.ADMIN_AUDIT} element={<AuditLogPage />} />
               </Route>

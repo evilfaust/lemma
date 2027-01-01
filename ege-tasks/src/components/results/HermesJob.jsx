@@ -1,52 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, App, Button, Checkbox, Input, Modal, Spin } from 'antd';
 import { api } from '../../services/pocketbase';
 import useHermesJob from '../../hooks/useHermesJob';
 import { draftAllIds, draftTaskIds, isSilent, isWaiting, jobButtonLabel } from '../../utils/hermesJob';
 import MathRenderer from '../MathRenderer';
-import TaskStatementRenderer from '../TaskStatementRenderer';
+import { TaskStatement, useDraftTasks } from '../hermes/draftTasks';
 
 const workUrl = (id) => `/app/works/${id}/edit`;
 
-/** Условия задач черновика: { tasks: Map, failed, reload }. */
-function useDraftTasks(job) {
-  const key = draftAllIds(job).join(',');
-  const [state, setState] = useState({ tasks: null, failed: false });
-  const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    if (!key) return undefined;
-    let on = true;
-    setState({ tasks: null, failed: false });
-    (async () => {
-      try {
-        const ids = key.split(',');
-        const [records, images] = await Promise.all([api.getTasksByIds(ids, { strict: true }), api.getShownTaskImages(ids)]);
-        if (on) {
-          setState({ failed: false, tasks: new Map(records.map((task) => [task.id, {
-            ...task, images: images.filter((image) => image.task === task.id),
-          }])) });
-        }
-      } catch {
-        if (on) setState({ tasks: null, failed: true });
-      }
-    })();
-    return () => { on = false; };
-  }, [key, turn]);
-  return { ...state, reload: () => setTurn((n) => n + 1) };
-}
-
-function Statement({ task }) {
-  const picture = api.getTaskImageUrl(task);
-  return (
-    <>
-      <TaskStatementRenderer text={task.statement_md || ''} images={task.images} />
-      {picture && <img src={picture} alt="Рисунок к задаче" />}
-    </>
-  );
-}
-
 function Draft({ job, busy, onAccept, onDismiss }) {
-  const { tasks, failed, reload } = useDraftTasks(job);
+  const { tasks, failed, reload } = useDraftTasks(draftAllIds(job));
   const [title, setTitle] = useState(job.result.title || 'Работа над ошибками');
   const [off, setOff] = useState(() => new Set());
   const chosen = draftTaskIds(job).filter((id) => !off.has(id));
@@ -67,7 +30,7 @@ function Draft({ job, busy, onAccept, onDismiss }) {
       {job.result.groups.map((group) => (
         <section key={group.source} className="wr-hj-g">
           <h3>Ошибались в задаче {tasks.get(group.source)?.code || 'без кода'}</h3>
-          {tasks.has(group.source) && <div className="wr-hj-dim"><Statement task={tasks.get(group.source)} /></div>}
+          {tasks.has(group.source) && <div className="wr-hj-dim"><TaskStatement task={tasks.get(group.source)} /></div>}
           {group.mistake && <MathRenderer text={`**Вероятная ошибка.** ${group.mistake}`} />}
           {!group.tasks.length && <p className="wr-hj-dim">Подходящих задач в банке не нашлось.</p>}
           {group.tasks.map(({ id, why }) => {
@@ -82,7 +45,7 @@ function Draft({ job, busy, onAccept, onDismiss }) {
                   {task ? (
                     <>
                       <b>{task.code}</b>
-                      <Statement task={task} />
+                      <TaskStatement task={task} />
                       <MathRenderer text={`Ответ: ${task.answer}`} />
                     </>
                   ) : <p>Задачу уже удалили из банка.</p>}

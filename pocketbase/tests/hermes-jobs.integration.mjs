@@ -43,10 +43,12 @@ const freePort = async () => {
 try {
   await Promise.all([mkdir(hooks), mkdir(migrations)]);
   for (const name of ['hermes_training_lib.js', 'hermes_works_lib.js', 'hermes_journal_lib.js', 'hermes_answers_lib.js',
-    'hermes_jobs.pb.js', 'hermes_jobs_lib.js']) {
+    'hermes_jobs.pb.js', 'hermes_jobs_lib.js', 'hermes_chat.pb.js', 'hermes_chat_lib.js', 'hermes_chat_text.js']) {
     await copyFile(new URL(`../pb_hooks/${name}`, import.meta.url), join(hooks, name));
   }
-  await copyFile(new URL('../pb_migrations/1797100000_hermes_jobs.js', import.meta.url), join(migrations, '1797100000_hermes_jobs.js'));
+  for (const name of ['1797100000_hermes_jobs.js', '1797200000_hermes_chats.js']) {
+    await copyFile(new URL(`../pb_migrations/${name}`, import.meta.url), join(migrations, name));
+  }
   await writeFile(join(migrations, '1700000000_fixture.js'), `
 migrate(app => {
   const fields = (type, ...names) => names.map(name => ({ name, type }));

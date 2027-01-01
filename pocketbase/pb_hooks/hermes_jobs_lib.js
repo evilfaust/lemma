@@ -287,4 +287,4 @@ function accept(app, auth, id, body) {
   return publicJob(job);
 }
 
-module.exports = { state, create, accept, dismiss, claim, finish, fail };
+module.exports = { state, create, accept, dismiss, claim, finish, fail, canAssign, SEEN };
