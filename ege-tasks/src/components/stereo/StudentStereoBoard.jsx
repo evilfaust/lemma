@@ -5,7 +5,7 @@ import { evaluateScene } from '../../utils/stereo/scene';
 import { DEFAULT_CAMERA } from '../../utils/stereo/camera';
 import { describeOp } from '../../utils/stereo/commands';
 import {
-  roomChanges, interpolateCamera, chaseCamera, sceneOfRoom, isRoomLead,
+  roomChanges, interpolateCamera, chaseCamera, sceneOfRoom, isRoomLead, sideOfRoom,
 } from '../../utils/stereo/room';
 import './stereo.css';
 import { CabinetLink } from '../../student/pwa/InstallApp';
@@ -21,7 +21,8 @@ const ANIM_MS = 450;
  * покрутить — слежение за учителем выключается, кнопка «Как у учителя»
  * возвращает. Команду учителя «Смотрите отсюда» получают все, даже те, кто
  * крутил сам. «Все смотрят сюда» (camera.lead) — ученик следит за каждым
- * поворотом учителя и сам не крутит, пока учитель не отпустит.
+ * поворотом учителя и сам не крутит, пока учитель не отпустит. Вместе с
+ * ракурсом приходит второе окно учителя — вынос плоскости или развёртка.
  *
  * Надёжность — как у эфира марафона: подписка на запись + опрос. Выключенный
  * эфир realtime не доставит (viewRule), его ловит опрос; после этого страница
@@ -183,6 +184,9 @@ export default function StudentStereoBoard({ code }) {
   }, [model]);
 
   const lead = phase === 'live' && isRoomLead(room);
+  // Опрос привозит то же самое новым объектом — держим прежний, пока не изменилось
+  const sideJson = JSON.stringify(sideOfRoom(room));
+  const teacherAside = useMemo(() => JSON.parse(sideJson), [sideJson]);
 
   const onCameraChange = useCallback((cam) => {
     chaseTarget.current = null;
@@ -216,6 +220,7 @@ export default function StudentStereoBoard({ code }) {
             onCameraChange={lead ? undefined : onCameraChange}
             allowSplit={!lead}
             sideViews
+            teacherAside={teacherAside}
             resetKey={viewReset}
             onSplit={() => onCameraChange(camera)}
             cursor={lead ? 'default' : 'grab'}

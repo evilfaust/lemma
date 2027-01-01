@@ -76,6 +76,25 @@ export function isRoomLead(room) {
 }
 
 /**
+ * Второе окно учителя (вынос плоскости или развёртка): едет вместе с ракурсом,
+ * в camera.side, — ученик видит его, пока учитель ведёт, и по «Смотрите отсюда».
+ * @returns {{ type:'flat', key, whole, camera } | { type:'net', kind, t, picked, camera } | null}
+ */
+export function sideOfRoom(room) {
+  const s = room?.camera?.side;
+  const camera = s?.camera ? clampCamera(s.camera, { allowBelow: true }) : null;
+  if (s?.type === 'flat' && typeof s.key === 'string') return { type: 'flat', key: s.key, whole: s.whole !== false, camera };
+  if (s?.type !== 'net') return null;
+  return {
+    type: 'net',
+    kind: String(s.kind || ''),
+    t: Math.min(1, Math.max(0, Number(s.t) || 0)),
+    picked: (Array.isArray(s.picked) ? s.picked : []).slice(0, 2).map(String),
+    camera,
+  };
+}
+
+/**
  * Что изменилось в комнате между версиями записи — для ученика.
  * @returns {{ flashStep: number|null, camera: object|null, lead: boolean, pulse: object|null, notice: string|null, reset: boolean }}
  */
@@ -107,7 +126,7 @@ export function roomChanges(prev, next) {
 }
 
 /** Промежуточная камера: yaw — по кратчайшей дуге. */
-export function interpolateCamera(a, b, k) {
+export function interpolateCamera(a, b, k, opts) {
   let dy = ((b.yaw - a.yaw) % 360 + 540) % 360 - 180;
   if (!Number.isFinite(dy)) dy = 0;
   return clampCamera({
@@ -116,7 +135,7 @@ export function interpolateCamera(a, b, k) {
     zoom: (a.zoom || 1) + ((b.zoom || 1) - (a.zoom || 1)) * k,
     // Между школьным и обычным видом промежуточного нет — он встаёт в конце
     school: k >= 1 ? b.school : a.school && b.school,
-  });
+  }, opts);
 }
 
 /**
@@ -125,10 +144,10 @@ export function interpolateCamera(a, b, k) {
  * выглядит плавным, а не рывками от точки к точке.
  * @returns {{ camera, done: boolean }} done — догнали (камера = цель)
  */
-export function chaseCamera(cur, target, dtMs, tauMs = 90) {
-  const t = clampCamera(target);
+export function chaseCamera(cur, target, dtMs, tauMs = 90, opts = undefined) {
+  const t = clampCamera(target, opts);
   const k = 1 - Math.exp(-Math.max(0, dtMs) / tauMs);
-  const next = interpolateCamera(cur, t, k);
+  const next = interpolateCamera(cur, t, k, opts);
   const dYaw = Math.abs(((t.yaw - next.yaw) % 360 + 540) % 360 - 180);
   const done = dYaw < 0.05 && Math.abs(t.pitch - next.pitch) < 0.05 && Math.abs(t.zoom - next.zoom) < 0.002;
   return { camera: done ? t : next, done };

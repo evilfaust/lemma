@@ -530,6 +530,10 @@
   color: #fff;
   font-weight: 600;
 }
+/* На телефоне с выносом чертёж вдвое ниже — плашка закрыла бы его верх; о том же пишет подвал. */
+@media (max-width: 480px) {
+  .ssb__stage:has(.stereo-side) .ssb__lead { display: none; }
+}
 .ssb__lead::before {
   content: '';
   width: 8px;

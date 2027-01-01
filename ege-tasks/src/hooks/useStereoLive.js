@@ -17,7 +17,8 @@ const ROOM_KEY = 'stereo.roomId';
  *
  * «Все смотрят сюда» (lead): пока включено, ракурс учителя уходит в эфир
  * непрерывно (не чаще раза в LEAD_MS, последний — всегда), а у учеников
- * вращение заблокировано. Флаг живёт в той же записи: camera.lead.
+ * вращение заблокировано. Флаг живёт в той же записи: camera.lead. Вместе с
+ * ракурсом едет и второе окно учителя (вынос, развёртка): camera.side.
  */
 export const LEAD_MS = 120;
 const RETRY_MAX_MS = 15000;
@@ -28,7 +29,9 @@ const isTemporary = (e) => {
   return status < 400 || status >= 500 || status === 408 || status === 429;
 };
 
-const camPatch = (camera, on) => ({ camera: { ...clampCamera(camera), seq: Date.now(), lead: !!on } });
+const camPatch = (camera, on, side) => ({
+  camera: { ...clampCamera(camera), seq: Date.now(), lead: !!on, ...(side ? { side } : {}) },
+});
 
 export default function useStereoLive({ scene, enabled = true }) {
   const [rooms, setRooms] = useState(undefined);
@@ -145,24 +148,32 @@ export default function useStereoLive({ scene, enabled = true }) {
   const leadTimer = useRef(0);
   const leadLast = useRef(0);
   const leadCam = useRef(null);
+  const sideRef = useRef(null); // второе окно учителя: вынос или развёртка
 
   const sendLead = useCallback(() => {
     clearTimeout(leadTimer.current);
     leadTimer.current = 0;
     if (!leadRef.current || !leadCam.current) return;
     leadLast.current = Date.now();
-    queue(camPatch(leadCam.current, true));
+    queue(camPatch(leadCam.current, true, sideRef.current));
   }, [queue]);
 
-  // Ракурс учителя — в эфир, пока ведёт: сразу, если давно не слали, иначе
-  // одним отложенным (последний ракурс не теряется).
-  const streamCamera = useCallback((camera) => {
-    if (!leadRef.current) return;
-    leadCam.current = camera;
+  // Вид учителя — в эфир, пока ведёт: сразу, если давно не слали, иначе
+  // одним отложенным (последний вид не теряется).
+  const scheduleLead = useCallback(() => {
     const wait = LEAD_MS - (Date.now() - leadLast.current);
     if (wait <= 0) sendLead();
     else if (!leadTimer.current) leadTimer.current = setTimeout(sendLead, wait);
   }, [sendLead]);
+  const streamCamera = useCallback((camera) => {
+    if (!leadRef.current) return;
+    leadCam.current = camera;
+    scheduleLead();
+  }, [scheduleLead]);
+  const streamSide = useCallback((side) => {
+    sideRef.current = side;
+    if (leadRef.current) scheduleLead();
+  }, [scheduleLead]);
 
   const setLead = useCallback((on, camera) => {
     setLeadState(!!on);
@@ -171,7 +182,7 @@ export default function useStereoLive({ scene, enabled = true }) {
     leadTimer.current = 0;
     leadCam.current = camera;
     leadLast.current = Date.now();
-    if (liveRef.current) queue(camPatch(camera, on));
+    if (liveRef.current) queue(camPatch(camera, on, sideRef.current));
   }, [queue]);
 
   // Эфир закончился — вести больше некого.
@@ -180,14 +191,14 @@ export default function useStereoLive({ scene, enabled = true }) {
 
   const start = useCallback((camera) => {
     setLeadState(false);
-    queue({ live: true, scene, ...camPatch(camera, false) });
+    queue({ live: true, scene, ...camPatch(camera, false, sideRef.current) });
   }, [queue, scene]);
   const stop = useCallback(() => {
     setLeadState(false);
     queue({ live: false });
   }, [queue]);
   const pushCamera = useCallback((camera) => {
-    if (liveRef.current) queue(camPatch(camera, leadRef.current));
+    if (liveRef.current) queue(camPatch(camera, leadRef.current, sideRef.current));
   }, [queue]);
   const pushPulse = useCallback((target) => {
     if (liveRef.current) queue({ pulse: { points: target.points || [], lines: target.lines || [], seq: seq() } });
@@ -224,6 +235,6 @@ export default function useStereoLive({ scene, enabled = true }) {
     rooms, room, isLive, saving, error,
     selectRoom, reload, createRoom, deleteRoom, setGroups,
     start, stop, pushCamera, pushPulse, pushNotice,
-    isLeading: lead && isLive, setLead, streamCamera,
+    isLeading: lead && isLive, setLead, streamCamera, streamSide,
   };
 }

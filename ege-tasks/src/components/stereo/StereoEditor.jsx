@@ -1104,6 +1104,7 @@ export default function StereoEditor({
               sideViews
               aside={aside}
               onAside={setAside}
+              onShare={live.streamSide}
             >
               {(split) => !split && (
                 <>

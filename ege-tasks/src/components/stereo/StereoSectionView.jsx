@@ -28,10 +28,14 @@ function cutCamera(n, camera) {
  * сечением, вынести плоскость рядом, показать развёртку.
  * @param sideViews — показывать «Вынести плоскость» и «Развёртку»
  * @param aside, onAside — второе окно, если им управляют снаружи (редактор)
+ * @param onShare — что сейчас во втором окне, для эфира (null — закрыто)
+ * @param teacherAside — второе окно учителя (sideOfRoom). Пока он ведёт
+ *   (allowSplit = false), показываем ровно его; отпустил или сказал «Смотрите
+ *   отсюда» — оно остаётся у ученика своим: можно крутить и закрыть
  */
 export default function StereoSectionView({
   model, camera, children, allowSplit = true, resetKey, onSplit,
-  sideViews = false, aside: asideProp, onAside, ...canvasProps
+  sideViews = false, aside: asideProp, onAside, onShare, teacherAside = null, ...canvasProps
 }) {
   const cuts = useMemo(() => (allowSplit ? sectionCuts(model) : []), [model, allowSplit]);
   const stageRef = useRef(null);
@@ -47,12 +51,20 @@ export default function StereoSectionView({
 
   const [ownAside, setOwnAside] = useState(null);
   const setAside = onAside || setOwnAside;
-  useEffect(() => { setOwnAside(null); }, [allowSplit, resetKey]);
-  const views = sideViews && allowSplit;
+  const views = sideViews && (allowSplit || !!teacherAside);
   const targets = useMemo(() => (views ? flatTargets(model) : []), [views, model]);
   const unfoldable = useMemo(() => views && canUnfold(model), [views, model]);
-  const wanted = views && !selection && !motion ? (onAside ? asideProp : ownAside) : null;
+  // Плоскости учителя на чертеже может уже не быть — тогда окна нет
+  const taught = teacherAside && (teacherAside.type === 'net' ? unfoldable : targets.some((t) => t.key === teacherAside.key))
+    ? teacherAside : null;
+  const taughtRef = useRef(taught);
+  taughtRef.current = taught;
+  useEffect(() => { setOwnAside(taughtRef.current); }, [allowSplit, resetKey]);
+  const mine = onAside ? asideProp : ownAside;
+  const wanted = views && !selection && !motion ? (allowSplit ? mine : taught) : null;
   const aside = wanted && (wanted.type === 'net' ? unfoldable : targets.length) ? wanted : null;
+  const closed = !aside;
+  useEffect(() => { if (closed) onShare?.(null); }, [closed, onShare]);
 
   const stackedLayout = () => getComputedStyle(stageRef.current).getPropertyValue('--stereo-split-stacked').trim() === '1';
 
@@ -123,6 +135,8 @@ export default function StereoSectionView({
                 camera={camera}
                 aside={aside}
                 onAside={setAside}
+                onShare={onShare}
+                led={!allowSplit}
                 showHidden={canvasProps.showHidden}
                 wheelZoom={canvasProps.wheelZoom}
               />
@@ -132,7 +146,7 @@ export default function StereoSectionView({
         {selection && children?.(true)}
         {motion && <StereoSectionMotion motion={motion} showHidden={canvasProps.showHidden} onFinish={finishMotion} />}
       </div>
-      {(cuts.length > 0 || targets.length > 0 || unfoldable) && (
+      {allowSplit && (cuts.length > 0 || targets.length > 0 || unfoldable) && (
         <div className="stereo-section-view__controls">
           {cuts.length > 0 && (
             <Button
