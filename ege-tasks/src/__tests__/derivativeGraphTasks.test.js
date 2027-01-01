@@ -129,6 +129,55 @@ describe('ответы сверены с картинкой', () => {
     }
   });
 
+  // База, чтение графика. До 01.01.2027 ноль на выколотом конце входил в
+  // ответ — неверным было каждое пятое задание.
+  const num = (v) => Number(v.replace('−', '-').replace('{,}', '.').replace(',', '.'));
+  const crossings = ({ s, a, b }, c = 0) => {
+    const N = 4001; // узлы сетки не попадают в целые точки
+    let n = 0;
+    let prev = 0;
+    for (let i = 0; i < N; i += 1) {
+      const sg = Math.sign(s.f(a + ((b - a) * (i + 0.5)) / N) - c);
+      if (prev && sg && sg !== prev) n += 1;
+      if (sg) prev = sg;
+    }
+    return n;
+  };
+
+  it('количество нулей: только пересечения внутри интервала, концы не в счёт', () => {
+    const list = tasksFor('b_zeros_count', 300);
+    expect(list.length).toBeGreaterThan(290);
+    for (const t of list) {
+      const curve = sampleCurve(t);
+      expect(t.answerValue).toBe(crossings(curve));
+      // касание оси внутри интервала — ноль без пересечения: таких не даём
+      const inner = curve.s.nodes.slice(1, -1).filter((p) => p.y === 0);
+      for (const p of inner) expect(curve.s.f(p.x - 0.2) * curve.s.f(p.x + 0.2)).toBeLessThan(0);
+    }
+    // тот самый случай — график, выходящий из выколотой точки на оси, — встречается
+    expect(list.some((t) => {
+      const { nodes } = sampleCurve(t).s;
+      return nodes[0].y === 0 || nodes[nodes.length - 1].y === 0;
+    })).toBe(true);
+  });
+
+  it('число решений f(x) = c, значение f(x₀) и наибольшее на отрезке', () => {
+    for (const t of tasksFor('b_solutions_count', 60)) {
+      const c = num(/f\(x\) = ([−\d,{}-]+)\$\.$/.exec(t.question)[1]);
+      expect(t.answerValue).toBe(crossings(sampleCurve(t), c));
+    }
+    for (const t of tasksFor('b_value_at', 60)) {
+      const x0 = num(/f\(([−\d,{}-]+)\)\$\.$/.exec(t.question)[1]);
+      expect(sampleCurve(t).s.f(x0)).toBeCloseTo(t.answerValue, 6);
+    }
+    for (const t of tasksFor('b_max_value', 60)) {
+      const [, p, r] = /отрезке \$\[([^;]+); ([^\]]+)\]\$/.exec(t.question).map((v, i) => (i ? num(v) : v));
+      const { s, xs } = sampleCurve(t);
+      const inside = [p, r, ...xs.filter((x) => x > p && x < r)];
+      expect(Math.max(...inside.map((x) => s.f(x)))).toBeCloseTo(t.answerValue, 3);
+    }
+  });
+
   it('f′(x₀) по касательной: наклон совпадает с производной в точке', () => {
     for (const t of tasksFor('f_tangent_slope', 12)) {
       const { s } = sampleCurve(t);

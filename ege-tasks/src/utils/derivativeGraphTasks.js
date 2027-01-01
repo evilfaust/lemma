@@ -1382,7 +1382,11 @@ function askBase(cat) {
     return q(`Найдите значение $f(${fmt(n.x)})$.`, n.y, [`xtick ${n.x}`]);
   }
   if (cat === 'b_zeros_count') {
-    const zeros = splineZeros(s.spline);
+    // Функция задана на открытом интервале: ноль на его конце не в счёт
+    // (s.zeros — без концов). Касание оси — ноль, но не пересечение: такое
+    // условие читается двояко, берём другую сцену.
+    const { zeros } = s;
+    if (zeros.some((z) => z.type === 'touch')) return null;
     return zeros.length ? q('Найдите количество нулей функции $f(x)$ (точек, в которых график пересекает ось $Ox$).', zeros.length) : null;
   }
   if (cat === 'b_solutions_count') {

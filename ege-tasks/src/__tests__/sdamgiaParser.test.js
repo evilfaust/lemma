@@ -11,6 +11,7 @@ import * as cheerio from 'cheerio';
 import katex from 'katex';
 import {
   parseSdamgiaHtml,
+  answerFromSolution,
   cleanLatexFormula,
   splitAltPunct,
   convertMathRuns,
@@ -148,6 +149,27 @@ describe('ответ', () => {
   });
   it('не число — формулой', () => {
     expect(answerOf(img('левая квадратная скобка 1; 2 правая квадратная скобка'))).toBe('$[ 1; 2 ]$');
+  });
+
+  it('из решения: «ответ» внутри другого слова — не ответ', () => {
+    expect(answerFromSolution('Высоты равны 2 и 3 соответственно, у пола.')).toBe('');
+    expect(answerFromSolution('Точке 1 соответствует высота 5 км.')).toBe('');
+    expect(answerFromSolution('В ответ запишем меньший из корней.')).toBe('');
+    expect(answerFromSolution('Стороны равны соответственно 3 и 4.\n\nОтвет: 12.')).toBe('12');
+  });
+  it('из решения: обычные записи ответа', () => {
+    expect(answerFromSolution('Итого.\nОтвет: 0,167.')).toBe('0,167');
+    expect(answerFromSolution('**Ответ:** $2{,}7$')).toBe('2,7');
+    expect(answerFromSolution('Ответ — 6')).toBe('6');
+    expect(answerFromSolution('Правильный ответ: 3')).toBe('3');
+    expect(answerFromSolution('Ответ: а)\n\nОтвет: б) 35.')).toBe('б) 35');
+    expect(answerFromSolution('Ответ:\n\nПримечание.')).toBe('');
+  });
+  it('страница без блока ответа: обрывок «соответственно» в ответ не попадает', () => {
+    const html = (sol) => `<div class="prob_maindiv"><div class="pbody"><p>Условие</p></div><div class="solution"><p>Решение. ${sol}</p></div></div>`;
+    const of = (sol) => parseSdamgiaHtml(html(sol), { cheerio, katex }).problems[0].answer;
+    expect(of('Радиусы 2 и 1 соответственно.')).toBe('');
+    expect(of('Радиусы 2 и 1 соответственно.</p><p>Ответ: 8.')).toBe('8');
   });
 });
 

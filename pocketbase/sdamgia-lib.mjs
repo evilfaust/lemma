@@ -679,6 +679,21 @@ function cleanAnswer(text) {
   return a;
 }
 
+// «Ответ: …» — отдельное слово и с разделителем. Без этого «ответ» находился
+// внутри «соответственно» и «соответствует», и в банк попадал обрывок разбора.
+const SOLUTION_ANSWER_RE = /(?<![А-Яа-яЁё])(?:Ответ\s*(?:\*\*)?\s*[:.—–]|ответ\s*:)\s*([^\n]+)/g;
+// После пустого «Ответ:» идёт уже следующий абзац разбора
+const NOT_ANSWER_RE = /^(?:[абвгде]\)|Примечани[ея].*|Прив[её]д[её]м.*)$/i;
+
+/** Ответ из текста решения — первое подходящее «Ответ: …», иначе ''. */
+export function answerFromSolution(solText) {
+  for (const m of String(solText || '').matchAll(SOLUTION_ANSWER_RE)) {
+    const candidate = cleanAnswer(m[1]);
+    if (candidate && !NOT_ANSWER_RE.test(candidate)) return candidate;
+  }
+  return '';
+}
+
 function validateLatex(katex, formula) {
   if (!katex) return true;
   try {
@@ -765,13 +780,7 @@ export function parseProblemFromDiv($, probDiv, { baseUrl = SDAMGIA_BASE_URL, ka
     });
     let solText = parts.join('\n\n').replace(/^\s*(?:\*\*)?Решение\s*\.?\s*(?:\*\*)?\s*/i, '').trim();
 
-    if (!problem.answer) {
-      // «Ответ: …» последнего решения до «Приведём другое…» — первое подходящее
-      for (const m of solText.matchAll(/Ответ\s*:?\s*([^\n]+)/gi)) {
-        const candidate = cleanAnswer(m[1]);
-        if (candidate && !/^[абвгде]\)$/i.test(candidate)) { problem.answer = candidate; break; }
-      }
-    }
+    if (!problem.answer) problem.answer = answerFromSolution(solText);
 
     solText = solText
       .replace(ALT_SOLUTION_RE, (_, p) => `\n\n---\n\n### Другое решение${p ? ` пункта ${p})` : ''}\n\n`)
