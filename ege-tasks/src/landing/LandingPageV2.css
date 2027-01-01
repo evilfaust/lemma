@@ -261,10 +261,18 @@ body {
   text-decoration: none;
 }
 
+.v2-nav-logo {
+  gap: 10px;
+  color: var(--v2-text);
+  font-family: var(--v2-font-display);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* Знак + надпись текстом: в lemma-logo-v2.png она тёмная и на чёрном не видна. */
 .v2-nav-logo-img {
   height: 38px;
   width: auto;
-  border-radius: 6px;
   display: block;
 }
 
@@ -521,8 +529,10 @@ body {
 }
 
 .v2-hero-outline {
-  -webkit-text-stroke: 2px var(--v2-text-dim);
-  -webkit-text-fill-color: transparent;
+  /* Заливка поверх обводки прячет внутренние контуры букв вариативного шрифта. */
+  -webkit-text-stroke: 3px var(--v2-text-dim);
+  paint-order: stroke fill;
+  -webkit-text-fill-color: #100c12;
 }
 
 .v2-hero-subtitle {
@@ -1553,6 +1563,29 @@ body {
    V2 RESPONSIVE
    ============================================ */
 @media (max-width: 1024px) {
+  .v2-nav-links {
+    display: none;
+  }
+
+  .v2-nav-burger {
+    display: flex;
+    color: var(--v2-text);
+    font-size: 22px;
+  }
+
+  /* Меню страницы «Как работает приложение» раскрывается под шапкой. */
+  .v2-nav-links--open {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding: 24px;
+    background: rgba(5, 5, 5, 0.98);
+  }
+
   .v2-bento {
     grid-template-columns: 1fr 1fr;
   }
@@ -1659,14 +1692,6 @@ body {
 
   .v2-testimonial-card {
     padding: 32px 24px;
-  }
-
-  .v2-nav-links {
-    display: none;
-  }
-
-  .v2-nav-burger {
-    display: flex;
   }
 
   .v2-hero-scroll {
@@ -2364,7 +2389,7 @@ body {
 
 @media (max-width: 1024px) {
   .v2-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 40px;
   }
 

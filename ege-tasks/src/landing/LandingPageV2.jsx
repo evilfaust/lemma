@@ -6,6 +6,7 @@ import PrepareV2 from './components/v2/PrepareV2'
 import LessonV2 from './components/v2/LessonV2'
 import CheckV2 from './components/v2/CheckV2'
 import JournalV2 from './components/v2/JournalV2'
+import PracticeV2 from './components/v2/PracticeV2'
 import StudentV2 from './components/v2/StudentV2'
 import AboutV2 from './components/v2/AboutV2'
 import FooterV2 from './components/v2/FooterV2'
@@ -50,7 +51,8 @@ const LandingPageV2 = () => {
       <nav className={`v2-nav ${navScrolled ? 'v2-nav--scrolled' : ''}`}>
         <div className="v2-container v2-nav-inner">
           <a href="#" className="v2-nav-logo">
-            <img src="/lemma-logo-v2.png" alt="Lemma" className="v2-nav-logo-img" />
+            <img src="/lemma-mark-v2.png" alt="" className="v2-nav-logo-img" />
+            <span>Lemma</span>
           </a>
 
           <ul className="v2-nav-links">
@@ -90,6 +92,7 @@ const LandingPageV2 = () => {
       <LessonV2 />
       <CheckV2 />
       <JournalV2 />
+      <PracticeV2 />
       <StudentV2 />
       <AboutV2 />
       <FooterV2 />

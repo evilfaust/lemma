@@ -3,13 +3,14 @@
 export const GITHUB_URL = 'https://github.com/evilfaust/lemma'
 
 // Порядок — путь учителя по странице: чертежи, затем рабочий день
-// (подготовить → урок → проверить → журнал) и ученик.
+// (подготовить → урок → проверить → журнал), практика между уроками и ученик.
 export const NAV_ITEMS = [
   { id: 'drawings', label: 'Чертежи' },
   { id: 'prepare', label: 'Подготовка' },
   { id: 'lesson', label: 'Урок' },
   { id: 'check', label: 'Проверка' },
   { id: 'journal', label: 'Журнал' },
+  { id: 'practice', label: 'Практика' },
   { id: 'students', label: 'Ученикам' },
 ]
 

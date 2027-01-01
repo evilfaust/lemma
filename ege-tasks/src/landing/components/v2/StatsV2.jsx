@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 
 // Округлено вниз, чтобы страница не устаревала с каждым импортом:
-// 30,7 тыс. задач банка + 18 тыс. по геометрии (октябрь 2026).
+// 29,0 тыс. задач банка + 18,1 тыс. по геометрии (январь 2027; в декабре слиты
+// 3,1 тыс. дублей, поэтому меньше, чем было осенью).
 const STATS = [
-  { value: 48000, suffix: '+', label: 'задач в банке, из них 18 000 по геометрии', color: 'cyan' },
-  { value: 45, suffix: '+', label: 'генераторов и тренажёров', color: 'purple' },
-  { value: 106, suffix: '', label: 'достижений для учеников', color: 'pink' },
-  { value: 3, suffix: '', label: 'экзамена: ОГЭ, база и профиль', color: 'orange' },
+  { value: 47000, suffix: '+', label: 'задач в банке, из них 18 000 по геометрии', color: 'cyan' },
+  { value: 45, suffix: '+', label: 'генераторов заданий с ответами', color: 'purple' },
+  { value: 15, suffix: '', label: 'пошаговых тренажёров к ЕГЭ', color: 'pink' },
+  { value: 100, suffix: '+', label: 'достижений для учеников', color: 'orange' },
 ]
 
 function animateCount(start, end, duration, callback) {

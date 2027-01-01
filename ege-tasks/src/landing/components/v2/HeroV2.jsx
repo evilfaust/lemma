@@ -33,15 +33,15 @@ const HeroV2 = () => (
       <h1 className="v2-hero-title">
         <span className="v2-hero-outline">МАТЕМАТИКА</span>
         <br />
-        <span className="v2-gradient-text">48 000+ задач</span>
+        <span className="v2-gradient-text">47 000+ задач</span>
         <br />
         0 рутины
       </h1>
 
       <p className="v2-hero-subtitle">
         Банк задач ЕГЭ и ОГЭ, генераторы с проверенными ответами, живые
-        стереочертежи, уроки, журнал класса и кабинет ученика — рабочее место
-        учителя математики в одном окне.
+        чертежи, уроки, журнал класса, тренажёры и кабинет ученика — рабочее
+        место учителя математики в одном окне.
       </p>
 
       <div className="v2-hero-actions">
