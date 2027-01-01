@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import PlanimCanvas from './PlanimCanvas';
 import { evaluateScene } from '../../utils/planim/scene';
 import { describeOp } from '../../utils/planim/commands';
+import PlanimPlay, { usePlanimPlay } from './PlanimPlay';
 import '../stereo/stereo.css';
 import { CabinetLink } from '../../student/pwa/InstallApp';
 
@@ -18,19 +19,21 @@ export function firstManualStep(ops = []) {
  * Пошаговое пособие по планиметрическому чертежу: student.oipav.ru/s/<id>
  * (та же ссылка, что у стереочертежа, — запись одна, отличает её kind).
  * Ученик листает шаги (◀ ▶ или стрелки), двигать и масштабировать лист можно,
- * строить — нет.
+ * строить — нет. Точки с «ползунком» (scene.play) ученик двигает сам.
  */
 export default function StudentPlanimManual({ rec }) {
-  const scene = useMemo(() => (Array.isArray(rec?.scene?.ops) ? rec.scene : { ops: [] }), [rec]);
-  const total = scene.ops.length;
-  const base = useMemo(() => firstManualStep(scene.ops), [scene]);
+  const source = useMemo(() => (Array.isArray(rec?.scene?.ops) ? rec.scene : { ops: [] }), [rec]);
+  const total = source.ops.length;
+  const base = useMemo(() => firstManualStep(source.ops), [source]);
   const [step, setStep] = useState(() => base);
+  const play = usePlanimPlay(source, step);
+  const { scene } = play;
   const [view, setView] = useState(null);
   const [flashStep, setFlashStep] = useState(null);
 
   const full = useMemo(() => {
-    try { return evaluateScene(scene); } catch { return null; }
-  }, [scene]);
+    try { return evaluateScene(source); } catch { return null; }
+  }, [source]);
   const model = useMemo(() => {
     try { return evaluateScene(scene, { upTo: step }); } catch { return null; }
   }, [scene, step]);
@@ -49,6 +52,7 @@ export default function StudentPlanimManual({ rec }) {
 
   useEffect(() => {
     const onKey = (e) => {
+      if (e.target?.tagName === 'INPUT') return; // стрелки двигают ползунок
       if (e.key === 'ArrowRight') go(step + 1);
       if (e.key === 'ArrowLeft') go(step - 1);
     };
@@ -78,6 +82,7 @@ export default function StudentPlanimManual({ rec }) {
             showGrid={false}
             showHidden={false}
             cursor="grab"
+            {...play.canvas}
             className="ssb__canvas"
             ariaLabel="Чертёж — его можно сдвигать и увеличивать"
           />
@@ -87,6 +92,7 @@ export default function StudentPlanimManual({ rec }) {
         {rec?.note && atBase && <div className="ssb__banner">{rec.note}</div>}
       </main>
 
+      {model && <PlanimPlay play={play} />}
       {model && (
         <footer className="ssb__foot ssb__foot--manual">
           <button type="button" className="ssb__nav" onClick={() => go(step - 1)} disabled={step <= 0} aria-label="Предыдущий шаг">◀</button>

@@ -50,6 +50,14 @@ export const FIGURE_KINDS = {
     label: 'Ромб', n: 4,
     params: [{ key: 'a', label: 'Сторона', def: 5 }, { key: 'angle', label: 'Угол A, °', def: 60 }],
   },
+  rhombusDiag: {
+    label: 'Ромб по диагоналям', n: 4,
+    params: [{ key: 'a', label: 'AC', def: 8 }, { key: 'b', label: 'BD', def: 6 }],
+  },
+  trapezoidSides: {
+    label: 'Трапеция по четырём сторонам', n: 4,
+    params: [{ key: 'a', label: 'Основание AD', def: 9 }, { key: 'b', label: 'Основание BC', def: 4 }, { key: 'c', label: 'AB', def: 4 }, { key: 'd', label: 'CD', def: 5 }],
+  },
   trapezoid: {
     label: 'Трапеция', n: 4,
     params: [{ key: 'a', label: 'Основание AD', def: 8 }, { key: 'b', label: 'Основание BC', def: 4 }, { key: 'h', label: 'Высота', def: 4 }],
@@ -92,6 +100,7 @@ export function figureVertexCount(specIn) {
 /** Параметр-угол (в градусах): при растяжении фигуры не меняется. */
 export const isAngleParam = (key) => /^angle/.test(key);
 
+export const TRAPEZOID_IMPOSSIBLE = 'Такой трапеции нет: боковые стороны и разность оснований должны составлять треугольник';
 export const FIGURE_IMPOSSIBLE = 'Такого треугольника нет: сторона не меньше суммы двух других или углы дают 180° и больше';
 
 /**
@@ -111,10 +120,22 @@ export function solveTriangle(names, given) {
   if (sides === 3) return { kind: 'triangleSss', a: S[2], b: S[0], c: S[1] };
   if (sides === 2) {
     const v = G.findIndex((x) => x != null);
-    if (S[v] != null) {
-      return { error: `Угол ${names[v]} лежит не между данными сторонами — треугольник не один. Дайте угол между ними` };
-    }
     if (G[v] >= 180) return { error: FIGURE_IMPOSSIBLE };
+    if (S[v] != null) {
+      // Угол против стороны: треугольник один, если эта сторона не меньше другой.
+      const j = [0, 1, 2].find((i) => i !== v && S[i] != null);
+      const k = 3 - v - j;
+      const sin = (S[j] * Math.sin(G[v] * RAD)) / S[v];
+      if (sin > 1 + 1e-9) return { error: FIGURE_IMPOSSIBLE };
+      if (S[v] < S[j] - 1e-9 && sin < 1 - 1e-9) {
+        return { error: `Угол ${names[v]} лежит не между данными сторонами — треугольник не один. Дайте угол между ними` };
+      }
+      const J = Math.asin(Math.min(1, sin)) / RAD;
+      const K = 180 - G[v] - J;
+      if (!(K > 0.1)) return { error: FIGURE_IMPOSSIBLE };
+      S[k] = (S[v] * Math.sin(K * RAD)) / Math.sin(G[v] * RAD);
+      return { kind: 'triangleSss', a: S[2], b: S[0], c: S[1] };
+    }
     if (v === 0) return { kind: 'triangleSas', a: S[2], b: S[1], angle: G[0] };
     const [p, q] = [0, 1, 2].filter((i) => i !== v);
     S[v] = Math.sqrt(S[p] ** 2 + S[q] ** 2 - 2 * S[p] * S[q] * Math.cos(G[v] * RAD));
@@ -164,6 +185,15 @@ export function figurePoints(specIn) {
       const dy = s.a * Math.sin(s.angle * RAD);
       return [[0, 0], [dx, dy], [dx + s.a, dy], [s.a, 0]];
     }
+    case 'rhombusDiag': return [[0, s.b / 2], [s.a / 2, s.b], [s.a, s.b / 2], [s.a / 2, 0]];
+    case 'trapezoidSides': {
+      // Треугольник со сторонами AB, CD и разностью оснований.
+      const e = s.a - s.b;
+      if (Math.abs(e) < 1e-9) return null;
+      const x = (s.c * s.c - s.d * s.d + e * e) / (2 * e);
+      const h2 = s.c * s.c - x * x;
+      return h2 > 1e-9 ? [[0, 0], [x, Math.sqrt(h2)], [x + s.b, Math.sqrt(h2)], [s.a, 0]] : null;
+    }
     case 'trapezoid': {
       const shift = (s.a - s.b) * 0.3;
       return [[0, 0], [shift, s.h], [shift + s.b, s.h], [s.a, 0]];
@@ -197,7 +227,7 @@ export function figureOps(specIn, names, origin = { x: 0, y: 0 }) {
   const s = normalizeFigureSpec(specIn);
   if (s.kind === 'empty') return { ops: [] };
   const pts = figurePoints(s);
-  if (!pts) return { error: FIGURE_IMPOSSIBLE };
+  if (!pts) return { error: s.kind === 'trapezoidSides' ? TRAPEZOID_IMPOSSIBLE : FIGURE_IMPOSSIBLE };
   if (!Array.isArray(names) || names.length !== pts.length || new Set(names).size !== names.length) {
     return { error: `Нужно ${pts.length} разных имён вершин` };
   }

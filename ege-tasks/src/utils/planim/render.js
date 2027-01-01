@@ -45,6 +45,35 @@ function arrowHead(tip, dx, dy, size = 10) {
 }
 const ptsAttr = (pts) => pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
 const PAINTED = 1.35;
+/** Толщина линии: «толстая AB», «тонкая AB». */
+const WEIGHT = { bold: 1.8, thin: 0.6 };
+const widthOf = (base, { color, weight }) => base * (weight ? WEIGHT[weight] || 1 : color ? PAINTED : 1);
+const TRACE_COLOR = '#7c3aed';
+
+/** Штриховка области (контуры rings, чёт-нечет) наклонными линиями — отрезками. */
+export function hatchLines(rings, gap = 7) {
+  const edges = rings.flatMap((r) => r.map((p, i) => [p, r[(i + 1) % r.length]]));
+  const cs = edges.map(([p]) => p.x + p.y);
+  const from = Math.min(...cs); const to = Math.max(...cs);
+  const out = [];
+  const step = gap * Math.SQRT2;
+  // Общий узор для всех областей: линии x + y = k · step.
+  for (let c = Math.ceil(from / step + 1e-6) * step, n = 0; c < to && n < 2000; c += step, n++) {
+    const hits = [];
+    for (const [a, b] of edges) {
+      const va = a.x + a.y - c; const vb = b.x + b.y - c;
+      if ((va > 0) === (vb > 0)) continue;
+      const t = va / (va - vb);
+      hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+    hits.sort((p, q) => p.x - q.x);
+    for (let i = 0; i + 1 < hits.length; i += 2) {
+      if (hits[i + 1].x - hits[i].x > 0.7) out.push({ x1: hits[i].x, y1: hits[i].y, x2: hits[i + 1].x, y2: hits[i + 1].y });
+    }
+  }
+  return out;
+}
+const ringPath = (pts) => `M${pts.map((p) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('L')}Z`;
 export const DASH = '6 4';
 
 const GREEK = {
@@ -115,6 +144,14 @@ function segDist(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
 }
 
+const TEX_DIGITS = (t) => t.replace(/√(\d+)/g, '\\sqrt{$1}');
+/** Буква с координатами — формулой: «A_{1}(2; 3)». */
+function labelTex(name, coords) {
+  const { base, sub: s } = splitLabel(name);
+  const primes = (base.match(/′/g) || []).length;
+  return `${base.replace(/′/g, '')}${s ? `_{${s}}` : ''}${"'".repeat(primes)}${TEX_DIGITS(coords)}`;
+}
+
 function labelBox(name) {
   const { base, sub: s } = splitLabel(name);
   const primes = (base.match(/′/g) || []).length;
@@ -135,13 +172,16 @@ function placeLabels(dots, obstacles, center, extraBoxes) {
   const out = [];
   for (const d of dots) {
     if (d.labelHidden) continue;
-    const box = labelBox(d.name);
+    const tex = d.coords ? labelTex(d.name, d.coords) : null;
+    const tm = tex && measureDrawingLabel(tex, 15);
+    const box = tex ? { w: tm.width + 2, h: Math.max(16, tm.ascent + tm.descent) } : labelBox(d.name);
     const lb = splitLabel(d.name);
     const push = (cx, cy, dir) => {
       placed.push({ x: cx, y: cy, w: box.w, h: box.h });
       out.push({
         name: d.name, x: cx, y: cy, base: lb.base, sub: lb.sub, step: d.step,
         color: d.color || null, ghost: !!d.ghost, w: box.w, h: box.h, px: d.x, py: d.y, manual: dir == null,
+        ...(tex ? { tex, by: cy + (tm.ascent - tm.descent) / 2 } : {}),
       });
     };
     if (Number.isFinite(d.labelAngle)) {
@@ -192,16 +232,18 @@ export function stylePieces(ranges) {
     let color = null;
     let dash = false;
     let hide = false;
+    let weight = null;
     for (const r of ranges) {
       if (r.t0 <= mid && mid <= r.t1) {
         if (r.color) color = r.color;
         if (r.dash) dash = true;
         if (r.hide) hide = true;
+        if (r.weight) weight = r.weight;
       }
     }
     const last = out[out.length - 1];
-    if (last && last.color === color && last.dash === dash && !!last.hide === hide) last.t1 = t1;
-    else out.push(hide ? { t0, t1, color, dash, hide } : { t0, t1, color, dash });
+    if (last && last.color === color && last.dash === dash && !!last.hide === hide && (last.weight || null) === weight) last.t1 = t1;
+    else out.push({ t0, t1, color, dash, ...(hide ? { hide } : {}), ...(weight ? { weight } : {}) });
   }
   return out;
 }
@@ -234,11 +276,14 @@ export function renderPlanim(model, view, viewport, opts = {}) {
   // Заливки.
   const polys = model.polys.filter((pg) => keep(pg.hidden)).map((pg) => {
     const pts = pg.pts.map(P);
+    const rings = [pts, ...(pg.holes || []).map((h) => h.map(P))];
     return {
       id: pg.id, pts, step: pg.step, ghost: !!pg.hidden,
       points: pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' '),
       fill: pointColorHex(pg.color) || PLANIM_COLORS.fill,
-      opacity: 0.22,
+      opacity: pg.hatch ? 0 : 0.22,
+      ...(rings.length > 1 ? { rings, d: rings.map(ringPath).join('') } : {}),
+      ...(pg.hatch ? { hatch: hatchLines(rings), hatchColor: pointColorHex(pg.color) || PLANIM_COLORS.aux } : {}),
     };
   });
 
@@ -260,7 +305,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
         id: `${o.id}#${strokes.length}`, objId: o.id, kind: o.kind,
         x1: a.x, y1: a.y, x2: b.x, y2: b.y,
         color: pc.color ? pointColorHex(pc.color) || pc.color : baseColor,
-        width: base * (pc.color ? PAINTED : 1), dash: pc.dash, painted: !!pc.color, step: o.step, ghost,
+        width: widthOf(base, pc), dash: pc.dash, painted: !!pc.color, step: o.step, ghost,
       });
     }
     const a = P(o.a);
@@ -282,22 +327,41 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     return {
       id: c.id, ref: c.ref, cx: s.x, cy: s.y, r: c.r * scale, step: c.step, ghost: !!c.hidden,
       color: pointColorHex(c.color) || PLANIM_COLORS.ink,
-      width: WIDTH.circle * (c.color ? PAINTED : 1), dash: c.dash, painted: !!c.color,
+      width: widthOf(WIDTH.circle, c), dash: c.dash, painted: !!c.color,
       c: c.c, rw: c.r,
     };
   });
 
-  const curves = (model.curves || []).filter((c) => keep(c.hidden)).map((c) => ({
-    id: c.id, d: curvePath(c, P, scale), pts: curvePoints(c, 144).map(P),
-    step: c.step, ghost: !!c.hidden, region: c.region,
-    fill: c.region !== 'arc', color: pointColorHex(c.color) || PLANIM_COLORS.ink, dash: c.dash,
-  }));
+  const curves = (model.curves || []).filter((c) => keep(c.hidden)).map((c) => {
+    const pts = curvePoints(c, 144).map(P);
+    const color = pointColorHex(c.color) || PLANIM_COLORS.ink;
+    return {
+      id: c.id, d: curvePath(c, P, scale), pts,
+      step: c.step, ghost: !!c.hidden, region: c.region,
+      fill: c.region !== 'arc', color, dash: c.dash,
+      width: widthOf(1.5, { weight: c.weight }),
+      ...(c.hatch && c.region !== 'arc' ? { noFill: true, hatch: hatchLines([pts]), hatchColor: color } : {}),
+    };
+  });
+
+  // Следы точек.
+  const traces = (model.loci || []).filter((o) => keep(o.hidden)).map((o) => {
+    const paths = o.paths.map((path) => path.map(P));
+    return {
+      id: o.id, step: o.step, ghost: !!o.hidden, paths, dash: o.dash,
+      color: pointColorHex(o.color) || TRACE_COLOR, width: 1.8,
+      d: paths.map((path) => `M${path.map((p) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('L')}`).join(''),
+    };
+  });
 
   // Препятствия для подписей: линии и окружности (ломаной из 24 звеньев).
   // Скрытое — не препятствие: буквы стоят так же, как на печати.
   const obstacles = strokes.filter((s) => !s.ghost).map((s) => ({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 }));
   for (const c of curves) if (!c.ghost) {
     for (let i = 1; i < c.pts.length; i++) obstacles.push({ x1: c.pts[i-1].x, y1: c.pts[i-1].y, x2: c.pts[i].x, y2: c.pts[i].y });
+  }
+  for (const o of traces) if (!o.ghost) {
+    for (const path of o.paths) for (let i = 4; i < path.length; i += 4) obstacles.push({ x1: path[i - 4].x, y1: path[i - 4].y, x2: path[i].x, y2: path[i].y });
   }
   for (const c of circles) {
     if (c.ghost) continue;
@@ -434,6 +498,47 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     }
   }
 
+  // Размерная стрелка: линия параллельно отрезку, выносные линии и подпись.
+  // Подпись тянут мышью — линия отходит следом за ней.
+  const dimension = (ms, a, b, L, ghost) => {
+    const n0 = { x: -(b.y - a.y) / L, y: (b.x - a.x) / L };
+    const m = measureDrawingLabel(ms.text, markSize);
+    const gap = (n) => 9 + Math.abs(n.x) * m.width * 0.5 + Math.abs(n.y) * Math.max(0, m.ascent + m.descent - 15) / 2;
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let sign; let off; let at;
+    if (ms.at) {
+      at = P(add(mul(add(ms.a, ms.b), 0.5), ms.at));
+      const d = (at.x - mid.x) * n0.x + (at.y - mid.y) * n0.y;
+      sign = d < 0 ? -1 : 1;
+      off = Math.max(8, Math.abs(d) - gap(n0));
+    } else {
+      const outward = (mid.x - center.x) * n0.x + (mid.y - center.y) * n0.y;
+      const first = Math.abs(outward) > 1e-6 ? Math.sign(outward) : (n0.y > 0 ? 1 : -1);
+      off = 17;
+      const busy = (s) => obstacles.filter((o) => {
+        const q = { x: mid.x + n0.x * s * (off + 6), y: mid.y + n0.y * s * (off + 6) };
+        return segDist(q.x, q.y, o.x1, o.y1, o.x2, o.y2) < 12;
+      }).length;
+      sign = busy(-first) < busy(first) ? -first : first;
+      at = { x: mid.x + n0.x * sign * (off + gap(n0)), y: mid.y + n0.y * sign * (off + gap(n0)) };
+    }
+    const n = { x: n0.x * sign, y: n0.y * sign };
+    const shift = (p, k) => ({ x: p.x + n.x * k, y: p.y + n.y * k });
+    const [a1, b1] = [shift(a, off), shift(b, off)];
+    const line = (key, p, q) => {
+      tickMarks.push({ id: `${ms.id}:${key}`, opId: ms.opId || ms.id, step: ms.step, ghost, x1: p.x, y1: p.y, x2: q.x, y2: q.y, width: 0.8 });
+    };
+    line('d', a1, b1);
+    line('e1', shift(a, 3), shift(a, off + 4));
+    line('e2', shift(b, 3), shift(b, off + 4));
+    const size = Math.min(9, L * 0.4);
+    for (const [key, tip, dir] of [['a', a1, -1], ['b', b1, 1]]) {
+      const head = arrowHead(tip, (b.x - a.x) * dir, (b.y - a.y) * dir, size);
+      arrows.push({ id: `${ms.id}:${key}`, objId: ms.id, step: ms.step, ghost, pts: head, points: ptsAttr(head), color: PLANIM_COLORS.ink });
+    }
+    pushText(ms.id, at.x, at.y + 5, ms.text, ms.step, ms.id, ghost);
+  };
+
   // Подписи отрезков — у середины. Сторона выбирается по занятости: где меньше
   // чужих линий; при равенстве — с внешней стороны фигуры.
   for (const ms of model.measures) {
@@ -443,6 +548,10 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     const b = P(ms.b);
     const L = dist(a, b);
     if (L < 1e-6) continue;
+    if (ms.dim) {
+      dimension(ms, a, b, L, ghost);
+      continue;
+    }
     // Подпись, которую учитель поставил мышью, — на её месте.
     if (ms.at) {
       const at = P(add(mul(add(ms.a, ms.b), 0.5), ms.at));
@@ -474,13 +583,8 @@ export function renderPlanim(model, view, viewport, opts = {}) {
         if (!best || score < best.score - 1e-9) best = { score, x, y };
       }
     }
-    pushText(ms.id, best.x, best.y + 5, ms.text, ms.step, ms.id, ghost);
-  }
-
-  for (const t of model.texts) {
-    if (!keep(t.hidden)) continue;
-    const s = P(t.pos);
-    pushText(t.id, s.x, s.y + 5 + (t.dy || 0), t.text, t.step, t.id, !!t.hidden);
+    pushText(ms.id, best.x, best.y + 5, ms.text, ms.step, ms.opId || ms.id, ghost);
+    if (ms.fixed) texts[texts.length - 1].fixed = true;
   }
 
   // Координатные оси: стрелки, буквы x, y, O и деления с числами.
@@ -535,6 +639,38 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     }
   }
 
+  // Надписи. Имя прямой, уравнение, мера дуги стоят рядом с линией, наружу от
+  // неё; из нескольких мест (options) берётся самое свободное.
+  for (const t of model.texts) {
+    if (!keep(t.hidden)) continue;
+    const s = P(t.pos);
+    if (t.dir) {
+      const tm = measureDrawingLabel(t.text, markSize);
+      const w = tm.width; const h = Math.max(15, tm.ascent + tm.descent);
+      const ownLine = (o, q) => segDist(q.x, q.y, o.x1, o.y1, o.x2, o.y2) < 0.5;
+      let best = null;
+      (t.options || [t]).forEach((opt, i) => {
+        const q = P(opt.pos);
+        const k = 7 + Math.abs(opt.dir.x) * w * 0.5 + Math.abs(opt.dir.y) * h * 0.5;
+        const c = { x: q.x + opt.dir.x * k, y: q.y - opt.dir.y * k };
+        let score = i * 0.3;
+        for (const o of obstacles) {
+          // Свою линию подпись тоже не должна накрывать, но стоит она у неё.
+          const hit = [-0.45, -0.2, 0, 0.2, 0.45].some((f) => segDist(c.x + w * f, c.y, o.x1, o.y1, o.x2, o.y2) < h / 2);
+          if (hit) score += ownLine(o, q) ? 2 : 4;
+        }
+        for (const r of reserved) {
+          if (Math.abs(r.x - c.x) < (r.w + w) / 2 + 3 && Math.abs(r.y - 5 - c.y) < (r.h + h) / 2) score += 5;
+        }
+        if (c.x - w / 2 < 0 || c.x + w / 2 > width || c.y - h / 2 < 0 || c.y + h / 2 > height) score += 3;
+        if (!best || score < best.score - 1e-9) best = { ...c, score };
+      });
+      pushText(t.id, best.x, best.y + 5, t.text, t.step, t.id, !!t.hidden);
+      continue;
+    }
+    pushText(t.id, s.x, s.y + 5 + (t.dy || 0), t.text, t.step, t.id, !!t.hidden);
+  }
+
   // Точки и их буквы.
   const dots = [];
   for (const name of model.pointOrder) {
@@ -544,7 +680,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
     dots.push({
       name, x: s.x, y: s.y, step: pt.step, free: pt.kind === 'free', labelHidden: !!pt.labelHidden,
       corner: !!pt.corner, ghost: !!pt.hidden,
-      color: pointColorHex(pt.color), labelAngle: pt.labelAngle,
+      color: pointColorHex(pt.color), labelAngle: pt.labelAngle, coords: pt.coords || null,
     });
   }
   for (const s of tickMarks) if (!s.ghost) obstacles.push({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 });
@@ -565,7 +701,7 @@ export function renderPlanim(model, view, viewport, opts = {}) {
 
   return {
     width, height, scale, view, project: P, toWorld,
-    polys, strokes, circles, curves, arcs, arrows, tickMarks, texts, dots, labels, grid,
+    polys, strokes, circles, curves, traces, arcs, arrows, tickMarks, texts, dots, labels, grid,
     hits: { lines: hitLines, circles, points: dots.filter((d) => keep(d.ghost)), polys },
   };
 }
@@ -637,10 +773,10 @@ export function pickPoly(frame, x, y) {
  * Подпись пометки под курсором — надпись, «длина», подпись угла. Последняя
  * нарисованная — сверху, её и берём. В ответе opId — шаг журнала.
  */
-export function pickMarkText(frame, x, y) {
+export function pickMarkText(frame, x, y, withFixed = false) {
   for (let i = frame.texts.length - 1; i >= 0; i--) {
     const t = frame.texts[i];
-    if (t.fixed) continue;
+    if (t.fixed && !withFixed) continue;
     if (Math.abs(x - t.x) <= t.w / 2 + 3 && Math.abs(y - (t.y - 5)) <= t.h / 2 + 2) return t;
   }
   return null;
@@ -651,6 +787,11 @@ export function pickMarkText(frame, x, y) {
  * В ответе opId — шаг журнала.
  */
 export function pickMark(frame, x, y, tol = 6) {
+  for (const o of frame.traces || []) {
+    for (const path of o.paths) for (let i = 1; i < path.length; i++) {
+      if (segDist(x, y, path[i - 1].x, path[i - 1].y, path[i].x, path[i].y) <= tol) return { opId: o.id };
+    }
+  }
   for (const s of frame.tickMarks) {
     if (segDist(x, y, s.x1, s.y1, s.x2, s.y2) <= tol) return { opId: s.opId };
   }
@@ -709,6 +850,7 @@ export function contentBox(frame, pad = 8) {
   for (const a of shown(frame.arrows || [])) for (const p of a.pts) add(p.x, p.y);
   for (const c of shown(frame.circles)) { add(c.cx - c.r, c.cy - c.r); add(c.cx + c.r, c.cy + c.r); }
   for (const c of shown(frame.curves || [])) for (const p of c.pts) add(p.x, p.y);
+  for (const o of shown(frame.traces || [])) for (const path of o.paths) for (const p of path) add(p.x, p.y);
   for (const a of shown(frame.arcs)) { add(a.box.x0, a.box.y0); add(a.box.x1, a.box.y1); }
   for (const pg of shown(frame.polys)) for (const p of pg.pts) add(p.x, p.y);
   for (const d of frame.dots) if (!d.ghost) { add(d.x - 4, d.y - 4); add(d.x + 4, d.y + 4); }
@@ -781,8 +923,15 @@ export function planimSvgString(frame, opts = {}) {
       parts.push(`<line x1="${vb.x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(vb.x + vb.w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${gc}" stroke-width="${gw}"/>`);
     }
   }
+  const hatchLine = (h, color) => `<line x1="${h.x1.toFixed(2)}" y1="${h.y1.toFixed(2)}" x2="${h.x2.toFixed(2)}" y2="${h.y2.toFixed(2)}" stroke="${esc(ink(color))}" stroke-width="0.7"/>`;
   for (const pg of frame.polys) {
     if (pg.ghost) continue;
+    for (const h of pg.hatch || []) parts.push(hatchLine(h, pg.hatchColor));
+    if (pg.hatch) continue;
+    if (pg.d) {
+      parts.push(`<path d="${pg.d}" fill-rule="evenodd" fill="${mono ? '#000000' : esc(pg.fill)}" fill-opacity="${mono ? 0.12 : pg.opacity}" stroke="none"/>`);
+      continue;
+    }
     parts.push(`<polygon points="${pg.points}" fill="${mono ? '#000000' : esc(pg.fill)}" fill-opacity="${mono ? 0.12 : pg.opacity}" stroke="none"/>`);
   }
   const dashAttr = (on) => (on ? ` stroke-dasharray="${DASH}"` : '');
@@ -792,7 +941,12 @@ export function planimSvgString(frame, opts = {}) {
   }
   for (const c of frame.curves || []) {
     if (c.ghost) continue;
-    parts.push(`<path d="${c.d}" fill="${c.fill ? esc(ink(c.color)) : 'none'}" fill-opacity="${mono ? 0.12 : 0.2}" stroke="${esc(ink(c.color))}" stroke-width="1.5"${dashAttr(c.dash)}/>`);
+    for (const h of c.hatch || []) parts.push(hatchLine(h, c.hatchColor));
+    parts.push(`<path d="${c.d}" fill="${c.fill && !c.noFill ? esc(ink(c.color)) : 'none'}" fill-opacity="${mono ? 0.12 : 0.2}" stroke="${esc(ink(c.color))}" stroke-width="${c.width}"${dashAttr(c.dash)}/>`);
+  }
+  for (const o of frame.traces || []) {
+    if (o.ghost) continue;
+    parts.push(`<path d="${o.d}" fill="none" stroke="${esc(ink(o.color))}" stroke-width="${o.width}" stroke-linejoin="round"${dashAttr(o.dash)}/>`);
   }
   for (const s of frame.strokes) {
     if (s.ghost) continue;
@@ -808,7 +962,7 @@ export function planimSvgString(frame, opts = {}) {
   }
   for (const s of frame.tickMarks) {
     if (s.ghost) continue;
-    parts.push(`<line x1="${s.x1.toFixed(2)}" y1="${s.y1.toFixed(2)}" x2="${s.x2.toFixed(2)}" y2="${s.y2.toFixed(2)}" stroke="${ink(PLANIM_COLORS.ink)}" stroke-width="1.2" stroke-linecap="round"/>`);
+    parts.push(`<line x1="${s.x1.toFixed(2)}" y1="${s.y1.toFixed(2)}" x2="${s.x2.toFixed(2)}" y2="${s.y2.toFixed(2)}" stroke="${ink(PLANIM_COLORS.ink)}" stroke-width="${s.width || 1.2}" stroke-linecap="round"/>`);
   }
   for (const d of frame.dots) {
     if (!dotVisible(d)) continue;
@@ -819,6 +973,10 @@ export function planimSvgString(frame, opts = {}) {
   const halo = ' paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"';
   for (const l of frame.labels) {
     if (l.ghost) continue;
+    if (l.tex) {
+      parts.push(drawingLabelSvg(l.tex, l.x, l.by, { size: 15, color: l.color && !mono ? l.color : PLANIM_COLORS.label, halo: true }));
+      continue;
+    }
     parts.push(
       `<text x="${l.x.toFixed(2)}" y="${(l.y + 5).toFixed(2)}" text-anchor="middle" font-family="${LABEL_FONT}" font-style="italic" font-size="${LABEL_SIZE}"${l.color && mono ? ' font-weight="bold"' : ''} fill="${l.color && !mono ? l.color : PLANIM_COLORS.label}"${halo}>${esc(l.base)}${l.sub ? `<tspan dy="4" font-size="11">${esc(l.sub)}</tspan>` : ''}</text>`,
     );

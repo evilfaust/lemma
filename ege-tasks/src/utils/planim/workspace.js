@@ -5,6 +5,8 @@ import { pickPoint, pickLabel, pickLines, pickMarkText, pickMark, pickPoly, pick
 import { describeOp } from './commands';
 import { prettyName, lineRefPretty, circleRefKey, mapOpCircles } from './refs';
 import { liveNumber } from './live';
+import { recognizeTrace } from './locus';
+import { lineEquation } from './equation';
 import { setFigureSpec, moveConstrainedPoint, constrainedFigure } from './constraints';
 
 export function targetForStep(step) {
@@ -74,6 +76,16 @@ export function measureInfo(model, target) {
     else if (Math.abs(b.x - a.x) > 1e-9) out.push(`наклон ${num(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI)}°`);
     return out;
   }
+  if (target.kind === 'line') {
+    const o = model.lines.find((l) => l.id === target.id);
+    return o && (model.axes?.length || op?.type === 'eqLine') && !/\\/.test(lineEquation(o)) ? [lineEquation(o)] : [];
+  }
+  if (op?.type === 'locus') {
+    const o = model.loci.find((l) => l.id === op.id);
+    const shape = o && recognizeTrace(o.full, o.size);
+    if (!shape) return [];
+    return shape.kind === 'line' ? ['след — по прямой'] : [`след — по окружности, r = ${numExact(shape.r)}`, `центр (${num(shape.c.x)}; ${num(shape.c.y)})`];
+  }
   if (target.kind === 'circle') {
     const c = model.circles.find((x) => x.id === target.id);
     if (!c) return [];
@@ -88,7 +100,7 @@ export function measureInfo(model, target) {
     if (c.region === 'segment') out.push(`S сегмента = ${num(c.r * c.r / 2 * (deg * Math.PI / 180 - Math.sin(deg * Math.PI / 180)))}`);
     return out;
   }
-  if ((target.kind === 'polygon' || target.kind === 'poly') && Array.isArray(op?.pts)) {
+  if ((target.kind === 'polygon' || target.kind === 'poly') && Array.isArray(op?.pts) && !op.holes) {
     const pts = op.pts.map(pos);
     if (pts.some((p) => !p)) return [];
     const n = pts.length;
@@ -106,8 +118,8 @@ export function measureInfo(model, target) {
     const an = model.angles.find((x) => x.id === op.id);
     return an ? [`∠${op.pts.map(P).join('')} = ${num(an.deg)}°`] : [];
   }
-  if (op?.type === 'measure' || op?.type === 'tick') {
-    const segs = op.type === 'measure' ? [op.ref] : op.segs || [];
+  if (['measure', 'tick', 'ratio', 'vecCoords'].includes(op?.type)) {
+    const segs = op.type === 'measure' || op.type === 'vecCoords' ? [op.ref] : op.segs || [];
     return segs.map((ref) => {
       const [a, b] = ref.map(pos);
       return a && b ? `${ref.map(P).join('')} = ${numExact(lengthOf(a, b))}` : '';
@@ -135,6 +147,8 @@ export function selectionAt(frame, model, x, y) {
   if (point) return [{ kind: 'point', name: point, opId: stepOfTarget(model, { kind: 'point', name: point }) }];
   const mark = pickMarkText(frame, x, y) || pickMark(frame, x, y);
   if (mark) return [{ kind: 'mark', id: mark.opId, opId: mark.opId }];
+  const fixed = pickMarkText(frame, x, y, true);
+  if (fixed) return [{ kind: 'mark', id: fixed.opId, opId: fixed.opId }];
   const label = pickLabel(frame, x, y);
   if (label) return [{ kind: 'point', name: label.name, opId: stepOfTarget(model, { kind: 'point', name: label.name }) }];
   const curve = pickCurve(frame, x, y);
@@ -204,6 +218,7 @@ const PREVIEW_TOOLS = new Set([
   'point', 'mid', 'intersect', 'segment', 'line', 'ray', 'vector', 'axes', 'polygon', 'parallel', 'perp',
   'altitude', 'median', 'bisector', 'circle', 'circum', 'incircle', 'tangent', 'angle', 'tick', 'measure', 'fill', 'arc', 'sector', 'circularSegment',
   'transform', 'excircle', 'midline', 'tripoint', 'parmark',
+  'sized', 'vecops', 'locus', 'arcmid', 'radius', 'ratio', 'linelabel', 'coords',
 ]);
 
 /** Только временная модель: не попадает в журнал, историю, библиотеку и черновик. */

@@ -50,8 +50,10 @@ export function parsePlanimBlock(text) {
         const data = JSON.parse(meta[1]);
         const op = scene.ops[scene.ops.length - 1];
         if (op.type === 'polygon' && validFigureSpec(data.figure) && op.pts.length === figureMetaCount(data.figure) && figureMatches(scene, op, data.figure)) op.figure = data.figure;
-        if (['arc', 'fill'].includes(op.type) && typeof data.color === 'string' && POINT_COLORS.some((c) => c.key === data.color)) op.color = data.color;
-        if (op.type === 'arc' && data.dash === true) op.dash = true;
+        if (['arc', 'fill', 'locus'].includes(op.type) && typeof data.color === 'string' && POINT_COLORS.some((c) => c.key === data.color)) op.color = data.color;
+        if (['arc', 'locus'].includes(op.type) && data.dash === true) op.dash = true;
+        if (op.type === 'arc' && data.hatch === true) op.hatch = true;
+        if (op.type === 'arc' && ['bold', 'thin'].includes(data.weight)) op.weight = data.weight;
         if (op.name && data.labelHidden === true) op.labelHidden = true;
       } catch { /* комментарий с повреждёнными метаданными не меняет чертёж */ }
       return;
@@ -89,6 +91,7 @@ export function parsePlanimBlock(text) {
     lastFailed = !res.ok;
     if (!res.ok) { errors.push({ line: lineNo, message: res.error }); return; }
     scene = res.scene;
+    for (const style of r.after || []) scene = applyAction(scene, style).scene || scene;
   });
 
   return { scene, size, color, grid, errors };
@@ -108,8 +111,10 @@ export function buildPlanimBlock(scene, { color = false, grid = false, size = nu
     out.push(op.note ? `${cmd} // ${op.note}` : cmd);
     const meta = {};
     if (op.type === 'polygon' && op.figure) meta.figure = op.figure;
-    if (['arc', 'fill'].includes(op.type) && op.color) meta.color = op.color;
-    if (op.type === 'arc' && op.dash) meta.dash = true;
+    if (['arc', 'fill', 'locus'].includes(op.type) && op.color) meta.color = op.color;
+    if (['arc', 'locus'].includes(op.type) && op.dash) meta.dash = true;
+    if (op.type === 'arc' && op.hatch) meta.hatch = true;
+    if (op.type === 'arc' && op.weight) meta.weight = op.weight;
     if (op.name && op.labelHidden) meta.labelHidden = true;
     if (Object.keys(meta).length) out.push(`# planim-meta ${JSON.stringify(meta)}`);
     // Скрытый шаг — строкой сразу за ним.
@@ -119,6 +124,7 @@ export function buildPlanimBlock(scene, { color = false, grid = false, size = nu
       const ref = circleRefText(op.circle);
       if (ref && op.color) out.push(`цвет ${ref} ${wordOf(op.color)}`);
       if (ref && op.dash) out.push(`пунктир ${ref}`);
+      if (ref && op.weight) out.push(`${WEIGHT_WORD[op.weight]} ${ref}`);
     }
   }
   // Цвета точек — одной строкой на цвет: «цвет MNB красный».
@@ -131,18 +137,22 @@ export function buildPlanimBlock(scene, { color = false, grid = false, size = nu
   const segByColor = {};
   const dashed = [];
   const hiddenSegs = [];
+  const heavy = { bold: [], thin: [] };
   for (const [k, st] of Object.entries(scene?.segStyles || {})) {
     const seg = k.split('-').join('');
     if (st?.color) (segByColor[st.color] = segByColor[st.color] || []).push(seg);
     if (st?.dash) dashed.push(seg);
     if (st?.hide) hiddenSegs.push(seg);
+    if (heavy[st?.weight]) heavy[st.weight].push(seg);
   }
   for (const [key, segs] of Object.entries(segByColor)) {
     out.push(`цвет ${segs.length > 1 ? 'отрезков' : 'отрезка'} ${segs.join(', ')} ${wordOf(key)}`);
   }
   if (dashed.length) out.push(`пунктир ${dashed.join(', ')}`);
+  for (const [w, segs] of Object.entries(heavy)) if (segs.length) out.push(`${WEIGHT_WORD[w]} ${segs.join(', ')}`);
   if (hiddenSegs.length) out.push(`скрыть ${hiddenSegs.length > 1 ? 'отрезки' : 'отрезок'} ${hiddenSegs.join(', ')}`);
   if (scene?.hidden?.length) out.push(`скрыть ${scene.hidden.join('')}`);
+  if (scene?.play?.length) out.push(`ползунок ${scene.play.join('')}`);
   for (const [name, a] of Object.entries(scene?.labelAngles || {})) out.push(`метка ${name} ${Math.round(a)}`);
   if (size && (size.width !== DEFAULT_SIZE.width || size.height !== DEFAULT_SIZE.height)) {
     out.push(`размер ${size.width} ${size.height}`);
@@ -158,6 +168,8 @@ export function planimFrame(scene, { size = DEFAULT_SIZE, grid = false, markSize
   const view = fitView(model, size, { padding: Math.min(26, size.width * 0.1), maxScale: 400 });
   return renderPlanim(model, view, size, { grid, gridStep: 1, markSize });
 }
+
+const WEIGHT_WORD = { bold: 'толстая', thin: 'тонкая' };
 
 const errorsHtml = (errors) => {
   if (!errors.length) return '';

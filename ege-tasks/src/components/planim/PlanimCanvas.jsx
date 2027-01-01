@@ -238,13 +238,31 @@ export default function PlanimCanvas({
               </g>
             )}
             {frame.polys.map((pg) => (
-              <polygon
+              <path
                 key={pg.id}
-                points={pg.points}
+                d={pg.d || `M${pg.points.replace(/ /g, 'L').replace(/,/g, ' ')}Z`}
+                fillRule="evenodd"
                 fill={pg.fill}
                 fillOpacity={(highlight?.polys?.has(pg.id) ? 0.45 : pg.opacity) * (pg.ghost ? GHOST : 1)}
                 stroke="none"
                 className={isFlash(pg.step) ? 'stereo-flash-fill' : undefined}
+              />
+            ))}
+            {[...frame.polys, ...(frame.curves || [])].filter((o) => o.hatch).map((o) => (
+              <g key={`h-${o.id}`} stroke={o.hatchColor} strokeWidth="0.8" opacity={o.ghost ? GHOST : 1}>
+                {o.hatch.map((h, i) => <line key={i} x1={h.x1} y1={h.y1} x2={h.x2} y2={h.y2} />)}
+              </g>
+            ))}
+            {(frame.traces || []).map((o) => (
+              <path
+                key={o.id}
+                d={o.d}
+                className={`planim-trace${isFlash(o.step) ? ' stereo-flash' : ''}`}
+                fill="none"
+                stroke={highlight?.marks?.has(o.id) ? PLANIM_COLORS.active : o.color}
+                strokeWidth={highlight?.marks?.has(o.id) ? 2.8 : o.width}
+                strokeDasharray={o.dash ? DASH : undefined}
+                opacity={o.ghost ? GHOST : 1}
               />
             ))}
             {frame.circles.map((c) => {
@@ -265,9 +283,9 @@ export default function PlanimCanvas({
               );
             })}
             {(frame.curves || []).map((c) => (
-              <path key={c.id} d={c.d} fill={c.fill ? c.color : 'none'} fillOpacity="0.2"
+              <path key={c.id} d={c.d} fill={c.fill && !c.noFill ? c.color : 'none'} fillOpacity="0.2"
                 stroke={highlight?.curves?.has(c.id) ? PLANIM_COLORS.active : c.color}
-                strokeWidth={highlight?.curves?.has(c.id) ? 2.8 : 1.5} strokeDasharray={c.dash ? DASH : undefined}
+                strokeWidth={highlight?.curves?.has(c.id) ? 2.8 : c.width} strokeDasharray={c.dash ? DASH : undefined}
                 opacity={c.ghost ? GHOST : 1} className={isFlash(c.step) ? 'stereo-flash' : undefined} />
             ))}
             {frame.strokes.map((s) => {
@@ -311,7 +329,7 @@ export default function PlanimCanvas({
                 key={s.id}
                 x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
                 stroke={highlight?.marks?.has(s.opId) ? PLANIM_COLORS.active : PLANIM_COLORS.ink}
-                strokeWidth={highlight?.marks?.has(s.opId) ? 2.4 : 1.2}
+                strokeWidth={highlight?.marks?.has(s.opId) ? 2.4 : s.width || 1.2}
                 strokeLinecap="round"
                 opacity={s.ghost ? GHOST : 1}
                 className={isFlash(s.step) ? 'stereo-flash' : undefined}
@@ -334,7 +352,15 @@ export default function PlanimCanvas({
                 />
               );
             })}
-            {frame.labels.map((l) => (
+            {frame.labels.filter((l) => l.tex).map((l) => (
+              <g
+                key={`l-${l.name}`}
+                className="planim-mark-tex"
+                opacity={l.ghost ? GHOST : 1}
+                dangerouslySetInnerHTML={{ __html: drawingLabelSvg(l.tex, l.x, l.by, { size: 15, color: l.color || PLANIM_COLORS.label, halo: true }) }}
+              />
+            ))}
+            {frame.labels.filter((l) => !l.tex).map((l) => (
               <text
                 key={`l-${l.name}`}
                 x={l.x}
@@ -372,6 +398,7 @@ function PlanimPreview({ frame, fromStep }) {
   return (
     <g className="planim-preview" aria-label="Предварительное построение" pointerEvents="none" opacity="0.7">
       {fresh(frame.curves || []).map((c) => <path key={c.id} d={c.d} fill={c.fill ? PLANIM_COLORS.active : 'none'} fillOpacity="0.2" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
+      {fresh(frame.traces || []).map((o) => <path key={o.id} d={o.d} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.8" />)}
       {fresh(frame.polys).map((p) => <polygon key={p.id} points={p.points} fill={PLANIM_COLORS.active} fillOpacity="0.15" />)}
       {fresh(frame.circles).map((c) => <circle key={c.id} cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={PLANIM_COLORS.active} strokeWidth="1.8" strokeDasharray="6 4" />)}
       {fresh(frame.arrows || []).map((a) => <polygon key={a.id} points={a.points} fill={PLANIM_COLORS.active} />)}

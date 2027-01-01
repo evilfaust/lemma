@@ -5,6 +5,7 @@
 import { prettyName, circleRefKey, circleRefPretty, lineRefPretty, mapOpCircles } from './refs';
 import { FIGURE_KINDS, isAngleParam } from './figures';
 import { setFigureSpec, validFigureSpec } from './constraints';
+import { evaluateScene } from './scene';
 
 const TOP = [10, 20, 50, 100, 200, 500, 1000];
 
@@ -20,9 +21,23 @@ export const SLIDER_GROUPS = [['point', 'Точки'], ['size', 'Размеры'
 export function sliderTargets(scene) {
   const out = [];
   const radii = new Set();
+  let model = null;
   for (const op of scene?.ops || []) {
     const P = prettyName(op.name || '');
-    if (op.type === 'pointOnLine' && Number.isFinite(Number(op.t))) {
+    if (op.type === 'pointOnLine' && op.d != null) {
+      model = model || evaluateScene(scene);
+      const L = Array.isArray(op.ref) ? model.lineOf(op.ref) : null;
+      const max = L ? Math.round(Math.hypot(L.u.x, L.u.y) * 100) / 100 : sizeRange(op.d).max;
+      out.push({
+        key: `d:${op.id}`, group: 'point', label: `Точка ${P}: расстояние от ${prettyName(L ? op.ref[0] : op.ref.p)}`, value: op.d,
+        min: Math.min(0.1, op.d), max: Math.max(max, op.d), step: 0.1,
+      });
+    } else if (op.type === 'inclined') {
+      out.push({
+        key: `incl:${op.id}`, group: 'size', label: `Угол наклона прямой через ${prettyName(op.through)}`, value: op.angle,
+        min: Math.min(-180, op.angle), max: Math.max(180, op.angle), step: 1, unit: '°',
+      });
+    } else if (op.type === 'pointOnLine' && Number.isFinite(Number(op.t))) {
       const t = Number(op.t);
       // На концах точка слилась бы с вершиной — до них чуть не доезжаем.
       out.push({
@@ -73,6 +88,16 @@ export function sliderTargets(scene) {
   });
 }
 
+/** Ползунки ученика: точки, которым учитель включил «ползунок K». */
+export function playTargets(scene) {
+  const names = new Set(scene?.play || []);
+  if (!names.size) return [];
+  return sliderTargets(scene).filter((t) => {
+    const op = scene.ops.find((o) => o.id === t.key.split(':')[1]);
+    return ['t', 'd', 'angle', 'rotate', 'scale'].includes(t.key.split(':')[0]) && names.has(op?.name);
+  });
+}
+
 /**
  * Поставить значение. base — сцена, с которой начали двигать: ошибка не
  * накапливается, а размеры, при которых фигуры нет, пропускаются.
@@ -89,6 +114,8 @@ export function applySlider(base, key, value) {
       delete next.ratio;
       return next;
     });
+    case 'd': return value > 0 ? patchOps((o) => (o.id === id ? { ...o, d: value } : o)) : null;
+    case 'incl': return patchOps((o) => (o.id === id ? { ...o, angle: value } : o));
     case 'angle': return patchOps((o) => (o.id === id ? { ...o, angle: value % 360 } : o));
     case 'radius': {
       if (!(value > 0)) return base;

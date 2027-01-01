@@ -6,6 +6,7 @@ import { parsePlanimBlock } from '../../utils/planim/dsl';
 import { evaluateScene } from '../../utils/planim/scene';
 import { describeOp } from '../../utils/planim/commands';
 import { firstManualStep } from './StudentPlanimManual';
+import PlanimPlay, { usePlanimPlay } from './PlanimPlay';
 import '../stereo/theoryStereo.css';
 
 /**
@@ -16,10 +17,12 @@ import '../stereo/theoryStereo.css';
  */
 export default function PlanimLiveBlock({ spec, steps: withSteps = false }) {
   const parsed = useMemo(() => parsePlanimBlock(spec), [spec]);
-  const { scene, size } = parsed;
-  const total = scene.ops.length;
-  const base = useMemo(() => firstManualStep(scene.ops), [scene]);
+  const { scene: source, size } = parsed;
+  const total = source.ops.length;
+  const base = useMemo(() => firstManualStep(source.ops), [source]);
   const [step, setStep] = useState(withSteps ? base : total);
+  const play = usePlanimPlay(source, step);
+  const { scene } = play;
   const [view, setView] = useState(null);
   const [flash, setFlash] = useState(null);
 
@@ -32,8 +35,8 @@ export default function PlanimLiveBlock({ spec, steps: withSteps = false }) {
   }, [flash]);
 
   const full = useMemo(() => {
-    try { return evaluateScene(scene); } catch { return null; }
-  }, [scene]);
+    try { return evaluateScene(source); } catch { return null; }
+  }, [source]);
   const model = useMemo(() => {
     try { return evaluateScene(scene, { upTo: step }); } catch { return null; }
   }, [scene, step]);
@@ -63,6 +66,7 @@ export default function PlanimLiveBlock({ spec, steps: withSteps = false }) {
           showGrid={false}
           showHidden={false}
           cursor="grab"
+          {...play.canvas}
           style={{ width: '100%', height: '100%' }}
           ariaLabel="Чертёж — его можно сдвигать и увеличивать"
         />
@@ -72,6 +76,7 @@ export default function PlanimLiveBlock({ spec, steps: withSteps = false }) {
           </Tooltip>
         </div>
       </div>
+      <PlanimPlay play={play} />
       {withSteps && total > 0 && (
         <div className="theory-stereo-steps">
           <Button size="small" icon={<LeftOutlined />} disabled={step <= 0} onClick={() => go(step - 1)} aria-label="Предыдущий шаг" />

@@ -22,6 +22,9 @@
 //   угол ABC 2 α · равны AB CD · длина AB 5   пометки
 //   пунктир CH · цвет отрезка AB красный · скрыть O   оформление (не шаги)
 //   скрыть отрезок AM · скрыть прямую AB · скрыть окр(O) · скрыть шаг 5 · показать всё
+//
+// Построения по размерам, дуги по точкам, координаты, уравнения, след точки —
+// в commandsMore.js (разбираются раньше: у них более точные формулировки).
 
 import {
   prettyName, splitNames, parseLineRef, parseCircleRef, isCircleTok, lineRefText, circleRefText,
@@ -29,12 +32,19 @@ import {
 } from './refs';
 import { newOpId, evaluateScene, renamePoint, segKey } from './scene';
 import { nextFreeName, nextFreeNames, imageName } from './naming';
-import { figureOps, figureVertexCount, solveTriangle } from './figures';
+import {
+  figureOps, figureVertexCount, figurePoints, solveTriangle, FIGURE_IMPOSSIBLE,
+} from './figures';
 import { lineCircle, circleCircle, commonTangent } from './geometry';
 import { dist } from './vec2';
 import { colorKeyFromWord } from '../stereo/render';
 import { parsePosition } from '../stereo/commands';
 import { figureMatches } from './constraints';
+
+import {
+  NAME, NUM, toNum, fmt, takeAt, atText, liveMode,
+} from './commandParts';
+import { parseLabeledMore, parseMore, describeMore, moreToCommand } from './commandsMore';
 
 export { parsePosition };
 
@@ -49,10 +59,6 @@ const LATIN_WORDS = new Set([
   'color', 'red', 'blue', 'green', 'orange', 'violet', 'purple', 'black', 'dash', 'solid',
   'hide', 'show', 'tick', 'auto', 'circumcircle', 'incircle', 'vector', 'vec', 'axes',
 ]);
-
-const NAME = "[A-Z][0-9]*'{0,3}";
-const NUM = '-?\\d+(?:[.,]\\d+)?';
-const toNum = (s) => Number(String(s).replace(',', '.'));
 
 /** Убрать пробелы внутри скобок: «(P || AB)» → «(P||AB)», «окр(O, A)» → «окр(O,A)». */
 function stripParenSpaces(s) {
@@ -92,7 +98,7 @@ export function normalizeCommand(text) {
   return stripParenSpaces(s)
     .replace(/\s*\|\|\s*/g, '||')
     .replace(/\s*⊥\s*/g, '⊥')
-    .replace(/(окр[а-яё]*|впис[а-яё]*)\s+\(/gi, '$1(')
+    .replace(/(окр[а-яё]*|впис[а-яё]*|вневпис[а-яё]*|диам[а-яё]*)\s+\(/gi, '$1(')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -108,10 +114,8 @@ export function normalizePointName(text) {
     .replace(/″/g, "''");
 }
 
-const fmt = (x) => String(Math.round(Number(x) * 10000) / 10000).replace('.', ',');
-
 const OP_RE = '(?:∩|×|\\^|(?<![A-Za-z0-9])[xх](?![A-Za-z0-9])|пересеч[а-яё]*(?:\\s+с)?)';
-const OPERAND = '((?:окр|впис|вневпис)[а-яё]*\\([^\\s]*\\)|\\([^\\s]+\\)|[A-Z0-9\']+)';
+const OPERAND = '((?:окр|впис|вневпис|диам)[а-яё]*\\([^\\s]*\\)|\\([^\\s]+\\)|[A-Z0-9\']+)';
 
 const COLOR_HINT = 'Цвета: красный, синий, зелёный, оранжевый, фиолетовый; «нет» — снять';
 
@@ -138,23 +142,6 @@ function parseLabelDir(word) {
 }
 
 // --- команды с подписью: её текст нельзя «нормализовать» (x не должен стать X) ---
-
-// Сдвиг подписи, поставленной мышью: «длина AB 5 @(0,4; -0,3)» — от середины
-// отрезка, «угол ABC 60 @(0,5; 0,6)» — от вершины (единицы чертежа).
-const AT_TAIL = new RegExp(`\\s*@\\s*\\(\\s*(${NUM})\\s*;\\s*(${NUM})\\s*\\)\\s*$`);
-
-function takeAt(tail) {
-  const src = String(tail || '').replace(/−/g, '-');
-  const m = AT_TAIL.exec(src);
-  if (!m) return { rest: String(tail || '').trim(), at: null };
-  return { rest: src.slice(0, m.index).trim(), at: { x: toNum(m[1]), y: toNum(m[2]) } };
-}
-
-const atText = (at) => (at && Number.isFinite(Number(at.x)) && Number.isFinite(Number(at.y))
-  ? ` @(${fmt(at.x)}; ${fmt(at.y)})` : '');
-
-/** Живая подпись: пусто или «=» — точное значение, «≈» — десятичной. */
-const liveMode = (rest) => (/^=?$/.test(rest) ? 'exact' : /^(?:≈|~|прибл[а-яё]*)$/i.test(rest) ? 'dec' : null);
 
 function parseLabeled(raw, model) {
   let m = /^(?:длина|подпись|length|label)\s+(\S+)(?:\s+(.+))?$/i.exec(raw);
@@ -235,7 +222,7 @@ export function freeOrigin(model) {
 }
 
 /** «треугольник ABC AB=5 AC=7 A=60» → { names, spec } */
-function parseTriangleData(rest) {
+function parseTriangleData(rest, right = false) {
   const words = rest.replace(/\s*=\s*/g, '=').split(/\s+/).filter(Boolean);
   const data = words.filter((w) => w.includes('='));
   const heads = words.filter((w) => !w.includes('='));
@@ -255,17 +242,100 @@ function parseTriangleData(rest) {
     if (given[key] != null) throw new Error(`${n.join('')} задано дважды`);
     given[key] = v;
   }
+  // «прямоугольный треугольник ABC AB=5 A=30» — прямой угол C подразумевается.
+  if (right && ![0, 1, 2].some((i) => given[i] === 90)) given[2] = 90;
   const spec = solveTriangle(names, given);
   if (spec.error) throw new Error(spec.error);
+  if (right && given[2] === 90) {
+    const pts = figurePoints(spec);
+    if (!pts) throw new Error(FIGURE_IMPOSSIBLE);
+    const side = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+    return { names, spec: { kind: 'rightTriangle', a: side(0, 2), b: side(1, 2) } };
+  }
   return { names, spec };
 }
 
+/** Фигуры, у которых числа — не первые размеры подряд: диагонали, боковые стороны, высота. */
+/** «ромб KLMN KM=6 LN=8» → числа у сторон и диагоналей четырёхугольника. */
+function quadByLetters(t) {
+  const m = new RegExp(`^(ромб|параллелограмм|(?:равнобедренная )?трапеция) ((?:${NAME}){4}) (.+=.+)$`, 'i').exec(t);
+  if (!m) return null;
+  const names = splitNames(m[2]);
+  const got = {};
+  for (const w of m[3].split(/[\s,]+/).filter(Boolean)) {
+    const p = new RegExp(`^([^=]+)=(${NUM})°?$`).exec(w);
+    const on = p && splitNames(p[1]);
+    const at = on?.map((n) => names.indexOf(n));
+    const key = p && /^h$/i.test(p[1]) ? 'h' : at && at.every((i) => i >= 0) && at.length <= 2 ? [...at].sort().join('') : null;
+    if (!key) throw new Error(`Не понял «${w}»: сторона, диагональ или угол этой фигуры — «AB=5», «AC=6», «A=60», высота — «h=4»`);
+    got[key] = toNum(p[2]);
+  }
+  const has = (...keys) => keys.every((k) => got[k] != null) && Object.keys(got).length === keys.length;
+  const kind = m[1].toLowerCase();
+  const done = (spec) => ({ names: m[2], spec });
+  const byHeight = (a, b, h) => {
+    if (!(h > 0) || h > b) throw new Error('Высота не больше боковой стороны');
+    return done({ kind: 'parallelogram', a, b, angle: (Math.asin(h / b) * 180) / Math.PI });
+  };
+  if (kind === 'ромб') {
+    if (has('02', '13')) return done({ kind: 'rhombusDiag', a: got['02'], b: got['13'] });
+    const side = ['01', '12', '23', '03'].find((k) => got[k] != null);
+    if (side && has(side, '0')) return done({ kind: 'rhombus', a: got[side], angle: got['0'] });
+    throw new Error('Ромб — по диагоналям «ромб ABCD AC=6 BD=8» или по стороне и углу «ромб ABCD AB=5 A=60»');
+  }
+  if (kind === 'параллелограмм') {
+    if (has('03', '01', '0')) return done({ kind: 'parallelogram', a: got['03'], b: got['01'], angle: got['0'] });
+    if (has('03', '01', 'h')) return byHeight(got['03'], got['01'], got.h);
+    throw new Error('Параллелограмм — две стороны и угол или высота: «параллелограмм ABCD AD=7 AB=4 A=60», «… AD=7 AB=5 h=4»');
+  }
+  if (has('03', '12', '01', '23')) return done({ kind: 'trapezoidSides', a: got['03'], b: got['12'], c: got['01'], d: got['23'] });
+  if (has('03', '12', 'h')) return done({ kind: /^равно/.test(kind) ? 'isoTrapezoid' : 'trapezoid', a: got['03'], b: got['12'], h: got.h });
+  throw new Error('Трапеция — четыре стороны «трапеция ABCD AD=10 BC=4 AB=5 CD=5» или основания и высота «… AD=8 BC=4 h=4»');
+}
+
+function specialFigure(src) {
+  const N = `(${NUM})`;
+  const S = '\\s*(?:,|и|x|х|×)?\\s*';
+  const H = `((?:${NAME}){3,4})?\\s*`;
+  const t = src.replace(/\s*=\s*/g, '=').replace(/\s+/g, ' ');
+  const lettered = quadByLetters(t);
+  if (lettered) return lettered;
+  let m = new RegExp(`^ромб ${H}(?:с )?(?:диагонал[а-яё]*) ${N}${S}${N}$`, 'i').exec(t) || new RegExp(`^ромб ${H}${N}${S}${N} диагонал[а-яё]*$`, 'i').exec(t);
+  if (m) return { names: m[1], spec: { kind: 'rhombusDiag', a: toNum(m[2]), b: toNum(m[3]) } };
+  m = new RegExp(`^трапеция ${H}${N}${S}${N}(?: (?:с )?бок[а-яё]*(?: сторон[а-яё]*)?)? ${N}${S}${N}$`, 'i').exec(t);
+  if (m) return { names: m[1], spec: { kind: 'trapezoidSides', a: toNum(m[2]), b: toNum(m[3]), c: toNum(m[4]), d: toNum(m[5]) } };
+  m = new RegExp(`^параллелограмм ${H}${N}${S}${N} (?:с )?высот[а-яё]* ${N}$`, 'i').exec(t);
+  if (m) {
+    const [a, b, h] = [m[2], m[3], m[4]].map(toNum);
+    if (!(h > 0) || h > b) throw new Error('Высота параллелограмма к стороне AD не больше боковой стороны AB: «параллелограмм ABCD 6 4 высота 3»');
+    return { names: m[1], spec: { kind: 'parallelogram', a, b, angle: (Math.asin(h / b) * 180) / Math.PI } };
+  }
+  m = new RegExp(`^прямоугольный треугольник ${H}гипотенуз[а-яё]* ${N} (катет[а-яё]*|угол) ${N}°?$`, 'i').exec(t);
+  if (m) {
+    const [c, v] = [toNum(m[2]), toNum(m[4])];
+    const leg = /^угол/i.test(m[3]) ? c * Math.cos((v * Math.PI) / 180) : v;
+    if (!(leg > 0) || leg >= c) throw new Error('Катет должен быть меньше гипотенузы, острый угол — меньше 90°');
+    return { names: m[1], spec: { kind: 'rightTriangle', a: leg, b: Math.sqrt(c * c - leg * leg) } };
+  }
+  return null;
+}
+
 function parseFigure(src, model) {
+  const special = specialFigure(src);
+  if (special) {
+    const names = special.names ? splitNames(special.names) : nextFreeNames(model, figureVertexCount(special.spec), 'free');
+    if (names.length !== figureVertexCount(special.spec)) throw new Error(`Нужно ${figureVertexCount(special.spec)} буквы вершин, а не ${names.length}`);
+    const have = names.filter((n) => model?.points?.[n]);
+    if (have.length) throw new Error(`Точки ${have.map(prettyName).join(', ')} уже есть — фигура с размерами строится на новых буквах`);
+    const r = figureOps(special.spec, names, freeOrigin(model));
+    if (r.error) throw new Error(r.error);
+    return { ops: r.ops };
+  }
   const hit = FIGURE_WORDS.find(([re]) => re.test(src));
   if (!hit) return null;
   const [re, kind0, keys] = hit;
-  if (kind0 === 'triangle' && src.includes('=')) {
-    const { names, spec } = parseTriangleData(src.replace(re, '').trim());
+  if (['triangle', 'rightTriangle'].includes(kind0) && src.includes('=')) {
+    const { names, spec } = parseTriangleData(src.replace(re, '').trim(), kind0 === 'rightTriangle');
     const have = names.filter((n) => model?.points?.[n]);
     if (have.length) throw new Error(`Точки ${have.map(prettyName).join(', ')} уже есть — фигура с размерами строится на новых буквах`);
     const r = figureOps(spec, names, freeOrigin(model));
@@ -290,6 +360,9 @@ function parseFigure(src, model) {
   } else {
     if (kind === 'triangle' && nums.length === 3) kind = 'triangleSss';
     else if (kind === 'triangle' && nums.length) throw new Error('Треугольник по сторонам — три числа: «треугольник ABC 5 6 7» (AB, BC, AC)');
+    if (nums.length > keys.length) {
+      throw new Error(keys.length ? `Лишние числа: у этой фигуры размеров ${keys.length}` : 'Этой фигуре размеры не нужны: вершины двигаются мышью');
+    }
     keys.forEach((k, i) => { if (nums[i] != null) spec[k] = nums[i]; });
   }
   spec.kind = kind;
@@ -298,7 +371,7 @@ function parseFigure(src, model) {
   if (names) {
     const have = names.filter((n) => model?.points?.[n]);
     // Все точки уже стоят — «треугольник ABC» просто обводит их контуром.
-    if (have.length === names.length && !nums.length) {
+    if (have.length === names.length && !nums.length && !/^(правильн|равност)/i.test(src)) {
       if (names.length < 3) throw new Error('Многоугольник — не меньше трёх точек');
       return { op: { id: newOpId(), type: 'polygon', pts: names } };
     }
@@ -320,7 +393,10 @@ function parseFigure(src, model) {
  * Разбирает команду.
  * @returns {{ op } | { ops } | { action: 'undo' } | { action: 'rename', from, to }
  *   | { action: 'style', names?, segments?, circles?, patch }
- *   | { action: 'hide', names, hide } | { action: 'label', name, angle } | { error }}
+ *   | { action: 'hide', names, hide } | { action: 'label', name, angle }
+ *   | { action: 'play', names, on } | { error }}
+ * У составной команды бывает after — оформление новых шагов (пунктир сторон
+ * параллелограмма): его применяют после добавления шагов.
  */
 export function parseCommand(text, model) {
   const raw = String(text || '').trim();
@@ -337,8 +413,12 @@ export function parseCommand(text, model) {
     return n;
   };
 
+  const ctx = {
+    model, auto, pair, origin: () => freeOrigin(model), again: (t) => parseCommand(t, model),
+  };
+
   try {
-    const labeled = parseLabeled(raw, model);
+    const labeled = parseLabeledMore(raw, ctx) || parseLabeled(raw, model);
     if (labeled) return labeled;
 
     const src = normalizeCommand(raw);
@@ -350,6 +430,9 @@ export function parseCommand(text, model) {
 
     const curveCommand = /^(дуга|сектор|сегмент)\s+(\S+)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)(?:\s+(по часовой))?$/i.exec(src);
     if (curveCommand) return { op: { id: newOpId(), type: 'arc', circle: parseCircleRef(curveCommand[2], model), start: toNum(curveCommand[3]), end: toNum(curveCommand[4]), clockwise: !!curveCommand[5], region: ({ дуга: 'arc', сектор: 'sector', сегмент: 'segment' })[curveCommand[1].toLowerCase()] } };
+
+    const more = parseMore(src, ctx);
+    if (more) return more;
 
     // --- оформление ---------------------------------------------------------
     m = /^(?:цвет|color)\s+(.+)\s+(\S+)$/i.exec(src);
@@ -594,13 +677,6 @@ export function parseCommand(text, model) {
 
     if (isCircleTok(src) && !/\s/.test(src)) {
       return { op: { id: newOpId(), type: 'circle', circle: parseCircleRef(src, model) } };
-    }
-
-    m = /^(?:заливка|залить|закрасить|fill)\s+(\S+)$/i.exec(src);
-    if (m) {
-      const n = splitNames(m[1]);
-      if (!n || n.length < 3) throw new Error('Заливка — не меньше трёх точек: «заливка ABC»');
-      return { op: { id: newOpId(), type: 'fill', pts: n } };
     }
 
     // --- пометки ----------------------------------------------------------------
@@ -911,6 +987,8 @@ function trPretty(tr) {
 export function describeOp(op) {
   const P = prettyName;
   const names = (arr) => (arr || []).map(P).join('');
+  const more = describeMore(op);
+  if (more != null) return more;
   switch (op?.type) {
     case 'point': return `Точка ${P(op.name)} (${fmt(op.x)}; ${fmt(op.y)})`;
     case 'pointOnLine': {
@@ -951,7 +1029,6 @@ export function describeOp(op) {
       return s.charAt(0).toUpperCase() + s.slice(1);
     }
     case 'arc': return `${({ arc: 'Дуга', sector: 'Сектор', segment: 'Круговой сегмент' })[op.region || 'arc']} ${circleRefPretty(op.circle)}: ${fmt(op.start)}° → ${fmt(op.end)}°`;
-    case 'fill': return `Заливка ${names(op.pts)}`;
     case 'angle': {
       const extra = [op.arcs > 1 ? `${op.arcs} дуги` : '', op.auto ? 'величина' : op.label || ''].filter(Boolean).join(', ');
       return `${op.right ? 'Прямой угол' : op.ext ? 'Внешний угол' : 'Угол'} ${names(op.pts)}${extra ? ` (${extra})` : ''}`;
@@ -968,6 +1045,8 @@ export function opToCommand(op) {
   const n = (arr) => (Array.isArray(arr) ? arr.join('') : '');
   const L = lineRefText;
   const C = circleRefText;
+  const more = moreToCommand(op);
+  if (more != null) return more;
   switch (op?.type) {
     case 'point': return `${op.name} = (${fmt(op.x)}; ${fmt(op.y)})`;
     case 'pointOnLine': {
@@ -999,7 +1078,6 @@ export function opToCommand(op) {
     case 'polygon': return `многоугольник ${n(op.pts)}`;
     case 'circle': return C(op.circle) || '';
     case 'arc': return `${({ arc: 'дуга', sector: 'сектор', segment: 'сегмент' })[op.region || 'arc']} ${C(op.circle)} ${fmt(op.start)} ${fmt(op.end)}${op.clockwise ? ' по часовой' : ''}`;
-    case 'fill': return `заливка ${n(op.pts)}`;
     case 'angle': {
       const label = op.auto ? '=' : op.label ? String(op.label) : '';
       const arcs = op.arcs > 1 || /^[123]$/.test(label.split(/\s+/)[0] || '') ? ` ${op.arcs || 1}` : '';
@@ -1043,7 +1121,7 @@ export function editStepCommand(scene, opId, text) {
   const first = repl[0];
   if (old.note) first.note = old.note;
   if (first.type === old.type) {
-    for (const f of ['color', 'dash', 'at', 'hidden', 'labelHidden']) if (old[f] != null && first[f] == null) first[f] = old[f];
+    for (const f of ['color', 'dash', 'weight', 'at', 'hidden', 'labelHidden']) if (old[f] != null && first[f] == null) first[f] = old[f];
   }
 
   // Шаг, который ставит точку: прежнее имя остаётся, если другое не написано.

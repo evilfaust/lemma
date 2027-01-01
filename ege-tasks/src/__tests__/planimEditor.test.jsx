@@ -12,10 +12,11 @@ import { splitSideFigure } from '../components/print-sheet/sideFigure';
 import { hasFigure } from '../components/print-sheet/SheetTask';
 
 // Сцена, на которой справка «живёт»: треугольник ABC, четырёхугольник ABCD,
-// окружность с центром O, точка вне её.
+// окружность с центром O, точка вне её, подвижная точка W и середина S.
 const BASE = [
   'A = (0; 0)', 'B = (2; 4)', 'C = (6; 0)', 'D = (5; 5)', 'многоугольник ABC',
   'AB', 'BD', 'AC', 'O = (2; 1)', 'окружность O 2', 'E = (6; 3)',
+  'W на AC 0,3', 'S = середина BW',
 ];
 function baseScene() {
   let scene = { ops: [] };
@@ -55,7 +56,7 @@ describe('справка планиметрического редактора �
   it('буквы инструментов в справке совпадают с горячими клавишами', () => {
     const row = KEY_HELP.flatMap((s) => s.items).find((r) => r.keys === 'Буква инструмента');
     const letters = row.what.match(/\(([^)]+)\)/)[1].split(/,\s*/);
-    expect(letters).toEqual(TOOLS.map((t) => t.hot));
+    expect(letters).toEqual(TOOLS.map((t) => t.hot).filter(Boolean));
   });
 });
 
@@ -201,6 +202,19 @@ describe('редактор', () => {
     await act(async () => { fireEvent.click(within(dlg).getByText('Создать')); });
     expect(screen.getByText('Четырёхугольник ABCD')).toBeTruthy();
     expect(screen.getByText(/Точка A \(0; 0\)/)).toBeTruthy();
+  });
+
+  it('«По размерам» (Z): способ и числа — над чертежом; составная команда — со своим пунктиром', async () => {
+    mount();
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', code: 'KeyZ' }); });
+    expect(screen.getAllByLabelText('Что построить').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Угол к прямой').value).toBe('30');
+    for (const c of ['A = (0; 0)', 'B = (4; 0)', 'C = (1; 3)', 'вектор AB + AC']) await runCmd(c);
+    expect(document.querySelectorAll('[stroke-dasharray]').length).toBeGreaterThan(1);
+    await runCmd('K на AB 1:2');
+    await runCmd('ползунок K');
+    expect(JSON.stringify(screen.queryByText(/Не понял/))).toBe('null');
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true }); });
   });
 
   it('инструмент «Отрезок»: два клика по пустому месту — две точки и отрезок', async () => {

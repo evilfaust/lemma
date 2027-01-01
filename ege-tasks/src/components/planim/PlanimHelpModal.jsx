@@ -46,7 +46,7 @@ export default function PlanimHelpModal({ open, onClose, onInsert }) {
                 <dt>
                   <span className="stereo-help__glyph">{t.glyph}</span>
                   {t.label}
-                  <kbd>{t.hot}</kbd>
+                  {t.hot && <kbd>{t.hot}</kbd>}
                 </dt>
                 <dd>{toolHint(t.key, [])}</dd>
               </div>

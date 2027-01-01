@@ -1,5 +1,6 @@
-import { evaluateScene, opPointNames, newOpId, segKey } from './scene';
-import { mapRefNames, mapTrNames } from './refs';
+import { evaluateScene, opPointNames, newOpId, segKey, mapHoles } from './scene';
+import { mapRefNames, mapTrNames, mapAngRefs } from './refs';
+import { arcSpan, arcSweep } from './curves';
 import { nextFreeName } from './naming';
 
 /** Полная опора выбранных объектов; при желании — построения внутри группы. */
@@ -57,17 +58,33 @@ export function transformSelection(scene, ids, options = {}) {
     used.add(name); names.set(op.name, name);
   }
   const rename = (n) => names.get(n) || n;
+  // Угол от прямой при отражении меняет знак, от горизонтали — поворачивается сам.
+  const turnAngle = ({ ref, angle: deg }) => (ref ? (reflected ? -deg : deg) : direction(deg));
+  const turned = (ref) => mapAngRefs(ref, (r) => ({ ...r, angle: turnAngle(r) }));
   const transformed = ops.map((op) => {
     let next = { ...op, id: copy ? newOpId() : op.id };
-    for (const key of ['name', 'from', 'through', 'of']) if (next[key]) next[key] = rename(next[key]);
-    for (const key of ['ref', 'circle', 'l1', 'l2', 'c1', 'c2']) if (next[key]) next[key] = mapRefNames(next[key], rename);
+    for (const key of ['name', 'from', 'through', 'of', 'by']) if (next[key]) next[key] = rename(next[key]);
+    for (const key of ['ref', 'circle', 'l1', 'l2', 'c1', 'c2']) if (next[key]) next[key] = turned(mapRefNames(next[key], rename));
     if (next.tr) next.tr = mapTrNames(next.tr, rename);
     if (reflected && next.tr?.k === 'rotate') next.tr.angle = -next.tr.angle;
     if (next.pts) next.pts = next.pts.map(rename);
+    if (next.holes) next.holes = mapHoles(next.holes, rename);
     if (next.segs) next.segs = next.segs.map((s) => s.map(rename));
     if (op.type === 'point' || op.type === 'text') next = { ...next, ...position(op) };
     if (op.type === 'pointOnCircle') next.angle = direction(op.angle);
-    if (op.type === 'arc') {
+    if (op.type === 'inclined') next.angle = turnAngle(op);
+    if (op.type === 'eqLine') {
+      const L = model.lineOf(op.ref);
+      const p = position(L.p); const u = position(L.u, false);
+      next.ref = { k: 'eq', a: -u.y, b: u.x, c: u.x * p.y - u.y * p.x };
+    }
+    if (reflected && op.pts?.length === 2 && ['arc', 'arcMid', 'arcLabel'].includes(op.type)) {
+      // Полуокружность: после отражения «меньшая» дуга — другая половина.
+      const C = model.circleOf(op.circle);
+      const half = C && arcSpan(C.c, op.pts.map((n) => model.points[n].pos));
+      if (half && Math.abs(Math.abs(arcSweep(half.start, half.end, half.clockwise)) - 180) < 1e-6) next.other = !op.other || undefined;
+    }
+    if (op.type === 'arc' && !op.pts) {
       next.start = direction(op.start);
       next.end = Math.abs(op.end - op.start) >= 360 - 1e-9 ? next.start + (reflected ? -1 : 1) * (op.end - op.start) : direction(op.end);
       if (reflected) next.clockwise = !op.clockwise;

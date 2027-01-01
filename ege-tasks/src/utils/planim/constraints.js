@@ -96,7 +96,7 @@ export function moveConstrainedPoint(scene, name, position) {
     const scale = Math.hypot(c, s);
     if (!Number.isFinite(scale) || scale < 1e-5) return scene;
     transform = (p) => ({ x: anchor.x + c * (p.x - anchor.x) - s * (p.y - anchor.y), y: anchor.y + s * (p.x - anchor.x) + c * (p.y - anchor.y) });
-    for (const k of ['a', 'b', 'c', 'h', 'r']) if (spec[k] != null) spec[k] *= scale;
+    for (const k of ['a', 'b', 'c', 'd', 'h', 'r']) if (spec[k] != null) spec[k] *= scale;
   }
   const positions = new Map(polygon.pts.map((n, i) => [n, transform(frame.points[i], i)]));
   return { ...scene, ops: scene.ops.map((op) => op.id === polygon.id ? { ...op, figure: spec }

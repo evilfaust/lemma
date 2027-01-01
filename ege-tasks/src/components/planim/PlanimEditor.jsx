@@ -29,7 +29,7 @@ import {
   draggableOp, dragTarget, dragPosition, setOpPosition, labelAngleAt, snapPosition, snapWorld,
   setPointColors, setSegStyles, setOpStyle, setLabelAngle, setHidden, newOpId, renamePoint, normalizePointName, segKey,
   POINT_COLORS, planimFrame, planimSvgString, clampView,
-  sliderTargets, applySlider, SLIDER_GROUPS, TRANSFORM_KINDS,
+  sliderTargets, applySlider, SLIDER_GROUPS, TRANSFORM_KINDS, SIZED_MODES, CIRCLE_MODES, VECTOR_MODES, setPlay, playable,
 } from '../../utils/planim';
 import {
   selectionAt, targetForStep, selectionTitle, updateObject, previewConstruction, snapCaption, measureInfo,
@@ -46,7 +46,9 @@ const GROUP_SHORT = {
   Точки: 'Точки', Линии: 'Линии', Построения: 'Постр.', Окружности: 'Окружн.', Пометки: 'Пометки', Оформление: 'Вид',
 };
 const EMPTY = { ops: [] };
-const TRANSFORM_OPTIONS = Object.entries(TRANSFORM_KINDS).map(([value, label]) => ({ value, label }));
+const optionsOf = (dict) => Object.entries(dict).map(([value, label]) => ({ value, label }));
+const TRANSFORM_OPTIONS = optionsOf(TRANSFORM_KINDS);
+const WEIGHT_OPTIONS = [{ value: 'bold', label: 'Толстая' }, { value: 'thin', label: 'Тонкая' }];
 
 function withIds(scene) {
   const ops = (scene?.ops || []).filter((o) => o && typeof o === 'object').map((o) => (o.id ? o : { ...o, id: newOpId() }));
@@ -200,6 +202,8 @@ export default function PlanimEditor({
   const [markTarget, setMarkTarget] = useState(null);
   const [paintColor, setPaintColor] = useState('red');
   const [toolOpts, setToolOpts] = useState({ arcs: 1, angleLabel: '', ticks: 1, measureText: '', angleLive: false, external: false, tripoint: 'ortho', transform: 'axis', rotateAngle: 90, scaleRatio: 2,
+    sized: 'line', sizedAngle: 30, sizedLength: 3, sizedLength2: 3, circleMode: 'through', circleRadius: 2, vecops: 'sum',
+    radiusKind: 'r', radiusText: '', ratioText: '', lineLabel: '', weight: 'bold', hatch: false, measureDim: false, altitudeLabel: false, bigArc: false, arcLabel: false,
   });
   const [libOpen, setLibOpen] = useState(false);
   const auth = useOptionalAuth();
@@ -254,13 +258,14 @@ export default function PlanimEditor({
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
   /** Добавить операции в журнал; ошибка — объяснение вместо шага. */
-  const commit = useCallback((ops, { quiet = false } = {}) => {
+  const commit = useCallback((ops, { quiet = false, after = [] } = {}) => {
     const r = tryAppendOps(sceneRef.current, ops);
     if (!r.ok) {
       if (!quiet) showNotice('error', r.error);
       return r;
     }
-    setScene(r.scene);
+    // У составной команды — оформление новых шагов (пунктир сторон параллелограмма).
+    setScene(after.reduce((sc, style) => applyAction(sc, style).scene || sc, r.scene));
     setFlashStep(r.scene.ops.length - 1);
     if (r.note) showNotice('info', r.note);
     return r;
@@ -501,9 +506,9 @@ export default function PlanimEditor({
       return;
     }
     const curve = pickCurve(frame, x, y);
-    if (curve && ['hide', 'color', 'dash'].includes(tool)) {
+    if (curve && ['hide', 'color', 'dash', 'weight'].includes(tool)) {
       const op = sceneRef.current.ops.find((o) => o.id === curve.id);
-      const patch = tool === 'hide' ? { hidden: !op.hidden } : tool === 'dash' ? { dash: !op.dash } : { color: op.color === paintColor ? '' : paintColor };
+      const patch = tool === 'hide' ? { hidden: !op.hidden } : tool === 'dash' ? { dash: !op.dash } : tool === 'weight' ? { weight: op.weight === toolOpts.weight ? '' : toolOpts.weight } : { color: op.color === paintColor ? '' : paintColor };
       setScene(setOpStyle(sceneRef.current, [op.id], patch));
       return;
     }
@@ -522,7 +527,7 @@ export default function PlanimEditor({
     if (r.textAt) { setMarkTarget({ create: true, at: r.textAt }); return; }
     if (r.error) showNotice('error', r.error);
     let ok = true;
-    if (r.ops?.length) ok = commit(r.ops).ok;
+    if (r.ops?.length) ok = commit(r.ops, { after: r.after }).ok;
     setPending(ok ? r.pending : []);
     if (r.rename) selectPoint(r.rename.name);
     const sc = sceneRef.current;
@@ -548,6 +553,12 @@ export default function PlanimEditor({
         toggleStepHidden(r.hide.opId);
       }
     }
+    if (r.weight) {
+      const { segment, circle } = r.weight;
+      const cur = segment ? sc.segStyles?.[segment]?.weight : sc.ops.find((o) => o.id === circle)?.weight;
+      const weight = cur === toolOpts.weight ? '' : toolOpts.weight;
+      setScene(segment ? setSegStyles(sc, [segment], { weight }) : setOpStyle(sc, [circle], { weight }));
+    }
     if (r.dash) {
       if (r.dash.segment) {
         setScene(setSegStyles(sc, [r.dash.segment], { dash: !sc.segStyles?.[r.dash.segment]?.dash }));
@@ -564,7 +575,7 @@ export default function PlanimEditor({
     setHoverMovable(!!(over && draggableOp(sceneRef.current, over))
       || (!over && !!pickMarkText(frame, x, y))
       || (tool === 'move' && !over && !!pickLabel(frame, x, y)));
-    if (['hide', 'color', 'dash'].includes(tool)) {
+    if (['hide', 'color', 'dash', 'weight'].includes(tool)) {
       const curve = pickCurve(frame, x, y);
       if (curve) { setHover({ kind: 'curve', id: curve.id, opId: curve.id }); return; }
     }
@@ -573,9 +584,9 @@ export default function PlanimEditor({
       setHover(target);
       return;
     }
-    const target = chooseHit(tool, pending, buildHit(frame, x, y, { alt: altKey }));
+    const target = chooseHit(tool, pending, buildHit(frame, x, y, { alt: altKey }), toolOpts);
     setHover(target?.kind !== 'empty' ? target : null);
-  }, [tool, pending, model, replay, dragging]);
+  }, [tool, pending, model, replay, dragging, toolOpts]);
 
   const activeSelection = useMemo(() => {
     const op = scene.ops.find((o) => o.id === selection?.opId);
@@ -719,7 +730,7 @@ export default function PlanimEditor({
       setCmd('');
       return;
     }
-    const res = commit(r.ops || [r.op], { quiet: true });
+    const res = commit(r.ops || [r.op], { quiet: true, after: r.after });
     if (!res.ok) { setCmdError(res.error); return; }
     setCmd('');
   };
@@ -830,8 +841,10 @@ export default function PlanimEditor({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const hint = toolHint(tool, pending);
+  const hint = toolHint(tool, pending, toolOpts);
   const patchOpts = (patch) => setToolOpts((o) => ({ ...o, ...patch }));
+  // Другой способ того же инструмента — другие клики: набранное сбрасывается.
+  const switchMode = (patch) => { patchOpts(patch); setPending([]); setPreviewHit(null); };
   const hasStyles = !!(scene.colors || scene.segStyles || scene.ops.some((o) => o.color));
 
   const applyProperties = ({ patch, name, style }) => {
@@ -851,12 +864,13 @@ export default function PlanimEditor({
     if (activeSelection.kind === 'line' && Array.isArray(activeSelection.ref)) {
       // У самостоятельного отрезка форма могла поменять его концы.
       const ref = ['segment', 'line', 'ray', 'vector'].includes(op.type) ? patch.ref || op.ref : activeSelection.ref;
-      next = setSegStyles(next, [segKey(...ref)], { color: style.color, dash: style.dash, hide: style.hidden });
+      next = setSegStyles(next, [segKey(...ref)], { color: style.color, dash: style.dash, hide: style.hidden, weight: style.weight });
       if (!style.hidden && op.hidden && op.type !== 'polygon') next = setOpStyle(next, [op.id], { hidden: false });
       setSelection({ ...activeSelection, ref });
     } else if (pointName) {
       next = setPointColors(next, [pointName], style.color);
       next = setHidden(next, [pointName], style.hidden);
+      if (playable(next, pointName)) next = setPlay(next, [pointName], style.play);
       setSelection({ ...activeSelection, name: pointName });
     } else {
       next = setOpStyle(next, [op.id], style);
@@ -1007,7 +1021,41 @@ export default function PlanimEditor({
           />
         </div>
       )}
-      {['arc', 'sector', 'circularSegment'].includes(tool) && <div className="planim-toolopts"><Checkbox checked={!!toolOpts.clockwise} onChange={(e) => patchOpts({ clockwise: e.target.checked })}>По часовой стрелке</Checkbox></div>}
+      {['arc', 'sector', 'circularSegment'].includes(tool) && (
+        <div className="planim-toolopts">
+          <Checkbox checked={!!toolOpts.clockwise} onChange={(e) => patchOpts({ clockwise: e.target.checked })}>По часовой стрелке</Checkbox>
+          <Tooltip title="Если концы дуги — точки на окружности">
+            <Checkbox checked={toolOpts.arcLabel} onChange={(e) => patchOpts({ arcLabel: e.target.checked })}>Градусная мера</Checkbox>
+          </Tooltip>
+        </div>
+      )}
+      {tool === 'arcmid' && <div className="planim-toolopts"><Checkbox checked={toolOpts.bigArc} onChange={(e) => patchOpts({ bigArc: e.target.checked })}>Большей дуги</Checkbox></div>}
+      {tool === 'altitude' && <div className="planim-toolopts"><Checkbox checked={toolOpts.altitudeLabel} onChange={(e) => patchOpts({ altitudeLabel: e.target.checked })}>Подписать длину</Checkbox></div>}
+      {tool === 'sized' && (
+        <div className="planim-toolopts">
+          <Select size="small" aria-label="Что построить" style={{ minWidth: 200 }} value={toolOpts.sized} onChange={(sized) => switchMode({ sized })} options={optionsOf(SIZED_MODES)} />
+          {['line', 'ray', 'segment'].includes(toolOpts.sized) && <InputNumber size="small" aria-label="Угол к прямой" addonAfter="°" step={15} value={toolOpts.sizedAngle} onChange={(v) => patchOpts({ sizedAngle: v ?? 30 })} />}
+          {['segment', 'along', 'two'].includes(toolOpts.sized) && <InputNumber size="small" aria-label={toolOpts.sized === 'two' ? 'Расстояние от первой точки' : 'Длина'} addonBefore={toolOpts.sized === 'two' ? '1-е' : 'длина'} min={0.1} step={0.5} value={toolOpts.sizedLength} onChange={(v) => patchOpts({ sizedLength: v || 3 })} />}
+          {toolOpts.sized === 'two' && <InputNumber size="small" aria-label="Расстояние от второй точки" addonBefore="2-е" min={0.1} step={0.5} value={toolOpts.sizedLength2} onChange={(v) => patchOpts({ sizedLength2: v || 3 })} />}
+        </div>
+      )}
+      {tool === 'circle' && (
+        <div className="planim-toolopts">
+          <Select size="small" aria-label="Как задать окружность" style={{ minWidth: 170 }} value={toolOpts.circleMode} onChange={(circleMode) => switchMode({ circleMode })} options={optionsOf(CIRCLE_MODES)} />
+          {['radius', 'angle'].includes(toolOpts.circleMode) && <InputNumber size="small" aria-label="Радиус новой окружности" addonBefore="R" min={0.1} step={0.5} value={toolOpts.circleRadius} onChange={(v) => patchOpts({ circleRadius: v || 2 })} />}
+        </div>
+      )}
+      {tool === 'vecops' && <div className="planim-toolopts"><Segmented size="small" value={toolOpts.vecops} onChange={(vecops) => switchMode({ vecops })} options={optionsOf(VECTOR_MODES)} /></div>}
+      {tool === 'radius' && (
+        <div className="planim-toolopts">
+          <Segmented size="small" value={toolOpts.radiusKind} onChange={(radiusKind) => patchOpts({ radiusKind })} options={[{ value: 'r', label: 'Радиус' }, { value: 'd', label: 'Диаметр' }]} />
+          <Input size="small" value={toolOpts.radiusText} onChange={(e) => patchOpts({ radiusText: e.target.value })} placeholder="подпись: R, 5 — пусто: настоящая" aria-label="Подпись радиуса" allowClear />
+        </div>
+      )}
+      {tool === 'ratio' && <div className="planim-toolopts"><Input size="small" value={toolOpts.ratioText} onChange={(e) => patchOpts({ ratioText: e.target.value })} placeholder="2:3, x (будет 2x и 3x) — пусто: по чертежу" aria-label="Отношение" allowClear /></div>}
+      {tool === 'linelabel' && <div className="planim-toolopts"><Input size="small" value={toolOpts.lineLabel} onChange={(e) => patchOpts({ lineLabel: e.target.value })} placeholder="имя: a, b, m" aria-label="Имя прямой" allowClear /></div>}
+      {tool === 'weight' && <div className="planim-toolopts"><Segmented size="small" value={toolOpts.weight} onChange={(weight) => patchOpts({ weight })} options={WEIGHT_OPTIONS} /></div>}
+      {tool === 'fill' && <div className="planim-toolopts"><Checkbox checked={toolOpts.hatch} onChange={(e) => patchOpts({ hatch: e.target.checked })}>Штриховка</Checkbox></div>}
       {tool === 'bisector' && (
         <div className="planim-toolopts">
           <Checkbox checked={toolOpts.external} onChange={(e) => patchOpts({ external: e.target.checked })}>Внешнего угла</Checkbox>
@@ -1041,6 +1089,7 @@ export default function PlanimEditor({
             aria-label="Подпись отрезка"
             allowClear
           />
+          <Checkbox checked={toolOpts.measureDim} onChange={(e) => patchOpts({ measureDim: e.target.checked })}>Размерная стрелка</Checkbox>
         </div>
       )}
       {tool === 'color' && (
@@ -1157,7 +1206,7 @@ export default function PlanimEditor({
                   aria-label={group}
                   aria-haspopup="true"
                   aria-expanded={open}
-                  title={`${group}: ${shown.label} (${shown.hot})`}
+                  title={`${group}: ${shown.label}${shown.hot ? ` (${shown.hot})` : ''}`}
                   disabled={replay}
                   onClick={() => {
                     if (open) { setFlyout(null); return; }
@@ -1182,7 +1231,7 @@ export default function PlanimEditor({
                       >
                         <span className="planim-rail__glyph">{t.glyph}</span>
                         <span className="planim-flyout__name">{t.label}</span>
-                        <kbd>{t.hot}</kbd>
+                        {t.hot && <kbd>{t.hot}</kbd>}
                       </button>
                     ))}
                   </div>
@@ -1355,7 +1404,7 @@ export default function PlanimEditor({
               : (
                 <div className="stereo-cmd-help">
                   <code>M = медиана B AC</code> · <code>X = AC ∩ BD</code> · <code>O = описанная ABC</code> ·
-                  {' '}<code>D = симметрия B AC</code> · <code>длина AB</code> · <code>угол ABC 30</code> · <code>равны AB BC</code> · <code>вектор AB</code> · <code>оси 1</code>
+                  {' '}<code>D = симметрия B AC</code> · <code>длина AB</code> · <code>угол ABC 30</code> · <code>равны AB BC</code> · <code>след K по M</code> · <code>вектор AB</code> · <code>оси 1</code>
                 </div>
               )}
           </div>

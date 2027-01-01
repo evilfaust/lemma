@@ -595,7 +595,8 @@ describe('инструменты', () => {
   };
 
   it('у инструментов разные клавиши и есть подсказка', () => {
-    expect(new Set(TOOLS.map((t) => t.hot)).size).toBe(TOOLS.length);
+    const hot = TOOLS.map((t) => t.hot).filter(Boolean); // у редких инструментов клавиши нет
+    expect(new Set(hot).size).toBe(hot.length);
     for (const t of TOOLS) expect(toolHint(t.key, []).length).toBeGreaterThan(10);
   });
 

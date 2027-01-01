@@ -12,3 +12,5 @@ export * from './inline';
 export { intersectLines, lineCircle, circleCircle, circumcircle, incircle, excircle, commonTangent, tangentPoints, angleDeg } from './geometry';
 export * from './live';
 export * from './slider';
+export { lineEquation, circleEquation } from './equation';
+export { recognizeTrace } from './locus';

@@ -55,6 +55,22 @@ export function liveAngle(deg) {
   return `${String(v).replace('.', ',')}°`;
 }
 
+/** k·π подписью: «9π», «2π/3», «≈ 28,27» — у auto = 'dec'. */
+export function piNumber(k, auto = 'exact') {
+  if (auto === 'dec') return liveNumber(k * Math.PI, { decimal: true }).tex;
+  const v = liveNumber(k);
+  return v.plain === '1' ? '\\pi' : `${v.tex}\\pi`;
+}
+
+/** Отношение длин двумя числами: простое — целыми [2, 1], иначе [1,62; 1]. */
+export function ratioNumbers(a, b) {
+  for (let q = 1; q <= 30; q++) {
+    const p = (a / b) * q;
+    if (Math.round(p) > 0 && Math.abs(p - Math.round(p)) <= 1e-4 * q) return [String(Math.round(p)), String(q)];
+  }
+  return a >= b ? [round2(a / b), '1'] : ['1', round2(b / a)];
+}
+
 export const polygonPerimeter = (pts) => pts.reduce((s, p, i) => s + dist(p, pts[(i + 1) % pts.length]), 0);
 
 /** Площадь со знаком и центр тяжести многоугольника (вершины по обходу). */

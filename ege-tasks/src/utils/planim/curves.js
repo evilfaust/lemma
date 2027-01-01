@@ -30,3 +30,20 @@ export function curvePath(curve, project, scale) {
   if (curve.region !== 'arc') path += 'Z';
   return path;
 }
+
+/** Направление из центра на точку, градусы. */
+export const angleFrom = (c, p) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+
+/**
+ * Дуга между точками окружности: [A, B] — меньшая, [A, C, B] — проходящая
+ * через C; other — другая дуга с теми же концами.
+ * @param pts — координаты точек; @returns {{ start, end, clockwise }}
+ */
+export function arcSpan(c, pts, other = false) {
+  const start = angleFrom(c, pts[0]);
+  const end = angleFrom(c, pts[pts.length - 1]);
+  const ccw = arcSweep(start, end);
+  let clockwise = pts.length === 3 ? arcSweep(start, angleFrom(c, pts[1])) > ccw : ccw > 180 + 1e-6;
+  if (other) clockwise = !clockwise;
+  return { start, end, clockwise };
+}
