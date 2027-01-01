@@ -11,17 +11,17 @@ const iso = value => value?.format('YYYY-MM-DDTHH:mm:ss') + '+03:00';
  * part: 'answers' — ручная проверка письменных заданий (вкладка «Ответы»);
  * 'followup' — пересдача и повторение (вкладка «Попытки и зачёт»); без part — всё.
  */
-export default function DailyReviewTools({ review, canEdit, busy, mutate, part }) {
+export default function DailyReviewTools({ review, canEdit, busy, mutate, part, start, onDismiss }) {
   const showAnswers = part !== 'followup', showFollowup = part !== 'answers';
-  const [child, setChild] = useState(null), [marks, setMarks] = useState({});
+  const prepare = action => ({ action, id: dailyRecordId(), opens_at: dailyMoscow(), deadline: dailyMoscow().add(1, 'day') });
+  const assignment = review.assignment, graded = assignment.state === 'submitted' && assignment.grading_state === 'graded';
+  const [child, setChild] = useState(() => (canEdit && graded && showFollowup && ['retake', 'practice'].includes(start) ? prepare(start) : null)), [marks, setMarks] = useState({});
   const manual = (review.assignment.entry_mode === 'score' || review.assignment.credit_kind ? [] : review.tasks).filter(task => task.grading_mode === 'manual');
-  const assignment = review.assignment;
-  const graded = assignment.state === 'submitted' && assignment.grading_state === 'graded';
   return <>
     {showFollowup && <>
     <p>{review.test.purpose === 'retake' ? 'Отдельная пересдача. Первый результат сохранён.' : review.test.purpose === 'practice' ? 'Персональное повторение по ошибкам.' : ''}</p>
     {canEdit && graded && <Space wrap>
-      {['retake', 'practice'].map(action => <Button key={action} disabled={busy} onClick={() => setChild({ action, id: dailyRecordId(), opens_at: dailyMoscow(), deadline: dailyMoscow().add(1, 'day') })}>
+      {['retake', 'practice'].map(action => <Button key={action} disabled={busy} onClick={() => setChild(prepare(action))}>
         {action === 'retake' ? 'Подготовить пересдачу' : 'Повторение по ошибкам'}
       </Button>)}
     </Space>}
@@ -47,7 +47,7 @@ export default function DailyReviewTools({ review, canEdit, busy, mutate, part }
         score: (marks[t.key] || {}).score ?? assignment.results?.find(r => r.key === t.key)?.score ?? null,
         comment: (marks[t.key] || {}).comment ?? assignment.feedback?.[t.key] ?? '' })),
     })}>Сохранить проверку</Button>}
-    {showFollowup && <Modal title={child?.action === 'retake' ? 'Отдельная пересдача' : 'Персональное повторение'} open={!!child} confirmLoading={busy} onCancel={() => !busy && setChild(null)}
+    {showFollowup && <Modal title={child?.action === 'retake' ? 'Отдельная пересдача' : 'Персональное повторение'} open={!!child} confirmLoading={busy} onCancel={() => { if (busy) return; setChild(null); onDismiss?.(); }}
       okText="Создать черновик" onOk={() => child && mutate(child.action, { id: child.id, assignment: assignment.id, opens_at: iso(child.opens_at), deadline: iso(child.deadline) }, () => setChild(null))}>
       <p>{child?.action === 'retake' ? 'Новая попытка с тем же вариантом. Первый результат остаётся в журнале и исходной динамике.' : 'Новые задачи банка по номерам с потерей баллов и соответствующим подтемам. Черновик нужно просмотреть и опубликовать.'}</p>
       <p>Открытие, МСК</p><DatePicker aria-label="Открытие повторной работы" showTime format="DD.MM.YYYY HH:mm" value={child?.opens_at} allowClear={false} onChange={opens_at => opens_at && setChild(old => ({ ...old, opens_at }))} />

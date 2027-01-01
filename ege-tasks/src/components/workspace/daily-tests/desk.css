@@ -141,7 +141,6 @@
 .hw-choice .ant-radio-wrapper { align-items: flex-start; margin: 0; }
 .hw-choice .ant-radio { align-self: flex-start; margin-top: 3px; }
 .hw-dialog > .hw-seg + p { margin-top: 14px; }
-.hw-legacy { --edt-surface: #fff; --edt-border: var(--rule); --edt-ink: var(--ink); --edt-muted: var(--ink-3); gap: 16px; margin-top: 12px; }
 
 @media (max-width: 767.98px) {
   .hw-row { grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px 12px; padding: 12px; }

@@ -31,15 +31,11 @@ describe('наличие домашних тестов для главной', (
   });
 });
 
-describe('контракт аналитического API', () => {
-  it('передаёт фильтры и принимает полный ответ выбранной серии', async () => {
-    const report = { series: { id: 'series' }, scope: 'alice', summary: {}, students: [], timeline: [], questions: [], subtopics: [], repeated: [] };
-    send.mockResolvedValue(report);
-    expect(await dailyTestsApi.getDailyTestAnalytics('series', { from: '2026-11-01', to: '2026-11-30', student: 'alice' })).toEqual(report);
-    expect(send).toHaveBeenCalledWith('/api/lemma/daily-tests/analytics', { method: 'GET', query: { series: 'series', from: '2026-11-01', to: '2026-11-30', student: 'alice' } });
-  });
-  it('не принимает чужую серию или усечённый ответ за достоверные результаты', async () => {
-    send.mockResolvedValue({ series: { id: 'other' }, scope: 'class', summary: {} });
-    await expect(dailyTestsApi.getDailyTestAnalytics('series')).rejects.toThrow('полную аналитику');
+describe('контракт результатов класса', () => {
+  it('не принимает чужой или усечённый ответ за достоверные результаты', async () => {
+    send.mockResolvedValue({ series: { id: 'other' }, tests: [], assignments: [], students: [] });
+    await expect(dailyTestsApi.getDailyTestResults('series')).rejects.toThrow('результаты класса');
+    send.mockResolvedValue({ series: { id: 'series' }, tests: [] });
+    await expect(dailyTestsApi.getDailyTestResults('series')).rejects.toThrow('результаты класса');
   });
 });

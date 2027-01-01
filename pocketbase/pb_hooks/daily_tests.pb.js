@@ -8,6 +8,12 @@ routerAdd('GET', '/api/lemma/daily-tests', e => {
 routerAdd('GET', '/api/lemma/daily-tests/overview', e =>
   e.json(200, require(`${__hooks}/daily_tests_overview_lib.js`).overview(e.app, e.auth)), $apis.requireAuth('teachers'));
 
+// Результаты класса: ответы всех учеников; с number — условия этого номера.
+routerAdd('GET', '/api/lemma/daily-tests/results', e => {
+  const lib = require(`${__hooks}/daily_tests_table_lib.js`), query = e.request.url.query(), series = query.get('series') || '', number = query.get('number') || '';
+  return e.json(200, number ? lib.conditions(e.app, e.auth, series, number) : lib.results(e.app, e.auth, series));
+}, $apis.requireAuth('teachers'));
+
 routerAdd('GET', '/api/lemma/daily-tests/preview', e => {
   const lib = require(`${__hooks}/daily_tests_lib.js`);
   return e.json(200, lib.teacherPreview(e.app, e.auth, e.request.url.query().get('test') || ''));

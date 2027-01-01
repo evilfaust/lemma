@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import DailyFileLink from '../../shared/DailyFileLink';
 import DailyHistoryEvent from './DailyHistoryEvent';
@@ -12,7 +12,7 @@ const ACTIONS = { record_attempt: 'Внести выполнение вручн�
   void_attempt: 'Управление попыткой', reopen_attempt: 'Разрешить начать заново', restore_attempt: 'Восстановить попытку' };
 const SOURCES = { student: 'Через приложение', teacher: 'Внесено учителем', credit: 'Зачтено по другой работе' };
 
-export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
+export default function DailyAttemptTools({ review, canEdit, busy, mutate, start, onDismiss }) {
   const a = review.assignment;
   const manualAllowed = review.tools_enabled && review.tool_flags?.manual !== false, attemptsAllowed = review.tools_enabled && review.tool_flags?.attempts !== false;
   const [eventId, setEventId] = useState(null);
@@ -28,6 +28,11 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
     setMarks(action === 'record_attempt' ? {} : Object.fromEntries(review.tasks.map(t => [t.key,
       review.teacher_overrides?.[t.key] || (t.grading_mode === 'manual' ? { score: a.results?.find(r => r.key === t.key)?.score ?? null, comment: a.feedback?.[t.key] || '' } : { score: null, comment: '' })])));
   };
+  // Действие, выбранное ещё в панели результатов, открывается сразу.
+  useEffect(() => {
+    const allowed = canEdit && (start === 'reopen_attempt' ? attemptsAllowed && a.attempt_blocked : manualAllowed && (start === 'record_attempt' ? a.state === 'assigned' && !a.attempt_blocked : start === 'edit_answers' && a.state === 'submitted' && !a.credit_kind));
+    if (allowed) open(start);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const editing = ['record_attempt', 'edit_answers'].includes(operation?.action);
   const changes = [];
   if (editing) {
@@ -80,7 +85,7 @@ export default function DailyAttemptTools({ review, canEdit, busy, mutate }) {
     </details>}
     {eventId && <DailyHistoryEvent id={eventId} tasks={review.tasks} onClose={() => setEventId(null)} />}
     <Modal open={!!operation} title={ACTIONS[operation?.action]} width={editing ? 950 : 550} confirmLoading={busy}
-      onCancel={() => !busy && setOperation(null)} onOk={submit} okText="Сохранить" okButtonProps={{ disabled: !canEdit || !reason.trim() || (editing && mode === 'score' && score === null) || (operation?.action === 'record_attempt' && precision !== 'unknown' && !performed) }}>
+      onCancel={() => { if (busy) return; setOperation(null); onDismiss?.(); }} onOk={submit} okText="Сохранить" okButtonProps={{ disabled: !canEdit || !reason.trim() || (editing && mode === 'score' && score === null) || (operation?.action === 'record_attempt' && precision !== 'unknown' && !performed) }}>
       {editing ? <>
         <Alert type="info" message="Исправление ответа и ручной балл — разные действия" description="Ответ сохраняется как введён. Указанный учителем балл имеет приоритет над автоматической проверкой. Пустой ручной балл снимает переопределение." />
         <Form layout="vertical"><Form.Item label="Режим внесения"><Select aria-label="Режим ручного ввода" value={mode} onChange={setMode} options={[

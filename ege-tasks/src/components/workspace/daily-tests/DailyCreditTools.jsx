@@ -1,11 +1,11 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Spin } from 'antd';
 import { api } from '../../../shared/services/pocketbase';
 import { RESULT_SOURCES } from '../../../utils/resultAdapters';
 const TeacherResultsDashboard = lazy(() => import('../../worksheet/TeacherResultsDashboard'));
 import { dailyDate, dailyError, dailyRecordId } from '../../../utils/dailyTests';
 
-export default function DailyCreditTools({ review, canEdit, busy, mutate }) {
+export default function DailyCreditTools({ review, canEdit, busy, mutate, start, onDismiss }) {
   const a = review.assignment;
   const [preview, setPreview] = useState(null);
   const [form, setForm] = useState(null), [sources, setSources] = useState(null), [error, setError] = useState('');
@@ -24,6 +24,9 @@ export default function DailyCreditTools({ review, canEdit, busy, mutate }) {
       } else setSelected('');
     } catch (e) { setError(dailyError(e)); }
   };
+  useEffect(() => {
+    if (start === 'credit_attempt' && canEdit && review.tools_enabled && review.tool_flags?.credits !== false && a.state === 'assigned' && !a.attempt_blocked) open(start);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!canEdit || !review.tools_enabled || review.tool_flags?.credits === false) return a.needs_review ? <Alert type="warning" message="Источник зачёта изменился. Требуется пересмотр учителем; назначение остаётся сданным." /> : null;
   return <>
     {a.needs_review && <Alert type="warning" message="Источник зачёта изменился. Результат ожидает повторного подтверждения и не включён в среднее; новый долг не создаётся." />}
@@ -34,7 +37,7 @@ export default function DailyCreditTools({ review, canEdit, busy, mutate }) {
         <Button disabled={busy} onClick={() => open('withdraw_credit')}>Отозвать зачёт</Button></>}
     </Space>
     <Modal open={!!form} title={form?.action === 'withdraw_credit' ? 'Отозвать зачёт' : 'Зачесть существующее выполнение'} confirmLoading={busy}
-      onCancel={() => !busy && setForm(null)} okText="Сохранить" okButtonProps={{ disabled: !reason.trim() || (form?.action !== 'withdraw_credit' && (!source || !confirmed || (mode === 'score' && score === null))) }}
+      onCancel={() => { if (busy) return; setForm(null); onDismiss?.(); }} okText="Сохранить" okButtonProps={{ disabled: !reason.trim() || (form?.action !== 'withdraw_credit' && (!source || !confirmed || (mode === 'score' && score === null))) }}
       onOk={() => mutate(form.action, { ...form, id: a.id, revision: a.revision, source_kind: source?.kind, source_id: source?.id,
         mode, score, confirmed, source_signature: source?.source_signature, reason: reason.trim() }, () => setForm(null))}>
       {form?.action === 'withdraw_credit' ? <Alert type="warning" message="Исходная работа сохранится. Назначение останется, новый допуск выдаётся отдельно." /> : <>

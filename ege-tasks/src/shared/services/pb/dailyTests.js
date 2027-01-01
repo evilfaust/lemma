@@ -37,6 +37,16 @@ export const dailyTestsApi = {
     if (!Array.isArray(result?.classes) || !Array.isArray(result?.tests)) throw new Error('Не удалось получить список домашних тестов');
     return result;
   },
+  /** Ответы всех учеников класса по выданным тестам — экран «Результаты». */
+  async getDailyTestResults(series) {
+    const result = await pb.send(`${root}/results`, { method: 'GET', query: { series } });
+    if (result?.series?.id !== series || !['tests', 'assignments', 'students'].every(field => Array.isArray(result[field]))) throw new Error('Не удалось получить результаты класса');
+    return result;
+  },
+  /** Условия одного номера во всех выданных тестах класса. */
+  getDailyTestConditions(series, number) {
+    return pb.send(`${root}/results`, { method: 'GET', query: { series, number } });
+  },
   getDailyTestPreview(test) {
     return pb.send(`${root}/preview`, { method: 'GET', query: { test } });
   },
@@ -45,14 +55,6 @@ export const dailyTestsApi = {
   },
   getDailyTestJournal(group) {
     return pb.send(`${root}/journal`, { method: 'GET', query: { group } });
-  },
-  async getDailyTestAnalytics(series, { from = '', to = '', student = '' } = {}) {
-    const result = await pb.send(`${root}/analytics`, { method: 'GET', query: { series, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(student ? { student } : {}) } });
-    if (result?.series?.id !== series || result.scope !== (student || 'class') || !result.summary
-      || !['students', 'timeline', 'questions', 'subtopics', 'repeated'].every(field => Array.isArray(result[field]))) {
-      throw new Error('Не удалось получить полную аналитику выбранной серии');
-    }
-    return result;
   },
   manageDailyTests(action, data) {
     return pb.send(`${root}/manage`, { method: 'POST', body: { ...data, action } });

@@ -10,10 +10,10 @@ import DailyStatus from './DailyStatus';
 import { pickerIso } from './dailyPicker';
 import { dailyRemediationAnswer, dailyRemediationSummary } from '../../../utils/dailyRemediation';
 
-function DeadlineForm({ assignment, busy, onSave }) {
+function DeadlineForm({ assignment, exempt = !!assignment.exempt, busy, onSave }) {
   const [form] = Form.useForm();
   return <Form form={form} layout="vertical" className="edt-assignment-form"
-    initialValues={{ deadline: assignment.deadline ? dailyMoscow(assignment.deadline) : null, exempt: !!assignment.exempt, reason: '' }}
+    initialValues={{ deadline: assignment.deadline ? dailyMoscow(assignment.deadline) : null, exempt, reason: '' }}
     onFinish={values => onSave({ id: assignment.id, deadline: values.deadline ? pickerIso(values.deadline) : '', exempt: !!values.exempt, reason: values.reason })}>
     <Form.Item name="deadline" label="Индивидуальный срок, МСК" extra="Пусто — общий срок теста.">
       <DatePicker showTime={{ format: 'HH:mm' }} format="DD.MM.YYYY HH:mm" />
@@ -30,10 +30,13 @@ function DeadlineForm({ assignment, busy, onSave }) {
  * Окно назначения ученика: «Ответы» (ответы и ручная проверка) ·
  * «Срок и освобождение» (только редактор) · «Попытки и зачёт».
  * review — ответ api.getDailyTestReview; пока он грузится — { assignment }.
+ * start — с чего начать: { tab, exempt?, open? }; open — сразу окно действия (retake, practice,
+ * record_attempt, edit_answers, reopen_attempt, credit_attempt), отмена в нём закрывает всё.
  */
-export default function DailyAssignmentModal({ review, loading, now, canEdit, busy, mutate, onClose }) {
-  const [tab, setTab] = useState('answers');
+export default function DailyAssignmentModal({ review, start, loading, now, canEdit, busy, mutate, onClose }) {
+  const [tab, setTab] = useState(start?.tab || 'answers');
   const ready = !loading && review?.tasks;
+  const opened = { start: start?.open, onDismiss: start?.open ? onClose : undefined };
   const tool = (action, body, after) => mutate(action, body, result => { after?.(result); onClose(); });
   // РНО: исходная сдача — снимок, текущий результат — исправленный.
   const fix = ready ? dailyRemediationSummary(review.assignment.remediation) : null;
@@ -54,12 +57,12 @@ export default function DailyAssignmentModal({ review, loading, now, canEdit, bu
         { title: 'Балл', key: 'score', render: (_, task) => review.assignment.results?.find(result => result.key === task.key)?.score ?? '—' },
       ]} />
     </> },
-    ...(canEdit ? [{ key: 'deadline', label: 'Срок и освобождение', children: <DeadlineForm key={review.assignment.id} assignment={review.assignment} busy={busy}
+    ...(canEdit ? [{ key: 'deadline', label: 'Срок и освобождение', children: <DeadlineForm key={review.assignment.id} assignment={review.assignment} exempt={start?.exempt} busy={busy}
       onSave={body => mutate('participant', body, onClose)} /> }] : []),
     { key: 'attempts', label: 'Попытки и зачёт', children: <>
-      <DailyReviewTools key={'followup:' + review.assignment.id} part="followup" review={review} canEdit={canEdit} busy={busy} mutate={tool} />
-      <DailyCreditTools key={'credit:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={tool} />
-      <DailyAttemptTools key={'history:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={tool} />
+      <DailyReviewTools key={'followup:' + review.assignment.id} part="followup" review={review} canEdit={canEdit} busy={busy} mutate={tool} {...opened} />
+      <DailyCreditTools key={'credit:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={tool} {...opened} />
+      <DailyAttemptTools key={'history:' + review.assignment.id} review={review} canEdit={canEdit} busy={busy} mutate={tool} {...opened} />
     </> },
   ] : [];
   return <Modal open={!!review} title={review?.assignment?.student_name || 'Назначение'} width={850} onCancel={onClose} footer={null} destroyOnHidden>

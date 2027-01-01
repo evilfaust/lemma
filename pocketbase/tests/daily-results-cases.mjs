@@ -54,6 +54,22 @@ export async function dailyResultsCases({ request, owner, coTeacher, viewer, out
   assert.equal(b.score, 0); assert.equal(b.entry_mode, 'score'); assert.equal(b.timeliness, 'on_time');
   assert.deepEqual((await review(b.id)).assignment.results, [], 'Общий балл не создаёт фиктивных ответов');
   await manage(op(b, 'edit_answers', { mode: 'score', score: 999 }), owner, 400);
+  // Экран «Результаты»: ответы всех учеников одним запросом, условия — по номеру.
+  const resultsPath = '/api/lemma/daily-tests/results?series=' + series.id;
+  await request(resultsPath, outsider, undefined, 403); await request(resultsPath, alice, undefined, 403);
+  const table = await request(resultsPath, viewer), shownRow = table.assignments.find(row => row.id === a.id);
+  assert.equal(table.tests.length, 2); assert.equal(table.tests[0].variants[0].tasks.length, 21);
+  assert(!JSON.stringify(table).includes('statement_md'), 'Условия в общую таблицу не входят');
+  assert(table.tests[0].variants[0].tasks[0].topic in table.topics, 'Названия номеров приходят вместе с ответами');
+  assert.equal(shownRow.results.length, 21); assert.equal(shownRow.overrides[t.key].score, 1); assert.deepEqual(table.assignments.find(row => row.id === b.id).results, []);
+  const wrong = table.tests[0].variants.find(v => v.number === shownRow.variant).tasks.find(task => shownRow.results.find(r => r.key === task.key).score === 0);
+  a = (await manage(op(a, 'edit_answers', { mode: 'answers', responses: shownRow.responses, marks: [{ key: wrong.key, score: 1, comment: '' }] }))).assignment;
+  assert.equal(a.score, 2, '«Засчитать» добавляет балл и не трогает прежний ручной балл');
+  const asked = await request(resultsPath + '&number=3', owner);
+  assert.equal(asked.items.length, 4, 'Условие номера — в каждом варианте каждого теста'); assert(asked.items.every(item => item.statement_md && !('answer' in item)));
+  await assertFile(asked.items[0].image + '?token=' + asked.file_token, 200);
+  await request(resultsPath + '&number=x', owner, undefined, 400); await request(resultsPath + '&number=3', outsider, undefined, 403);
+  a = (await manage(op(a, 'edit_answers', { mode: 'answers', responses: shownRow.responses, marks: [{ key: wrong.key, score: null, comment: '' }] }))).assignment;
   const student = (await request('/api/lemma/daily-tests/my?assignment=' + b.id, alice)).item;
   assert.equal(student.result_source, 'teacher'); assert(!JSON.stringify(student).includes('teacher_overrides'));
   for (const collection of ['daily_test_attempts', 'daily_test_events']) {

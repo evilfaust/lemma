@@ -4,8 +4,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { App } from 'antd';
 import { classes, day, overview, series, test } from './helpers/dailyDeskData';
 
-const api = vi.hoisted(() => Object.fromEntries(['getDailyTestsOverview', 'getSchoolEvents', 'manageDailyTests', 'getDailyTests', 'getDailyTestReview', 'getDailyTestPreview',
-  'getDailyTestAnalytics', 'getDailyTestCoverage', 'getDailyHistoryPlan', 'getRelatedResults', 'getWorks'].map(name => [name, vi.fn()])));
+const api = vi.hoisted(() => Object.fromEntries(['getDailyTestsOverview', 'getSchoolEvents', 'manageDailyTests', 'getDailyTests', 'getDailyTestResults', 'getDailyTestConditions', 'getDailyTestReview', 'getDailyTestPreview',
+  'getDailyTestCoverage', 'getDailyHistoryPlan', 'getRelatedResults', 'getWorks'].map(name => [name, vi.fn()])));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
 const auth = vi.hoisted(() => ({ canEdit: true }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth, useOptionalAuth: () => auth }));
@@ -34,7 +34,6 @@ beforeEach(() => {
   auth.canEdit = true;
   window.scrollTo = vi.fn();
   api.getSchoolEvents.mockResolvedValue([]);
-  api.getDailyTestAnalytics.mockRejectedValue(new Error('Не нужна'));
   api.getDailyTestCoverage.mockResolvedValue({ tests: 0, untagged: 0, items: [] });
   api.manageDailyTests.mockResolvedValue({});
 });
@@ -210,26 +209,68 @@ describe('«Домашние тесты»: настройки', () => {
 });
 
 describe('«Домашние тесты»: результаты класса', () => {
-  const item = { id: 't1', series: 's11', title: '', state: 'published', sequence: 1, opens_at: '2026-01-01T05:00:00Z', deadline: '2026-01-02T19:00:00Z' };
-  const assignment = { id: 'as1', test: 't1', student: 'a1', student_name: 'Белова Анна', state: 'assigned', variant: 1, max_score: 21 };
-  const data = more => ({ server_now: new Date().toISOString(), series: [series('s11', 'b11', { group_name: '11 БАЗА' })], tests: [item], assignments: [assignment], students: classes()[0].students, ...more });
-  beforeEach(() => { api.getDailyTestsOverview.mockResolvedValue(overview([])); });
+  const tasks = [[7, '12'], [8, '0,5']].map(([number, answer]) => ({ key: `k${number}`, number, topic: `tp${number}`, subtopics: [], answer, max_score: 1, manual: false }));
+  const item = { id: 't1', series: 's11', title: '', state: 'published', purpose: 'regular', sequence: 1, opens_at: '2026-01-01T05:00:00Z', deadline: '2026-01-02T19:00:00Z', variants: [{ number: 1, tasks }] };
+  const assignment = { id: 'as1', test: 't1', student: 'a1', student_name: 'Белова Анна', state: 'assigned', variant: 1, max_score: 2, revision: 0, entry_mode: 'answers' };
+  const done = { ...assignment, id: 'as2', student: 'a2', student_name: 'Воронцов Илья', state: 'submitted', grading_state: 'graded', timeliness: 'on_time', score: 1, revision: 3,
+    responses: { k7: '12', k8: '' }, results: [{ key: 'k7', score: 1, max_score: 1 }, { key: 'k8', score: 0, max_score: 1 }], overrides: {} };
+  const data = more => ({ server_now: new Date().toISOString(), series: series('s11', 'b11', { group_name: '11 БАЗА' }), tests: [item], assignments: [assignment], students: classes()[0].students,
+    topics: { tp7: 'ЕГЭ-База. №7 Анализ графиков', tp8: 'ЕГЭ-База. №8 Утверждения' }, subtopics: {}, ...more });
+  const openReview = { test: item, assignment: { ...assignment, responses: {}, results: [] }, tasks: [] };
+  const drawer = async heading => (await screen.findByRole('heading', { name: heading, level: 2 })).closest('.ant-drawer');
+  const inTable = name => within(screen.getByRole('table')).getByRole('button', { name });
+  beforeEach(() => {
+    api.getDailyTestsOverview.mockResolvedValue(overview([]));
+    api.getDailyTestConditions.mockResolvedValue({ number: 8, file_token: 'tok', items: [{ test: 't1', variant: 1, statement_md: 'Условие восьмого', image: '', show_image: false }] });
+  });
 
-  it('показывает и тех, кому тест не выдан; работа ученика — в окне', async () => {
-    api.getDailyTests.mockResolvedValue(data());
-    api.getDailyTestReview.mockResolvedValue({ test: item, assignment: { ...assignment, responses: {}, results: [] }, tasks: [] });
+  it('видны и те, кому тест не выдан; работа ученика — в панели, дальше в окне', async () => {
+    api.getDailyTestResults.mockResolvedValue(data());
+    api.getDailyTestReview.mockResolvedValue(openReview);
     mount('?series=s11');
     expect(await screen.findByRole('heading', { name: 'Результаты: 11 БАЗА' })).toBeInTheDocument();
-    expect(await screen.findByText('Воронцов Илья')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /Тест 1 января/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Просрочен' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^1 января, чт/ }));
+    expect(screen.getByText('Тест не назначен')).toBeInTheDocument();
+    expect(screen.getByText('Тест не сдан в срок')).toBeInTheDocument();
+    fireEvent.click(inTable('Белова Анна'));
+    fireEvent.click(within(await drawer('Белова Анна')).getByRole('button', { name: 'Освободить' }));
     const dialog = (await screen.findByText('вариант 1')).closest('.ant-modal');
     expect(within(dialog).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Ответы', 'Срок и освобождение', 'Попытки и зачёт']);
+    expect(within(dialog).getByRole('checkbox')).toBeChecked();
+  });
+
+  it('«Засчитать» пустой ответ: полные ответы, ревизия, свежие данные в той же панели', async () => {
+    api.getDailyTestResults.mockResolvedValueOnce(data({ assignments: [assignment, done] }))
+      .mockResolvedValue(data({ assignments: [assignment, { ...done, score: 2, revision: 4, overrides: { k8: { score: 1, comment: '' } }, results: [{ key: 'k7', score: 1, max_score: 1 }, { key: 'k8', score: 1, max_score: 1 }] }] }));
+    mount('?series=s11');
+    fireEvent.click(await screen.findByRole('button', { name: /^1 января, чт/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Воронцов Илья, № 8: нет ответа' }));
+    const panel = await drawer('№ 8. Утверждения');
+    expect(await within(panel).findByText('Условие восьмого')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Засчитать' }));
+    await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('edit_answers', expect.objectContaining({ id: 'as2', revision: 3, mode: 'answers',
+      responses: { k7: '12', k8: '' }, marks: [{ key: 'k8', score: 1, comment: '' }] })));
+    expect(await within(panel).findByText('засчитано без ответа')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Засчитать' })).not.toBeInTheDocument();
+    expect(within(panel).getByText('Тест 1 января, решили 1 из 1')).toBeInTheDocument();
+  });
+
+  it('«Ещё попытка» сразу открывает окно пересдачи; отмена возвращает к панели', async () => {
+    api.getDailyTestResults.mockResolvedValue(data({ assignments: [done] }));
+    api.getDailyTestReview.mockResolvedValue({ test: item, assignment: done, tasks: [] });
+    mount('?series=s11');
+    fireEvent.click(await screen.findByRole('button', { name: /^1 января, чт/ }));
+    fireEvent.click(inTable('Воронцов Илья'));
+    fireEvent.click(within(await drawer('Воронцов Илья')).getByRole('button', { name: 'Ещё попытка' }));
+    const dialog = (await screen.findByText('Отдельная пересдача')).closest('.ant-modal');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Отмена|Cancel/ }));
+    await waitFor(() => expect(screen.queryByText('вариант 1')).not.toBeInTheDocument());
+    expect(api.manageDailyTests).not.toHaveBeenCalled();
   });
 
   it('ссылка на работу ученика открывает её один раз и убирает из адреса', async () => {
-    api.getDailyTests.mockResolvedValue(data());
-    api.getDailyTestReview.mockResolvedValue({ test: item, assignment: { ...assignment, responses: {}, results: [] }, tasks: [] });
+    api.getDailyTestResults.mockResolvedValue(data());
+    api.getDailyTestReview.mockResolvedValue(openReview);
     mount('?series=s11&assignment=as1');
     expect(await screen.findByText('вариант 1')).toBeInTheDocument();
     await waitFor(() => expect(address).toBe('?series=s11'));
@@ -237,39 +278,62 @@ describe('«Домашние тесты»: результаты класса', (
   });
 
   it('очередь письменных работ сохраняет баллы с ревизией', async () => {
-    const pending = { ...assignment, state: 'submitted', grading_state: 'awaiting_review', revision: 2 };
-    api.getDailyTests.mockResolvedValue(data({ assignments: [pending] }));
+    const pending = { ...assignment, state: 'submitted', grading_state: 'awaiting_review', revision: 2, responses: {}, results: [], overrides: {} };
+    api.getDailyTestResults.mockResolvedValue(data({ assignments: [pending] }));
     api.getDailyTestReview.mockResolvedValue({ test: item, assignment: { ...pending, responses: { 14: 'Моё доказательство' }, results: [{ key: '14', score: null }] },
       tasks: [{ key: '14', number: 14, max_score: 2, statement_md: 'Докажите', solution_md: 'Закрытое решение', criteria_md: '', grading_mode: 'manual', response_type: 'written' }], files: [] });
     mount('?series=s11');
-    expect(await screen.findByText('на проверку: 1')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }));
+    expect(await screen.findByText('Ждут проверки: Белова Анна (тест 1 января)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
     fireEvent.change(await screen.findByRole('spinbutton', { name: 'Балл за задание 14' }), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить проверку' }));
     await waitFor(() => expect(api.manageDailyTests).toHaveBeenCalledWith('grade', { id: 'as1', revision: 2, marks: [expect.objectContaining({ key: '14', score: 1 })] }));
   });
 
-  it('без права правки: срок не меняется, история и работы читаются', async () => {
+  it('без права правки: ничего не меняется, история и работы читаются', async () => {
     auth.canEdit = false;
-    api.getDailyTests.mockResolvedValue(data());
+    api.getDailyTestResults.mockResolvedValue(data({ assignments: [assignment, done] }));
     api.getRelatedResults.mockResolvedValue({ results: [] });
-    api.getDailyTestReview.mockResolvedValue({ test: item, assignment: { ...assignment, responses: {}, results: [] }, tasks: [] });
+    api.getDailyTestReview.mockResolvedValue(openReview);
     mount('?series=s11');
-    fireEvent.click(await screen.findByRole('button', { name: 'Просрочен' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^1 января, чт/ }));
+    fireEvent.click(inTable('Воронцов Илья'));
+    expect(within(await drawer('Воронцов Илья')).queryByRole('button', { name: /Засчитать|попытка|ошибками/ })).not.toBeInTheDocument();
+    fireEvent.click(inTable('Белова Анна'));
+    const panel = await drawer('Белова Анна');
+    expect(within(panel).queryByRole('button', { name: 'Продлить срок' })).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Ответы и история' }));
     const dialog = (await screen.findByText('вариант 1')).closest('.ant-modal');
     expect(within(dialog).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Ответы', 'Попытки и зачёт']);
     fireEvent.click(screen.getByRole('button', { name: 'Ещё о результатах' }));
-    expect((await screen.findAllByRole('menuitem')).map(node => node.textContent)).toEqual(['Все работы класса с баллами', 'Проверить прежние попытки']);
+    expect((await screen.findAllByRole('menuitem')).map(node => node.textContent)).toEqual(['Все работы класса с баллами', 'Какие подтемы уже были', 'Проверить прежние попытки']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Все работы класса с баллами' }));
     expect(await screen.findByText('Все сданные работы')).toBeInTheDocument();
     expect(api.manageDailyTests).not.toHaveBeenCalled();
   });
 
+  it('номер во всех тестах: из таблицы — к ученику, стрелкой — к соседнему', async () => {
+    api.getDailyTestResults.mockResolvedValue(data({ assignments: [assignment, done] }));
+    mount('?series=s11');
+    fireEvent.click(await screen.findByRole('button', { name: 'Номер 8, решили 0%' }));
+    const panel = await drawer('№ 8. Утверждения');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Предыдущий номер' }));
+    expect(await screen.findByRole('heading', { name: '№ 7. Анализ графиков' })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Воронцов Илья' }));
+    expect(await screen.findByRole('heading', { name: 'Воронцов Илья, № 7' })).toBeInTheDocument();
+  });
+
+  it('тесты ещё не выдавали — так и сказано', async () => {
+    api.getDailyTestResults.mockResolvedValue(data({ tests: [{ ...item, state: 'draft', variants: undefined }], assignments: [] }));
+    mount('?series=s11');
+    expect(await screen.findByText('Этому классу тесты ещё не выдавали')).toBeInTheDocument();
+  });
+
   it('сбой результатов — ошибка с повтором, а не пустая таблица', async () => {
-    api.getDailyTests.mockRejectedValue(new Error('Нет связи с сервером'));
+    api.getDailyTestResults.mockRejectedValue(new Error('Нет связи с сервером'));
     mount('?series=s11');
     expect(await screen.findByText('Не удалось загрузить результаты')).toBeInTheDocument();
-    expect(screen.queryByText('0 / 0')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });
 
