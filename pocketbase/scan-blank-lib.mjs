@@ -12,23 +12,22 @@
 // Первой стоит более точная — её ответ клиент показывает по умолчанию.
 
 export const DEFAULT_SCAN_MODELS = ['anthropic/claude-haiku-5-5', 'gemini/gemini-3.5-flash-lite'];
-// Запасная — если Timeweb снимет модель (gemini-2.5-flash отключили в октябре
-// 2026 молча: ручка отвечала 502, пока это не заметили).
-export const DEFAULT_SCAN_FALLBACK = ['gemini/gemini-4-argon'];
+// Запасной по умолчанию нет (решение пользователя 01.01.2027: gemini-4-argon
+// вдвадцатеро дороже): снятую или недоступную модель подменяет вторая основная.
+// 🚨 Новую платную модель сюда и в SCAN_BLANK_FALLBACK — только с его согласия.
 
 const splitList = (s) => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
 
 /**
  * Модели из окружения: SCAN_BLANK_MODELS (через запятую), старое одиночное
- * SCAN_BLANK_MODEL, запасные — SCAN_BLANK_FALLBACK.
+ * SCAN_BLANK_MODEL, запасные — SCAN_BLANK_FALLBACK (по умолчанию нет).
  */
 export function scanModels(env = {}) {
   const models = splitList(env.SCAN_BLANK_MODELS);
   const single = splitList(env.SCAN_BLANK_MODEL);
-  const fallback = splitList(env.SCAN_BLANK_FALLBACK);
   return {
     models: models.length ? models : single.length ? single : DEFAULT_SCAN_MODELS,
-    fallback: fallback.length ? fallback : DEFAULT_SCAN_FALLBACK,
+    fallback: splitList(env.SCAN_BLANK_FALLBACK),
   };
 }
 

@@ -2,17 +2,20 @@
 // какие модели читают бланк, когда переходить к запасной, разбор ответа.
 import { describe, it, expect } from 'vitest';
 import {
-  DEFAULT_SCAN_MODELS, DEFAULT_SCAN_FALLBACK,
+  DEFAULT_SCAN_MODELS,
   scanModels, modelsForSlot, shouldTryNext,
   normalizeScanValue, extractJson, parseScanReply, SCAN_BLANK_PROMPT,
 } from '../../../pocketbase/scan-blank-lib.mjs';
 
 describe('модели распознавания', () => {
-  it('по умолчанию — две разные модели и запасная', () => {
+  it('по умолчанию — две разные модели, подменяют друг друга, запасной нет', () => {
     const cfg = scanModels({});
     expect(cfg.models).toEqual(DEFAULT_SCAN_MODELS);
     expect(new Set(cfg.models).size).toBe(2);
-    expect(cfg.fallback).toEqual(DEFAULT_SCAN_FALLBACK);
+    expect(cfg.fallback).toEqual([]);
+    const [a, b] = DEFAULT_SCAN_MODELS;
+    expect(modelsForSlot(cfg, 0)).toEqual([a, b]);
+    expect(modelsForSlot(cfg, 1)).toEqual([b, a]);
   });
 
   it('SCAN_BLANK_MODELS — список через запятую, старое SCAN_BLANK_MODEL тоже понимается', () => {
