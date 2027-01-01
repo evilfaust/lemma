@@ -1,0 +1,12 @@
+# Профиль `lemma` для поручений из Lemma. 🚨 Пустой список наборов = Гермес без
+# инструментов (ни терминала, ни файлов, ни сети): в запросе чужие тексты задач.
+model:
+  provider: openai-codex
+  default: gpt-6.3-astra
+agent:
+  reasoning_effort: medium
+platform_toolsets:
+  cli: []
+memory:
+  memory_enabled: false
+  user_profile_enabled: false

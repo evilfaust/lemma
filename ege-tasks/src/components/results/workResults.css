@@ -200,6 +200,21 @@
 .wr-rno-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .wr-rno-alt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); }
 
+/* ── Поручение Гермесу ── */
+.wr-hj { font-size: 14px; line-height: 1.5; }
+.wr-hj p { margin: 0 0 12px; }
+.wr-hj label.wr-hj-f { display: block; font-weight: 600; margin: 0 0 4px; }
+.wr-hj .wr-hj-dim { color: var(--ink-3); font-size: 13px; }
+.wr-hj .ant-alert { margin: 0 0 14px; }
+.wr-hj-wait { margin: 0 0 12px; }
+.wr-hj-g { margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--rule); }
+.wr-hj-g h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.wr-hj-t { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; margin: 12px 0 0; overflow-wrap: anywhere; }
+.wr-hj-t img { max-width: 100%; height: auto; }
+.wr-hj-t .ant-checkbox-wrapper { align-items: flex-start; }
+.wr-hj-t.is-off > div { opacity: .5; }
+.wr-hj-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+
 /* ── Меню «Действия» ── */
 .wr-menu { width: 318px; max-width: 100%; color: var(--ink); }
 .wr-menu > button { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 5px; padding: 7px 10px; font-size: 14px; color: inherit; cursor: pointer; }

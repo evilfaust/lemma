@@ -15,6 +15,7 @@ import { hiddenState } from '../../utils/resultsVisibility';
 import { plural } from '../../utils/todayDesk';
 import { attemptRow, solvedOf, sortRows, toDiscuss, topicOf, variantOf, worstVariant } from '../../utils/workResults';
 import AwardsModal from '../results/AwardsModal';
+import HermesJob from '../results/HermesJob';
 import RemediationDialog from '../results/RemediationDialog';
 import ResultsHeader from '../results/ResultsHeader';
 import ResultsHeat, { HeatLegend } from '../results/ResultsHeat';
@@ -232,6 +233,8 @@ function Results({
   }
 
   const count = results.summary.count;
+  // Выдачи разных работ в одном окне Гермесу не поручить: ошибки собираются по работе.
+  const work = sessions.length && sessions.every((s) => s.work === sessions[0].work) ? sessions[0].work : '';
   const cellsShown = results.rows.some((r) => r.cells);
   const waiting = !cellsShown && !data.answersFailed && test.state !== 'failed';
   const answersState = data.answersFailed ? 'Ответы не загрузились.'
@@ -245,6 +248,7 @@ function Results({
     <div className="wr">
       <ResultsHeader
         title={title} extra={extra} narrow={narrow} results={results} attempts={attempts} lessons={expected.lessons}
+        hermes={canEdit && work && count > 0 ? <HermesJob key={work} work={work} sessionIds={sessionIds} /> : null}
         sessions={sessions} canEdit={canEdit} resultsVisible={hidden === 'none'}
         canRetake={retakeCandidates(attempts, 101).length > 0}
         onExport={() => setDialog('export')} onRetake={() => setDialog('retake')} onRemediation={() => setDialog('remediation')}

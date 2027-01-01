@@ -20,7 +20,7 @@ function volume({ variants, tasks, taskCount }) {
 }
 
 /** Шапка результатов: название (на своей странице), класс и урок, Excel и «Действия». */
-export default function ResultsHeader({ title, extra, narrow, results, attempts, lessons, onExport, onRemediation, resultsVisible, ...menu }) {
+export default function ResultsHeader({ title, extra, narrow, results, attempts, lessons, hermes, onExport, onRemediation, resultsVisible, ...menu }) {
   const groups = [...new Map(lessons.map(({ lesson }) => [lesson.group, lesson.expand?.group])).entries()].filter(([, g]) => g?.name);
   const when = lessons.length === 1 ? `урок ${dayText(lessons[0].lesson.date_plan)}`
     : lessons.length ? `${lessons.length} ${plural(lessons.length, 'урок', 'урока', 'уроков')}` : '';
@@ -43,6 +43,7 @@ export default function ResultsHeader({ title, extra, narrow, results, attempts,
             Работа над ошибками{plan.available && total > 0 ? `: ${done.length} из ${total}` : ''}
           </Button>
         )}
+        {hermes}
         <Button disabled={!attempts.some(isFinishedAttempt)} onClick={onExport}>Excel</Button>
         <ResultsMenu narrow={narrow} visible={resultsVisible} {...menu} />
       </div>

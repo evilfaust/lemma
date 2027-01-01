@@ -1,0 +1,17 @@
+[Unit]
+Description=Lemma jobs for Hermes (queue worker)
+After=network-online.target tg-tunnel.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.hermes/lemma-jobs/lemma_jobs.py
+# Прокси нужен только Гермесу для входа в модель: к Lemma скрипт ходит напрямую.
+Environment=HTTPS_PROXY=socks5h://127.0.0.1:1080 HTTP_PROXY=socks5h://127.0.0.1:1080 ALL_PROXY=socks5h://127.0.0.1:1080 NO_PROXY=127.0.0.1,localhost,::1
+Restart=always
+RestartSec=30
+# Вместе с одним запуском Гермеса: на малине 1,8 ГБ памяти, основной бот важнее.
+MemoryHigh=450M
+MemoryMax=600M
+Nice=10
+
+[Install]
+WantedBy=default.target
