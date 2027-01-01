@@ -96,7 +96,8 @@ function mistakes(app, work, sessionIds) {
       if (!first || !first.is_correct) {
         stat.wrong += 1;
         // У теста A/B/C/D в ответе буква варианта: вне листа она ничего не говорит.
-        if (attempt.getString('mc_variant')) { stats.set(taskId, stat); continue; }
+        // 🚨 У обычной работы mc_variant = 0, а не пусто.
+        if (attempt.getInt('mc_variant') > 0) { stats.set(taskId, stat); continue; }
         const given = text(first ? String(first.answer_raw ?? '') : '', 80);
         stat.given.set(given, (stat.given.get(given) || 0) + 1);
       }

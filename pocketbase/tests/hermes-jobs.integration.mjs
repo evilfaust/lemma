@@ -77,7 +77,7 @@ migrate(app => {
   const variants = collection('variants', [rel('work', works), rel('tasks', tasks, 40), ...number('number'), ...json('order')]);
   const sessions = collection('work_sessions', [rel('owner', teachers), rel('work', works), ...fields('bool', 'is_open')]);
   const attempts = collection('attempts', [rel('session', sessions), rel('variant', variants), rel('student', students),
-    ...text('status', 'student_name', 'submitted_at', 'mc_variant'), ...json('drill_answers', 'remediation'), created]);
+    ...text('status', 'student_name', 'submitted_at'), ...number('mc_variant'), ...json('drill_answers', 'remediation'), created]);
   const answers = collection('attempt_answers', [rel('attempt', attempts), rel('task', tasks), ...text('answer_raw'),
     ...fields('bool', 'is_correct'), created]);
   collection('audit_log', text('teacher_id', 'teacher_name', 'action', 'collection_name', 'record_id', 'record_summary'));
