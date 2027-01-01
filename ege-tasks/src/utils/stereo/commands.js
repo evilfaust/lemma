@@ -38,12 +38,14 @@
 import { prettyName } from './bodies';
 import {
   newOpId, refName, planeName, pointInPlane, pointOnLineRef, makeAngleOp, makeDihedralOp, makeCommonPerpOp,
-  axesFromVertex, evaluateScene,
+  axesFromVertex, evaluateScene, lengthPosition,
 } from './scene';
 import { colorKeyFromWord, COLOR_WORDS } from './render';
 import { nextFreeName, nextFootName } from './naming';
 import { makeMeasure, makeVertexAngle, makeAreaMeasure } from './measure';
 import { circlePlane } from './revolution';
+import { dimensionValue } from './dimensions';
+import { dist as distance } from './vec3';
 
 const CYR_TO_LAT = {
   А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', К: 'K', М: 'M', О: 'O', Р: 'P', Т: 'T', Х: 'X', У: 'Y',
@@ -740,6 +742,36 @@ export function parseCommand(text, model) {
       return { op: { id: newOpId(), type: 'segment', ref: n } };
     }
 
+    // «A2 = симметрия A относительно O | AB | (ABC)»
+    m = /^(?:([A-Z][0-9]*)\s*=\s*)?(?:симметри[яи]|отражение)\s+(?:точки\s+)?([A-Z][0-9]*)\s+(?:относительно|в)\s+(точки\s+|прямой\s+|плоскости\s+|центра\s+)?(\S+)$/i.exec(src)
+      || /^([A-Z][0-9]*)\s+симметричн[аоы]\s+(?:точке\s+)?([A-Z][0-9]*)\s+(?:относительно)\s+(точки\s+|прямой\s+|плоскости\s+|центра\s+)?(\S+)$/i.exec(src);
+    if (m) {
+      const op = { id: newOpId(), type: 'image', name: auto(m[1]), of: m[2] };
+      const names = splitNames(m[4]);
+      const word = (m[3] || '').toLowerCase();
+      if (names?.length === 1) op.center = names[0];
+      else if (!/^плоск/.test(word) && !isPlaneTok(m[4]) && (names?.length === 2 || /\|\||⊥|∩/.test(m[4]))) {
+        op.ref = parseLineRef(m[4], model);
+      } else op.plane = parsePlaneRef(m[4], model, 'Симметрия: «A2 = симметрия A относительно O», «… AB», «… (ABC)»');
+      return { op };
+    }
+
+    // «X = перенос A на BC», «X = перенос A на 1/2 AB + AD»
+    m = /^(?:([A-Z][0-9]*)\s*=\s*)?(?:параллельный\s+)?перенос\s+(?:точки\s+)?([A-Z][0-9]*)\s+на\s+(?:вектор\s+)?(.+)$/i.exec(src);
+    if (m) {
+      const by = parseVectorTerms(m[3]);
+      if (!by) throw new Error('Перенос точки на вектор: «X = перенос A на BC», «X = перенос A на 1/2 AB + AD»');
+      return { op: { id: newOpId(), type: 'image', name: auto(m[1]), of: m[2], by } };
+    }
+
+    // «вектор AB + AD», «вектор 1/2 AB - AD из C» — перенос конца и стрелка (expand.js)
+    m = /^(?:([A-Z][0-9]*)\s*=\s*)?(?:вектор|vector)\s+(.+?)(?:\s+(?:из|от)\s+(?:точки\s+)?([A-Z][0-9]*))?$/i.exec(src);
+    if (m && (m[1] || m[3] || splitNames(m[2])?.length !== 2)) {
+      const by = parseVectorTerms(m[2]);
+      if (!by) throw new Error('Сумма векторов: «вектор AB + AD», «вектор AB - AD», «вектор 1/2 AB + 2/3 AD из C»');
+      return { op: { id: newOpId(), type: 'vectorSum', by, ...(m[1] ? { name: m[1] } : {}), ...(m[3] ? { from: m[3] } : {}) } };
+    }
+
     m = /^(?:вектор|vector)\s+(\S+)$/i.exec(src);
     if (m) {
       const n = need(splitNames(m[1]), 2, 'Вектор — начало и конец: «вектор AB»');
@@ -946,11 +978,11 @@ export function parseCommand(text, model) {
       throw new Error('Уровень жидкости: «уровень 3» (высота от дна), «уровень 60%», «уровень 3/5», «уровень через W»; во втором сосуде — «уровень 3 в теле 2»');
     }
 
-    m = /^(?:сечение|section)\s+(\S+)$/i.exec(src);
+    m = /^(?:(?:построить\s+)?сечение|section)\s+(\S+?),?(\s+по\s+шагам)?$/i.exec(src);
     if (m) {
       const n = splitNames(m[1]);
       if (!n || n.length < 3) throw new Error('Сечение задаётся тремя точками: «сечение MND»');
-      return { op: { id: newOpId(), type: 'section', pts: n } };
+      return { op: { id: newOpId(), type: 'section', pts: n, ...(m[2] ? { bySteps: true } : {}) } };
     }
 
     m = /^(?:плоскость|грань|plane|face)\s+(\S+)$/i.exec(src);
@@ -1021,12 +1053,23 @@ export function parseCommand(text, model) {
 
     m = /^(?:точка\s+)?(?:([A-Z][0-9]*)\s+)?(?:на|∈|on|in)\s+(\S+)\s*(.*)$/i.exec(src);
     if (m) {
-      const ref = parseLineRef(m[2], model, 'Точка на отрезке из двух точек: «M на AA1 1:2»');
+      const ref = parseLineRef(m[2].replace(/,$/, ''), model, 'Точка на отрезке из двух точек: «M на AA1 1:2»');
+      if (m[3].includes('=') && !/^t\s*=/i.test(m[3])) {
+        return { op: pointByLength(text, m[3], auto(m[1]), ref, model) };
+      }
       const pos = parsePosition(m[3]);
-      if (!pos) throw new Error('Положение: «1:2», «1/3», «0,25» или «середина»');
+      if (!pos) throw new Error('Положение: «1:2», «1/3», «0,25», «середина» или длина «AM = 3»');
       const op = { id: newOpId(), type: 'pointOnLine', name: auto(m[1]), ref, t: pos.t };
       // Отношение — к двум точкам; на параллельной (без второй точки) — только доля.
       if (pos.ratio && Array.isArray(ref)) op.ratio = pos.ratio;
+      // «M на AA1 3» — точка далеко за телом: почти всегда хотели длину.
+      if (!pos.ratio && Array.isArray(ref) && pos.t > 1) {
+        const [a] = ref;
+        return {
+          op,
+          hint: `Число без «=» — доля отрезка, точка стоит на продолжении. Длина пишется так: ${op.name} на ${ref.join('')}, ${a}${op.name} = ${m[3].trim()}`,
+        };
+      }
       return { op };
     }
 
@@ -1039,6 +1082,56 @@ export function parseCommand(text, model) {
   } catch (e) {
     return { error: e.message };
   }
+}
+
+/**
+ * «M на AA1, AM = 3» — точка по длине от конца отрезка. Величина берётся из
+ * исходного текста: нормализация сделала бы из «sqrt» имя точки. Вместе с длиной
+ * пишется и доля t — её читают экраны, открытые до обновления.
+ */
+function pointByLength(text, tail, name, ref, model) {
+  if (!Array.isArray(ref)) throw new Error('Длину можно задать на отрезке из двух точек: «M на AA1, AM = 3»');
+  const [a, b] = ref;
+  const sample = `«${name} на ${ref.join('')}, ${a}${name} = 3»`;
+  const pair = splitNames(tail.slice(0, tail.indexOf('=')).replace(/[,;\s]/g, ''));
+  const end = pair?.length === 2 && pair.includes(name) ? pair.find((n) => n !== name) : null;
+  if (end !== a && end !== b) throw new Error(`Длина — от конца отрезка до точки: ${sample}`);
+  const raw = String(text).slice(String(text).indexOf('=') + 1);
+  const dist = lengthLabelText(raw.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)').replace(/\((\d+)\)\/\((\d+)\)/g, '$1/$2'));
+  if (!(dimensionValue(dist) > 0)) throw new Error(`Длина — положительное число: ${sample}, можно 2√3 или 5/2`);
+  const op = {
+    id: newOpId(), type: 'pointOnLine', name, ref, dist, ...(end === b ? { distFrom: 1 } : {}),
+  };
+  const A = model?.points?.[a]?.pos;
+  const B = model?.points?.[b]?.pos;
+  if (!A || !B) throw new Error(`Нет точки ${prettyName(A ? b : a)}`);
+  op.t = lengthPosition(op, distance(A, B));
+  return op;
+}
+
+/** «AB + 1/2 AD − AA1» → [{ k: '1', ref }, …]; null — не сумма векторов. */
+function parseVectorTerms(text) {
+  const by = [];
+  let rest = String(text).replace(/[−–]/g, '-').replace(/[()]/g, ' ').trim();
+  while (rest) {
+    const m = /^([+-])?\s*(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?)?\s*[*·]?\s*([A-Z][0-9]*)([A-Z][0-9]*)(?![A-Z0-9])\s*/.exec(rest);
+    if (!m || (by.length && !m[1])) return null;
+    const k = (m[2] || '1').replace(/\s/g, '').replace(',', '.');
+    if (!(dimensionValue(k) > 0) || m[3] === m[4]) return null;
+    by.push({ k: m[1] === '-' ? `-${k}` : k, ref: [m[3], m[4]] });
+    rest = rest.slice(m[0].length);
+  }
+  return by.length ? by : null;
+}
+
+/** Сумма векторов текстом: «AB + 1/2 AD − AA1» (show — имена с индексами). */
+function vectorTermsText(by, show = (x) => x) {
+  return (by || []).map(({ k = '1', ref }, i) => {
+    const minus = String(k).startsWith('-');
+    const abs = String(k).replace(/^-/, '');
+    const sign = i ? (minus ? ' - ' : ' + ') : (minus ? '-' : '');
+    return `${sign}${abs === '1' ? '' : `${abs} `}${ref.map(show).join('')}`;
+  }).join('');
 }
 
 /** Хвост «в системе A» (начало координат) или «в системе 2» (номер по порядку). */
@@ -1098,6 +1191,9 @@ export function describeOp(op, opsById = {}) {
     case 'pointOnLine': {
       const [a, b] = op.ref || [];
       const base = `${P(op.name)} ∈ ${Array.isArray(op.ref) ? names(op.ref) : refName(op.ref, opsById)}`;
+      if (op.dist && Array.isArray(op.ref)) {
+        return `${base}, ${op.distFrom === 1 ? `${P(op.name)}${P(b)}` : `${P(a)}${P(op.name)}`} = ${op.dist}`;
+      }
       if (op.ratio && Array.isArray(op.ref)) {
         if (op.ratio[0] === op.ratio[1]) return `${base}, середина`;
         return `${base}, ${P(a)}${P(op.name)} : ${P(op.name)}${P(b)} = ${fmt(op.ratio[0])} : ${fmt(op.ratio[1])}`;
@@ -1105,6 +1201,11 @@ export function describeOp(op, opsById = {}) {
       if (Math.abs(op.t - 0.5) < 1e-9) return `${base}, середина`;
       if (op.t < 0 || op.t > 1) return `${base} (на продолжении)`;
       return base;
+    }
+    case 'image': {
+      if (op.by) return `${P(op.name)} — перенос ${P(op.of)} на ${vectorTermsText(op.by, P)}`;
+      const about = op.plane ? planeName(op.plane, opsById) : op.ref ? refName(op.ref, opsById) : P(op.center);
+      return `${P(op.name)} симметрична ${P(op.of)} относительно ${about}`;
     }
     case 'pointOnFace': return `${P(op.name)} ∈ (${names(op.face)})`;
     case 'segment': return `Отрезок ${names(op.ref)}`;
@@ -1186,8 +1287,17 @@ export function opToCommand(op, opsById = {}) {
         : `окружность с центром ${op.center} радиуса ${op.radius}`;
     case 'pointOnLine': {
       if (!r(op.ref)) return '';
+      if (op.dist && Array.isArray(op.ref)) {
+        const [a, b] = op.ref;
+        return `${op.name} на ${n(op.ref)}, ${op.distFrom === 1 ? `${op.name}${b}` : `${a}${op.name}`} = ${op.dist}`;
+      }
       const pos = op.ratio && Array.isArray(op.ref) ? `${op.ratio[0]}:${op.ratio[1]}` : fmt(op.t);
       return `${op.name} на ${r(op.ref)} ${pos}`;
+    }
+    case 'image': {
+      if (op.by) return `${op.name} = перенос ${op.of} на ${vectorTermsText(op.by)}`;
+      const about = op.plane ? planeTokText(op.plane, opsById) : op.ref ? r(op.ref) : op.center;
+      return about ? `${op.name} = симметрия ${op.of} относительно ${about}` : '';
     }
     case 'pointOnFace': return `${op.name} в грани ${n(op.face)} ${fmtDot(op.s)} ${fmtDot(op.t)}`;
     case 'segment': return Array.isArray(op.ref) ? `отрезок ${n(op.ref)}` : '';
@@ -1302,6 +1412,9 @@ export function editStepCommand(scene, opId, text) {
   const r = parseCommand(text, evaluateScene(scene, { upTo: idx }));
   if (r.error) return { error: r.error };
   if (!r.op) return { error: 'Шаг — это построение; цвет, имя и отмена делаются отдельно' };
+  if (r.op.type === 'vectorSum' || r.op.bySteps) {
+    return { error: 'Эта команда добавляет несколько шагов — введите её в строке команд, а лишний шаг удалите' };
+  }
   const old = ops[idx];
   const typed = normalizeCommand(text);
   const op = { ...r.op, id: old.id };

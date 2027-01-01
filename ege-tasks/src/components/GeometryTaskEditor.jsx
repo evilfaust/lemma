@@ -654,6 +654,7 @@ export default function GeometryTaskEditor({ task, onSaved, onCancel, backLabel 
           <StereoModal
             open
             initialSpec={stereoSpec}
+            statement={form.getFieldValue('statement_md') || ''}
             showFormat={false}
             applyLabel={stereoSpec ? 'Обновить чертёж задачи' : 'Сделать чертежом задачи'}
             onClose={() => setStereoOpen(false)}

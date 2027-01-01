@@ -2,7 +2,7 @@
 // Все шаги построения остаются, чертёж пересчитывается — сечение на глазах
 // меняет форму.
 
-import { evaluateScene } from './scene';
+import { evaluateScene, lengthPosition } from './scene';
 import { bodyFromParts, bodyParts } from './combo';
 import { BODY_KINDS, normalizeBodySpec, prettyName } from './bodies';
 import { BODY_DIMENSIONS, dimensionValue } from './dimensions';
@@ -27,9 +27,15 @@ function sizeRange(value) {
 /** Что можно двигать: [{ key, group, label, value, min, max, step }]. */
 export function sliderTargets(scene) {
   const out = [];
+  // Точка, заданная длиной («AM = 3»): доля зависит от нынешних размеров тела.
+  const model = (scene?.ops || []).some((o) => o.dist) ? evaluateScene(scene) : null;
+  const shareOf = (op) => {
+    const [a, b] = op.dist && Array.isArray(op.ref) ? op.ref.map((n) => model.points[n]?.pos) : [];
+    return a && b ? lengthPosition(op, dist(a, b)) : Number(op.t);
+  };
   for (const op of scene?.ops || []) {
-    if (op.type !== 'pointOnLine' || !op.name || !Number.isFinite(Number(op.t))) continue;
-    const t = Number(op.t);
+    if (op.type !== 'pointOnLine' || !op.name || !Number.isFinite(shareOf(op))) continue;
+    const t = shareOf(op);
     const on = Array.isArray(op.ref) ? op.ref.map(prettyName).join('') : 'прямой';
     out.push({
       key: `point:${op.id}`, group: 'point', label: `Точка ${prettyName(op.name)} на ${on}`, value: t,
@@ -89,8 +95,8 @@ export function applySlider(base, key, value) {
       ...base,
       ops: base.ops.map((o) => {
         if (o.id !== opId) return o;
-        const { ratio, ...rest } = o;
-        void ratio;
+        const { ratio, dist: length, distFrom, ...rest } = o;
+        void ratio; void length; void distFrom;
         return { ...rest, t: value };
       }),
     };

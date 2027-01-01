@@ -33,12 +33,22 @@ export function isPlaneRefId(ref) {
 
 export const OP_TYPES = [
   'pointOnLine', 'pointOnFace', 'segment', 'line', 'intersect', 'trace', 'parallel', 'perp', 'perpPlane', 'parPlane',
-  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'coords', 'vecCoords', 'planeEq', 'normal', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody',
+  'planeLine', 'dihedral', 'commonPerp', 'vector', 'axes', 'coords', 'vecCoords', 'planeEq', 'normal', 'angle', 'angleMark', 'lengthMark', 'text', 'section', 'plane', 'fill', 'level', 'freePoint', 'sheet', 'circle', 'lineCircle', 'pointOnCircle', 'pointOnBody', 'image',
 ];
 
 /** Прямая-ссылка: пара имён точек или id операции «параллельная». */
 export function isPairRef(ref) {
   return Array.isArray(ref) && ref.length === 2;
+}
+
+/**
+ * Доля вдоль отрезка по длине шага: `dist` — расстояние от конца `distFrom`
+ * (0 — первый, 1 — второй) отрезка длины total. NaN — длина не читается.
+ */
+export function lengthPosition(op, total) {
+  const d = dimensionValue(op.dist);
+  if (!(d > 0) || !(total > 0)) return NaN;
+  return op.distFrom === 1 ? 1 - d / total : d / total;
 }
 
 let idSeq = 0;
@@ -774,10 +784,48 @@ export function evaluateScene(scene, opts = {}) {
       switch (op.type) {
         case 'pointOnLine': {
           const L = resolveLine(op.ref);
-          const t = Number(op.t);
+          // Длина «AM = 3» главнее доли: при смене размеров тела она сохраняется.
+          const t = op.dist && isPairRef(op.ref) ? lengthPosition(op, len(L.u)) : Number(op.t);
           if (!Number.isFinite(t)) fail('Не задано положение точки');
           ensureCoverage(L, op.ref, t, stepIdx, created, op.color);
           addPoint(op.name, add(L.p, mul(L.u, t)), stepIdx, created);
+          break;
+        }
+        case 'image': {
+          // Образ точки: симметрия относительно точки, прямой или плоскости
+          // (отрезок до образа и середина видны) либо перенос на сумму векторов.
+          const P = pointPos(op.of);
+          const pName = prettyName(op.of);
+          if (Array.isArray(op.by)) {
+            let to = P;
+            for (const part of op.by) {
+              const k = dimensionValue(part.k ?? '1');
+              if (!Number.isFinite(k)) fail('Не понял коэффициент у вектора');
+              to = add(to, mul(resolveLine(part.ref).u, k));
+            }
+            if (dist(to, P) <= eps * 10) fail(`Вектор переноса нулевой — точка ${pName} остаётся на месте`);
+            addPoint(op.name, to, stepIdx, created);
+            break;
+          }
+          let H;
+          let mark = null;
+          if (op.plane) {
+            const plane = resolvePlane(op.plane).plane;
+            H = add(P, mul(plane.n, (plane.d - dot(plane.n, P)) / dot(plane.n, plane.n)));
+            mark = { n: plane.n };
+          } else if (op.ref) {
+            const L = resolveLine(op.ref);
+            H = add(L.p, mul(L.u, paramOnLine(P, L.p, L.u)));
+            ensureCoverage(L, op.ref, paramOnLine(P, L.p, L.u), stepIdx, created, op.color);
+            mark = { along: L.u };
+          } else H = pointPos(op.center);
+          if (dist(P, H) <= eps * 10) {
+            fail(op.center ? `Точка ${pName} — сам центр симметрии` : `Точка ${pName} уже лежит на ${op.plane ? `плоскости ${planeName(op.plane, opsById)}` : `прямой ${refName(op.ref, opsById)}`} — она симметрична сама себе`);
+          }
+          const to = add(P, mul(sub(H, P), 2));
+          addPoint(op.name, to, stepIdx, created);
+          segmentOnce(`${opId}:s`, [op.of, op.name], P, to, stepIdx, created, op.color);
+          if (mark) rightAngles.push({ id: opId, at: H, v: sub(P, H), ...mark, step: stepIdx, color: op.color });
           break;
         }
         case 'pointOnFace': {
@@ -1669,6 +1717,13 @@ export function opPointNames(op) {
   switch (op.type) {
     case 'pointOnLine': fromRef(op.ref); break;
     case 'pointOnFace': out.push(...(op.face || [])); break;
+    case 'image':
+      if (op.of) out.push(op.of);
+      if (op.center) out.push(op.center);
+      fromRef(op.ref);
+      fromPlane(op.plane);
+      for (const part of op.by || []) fromRef(part.ref);
+      break;
     case 'segment': case 'line': fromRef(op.ref); break;
     case 'parallel': fromRef(op.ref); out.push(op.through); break;
     case 'perp': fromRef(op.ref); fromPlane(op.plane); fromPlane(op.within); out.push(op.from); break;
@@ -1781,6 +1836,8 @@ export function renamePointInScene(scene, from, to) {
     if (o.line) o.line = swapRef(o.line);
     if (o.face) o.face = o.face.map(swap);
     if (o.pts) o.pts = o.pts.map(swap);
+    if (o.of) o.of = swap(o.of);
+    if (Array.isArray(o.by)) o.by = o.by.map((part) => ({ ...part, ref: swapRef(part.ref) }));
     return o;
   });
   const next = { ...scene, ops };

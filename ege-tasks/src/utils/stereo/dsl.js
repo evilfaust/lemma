@@ -23,11 +23,12 @@ import {
   normalizeBodySpec, DEFAULT_BODY, BASE_SHAPES, TILT_DIRS, DEFAULT_TILT_DIR, baseLetters,
 } from './bodies';
 import {
-  evaluateScene, tryAppendOp, applyColorCommand, refOfLineColorKey, applyHideCommand,
+  evaluateScene, applyColorCommand, refOfLineColorKey, applyHideCommand,
 } from './scene';
 import {
   parseCommand, opToCommand, splitNames, planeRefText,
 } from './commands';
+import { appendOp } from './expand';
 import { buildBody } from './bodies';
 import {
   DEFAULT_CAMERA, SCHOOL_CAMERA, clampCamera, schoolTurn,
@@ -94,8 +95,68 @@ function parsePoint(text) {
   const t = String(text).trim();
   let parts = t.split(/[;\s]+/).filter(Boolean);
   if (parts.length === 1 && (t.match(/,/g) || []).length === 1) parts = t.split(',');
-  if (parts.length !== 2 || !parts.every(isNum)) return null;
-  return parts.map(num);
+  if (parts.length !== 2) return null;
+  const out = parts.map(coordinate);
+  return out.every((x) => x != null) ? out : null;
+}
+
+/** Координата: «-3», «4√5», «-√3/2» → число; иначе null. */
+function coordinate(text) {
+  if (isNum(text)) return num(text);
+  const m = /^([-−]?)(.+)$/.exec(text);
+  return isDimension(m[2]) ? (m[1] ? -1 : 1) * dimensionValue(m[2]) : null;
+}
+
+/** Треугольник по сторонам: A = (0; 0), B = (c; 0), C — выше; не бывает — null. */
+function triangleBySides(ab, ac, bc) {
+  const x = (ac * ac + ab * ab - bc * bc) / (2 * ab);
+  const y = Math.sqrt(ac * ac - x * x);
+  return y > 1e-6 ? [[0, 0], [ab, 0], [x, y]] : null;
+}
+
+/**
+ * Тело по длинам рёбер:
+ *   «тетраэдр SABC AB=17 AC=17 BC=16 SA=16 SB=17 SC=17» — все шесть рёбер,
+ *     вершина — буква не из A, B, C (можно и «ABCD …»), у «KLMN …» — первая;
+ *   «призма ABC AB=12 BC=12 AC=16 h=6» — прямая призма по сторонам основания.
+ * Не такая запись — null; не сходится — { error } с объяснением.
+ */
+export function parseEdgeBody(line) {
+  const m = /^(тетраэдр|(?:треугольная\s+)?пирамида|призма)\s+([A-Z]{3,4})((?:[\s,;]+(?:[A-Z]{2}|h)\s*=\s*[^\s;]+)+)$/i.exec(String(line || '').trim());
+  if (!m) return null;
+  const prism = /^призма/i.test(m[1]);
+  const letters = m[2].toUpperCase().split('');
+  if (letters.length !== (prism ? 3 : 4) || new Set(letters).size !== letters.length) return null;
+  // Вершина пирамиды — буква не из A, B, C; при других буквах — первая: KLMN → K.
+  const abc = ['A', 'B', 'C'].every((l) => letters.includes(l));
+  const apex = prism ? null : (abc ? letters.find((l) => !'ABC'.includes(l)) : letters[0]);
+  const base = abc ? ['A', 'B', 'C'] : letters.filter((l) => l !== apex);
+  const given = {};
+  for (const [, name, v] of m[3].matchAll(/([A-Z]{2}|h)\s*=\s*([^\s;]+)/gi)) {
+    const value = dimensionValue(v.replace(/,$/, ''));
+    if (!(value > 0)) return { error: `${name}: длина — положительное число, можно 2√5` };
+    given[name.length === 1 ? 'h' : name.toUpperCase().split('').sort().join('')] = value;
+  }
+  const key = (a, b) => [a, b].sort().join('');
+  const sides = [key(base[0], base[1]), key(base[0], base[2]), key(base[1], base[2])];
+  const need = [...sides, ...(prism ? ['h'] : base.map((v) => key(v, apex)))];
+  const lost = need.filter((e) => !given[e]);
+  if (lost.length) return { error: `${prism ? 'Нужны три стороны основания и высота h' : 'Нужны все шесть рёбер'}, нет: ${lost.join(', ')}` };
+  const poly = triangleBySides(...sides.map((e) => given[e]));
+  if (!poly) return { error: 'Треугольника с такими сторонами не бывает — проверьте длины' };
+  const own = abc ? {} : { names: [...base, ...(prism ? base.map((l) => `${l}1`) : [apex])] };
+  if (prism) return { spec: { kind: 'prism', h: given.h, poly, ...own } };
+  const [c, [cx, cy]] = [given[sides[0]], poly[2]];
+  const [sa, sb, sc] = base.map((v) => given[key(v, apex)]);
+  const x = (sa * sa + c * c - sb * sb) / (2 * c);
+  const y = (sa * sa - sc * sc + cx * cx + cy * cy - 2 * x * cx) / (2 * cy);
+  const h = Math.sqrt(sa * sa - x * x - y * y);
+  if (!(h > 1e-6)) return { error: 'Пирамиды с такими рёбрами не бывает — проверьте длины' };
+  return {
+    spec: {
+      kind: 'pyramid', apex, h: Math.round(h * 1e6) / 1e6, poly, shift: [x - (c + cx) / 3, y - cy / 3], ...own,
+    },
+  };
 }
 
 /** «(0 0 0)» / «(0; 0; 0)» → [0, 0, 0]; не точка — null. */
@@ -132,6 +193,8 @@ export function parseVertexLabels(text) {
 
 /** «призма 3 4 5» → { kind: 'prism', n: 3, a: 4, h: 5 }; не тело — null. */
 export function parseBodyLine(line) {
+  const byEdges = parseEdgeBody(line);
+  if (byEdges) return byEdges.spec ? normalizeBodyInput(byEdges.spec) : null;
   // Координаты своего основания — в скобках, заменяем их на метки «@0».
   const points = [];
   // Скобки в sqrt(3) и (1+√5)/2 — часть размера, а (0 0) — координаты.
@@ -329,6 +392,8 @@ export function parseBodyLine(line) {
 }
 
 const fmt = (x) => String(Math.round(Number(x) * 100) / 100);
+// Координаты основания — точнее: от них зависят длины рёбер.
+const fmt4 = (x) => String(Math.round(Number(x) * 10000) / 10000);
 
 /** Тело → строка блока. */
 export function bodyLine(specIn) {
@@ -352,7 +417,7 @@ export function bodyLine(specIn) {
 }
 
 function baseWord(s) {
-  if (s.base === 'poly') return `основание ${s.poly.map(([x, y]) => `(${fmt(x)} ${fmt(y)})`).join(' ')}`;
+  if (s.base === 'poly') return `основание ${s.poly.map(([x, y]) => `(${fmt4(x)} ${fmt4(y)})`).join(' ')}`;
   if (!s.base) return '';
   const word = BASE_SHAPES[s.base]?.word || '';
   const out = s.kind === 'tetra' && s.base === 'free' ? 'произвольный' : word;
@@ -372,7 +437,7 @@ function apexWords(s) {
     const letters = baseLetters(s.kind === 'tetra' ? 3 : s.n, s.apex || null);
     out.push(`над ${s.over.map((i) => letters[i]).join('')}`);
   }
-  if (s.shift) out.push(`сдвиг ${fmt(s.shift[0])} ${fmt(s.shift[1])}`);
+  if (s.shift) out.push(`сдвиг ${fmt4(s.shift[0])} ${fmt4(s.shift[1])}`);
   return out.join(' ');
 }
 
@@ -485,6 +550,11 @@ export function parseStereoBlock(text) {
     }
     if (!bodySet || !scene.ops.length) {
       const frame = /(^|\s)каркас(\s|$)/i.test(cmd);
+      const edgeError = parseEdgeBody(cmd)?.error;
+      if (edgeError) {
+        errors.push({ line: lineNo, message: edgeError });
+        return;
+      }
       const body = parseBodyLine(cmd.replace(/(^|\s)каркас(?=\s|$)/i, ' ').trim());
       if (body) {
         if (bodySet) errors.push({ line: lineNo, message: 'Тело уже задано — оставлено первое (ещё одно тело — «и шар 2»)' });
@@ -569,7 +639,7 @@ export function parseStereoBlock(text) {
     }
     if (!r.op) { errors.push({ line: lineNo, message: 'Эта команда в блоке не работает' }); return; }
     const op = note ? { ...r.op, note } : r.op;
-    const res = tryAppendOp(scene, op);
+    const res = appendOp(scene, op);
     if (!res.ok) { errors.push({ line: lineNo, message: res.error }); return; }
     scene = res.scene;
   });

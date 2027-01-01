@@ -1,4 +1,4 @@
-import { pb, _logAudit, withOwner, currentTeacher } from './client.js';
+import { pb, _logAudit, withOwner, currentTeacher, aiHeaders } from './client.js';
 import { escapeFilter } from '../../utils/escapeFilter';
 import { codeCandidates } from '../../../utils/stereo/room';
 
@@ -37,6 +37,25 @@ async function listScenes(kindFilter, { withoutKind } = {}) {
 }
 
 export const stereoApi = {
+  // Чертёж по условию задачи (pdf-service, ИИ): { block } | { refuse }.
+  // previous + errors — повтор с ошибками, которые нашёл движок.
+  async draftStereoBlock({ statement, section = false, previous = '', errors = [] }) {
+    const base = import.meta.env.VITE_PDF_SERVICE_URL || 'http://localhost:3001';
+    const res = await fetch(`${base}/stereo-draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...aiHeaders() },
+      body: JSON.stringify({ statement, section, previous, errors }),
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!res.ok) {
+      let msg = `Сервис ответил ${res.status}`;
+      if (res.status === 404) msg = 'Чертёж по условию ещё не установлен на сервере';
+      try { msg = (await res.json()).error || msg; } catch { /* не-JSON */ }
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
   // Комнаты текущего учителя (и у superadmin — только свои: чужие эфиры в
   // списке комнат ему не нужны).
   async getStereoRooms() {

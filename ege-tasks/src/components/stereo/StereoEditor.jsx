@@ -1,23 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Checkbox, Form, Input, Modal, Segmented, Space, Tooltip,
+  Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Segmented, Space, Tooltip,
 } from 'antd';
 import {
   CodeSandboxOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined, RedoOutlined, UndoOutlined,
   EditOutlined, LeftOutlined, RightOutlined, PlayCircleOutlined, FileTextOutlined, BookOutlined,
-  QuestionOutlined, CodeOutlined,
+  QuestionOutlined, CodeOutlined, OrderedListOutlined, PictureOutlined, RobotOutlined,
 } from '@ant-design/icons';
 import { WorkspacePageHeader } from '../workspace/ui';
 import StereoSectionView from './StereoSectionView';
 import StereoLivePanel from './StereoLivePanel';
 import StereoTextModal from './StereoTextModal';
+import StereoDraftModal from './StereoDraftModal';
 import StereoHelpModal from './StereoHelpModal';
 import StereoLibrary from './StereoLibrary';
 import RenamePointModal from './RenamePointModal';
 import useStereoLive from '../../hooks/useStereoLive';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import {
-  evaluateScene, tryAppendOp, removeOpCascade,
+  evaluateScene, removeOpCascade,
   parseCommand, describeOp, DEFAULT_CAMERA, SCHOOL_CAMERA, DEFAULT_BODY, BODY_KINDS, bodyTitle,
   TOOLS, toolHint, toolClick, finishPending,
   chooseHit, lineHitParam, snapPosition, pickPoint, pickLine, pickFace, pickPoly, pickCircle, pickCircleTarget, cameraFacing,
@@ -27,8 +28,10 @@ import {
   POINT_COLORS, setPointColors, setLineColors, setSegmentColors, setPolyColors, applyColorCommand, renamePoint,
   setPointsHidden, setLinesHidden, setBodyHidden, applyHideCommand,
   opToCommand, editStepCommand, measureKey, measurePoints, lengthLabelText, FRAME_OPS,
-  applySlider, bodyShapeKey,
+  applySlider, bodyShapeKey, bestView, appendOp, expandSection,
 } from '../../utils/stereo';
+import { copyPng, downloadBlob, svgToPngBlob } from '../../utils/drawingImage';
+import { plural } from '../../utils/plural';
 import { takeStereoOpenRequest } from '../../utils/stereo/dsl';
 import StereoMeasures from './StereoMeasures';
 import StereoSlider from './StereoSlider';
@@ -62,6 +65,8 @@ function loadDraft() {
     return null;
   }
 }
+
+const PICTURE = { width: 900, height: 720 };
 
 const CAMERA_PRESETS = [
   { key: 'book', label: 'Как в учебнике', cam: DEFAULT_CAMERA },
@@ -105,6 +110,7 @@ function buildHit(frame, x, y, back, model, tool) {
  * Учитель строит кликами или строкой команд; журнал шагов справа.
  */
 /**
+ * @param statement    — условие задачи, для которой чертёж (окно «По условию»)
  * @param embedded     — редактор внутри окна (задача, геометрия): без эфира,
  *                       без черновика страницы, с кнопкой «применить»
  * @param initialScene — сцена для правки (открытый блок ```stereo)
@@ -113,10 +119,10 @@ function buildHit(frame, x, y, back, model, tool) {
  * @param applyLabel
  */
 export default function StereoEditor({
-  embedded = false, initialScene = null, initialCamera = null, initialColor = false,
+  embedded = false, initialScene = null, initialCamera = null, initialColor = false, statement = '',
   onApply, applyLabel = 'Вставить',
 } = {}) {
-  const { modal } = App.useApp();
+  const { modal, message } = App.useApp();
   const draft = useMemo(() => {
     if (!embedded) return loadDraft();
     return initialScene ? { scene: initialScene, camera: initialCamera || DEFAULT_CAMERA } : null;
@@ -149,6 +155,10 @@ export default function StereoEditor({
   const [pending, setPending] = useState([]);
   const [circleMode, setCircleMode] = useState('through');
   const [circleRadius, setCircleRadius] = useState('');
+  // Точка по длине, сумма/разность стрелок, сечение сразу или построением
+  const [pointLength, setPointLength] = useState('');
+  const [vectorSign, setVectorSign] = useState('+');
+  const [bySteps, setBySteps] = useState(false);
   const [hover, setHover] = useState(null);
   const [notice, setNotice] = useState(null);
   const [flashStep, setFlashStep] = useState(null);
@@ -158,6 +168,7 @@ export default function StereoEditor({
   const [cmdError, setCmdError] = useState('');
   const [bodyOpen, setBodyOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(false);
   const [libOpen, setLibOpen] = useState(false);
   const [paintColor, setPaintColor] = useState('red');
   // Оформление отметки угла, поставленной инструментом «Угол»: подпись и дуги.
@@ -276,7 +287,7 @@ export default function StereoEditor({
 
   /** Добавить операцию в журнал; ошибка — объяснение вместо шага. */
   const commit = useCallback((op, { quiet = false } = {}) => {
-    const r = tryAppendOp(scene, op);
+    const r = appendOp(scene, op);
     if (!r.ok) {
       if (!quiet) showNotice('error', r.error);
       return r;
@@ -404,7 +415,9 @@ export default function StereoEditor({
   // --- клики по чертежу -----------------------------------------------------
   const handleClick = useCallback(({ x, y, frame, shiftKey }) => {
     if (tool === 'rotate' || (replay && tool !== 'attention' && tool !== 'view' && tool !== 'extract' && tool !== 'measure')) return;
-    const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, { circleMode, circleRadius, frame: activeFrame });
+    const r = toolClick(tool, pending, buildHit(frame, x, y, shiftKey, model, tool), model, {
+      circleMode, circleRadius, frame: activeFrame, pointLength, vectorSign, bySteps,
+    });
     if (r.error) showNotice('error', r.error);
     setPending(r.pending);
     if (['angleMark', 'angle', 'dihedral'].includes(r.op?.type)) {
@@ -454,7 +467,7 @@ export default function StereoEditor({
         setScene(setPointColors(sc, [r.paint.name], cur === paintColor ? '' : paintColor));
       }
     }
-  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, setScene, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius, activeFrame]);
+  }, [tool, pending, model, commit, showNotice, attention, replay, paintColor, setScene, selectTool, addMeasure, angleLabel, angleArcs, lengthText, lengthDim, circleMode, circleRadius, activeFrame, pointLength, vectorSign, bySteps]);
 
   // --- пошаговый показ ----------------------------------------------------------
   const stepsTotal = scene.ops.length;
@@ -603,7 +616,17 @@ export default function StereoEditor({
       if (isTeachingNotice(res.error)) pushNotice(res.error);
       return;
     }
+    if (r.hint) showNotice('info', r.hint);
     setCmd('');
+  };
+
+  // Готовое сечение → его построение: шаги встают перед ним, одной записью истории.
+  const buildSection = (opId) => {
+    const r = expandSection(sceneRef.current, opId);
+    if (r.error) { showNotice('error', r.error); return; }
+    setScene(r.scene);
+    setPending([]);
+    showNotice('info', `Сечение построено: добавлено ${r.count} ${plural(r.count, 'шаг', 'шага', 'шагов')}. «Показать по шагам» — листать построение, Ctrl+Z — убрать`);
   };
 
   // --- журнал -----------------------------------------------------------------
@@ -613,7 +636,7 @@ export default function StereoEditor({
     const { scene: next, removed } = removeOpCascade(sceneRef.current, opId);
     if (removed.length <= 1) { setScene(next); setPending([]); return; }
     modal.confirm({
-      title: `Удалить ${removed.length} шага?`,
+      title: `Удалить ${removed.length} ${plural(removed.length, 'шаг', 'шага', 'шагов')}?`,
       content: 'Следом за этим шагом уйдут построения, которые на него опираются.',
       okText: 'Удалить',
       okButtonProps: { danger: true },
@@ -676,15 +699,42 @@ export default function StereoEditor({
     });
   };
 
-  const downloadSvg = () => {
-    const frame = renderStereo(model, camera, { width: 900, height: 720 });
-    const blob = new Blob([stereoSvgString(frame)], { type: 'image/svg+xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'stereo.svg';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const loadFromText = (sc, cam) => {
+    setScene(sc);
+    setCamera(cam);
+    setPending([]);
+    setViewStep(null);
+  };
+
+  // Картинка чертежа: скрытых точек и величин, которые видит только учитель, на ней нет.
+  const pictureSvg = () => stereoSvgString(renderStereo(model, camera, PICTURE), { crop: true });
+  const savePicture = async (kind) => {
+    try {
+      if (kind === 'svg') {
+        downloadBlob(new Blob([pictureSvg()], { type: 'image/svg+xml' }), 'stereo.svg');
+      } else if (kind === 'png') {
+        downloadBlob(await svgToPngBlob(pictureSvg()), 'stereo.png');
+      } else {
+        await copyPng(svgToPngBlob(pictureSvg()));
+        message.success('Картинка скопирована — вставьте её в документ или сообщение');
+      }
+    } catch (e) {
+      message.error(e.userText || 'Не получилось сделать картинку — скачайте SVG');
+    }
+  };
+  const pictureMenu = {
+    items: [
+      { key: 'copy', label: 'Скопировать картинку' },
+      { key: 'png', label: 'Скачать PNG' },
+      { key: 'svg', label: 'Скачать SVG' },
+    ],
+    onClick: ({ key }) => savePicture(key),
+  };
+
+  const lookBest = () => {
+    const view = bestView([model]);
+    if (view) setCamera((c) => ({ ...DEFAULT_CAMERA, zoom: c.zoom || 1, ...view }));
+    else showNotice('info', 'Лучшего ракурса не нашлось — поверните чертёж мышью');
   };
 
   const hint = toolHint(tool, pending, circleMode);
@@ -701,6 +751,14 @@ export default function StereoEditor({
             <Tooltip title="Чертёж текстом — и обратно">
               <Button icon={<FileTextOutlined />} onClick={() => setTextOpen(true)}>Текст</Button>
             </Tooltip>
+            {auth?.aiEnabled && (
+              <Tooltip title="Вставьте условие задачи — ИИ составит чертёж, вы проверите">
+                <Button icon={<RobotOutlined />} onClick={() => setDraftOpen(true)}>По условию</Button>
+              </Tooltip>
+            )}
+            <Dropdown menu={pictureMenu} trigger={['click']}>
+              <Button icon={<PictureOutlined />} aria-label="Картинка" title="Скопировать или скачать картинку" />
+            </Dropdown>
             <span className="stereo-cmd-help">{bodyTitle(scene.body)}</span>
           </Space>
           <Space wrap size={10}>
@@ -729,9 +787,14 @@ export default function StereoEditor({
             <Tooltip title="Блок ```stereo для задачи или теории — и обратно">
               <Button icon={<FileTextOutlined />} onClick={() => setTextOpen(true)}>Текст</Button>
             </Tooltip>
-            <Tooltip title="Картинка для печати или для доски">
-              <Button icon={<DownloadOutlined />} onClick={downloadSvg}>SVG</Button>
-            </Tooltip>
+            {auth?.aiEnabled && (
+              <Tooltip title="Вставьте условие задачи — ИИ составит чертёж, вы проверите">
+                <Button icon={<RobotOutlined />} onClick={() => setDraftOpen(true)}>По условию</Button>
+              </Tooltip>
+            )}
+            <Dropdown menu={pictureMenu} trigger={['click']}>
+              <Button icon={<DownloadOutlined />}>Картинка</Button>
+            </Dropdown>
           </Space>
         )}
       />
@@ -779,6 +842,7 @@ export default function StereoEditor({
                   {CAMERA_PRESETS.map((p) => (
                     <Button key={p.key} size="small" title={p.hint} onClick={() => setCamera(p.cam)}>{p.label}</Button>
                   ))}
+                  <Button size="small" title="Подобрать поворот: точки не сливаются, сечение не видно ребром" onClick={lookBest}>Удачный</Button>
                   <Tooltip title="Кликните по грани или сечению — взгляд встанет перпендикулярно ей (выносной чертёж)">
                     <Button
                       size="small"
@@ -841,6 +905,46 @@ export default function StereoEditor({
               </button>
             ))}
           </div>
+
+          {tool === 'point' && (
+            <div className="stereo-angle-style" aria-label="Точка по длине">
+              <span>Расстояние от конца:</span>
+              <StereoDimensionInput
+                size="small"
+                aria-label="Расстояние от конца отрезка"
+                placeholder="на глаз; или 3, 2√3"
+                value={pointLength}
+                allowClear
+                onChange={(e) => setPointLength(e.target.value)}
+              />
+              {pointLength.trim() && <span className="stereo-cmd-help">от того конца, к которому ближе клик</span>}
+            </div>
+          )}
+
+          {tool === 'section' && (
+            <div className="stereo-angle-style">
+              <Segmented
+                size="small"
+                aria-label="Как строить сечение"
+                value={bySteps ? 'steps' : 'once'}
+                options={[{ value: 'once', label: 'Сразу' }, { value: 'steps', label: 'По шагам' }]}
+                onChange={(v) => setBySteps(v === 'steps')}
+              />
+              {bySteps && <span className="stereo-cmd-help">следы и параллельные — отдельными шагами</span>}
+            </div>
+          )}
+
+          {tool === 'vector' && pending[0]?.kind === 'line' && (
+            <div className="stereo-angle-style">
+              <Segmented
+                size="small"
+                aria-label="Что построить из двух векторов"
+                value={vectorSign}
+                options={[{ value: '+', label: 'Сумма' }, { value: '-', label: 'Разность' }]}
+                onChange={setVectorSign}
+              />
+            </div>
+          )}
 
           {tool === 'circle' && (
             <div className="stereo-angle-style">
@@ -1031,8 +1135,8 @@ export default function StereoEditor({
               ? <div className="stereo-cmd-error">{cmdError}</div>
               : (
                 <div className="stereo-cmd-help">
-                  <code>середина AB</code> · <code>прямая K || AB</code> · <code>X на (K||AB) 0,5</code> ·
-                  {' '}<code>след MN ABCD</code> · <code>сечение MND</code> ·
+                  <code>M на AA1, AM = 3</code> · <code>прямая K || AB</code> · <code>угол AB1 BC1</code> ·
+                  {' '}<code>след MN ABCD</code> · <code>сечение MND по шагам</code> ·
                   {' '}<code>грань AA1C1C</code> · <code>переименовать M K</code>
                 </div>
               )}
@@ -1139,6 +1243,18 @@ export default function StereoEditor({
                         />
                       ) : st.op.note && <div className="stereo-step__note">{st.op.note}</div>}
                     </span>
+                    {st.op.type === 'section' && st.ok && !replay && (
+                      <Tooltip title="Построить это сечение по шагам">
+                        <Button
+                          className="stereo-step__del"
+                          size="small"
+                          type="text"
+                          icon={<OrderedListOutlined />}
+                          onClick={(e) => { e.stopPropagation(); buildSection(st.op.id); }}
+                          aria-label="Построить сечение по шагам"
+                        />
+                      </Tooltip>
+                    )}
                     <Tooltip title={opToCommand(st.op, model.opsById) ? 'Изменить команду шага (или двойной клик)' : 'Этот шаг текстом не выражается'}>
                       <Button
                         className="stereo-step__del"
@@ -1218,17 +1334,18 @@ export default function StereoEditor({
           setTimeout(() => cmdRef.current?.focus(), 0);
         }}
       />
+      <StereoDraftModal
+        open={draftOpen}
+        onClose={() => setDraftOpen(false)}
+        statement={statement}
+        onLoad={loadFromText}
+      />
       <StereoTextModal
         open={textOpen}
         onClose={() => setTextOpen(false)}
         scene={scene}
         camera={camera}
-        onLoad={(sc, cam) => {
-          setScene(sc);
-          setCamera(cam);
-          setPending([]);
-          setViewStep(null);
-        }}
+        onLoad={loadFromText}
       />
 
       <Modal

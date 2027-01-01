@@ -12,7 +12,8 @@ import {
 import { nextFreeName, nextFootName } from './naming';
 import { makeMeasure, makeAreaMeasure } from './measure';
 import { prettyName } from './bodies';
-import { paramOnLine, add, mul, sub } from './vec3';
+import { paramOnLine, distToLine, add, mul, sub, len } from './vec3';
+import { dimensionValue } from './dimensions';
 import {
   intersectLinePlane, planeFromPoints, affineCoords, pointInConvexPolygon,
 } from './geometry';
@@ -67,6 +68,8 @@ export const TOOLS = [
   { key: 'perpPlane', label: 'Плоскость ⊥', glyph: '◧⊥', hot: 'N' },
   { key: 'parPlane', label: 'Плоскость ∥', glyph: '◧∥', hot: 'J' },
   { key: 'commonPerp', label: 'Общий ⊥', glyph: '⊥⊥', hot: '1' },
+  { key: 'symmetry', label: 'Симметрия', glyph: '•|•', hot: 'Z' },
+  { key: 'shift', label: 'Перенос', glyph: '•→•', hot: '0' },
   { key: 'angle', label: 'Угол', glyph: '∠', hot: 'E' },
   { key: 'dihedral', label: 'Двугранный угол', glyph: '◣', hot: '2' },
   { key: 'length', label: 'Длина', glyph: '↦', hot: 'Y' },
@@ -164,7 +167,7 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
       }
       return pending.length
         ? 'Теперь вторую прямую (отметим угол между ними) или плоскость — грань / сечение (построим проекцию; Shift — задняя грань)'
-        : 'Три точки — ∠ABC (вершина вторая); две прямые — угол между ними; прямая и грань — угол с плоскостью';
+        : 'Три точки — ∠ABC (вершина вторая); две прямые — угол между ними (скрещивающиеся — с параллельным переносом); прямая и грань — угол с плоскостью';
     case 'length':
       return names.length
         ? `Подпись ${names[0]}… — выберите вторую точку`
@@ -190,7 +193,17 @@ export function toolHint(tool, pending = [], circleMode = 'through') {
     case 'commonPerp':
       return pending.length ? 'Теперь вторая прямая, скрещивающаяся с первой' : 'Выберите две скрещивающиеся прямые';
     case 'vector':
-      return names.length ? `Вектор ${names[0]}… — выберите конец` : 'Выберите начало, затем конец вектора';
+      if (pending[0]?.kind === 'line') return 'Теперь вторая стрелка — построим сумму или разность векторов';
+      return names.length ? `Вектор ${names[0]}… — выберите конец` : 'Выберите начало, затем конец вектора; сложить два вектора — кликните по двум готовым стрелкам';
+    case 'symmetry':
+      return names.length
+        ? `Точка, симметричная ${names[0]}, — относительно чего? Кликните по точке, прямой или по грани / сечению (Shift — задняя грань)`
+        : 'Выберите точку, затем центр, ось или плоскость симметрии';
+    case 'shift':
+      if (names.length === 2) return `Перенос ${names[0]} на вектор ${names[1]}… — выберите конец вектора`;
+      return names.length
+        ? `Перенос ${names[0]} на вектор… — кликните по стрелке или по двум точкам: началу и концу`
+        : 'Выберите точку, которую переносим, затем вектор: готовую стрелку или две точки';
     case 'axes': return 'Выберите начало координат: из вершины прямого угла оси пойдут по рёбрам, из другой точки — вправо, вглубь и вверх';
     case 'coords': return 'Кликните по точке — рядом с буквой встанут её координаты в выбранной системе; «Все точки» — подписать сразу все';
     case 'planeEq': return 'Кликните по грани или сечению — на чертеже появится уравнение этой плоскости (Shift — задняя грань)';
@@ -265,7 +278,12 @@ export function acceptedKinds(tool, pending = []) {
     case 'planeLine': return ['poly', 'face'];
     case 'dihedral': return pending.length ? ['poly', 'face'] : ['line', 'poly', 'face'];
     case 'commonPerp': return ['line'];
-    case 'vector': case 'axes': case 'coords': return ['point'];
+    case 'vector':
+      if (!pending.length) return ['point', 'line'];
+      return pending[0].kind === 'line' ? ['line'] : ['point'];
+    case 'symmetry': return pending.length ? ['point', 'line', 'poly', 'face'] : ['point'];
+    case 'shift': return pending.length === 1 ? ['point', 'line'] : ['point'];
+    case 'axes': case 'coords': return ['point'];
     case 'vecCoords': return pending.length ? ['point'] : ['point', 'line'];
     case 'planeEq': case 'normal': return ['poly', 'face'];
     case 'section': case 'circle': return ['point'];
@@ -308,12 +326,50 @@ export function chooseHit(tool, pending, hit) {
   return null;
 }
 
+const NOT_ARROW = 'Это не вектор — кликните по стрелке или по двум точкам: началу и концу';
+
+/** Вектор под курсором: [начало, конец]; null — линия не стрелка. */
+function arrowRef(model, target) {
+  const l = model.lines.find((x) => x.id === target.id);
+  if (l?.arrow && l.kind === 'segment' && Array.isArray(l.ref)) return l.ref;
+  // Стрелка поверх ребра или отрезка: попали в них — вектор тот же
+  const same = l && model.lines.find((x) => x.arrow && x.kind === 'segment' && Array.isArray(x.ref)
+    && [x.a, x.b].every((p) => distToLine(p, l.p, l.u) <= 1e-6 * model.body.size)
+    && (!target.pos || onSegment(target.pos, x)));
+  return same ? same.ref : null;
+}
+
+const onSegment = (p, l) => {
+  const t = paramOnLine(p, l.a, sub(l.b, l.a));
+  return t >= -0.02 && t <= 1.02;
+};
+
+/** Точка по длине: расстояние — от ближнего к клику конца отрезка. */
+function placeByLength(model, op, text) {
+  const raw = String(text).trim();
+  const d = dimensionValue(raw);
+  if (!(d > 0)) return { pending: [], error: 'Длина — положительное число: 3, 2√3 или 5/2' };
+  if (!Array.isArray(op.ref)) return { pending: [], error: 'По длине точка ставится на ребро или отрезок из двух точек' };
+  const [A, B] = op.ref.map((n) => model.points[n].pos);
+  const total = len(sub(B, A));
+  if (d > total * (1 + 1e-9)) {
+    return { pending: [], error: `Длина ${raw} больше отрезка ${op.ref.map(prettyName).join('')} (${String(Math.round(total * 100) / 100).replace('.', ',')}) — точка на него не попадёт` };
+  }
+  const { ratio, ...rest } = op;
+  void ratio;
+  const next = { ...rest, dist: raw, ...(op.t > 0.5 ? { distFrom: 1 } : {}) };
+  next.t = next.distFrom ? 1 - d / total : d / total;
+  return { pending: [], op: next };
+}
+
 /**
  * Клик инструмента.
  * @param hit — { point?: name, line?: { id, ref, t, ratio?, pos?, p?, u? }, face?: { id, verts }, poly?: { id }, shift? }
  * @returns {{ pending, op?, error?, attention?, paint?, rename?, hide?, view?, erase?, measure? }}
  */
-export function toolClick(tool, pending, hit, model, { circleMode = 'through', circleRadius, frame = null } = {}) {
+export function toolClick(tool, pending, hit, model, {
+  circleMode = 'through', circleRadius, frame = null, pointLength = '', vectorSign = '+', bySteps = false,
+} = {}) {
   const target = chooseHit(tool, pending, hit);
   if (!target) {
     if (tool === 'point' && hit.point) return { pending, error: `Здесь уже есть точка ${prettyName(hit.point)}` };
@@ -326,7 +382,7 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     target.verts = [target.center];
   }
   if (target.kind === 'face' && !target.verts && !(tool === 'point' && target.surface)
-    && ['point', 'trace', 'perp', 'angle', 'perpPlane', 'parPlane', 'planeLine', 'dihedral', 'plane', 'planeEq', 'normal'].includes(tool)) {
+    && ['point', 'trace', 'perp', 'symmetry', 'angle', 'perpPlane', 'parPlane', 'planeLine', 'dihedral', 'plane', 'planeEq', 'normal'].includes(tool)) {
     return {
       pending,
       error: target.surface
@@ -409,6 +465,7 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
       }
       const op = { id: newOpId(), type: 'pointOnLine', name: name(), ref: target.ref, t: target.t };
       if (target.ratio) op.ratio = target.ratio;
+      if (String(pointLength).trim()) return placeByLength(model, op, pointLength);
       return { pending: [], op };
     }
     case 'mid': {
@@ -561,7 +618,35 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     case 'commonPerp':
       if (!pending.length) return { pending: [target] };
       return { pending: [], op: makeCommonPerpOp(model, pending[0].ref, target.ref, newOpId()) };
+    case 'symmetry': {
+      if (!pending.length) return { pending: [target] };
+      const op = { id: newOpId(), type: 'image', name: name(), of: pending[0].name };
+      if (target.kind === 'point') return { pending: [], op: { ...op, center: target.name } };
+      if (target.kind === 'line') return { pending: [], op: { ...op, ref: target.ref } };
+      const plane = planeOfTarget(model, target);
+      return plane ? { pending: [], op: { ...op, plane } } : { pending };
+    }
+    case 'shift': {
+      if (!pending.length) return { pending: [target] };
+      let ref = pts.slice(1, 3);
+      if (target.kind === 'line') {
+        ref = arrowRef(model, target);
+        if (!ref) return { pending, error: NOT_ARROW };
+      } else if (pts.length < 3) return { pending: [...pending, target] };
+      if (ref[0] === ref[1]) return { pending: pending.slice(0, 1), error: 'Начало и конец вектора — разные точки' };
+      return { pending: [], op: { id: newOpId(), type: 'image', name: name(), of: pts[0], by: [{ k: '1', ref }] } };
+    }
     case 'vector':
+      if (target.kind === 'line') {
+        const ref = arrowRef(model, target);
+        if (!ref) return { pending, error: NOT_ARROW };
+        if (!pending.length) return { pending: [target] };
+        const first = arrowRef(model, pending[0]);
+        return {
+          pending: [],
+          op: { id: newOpId(), type: 'vectorSum', from: first[0], by: [{ k: '1', ref: first }, { k: vectorSign === '-' ? '-1' : '1', ref }] },
+        };
+      }
       if (pts.length < 2) return { pending: [target] };
       return { pending: [], op: { id: newOpId(), type: 'vector', ref: [pts[0], pts[1]] } };
     case 'axes': {
@@ -574,11 +659,9 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
       const sys = frame ? { frame } : {};
       if (tool === 'vecCoords') {
         if (target.kind === 'line') {
-          const l = model.lines.find((x) => x.id === target.id);
-          if (!l?.arrow || l.kind !== 'segment' || !Array.isArray(l.ref)) {
-            return { pending: [], error: 'Это не вектор — кликните по стрелке или по двум точкам: началу и концу' };
-          }
-          return { pending: [], op: { id: newOpId(), type: 'vecCoords', ref: l.ref, ...sys } };
+          const ref = arrowRef(model, target);
+          if (!ref) return { pending: [], error: NOT_ARROW };
+          return { pending: [], op: { id: newOpId(), type: 'vecCoords', ref, ...sys } };
         }
         if (pts.length < 2) return { pending: [target] };
         return { pending: [], op: { id: newOpId(), type: 'vecCoords', ref: pts.slice(0, 2), ...sys } };
@@ -596,7 +679,7 @@ export function toolClick(tool, pending, hit, model, { circleMode = 'through', c
     }
     case 'section':
       if (pts.length < 3) return { pending: [...pending, target] };
-      return { pending: [], op: { id: newOpId(), type: 'section', pts: pts.slice(0, 3) } };
+      return { pending: [], op: { id: newOpId(), type: 'section', ...(bySteps ? { bySteps: true } : {}), pts: pts.slice(0, 3) } };
     case 'circle':
       if (circleMode === 'radius') {
         return { pending: [], op: { id: newOpId(), type: 'circle', center: target.name, radius: circleRadius } };
@@ -899,6 +982,9 @@ export function setOpPosition(scene, opId, pos) {
       if (o.type === 'pointOnFace') return { ...o, s: pos.s, t: pos.t };
       const next = { ...o, t: pos.t };
       if (pos.ratio) next.ratio = pos.ratio; else delete next.ratio;
+      // Точку сдвинули рукой — заданной длины у неё больше нет.
+      delete next.dist;
+      delete next.distFrom;
       return next;
     }),
   };

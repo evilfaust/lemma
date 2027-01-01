@@ -15,8 +15,9 @@
 import { buildBody } from './bodies';
 import { evaluateScene } from './scene';
 import { planeFromPoints, sectionPolygon, intersectLinePlane, affineCoords } from './geometry';
-import { sub, mul, add, dot, dist, distToLine, paramOnLine } from './vec3';
+import { sub, mul, add, dot, dist, norm, distToLine, paramOnLine } from './vec3';
 import { describeOp } from './commands';
+import { constructSection, orientEdge, faceNames } from './sectionSteps';
 import { stereoDrawingSvg, stereoBlockMarkdown } from './dsl';
 import { DEFAULT_CAMERA } from './camera';
 import {
@@ -27,7 +28,7 @@ import {
   GEN_BODIES, texName, texNames, scaleDims, maxDim, bodyIntro,
 } from './genBodies';
 
-export { texName };
+export { texName, constructSection, orientEdge, faceNames };
 
 /** Тела генератора сечений: чертёж для «Постройте сечение» — draw каталога. */
 export const SECTION_BODIES = Object.fromEntries(Object.entries(GEN_BODIES).map(([key, b]) => [
@@ -47,8 +48,6 @@ export const SECTION_LEVELS = {
 
 const RATIOS = [[1, 1], [1, 2], [2, 1], [1, 3], [3, 1]];
 const GIVEN_NAMES = ['M', 'N', 'K'];
-const VERTEX_NAMES = ['L', 'P', 'Q', 'R', 'E', 'F', 'G'];
-const TRACE_NAMES = ['X', 'Y', 'Z', 'T', 'U', 'V', 'W'];
 const POLY_WORDS = {
   3: 'треугольник', 4: 'четырёхугольник', 5: 'пятиугольник', 6: 'шестиугольник', 7: 'семиугольник', 8: 'восьмиугольник',
 };
@@ -66,123 +65,6 @@ export function rng(seed) {
 }
 
 const pick = (rand, arr) => arr[Math.floor(rand() * arr.length)];
-
-// ─── построение методом следов ────────────────────────────────────────────
-
-/**
- * Журнал построения сечения по данным точкам.
- * @returns {{ ops, traces, parallels, names } | null} — null, если не сошлось
- */
-export function constructSection(body, given, poly) {
-  const size = body.size;
-  const eps = 1e-6 * size;
-  const inPlane = (f, p) => Math.abs(dot(f.n, p) - f.d) <= eps * 50;
-  const used = new Set([...body.order, ...given.map((g) => g.name)]);
-  const fresh = (list) => {
-    const n = list.find((x) => !used.has(x));
-    if (!n) return null;
-    used.add(n);
-    return n;
-  };
-  const known = given.map((g) => ({ name: g.name, pos: g.pos }));
-  const nameAt = (p) => known.find((k) => dist(k.pos, p) <= eps * 100)?.name || null;
-  const edgeOf = (p) => body.edges.find(([u, v]) => {
-    const U = body.vertices[u];
-    const D = sub(body.vertices[v], U);
-    const t = paramOnLine(p, U, D);
-    return t > 1e-6 && t < 1 - 1e-6 && distToLine(p, U, D) <= eps * 100;
-  }) || null;
-
-  // Стороны сечения и их грани
-  const todo = [];
-  for (let i = 0; i < poly.length; i += 1) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    const face = body.faces.find((f) => inPlane(f, a) && inPlane(f, b));
-    if (!face) return null;
-    todo.push({ face, a, b });
-  }
-
-  const ops = [];
-  const done = [];
-  let seq = 0;
-  const op = (o) => { seq += 1; const x = { id: `c${seq}`, ...o }; ops.push(x); return x; };
-  let traces = 0;
-  let parallels = 0;
-
-  // Недостающие концы стороны — пересечением прямой (l1) с рёбрами грани
-  const closeSide = (side, l1) => {
-    for (const E of [side.a, side.b]) {
-      if (nameAt(E)) continue;
-      const edge = edgeOf(E);
-      if (!edge) return false;
-      const name = fresh(VERTEX_NAMES);
-      if (!name) return false;
-      op({ type: 'intersect', name, l1, l2: orientEdge(body, edge, [1, 1]).edge });
-      known.push({ name, pos: E });
-    }
-    op({ type: 'segment', ref: [nameAt(side.a), nameAt(side.b)] });
-    side.na = nameAt(side.a);
-    side.nb = nameAt(side.b);
-    done.push(side);
-    todo.splice(todo.indexOf(side), 1);
-    return true;
-  };
-
-  for (let iter = 0; todo.length && iter < 40; iter += 1) {
-    // A. В грани две известные точки — сторона проводится сразу
-    const ready = todo.find((s) => known.filter((k) => inPlane(s.face, k.pos)).length >= 2);
-    if (ready) {
-      const pts = known.filter((k) => inPlane(ready.face, k.pos));
-      let best = [pts[0], pts[1]];
-      for (const p of pts) for (const q of pts) if (dist(p.pos, q.pos) > dist(best[0].pos, best[1].pos)) best = [p, q];
-      if (!closeSide(ready, [best[0].name, best[1].name])) return null;
-      continue;
-    }
-    // B. Противоположная грань уже рассечена — сторона ей параллельна
-    let advanced = false;
-    for (const s of todo) {
-      const Z = known.find((k) => inPlane(s.face, k.pos));
-      const par = Z && done.find((d) => dot(d.face.n, s.face.n) < -0.999999);
-      if (!par) continue;
-      const p = op({ type: 'parallel', through: Z.name, ref: [par.na, par.nb] });
-      parallels += 1;
-      if (!closeSide(s, p.id)) return null;
-      advanced = true;
-      break;
-    }
-    if (advanced) continue;
-    // C. След: продолжить готовую сторону до плоскости грани с одной точкой
-    const cands = [];
-    for (const s of todo) {
-      const Z = known.find((k) => inPlane(s.face, k.pos));
-      if (!Z) continue;
-      for (const d of done) {
-        if (Math.abs(dot(d.face.n, s.face.n)) > 0.999999) continue;
-        const r = intersectLinePlane({ p: d.a, u: sub(d.b, d.a) }, { n: s.face.n, d: s.face.d }, size);
-        if (r.kind !== 'point' || dist(r.point, Z.pos) < 0.05 * size || nameAt(r.point)) continue;
-        cands.push({ s, d, T: r.point, far: dist(r.point, body.center) });
-      }
-    }
-    if (!cands.length) return null;
-    cands.sort((x, y) => x.far - y.far);
-    const c = cands[0];
-    if (c.far > 2.6 * size) return null; // след слишком далеко — чертёж не поместится
-    const name = fresh(TRACE_NAMES);
-    if (!name) return null;
-    op({ type: 'trace', name, ref: [c.d.na, c.d.nb], plane: faceNames(body, c.s.face.verts) });
-    known.push({ name, pos: c.T });
-    traces += 1;
-  }
-  if (todo.length) return null;
-  op({ type: 'section', pts: given.map((g) => g.name) });
-  let names = poly.map((p) => nameAt(p));
-  if (names.some((n) => !n)) return null;
-  // Многоугольник — с первой данной точки (M…), обход тот же
-  const m = names.indexOf(given[0].name);
-  if (m > 0) names = [...names.slice(m), ...names.slice(0, m)];
-  return { ops, traces, parallels, names };
-}
 
 // ─── точная площадь ──────────────────────────────────────────────────────
 
@@ -250,32 +132,6 @@ export function exactCubeSectionArea(body, a, given) {
 }
 
 // ─── генерация задания ────────────────────────────────────────────────────
-
-// Ребро по-учебному: вершина пирамиды первой («SA»), иначе по алфавиту и
-// индексу («A₁D₁», а не «D₁A₁»). Доля переворачивается вместе с ребром.
-export function orientEdge(body, edge, ratio) {
-  const apex = body.spec.kind === 'pyramid' || body.spec.kind === 'tetra' ? body.order[body.order.length - 1] : null;
-  const key = (n) => [n.charCodeAt(0), Number(n.slice(1) || 0)];
-  const [u, v] = edge;
-  const flip = apex && (u === apex || v === apex)
-    ? v === apex
-    : key(u)[0] > key(v)[0] || (key(u)[0] === key(v)[0] && key(u)[1] > key(v)[1]);
-  return flip ? { edge: [v, u], ratio: [ratio[1], ratio[0]] } : { edge: [u, v], ratio: [...ratio] };
-}
-
-// Грань по-учебному: вершина пирамиды первой («SAB»), иначе с наименьшей
-// вершины основания, обход сохраняется («AA₁D₁D», а не «DAA₁D₁»). Движку
-// порядок имён грани не важен (findFace ищет по набору).
-export function faceNames(body, verts) {
-  const apex = body.spec.kind === 'pyramid' || body.spec.kind === 'tetra' ? body.order[body.order.length - 1] : null;
-  const rank = (n) => (n === apex ? -1 : body.order.indexOf(n));
-  let start = 0;
-  verts.forEach((n, i) => { if (rank(n) < rank(verts[start])) start = i; });
-  const rot = [...verts.slice(start), ...verts.slice(0, start)];
-  // из двух направлений обхода — то, где следующая вершина «меньше»
-  const rev = [rot[0], ...rot.slice(1).reverse()];
-  return rank(rev[1]) < rank(rot[1]) ? rev : rot;
-}
 
 // Ответ «по-школьному»: знаменатель до 4, под корнем до 150
 const niceArea = (s) => s && s.q <= 4n && s.m <= 150n && s.k <= 999n;

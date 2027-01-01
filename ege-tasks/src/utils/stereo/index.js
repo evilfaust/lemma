@@ -17,3 +17,4 @@ export * from './flat';
 export * from './net';
 export * from './slider';
 export * from './bestView';
+export * from './expand';

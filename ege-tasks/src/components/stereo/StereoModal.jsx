@@ -13,6 +13,7 @@ import { parseStereoBlock } from '../../utils/stereo/dsl';
  */
 export default function StereoModal({
   open, onClose, initialSpec = null, onApply, applyLabel, defaultFormat = 'block', showFormat = true,
+  statement = '',
 }) {
   const initial = useMemo(
     () => (open && initialSpec ? parseStereoBlock(initialSpec) : null),
@@ -56,6 +57,7 @@ export default function StereoModal({
           initialScene={initial?.scene || null}
           initialCamera={initial?.camera || null}
           initialColor={!!initial?.color}
+          statement={statement}
           applyLabel={applyLabel || (initialSpec ? 'Обновить чертёж' : 'Вставить чертёж')}
           onApply={(scene, camera, { color }) => onApply?.({
             scene, camera, color, size: initial?.size || null, format, still: !!initial?.still,

@@ -419,6 +419,7 @@ export default function useFieldInserts({ form, fields = {}, onEdit }) {
           <StereoModal
             open
             initialSpec={stereoTarget.spec || null}
+            statement={form.getFieldValue('statement_md') || ''}
             defaultFormat={stereoTarget.format || 'block'}
             onClose={() => setStereoTarget(null)}
             onApply={({

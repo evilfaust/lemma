@@ -13,6 +13,7 @@ import cors from 'cors';
 import * as cheerio from 'cheerio';
 import { parseSdamgiaHtml, SDAMGIA_BASE_URL } from './sdamgia-lib.mjs';
 import { buildFeedbackMessages, cleanFeedback } from './feedback-prompt.mjs';
+import { buildStereoMessages, cleanStereoBlock } from './stereo-prompt.mjs';
 import { isSdamgiaUrl, safeFetch } from './net-guard.mjs';
 import {
   SCAN_BLANK_PROMPT, scanModels, modelsForSlot, shouldTryNext, parseScanReply, extractJson,
@@ -584,7 +585,7 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
     service: 'lemma-backend-helper',
-    features: ['sdamgia-parser', 'latex-fix', 'vec-search', 'scan-blank', 'scan-task-list'],
+    features: ['sdamgia-parser', 'latex-fix', 'vec-search', 'scan-blank', 'scan-task-list', 'stereo-draft'],
     timestamp: new Date().toISOString(),
   });
 });
@@ -688,6 +689,60 @@ app.post('/intensive-feedback', aiGate, async (req, res) => {
   } catch (error) {
     console.error('[intensive-feedback] error:', error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /stereo-draft (v3.9.649)
+ * Чертёж по условию задачи: { statement, section?, previous?, errors? } →
+ * { block } (текст блока ```stereo) | { refuse } (почему не вышло).
+ * Проверяет чертёж движок на клиенте; previous + errors — повтор с найденными
+ * ошибками. Промпт — `stereo-prompt.mjs`. Модель — STEREO_DRAFT_MODEL; выбрана
+ * пробой на 59 задачах №14 (haiku-5-5 точнее gpt-5.2, gpt-4.1 и gemini).
+ */
+app.post('/stereo-draft', aiGate, async (req, res) => {
+  const { statement, section, previous, errors } = req.body || {};
+  if (typeof statement !== 'string' || !statement.trim()) {
+    return res.status(400).json({ error: 'Нужно условие задачи' });
+  }
+  const aiUrl = process.env.TIMEWEB_AI_URL;
+  const aiKey = process.env.TIMEWEB_AI_KEY;
+  const aiModel = process.env.STEREO_DRAFT_MODEL || 'anthropic/claude-haiku-5-5';
+  if (!aiUrl || !aiKey) {
+    return res.status(503).json({ error: 'LLM endpoint не настроен на сервере (TIMEWEB_AI_URL / TIMEWEB_AI_KEY)' });
+  }
+  try {
+    const resp = await fetch(aiUrl, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${aiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: aiModel,
+        // С запасом: «думающая» модель тратит этот же лимит на рассуждение.
+        max_tokens: 6000,
+        messages: buildStereoMessages({
+          statement,
+          section: section === true,
+          previous: typeof previous === 'string' ? previous : '',
+          errors: Array.isArray(errors) ? errors : [],
+        }),
+      }),
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!resp.ok) {
+      const body = await resp.text();
+      console.error('[stereo-draft] upstream:', resp.status, body.slice(0, 200));
+      return res.status(502).json({ error: `AI gateway HTTP ${resp.status}` });
+    }
+    const data = await resp.json();
+    const out = cleanStereoBlock(data?.choices?.[0]?.message?.content);
+    if (!out.block && !out.refuse) return res.status(502).json({ error: 'Модель не дала чертежа — попробуйте ещё раз' });
+    console.log(`[stereo-draft] model=${aiModel} ${out.refuse ? 'refuse' : `lines=${out.block.split('\n').length}`}`);
+    res.json(out);
+  } catch (error) {
+    console.error('[stereo-draft] error:', error.message);
+    res.status(error.name === 'TimeoutError' ? 504 : 500).json({
+      error: error.name === 'TimeoutError' ? 'Модель отвечает слишком долго — попробуйте ещё раз' : 'Не получилось получить чертёж',
+    });
   }
 });
 
