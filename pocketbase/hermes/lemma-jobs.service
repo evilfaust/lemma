@@ -8,7 +8,7 @@ ExecStart=/usr/bin/python3 -I %h/.hermes/lemma-jobs/lemma_jobs.py
 Environment=HTTPS_PROXY=socks5h://127.0.0.1:1080 HTTP_PROXY=socks5h://127.0.0.1:1080 ALL_PROXY=socks5h://127.0.0.1:1080 NO_PROXY=127.0.0.1,localhost,::1
 Restart=always
 RestartSec=30
-# Вместе с одним запуском Гермеса: на малине 1,8 ГБ памяти, основной бот важнее.
+# Здесь только скрипт и клиент Гермеса: сам запрос выполняет работающий бот (hermes-telegram).
 MemoryHigh=450M
 MemoryMax=600M
 Nice=10

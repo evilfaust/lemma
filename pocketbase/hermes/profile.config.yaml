@@ -1,12 +1,21 @@
 # Профиль `lemma` для поручений из Lemma. 🚨 Пустой список наборов = Гермес без
 # инструментов (ни терминала, ни файлов, ни сети): в запросе чужие тексты задач.
+# Плагины выключены по той же причине: они добавляют свои инструменты.
+_config_version: 59
 model:
   provider: openai-codex
   default: gpt-6.3-astra
+  base_url: https://chatgpt.com/backend-api/codex
+  api_mode: codex_responses
 agent:
   reasoning_effort: medium
+  # Этот набор Гермес добавляет сам даже к пустому списку.
+  disabled_toolsets: [mobile_device]
 platform_toolsets:
   cli: []
+plugins:
+  enabled: []
+  disabled: [google]
 memory:
   memory_enabled: false
   user_profile_enabled: false
