@@ -24,3 +24,23 @@
 
 .stg-fig { flex: none; display: grid; gap: 4px; justify-items: start; min-width: 140px; font-size: 14px; color: var(--sh-ink); }
 .stg-q { margin: 4px 0 0; font-size: 15px; color: var(--sh-ink-2); text-align: center; }
+
+/* таблица текстовой задачи */
+.stg-table-wrap { margin: 10px 0 4px; overflow-x: auto; }
+.stg-table { border-collapse: collapse; font-size: 15px; }
+.stg-table th, .stg-table td { padding: 8px 14px; border: 1px solid var(--sh-line); text-align: center; }
+.stg-table thead th { font-weight: 500; font-size: 13.5px; color: var(--sh-ink-2); }
+.stg-table tbody th { font-weight: 500; text-align: left; }
+.stg-table td { min-width: 84px; font-size: 17px; }
+.stg-table td.is-ask { background: var(--sh-accent-soft); color: var(--sh-accent); font-weight: 700; box-shadow: inset 0 0 0 2px var(--sh-accent); }
+
+/* условие текстовой задачи */
+.stg-story { margin: 0 0 10px; font-size: 16.5px; line-height: 1.5; }
+.stg-story p { margin: 0; }
+
+@media (max-width: 560px) {
+  .stg-table { width: 100%; font-size: 14px; }
+  .stg-table th, .stg-table td { padding: 7px 5px; }
+  .stg-table thead th { font-size: 12.5px; }
+  .stg-table td { min-width: 0; font-size: 15px; }
+}

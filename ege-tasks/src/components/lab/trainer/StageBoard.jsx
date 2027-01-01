@@ -1,8 +1,27 @@
 import { Button } from 'antd';
 import RootPad from './RootPad';
-import { Tex } from './Tex';
+import { Tex, TexText } from './Tex';
 import { currentStage, passedFacts } from '../../../utils/lab/stageGame';
 import './stageBoard.css';
+
+/** Таблица условия: строки — участники, «?» — клетка, которую спрашивает шаг. */
+function StageTable({ table }) {
+  return (
+    <div className="stg-table-wrap">
+      <table className="stg-table">
+        <thead><tr><th aria-label="Участник" />{table.cols.map(c => <th key={c}><TexText text={c} /></th>)}</tr></thead>
+        <tbody>
+          {table.rows.map(r => (
+            <tr key={r.name}>
+              <th scope="row">{r.name}</th>
+              {r.cells.map((c, i) => <td key={i} className={c === '?' ? 'is-ask' : undefined}>{c === '?' ? '?' : c ? <Tex tex={c} /> : ''}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /**
  * Экран шага для тренажёров «цепочкой шагов» (`utils/lab/stageGame.js`):
@@ -14,7 +33,7 @@ export default function StageBoard({ s, dispatch, hints = {} }) {
   const factList = facts.length ? (
     <dl className="stg-facts">
       {facts.map((f, i) => (
-        <div key={i} className="stg-fact">{f.label && <dt>{f.label}</dt>}<dd><Tex tex={f.tex} /></dd></div>
+        <div key={i} className="stg-fact">{f.label && <dt>{f.label}</dt>}<dd>{f.text ? <TexText text={f.text} /> : <Tex tex={f.tex} />}</dd></div>
       ))}
     </dl>
   ) : null;
@@ -23,15 +42,17 @@ export default function StageBoard({ s, dispatch, hints = {} }) {
   const hint = live && hints[st.key] ? hints[st.key](s) : null;
   return <>
     {factList}
+    {st.table && <StageTable table={st.table} />}
     {hint}
     {st.kind === 'choice' && <>
       {st.lead && <p className="stg-lead"><Tex tex={st.lead} /></p>}
+      {st.leadText && <div className="stg-lead"><TexText text={st.leadText} /></div>}
       <div className="stg-options" role="radiogroup" aria-label={st.ariaLabel || 'Варианты'}>
         {st.options.map((o, i) => (
           <button key={i} type="button" role="radio" aria-checked={s.choice === i} disabled={!live}
             className={`sh-card stg-option${s.choice === i ? ' is-on' : ''}${s.revealed && o.ok ? ' is-right' : ''}`}
             onClick={() => dispatch({ type: 'choose', i })}>
-            <Tex tex={o.tex} />
+            {o.text ? <TexText text={o.text} /> : <Tex tex={o.tex} />}
           </button>
         ))}
       </div>

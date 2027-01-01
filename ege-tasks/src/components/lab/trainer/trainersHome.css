@@ -1,0 +1,64 @@
+/* Главная «Лаборатория → Тренажёры»: карточки по темам. Цвет темы приходит
+   классом is-blue / is-violet / is-fuchsia / is-teal и красит только рисунок и номер. */
+.th-page { max-width: 1180px; }
+.th-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 8px; }
+.th-filters .ant-segmented { max-width: 100%; overflow-x: auto; }
+.th-class { width: 170px; }
+.th-hint { font-size: 13px; color: var(--ink-3); }
+.th-alert { margin-top: 12px; }
+
+.th-section { margin-top: 26px; }
+.th-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 12px; }
+.th-head h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+.th-head span { font-size: 13px; color: var(--ink-3); }
+.th-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 14px; }
+
+.th-card { --tone: var(--c-blue); --tone-soft: var(--c-blue-soft); position: relative; display: flex; min-width: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: 12px; transition: border-color .15s ease, box-shadow .15s ease; }
+.th-card.is-violet { --tone: var(--c-violet); --tone-soft: var(--c-violet-soft); }
+.th-card.is-teal { --tone: var(--c-teal); --tone-soft: var(--c-teal-soft); }
+.th-card.is-fuchsia { --tone: var(--c-fuchsia); --tone-soft: var(--c-fuchsia-soft); }
+.th-card:hover { border-color: var(--tone); box-shadow: 0 4px 14px rgba(13, 19, 33, .07); }
+.th-card:focus-within { border-color: var(--tone); }
+
+.th-figure { flex: 0 0 172px; display: grid; place-items: center; padding: 10px; background: var(--tone-soft); color: var(--tone); }
+.th-figure svg:not(.katex svg) { display: block; width: 100%; height: auto; max-height: 132px; }
+.tf-line { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.tf-line.is-thin { stroke-width: 1.75; }
+.tf-line.is-thick { stroke-width: 5; }
+.tf-axis { stroke: var(--ink-2); stroke-width: 1.75; }
+.tf-axis.is-thin { stroke-width: 1; stroke: var(--ink-3); }
+.tf-none { fill: none; }
+.tf-ring { fill: none; stroke: var(--ink-3); stroke-width: 1.25; }
+.tf-dash { stroke: currentColor; stroke-width: 1.25; stroke-dasharray: 4 3; }
+.tf-soft { fill: currentColor; opacity: .14; }
+.tf-dot { fill: currentColor; stroke: currentColor; stroke-width: 2; }
+.tf-open { fill: var(--bg-raised); stroke: currentColor; stroke-width: 2; }
+.th-figure text { text-anchor: middle; fill: var(--ink-2); font-size: 14px; }
+.th-figure .tf-sign { fill: currentColor; font-size: 22px; font-weight: 700; }
+.th-figure .tf-sign.is-small { font-size: 17px; }
+.th-figure .tf-label { fill: currentColor; font-size: 16px; font-weight: 600; }
+.tf-formula { display: grid; justify-items: center; gap: 8px; font-size: 17px; white-space: nowrap; }
+.tf-formula .is-sub { font-size: 15px; color: var(--ink-2); }
+
+.th-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 16px 12px; }
+.th-title { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }
+.th-title a { color: var(--ink); }
+/* вся карточка — ссылка; кнопки подвала лежат выше */
+.th-title a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.th-title a:focus-visible { outline: none; }
+.th-title a:focus-visible::after { outline: 2px solid var(--tone); outline-offset: -2px; }
+.th-n { flex: none; min-width: 21px; height: 21px; border-radius: 6px; background: var(--tone-soft); color: var(--tone); font-size: 12.5px; line-height: 21px; text-align: center; letter-spacing: 0; }
+.th-marks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.th-about { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.th-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--rule-soft); font-size: 12.5px; color: var(--ink-3); }
+.th-foot > :first-child { margin-right: auto; }
+.th-open { color: var(--ink-2); font-weight: 500; }
+.th-switch { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); cursor: pointer; }
+.th-size { white-space: nowrap; }
+.th-try { position: relative; z-index: 1; white-space: nowrap; font-weight: 500; }
+
+@media (max-width: 560px) {
+  .th-card { flex-direction: column; }
+  .th-figure { flex: none; min-height: 108px; }
+  .th-figure svg:not(.katex svg) { width: auto; height: 108px; }
+}

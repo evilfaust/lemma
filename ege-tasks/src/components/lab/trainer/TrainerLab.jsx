@@ -1,27 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Progress, Segmented, Spin, Switch, Table, Tooltip, Typography } from 'antd';
-import { BarChartOutlined, ExperimentOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
-import { useSearchParams } from 'react-router-dom';
+import { BarChartOutlined, ExperimentOutlined, LeftOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../../shared/services/pocketbase';
 import { useAuth } from '../../../contexts/AuthContext';
 import { WorkspacePageHeader, EmptyState, SectionCard, Chip, groupHex } from '../../workspace/ui';
-import { TRAINERS, trainerByKey } from '../../../utils/lab/trainers';
+import { TRAINERS, topicOf, trainerByKey } from '../../../utils/lab/trainers';
 import { applyTaskResult, emptyProgress, restartLevel, ratingOf, starsOf, levelsDone } from '../../../utils/lab/trainerGame';
-import intervalModule from '../interval/intervalModule';
-import extremumModule from '../extremum/extremumModule';
-import base18Module from '../base18/base18Module';
-import rootsModule from '../roots/rootsModule';
-import lognumModule from '../lognum/lognumModule';
-import logpropModule from '../logprop/logpropModule';
-import logeqModule from '../logeq/logeqModule';
-import logineqModule from '../logineq/logineqModule';
-import logeq13Module from '../logeq13/logeq13Module';
-import logineq15Module from '../logineq15/logineq15Module';
+import { loadTrainer } from './loadTrainer';
+import { useTrainerClasses } from './useTrainerClasses';
+import TrainersHome from './TrainersHome';
 import TrainerShell from './TrainerShell';
-import { Tex } from './Tex';
+import { Tex, TexText } from './Tex';
 import './trainerLab.css';
-
-const MODULES = { interval: intervalModule, extremum: extremumModule, base18: base18Module, roots: rootsModule, lognum: lognumModule, logprop: logpropModule, logeq: logeqModule, logineq: logineqModule, logeq13: logeq13Module, logineq15: logineq15Module };
 
 const { Text } = Typography;
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -121,7 +112,7 @@ function StudentDetails({ mod, student }) {
                   <span>Уровень {e.level} · задание {e.taskNo + 1}</span>
                   <span>{fmtDate(e.at)}</span>
                 </div>
-                <div className="li-log-tex"><Tex tex={e.tex} /></div>
+                <div className="li-log-tex">{mod.textLog ? <TexText text={e.tex} /> : <Tex tex={e.tex} />}</div>
                 <div className="li-log-meta">
                   {e.failed ? <Chip tone="rose">жизни кончились</Chip> : e.errors ? <Chip tone="amber">ошибок: {e.errors}</Chip> : <Chip tone="teal">без ошибок</Chip>}
                   {Object.entries(e.byStep || {}).map(([k, n]) => <Chip key={k} dot={false}>{mod.LADDER_LABELS[k]}: {n}</Chip>)}
@@ -193,34 +184,11 @@ function ProgressPanel({ mod, group, enabled }) {
   </>;
 }
 
-function ClassesPanel({ mod }) {
+function ClassesPanel({ mod, selected, onSelect }) {
   const { canEdit } = useAuth();
-  const [groups, setGroups] = useState(null), [enabled, setEnabled] = useState([]);
-  const [error, setError] = useState(''), [busy, setBusy] = useState(''), [selected, setSelected] = useState(null);
-  const load = useCallback(async () => {
-    setError('');
-    try {
-      const [gs, res] = await Promise.all([api.getTeachingGroups(), api.getLabTrainerClasses()]);
-      setGroups(gs.filter(g => g.kind !== 'course'));
-      setEnabled(res.classes);
-    } catch (e) {
-      setError(e.status === 404 ? 'Тренажёры ещё не подключены на сервере: нужна миграция и хук lab_trainer (см. LAB_INTERVAL_EXPERIMENT.md).' : e.message);
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-
+  const { groups, enabled, error, setError, busy, load, toggle, isOn } = useTrainerClasses();
   const mine = enabled.filter(c => c.trainer === mod.key);
-  const enabledIds = new Set(mine.map(c => c.group));
-  const same = (c, group) => c.group === group.id && c.trainer === mod.key;
-  const toggle = async (group, on) => {
-    setBusy(group.id);
-    try {
-      await api.setLabTrainerClass(mod.key, group.id, on);
-      setEnabled(list => (on ? [...list.filter(c => !same(c, group)), { group: group.id, trainer: mod.key, name: group.name, year: group.year }] : list.filter(c => !same(c, group))));
-    } catch (e) { setError(e.message); }
-    finally { setBusy(''); }
-  };
-  const othersOn = (g) => TRAINERS.filter(t => t.key !== mod.key && enabled.some(c => c.group === g.id && c.trainer === t.key)).map(t => t.title);
+  const othersOn = (g) => TRAINERS.filter(t => t.key !== mod.key && isOn(t.key, g.id)).map(t => t.title);
 
   if (error && !groups) return <Alert type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />;
   if (!groups) return <div className="li-wait"><Spin /></div>;
@@ -241,10 +209,10 @@ function ClassesPanel({ mod }) {
       <div className="ws-grid">
         {rows.map(g => {
           const hex = groupHex(g);
-          const on = enabledIds.has(g.id);
+          const on = isOn(mod.key, g.id);
           const initials = (g.name || '?').replace(/[«»"]/g, '').trim().slice(0, 2).toUpperCase();
           return (
-            <div key={g.id} className={`ws-tile li-tile${g.id === selected ? ' is-selected' : ''}`} onClick={() => setSelected(g.id)}>
+            <div key={g.id} className={`ws-tile li-tile${g.id === selected ? ' is-selected' : ''}`} onClick={() => onSelect(g.id)}>
               <div className="ws-tile__top">
                 <span className="ws-tile__badge" style={{ color: hex.base, background: hex.soft }}>{initials}</span>
                 <div style={{ minWidth: 0, flex: 1 }}>
@@ -255,19 +223,19 @@ function ClassesPanel({ mod }) {
               </div>
               <div className="ws-tile__foot">
                 <span onClick={stop}>
-                  <Switch size="small" checked={on} loading={busy === g.id} disabled={!canEdit || (!!busy && busy !== g.id)}
-                    onChange={v => toggle(g, v)} aria-label={`«${mod.title}» для ${g.name}`} />
+                  <Switch size="small" checked={on} loading={busy === `${mod.key}:${g.id}`} disabled={!canEdit || (!!busy && busy !== `${mod.key}:${g.id}`)}
+                    onChange={v => toggle(mod.key, g, v)} aria-label={`«${mod.title}» для ${g.name}`} />
                 </span>
                 <Text type="secondary" className="li-switch-label">{on ? 'включён' : 'выключен'}</Text>
                 <Button size="small" type={g.id === selected ? 'primary' : 'text'} icon={<BarChartOutlined />} style={{ marginLeft: 'auto' }}
-                  onClick={(e) => { stop(e); setSelected(g.id); }}>Прогресс</Button>
+                  onClick={(e) => { stop(e); onSelect(g.id); }}>Прогресс</Button>
               </div>
             </div>
           );
         })}
       </div>
     )}
-    {current && <div className="li-stack li-progress"><ProgressPanel key={`${mod.key}-${current.id}`} mod={mod} group={current} enabled={enabledIds.has(current.id)} /></div>}
+    {current && <div className="li-stack li-progress"><ProgressPanel key={`${mod.key}-${current.id}`} mod={mod} group={current} enabled={isOn(mod.key, current.id)} /></div>}
   </>;
 }
 
@@ -286,26 +254,44 @@ function DemoTrainer({ mod }) {
   );
 }
 
-export default function TrainerLab() {
-  const [params, setParams] = useSearchParams();
-  const key = trainerByKey(params.get('t')) ? params.get('t') : TRAINERS[0].key;
+/** Страница одного тренажёра: классы с прогрессом или проба. */
+function TrainerPage({ info, params, setParams }) {
+  const [mod, setMod] = useState(null), [error, setError] = useState('');
   const tab = params.get('tab') === 'try' ? 'try' : 'classes';
+  const group = params.get('g');
+  const topic = topicOf(info);
   const set = (patch) => setParams(prev => {
     const next = new URLSearchParams(prev);
     Object.entries(patch).forEach(([k, v]) => next.set(k, v));
     return next;
   }, { replace: true });
-  const mod = MODULES[key], info = trainerByKey(key);
+  const load = useCallback(() => {
+    setError('');
+    loadTrainer(info.key).then(m => setMod(() => m)).catch(() => setError('Не удалось загрузить тренажёр. Проверьте связь и повторите.'));
+  }, [info.key]);
+  useEffect(() => { load(); }, [load]);
+
+  let body;
+  if (error) body = <Alert type="error" showIcon message={error} action={<Button onClick={load}>Повторить</Button>} />;
+  else if (!mod) body = <div className="li-wait"><Spin /></div>;
+  else if (tab === 'try') body = <DemoTrainer mod={mod} />;
+  else body = <ClassesPanel mod={mod} selected={group} onSelect={g => set({ g })} />;
   return (
-    <div style={{ maxWidth: 1100 }}>
-      <WorkspacePageHeader icon={<ExperimentOutlined />} accent="violet" title="Тренажёры"
-        subtitle="Лаборатория: ученики решают задания по шагам, ошибки и прогресс — у вас"
+    <div className="li-page">
+      <Link className="li-back" to={group ? `?g=${group}` : '?'}><LeftOutlined aria-hidden /> Все тренажёры</Link>
+      <WorkspacePageHeader icon={<ExperimentOutlined />} accent={topic.tone} title={info.title}
+        subtitle={`${info.marks.map(m => m.text).join(', ')} · ${info.levelCount} уровней по ${info.tasksPerLevel} заданий. ${info.about}`}
         extra={<Segmented value={tab} onChange={v => set({ tab: v })} options={[{ label: 'Классы и прогресс', value: 'classes' }, { label: 'Попробовать тренажёр', value: 'try' }]} />} />
-      <div className="li-pick">
-        <Segmented value={key} onChange={v => set({ t: v })} options={TRAINERS.map(t => ({ label: t.title, value: t.key }))} />
-        <Text type="secondary">{info.exam} · {mod.LEVEL_COUNT} уровней по {mod.TASKS_PER_LEVEL} заданий. {info.about}</Text>
-      </div>
-      {tab === 'classes' ? <ClassesPanel key={key} mod={mod} /> : <DemoTrainer key={key} mod={mod} />}
+      {body}
     </div>
   );
+}
+
+/** «Лаборатория → Тренажёры»: главная со всеми тренажёрами, ?t=<ключ> — один из них. */
+export default function TrainerLab() {
+  const [params, setParams] = useSearchParams();
+  const info = trainerByKey(params.get('t'));
+  return info
+    ? <TrainerPage key={info.key} info={info} params={params} setParams={setParams} />
+    : <TrainersHome params={params} setParams={setParams} />;
 }

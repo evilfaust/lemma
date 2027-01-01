@@ -9,8 +9,13 @@
  *             `label` (TeX уравнения), `fact`;
  * - verdict — у каждого кандидата «подходит / посторонний»: `items: [{ tex, ok,
  *             whyOk, whyBad }]`, `fact`;
- * - value   — набрать одно число: `v`, `label`, `hint`.
+ * - value   — набрать одно число: `v`, `label`, `hint`;
+ * - marks   — отметить нужное на рисунке: `items: [{ ok, why }]` (рисует и
+ *             принимает нажатия экран модуля), `missHint`, `noun`.
  *
+ * Вариант выбора — формула (`tex`) или текст с формулами в $…$ (`text`); так
+ * же `lead`/`leadText`, `fact`/`factText`. `table` у шага — таблица условия.
+ * Ключ шага может повторяться (серия для каждого значения, клетки таблицы).
  * Пройденный шаг показывает `fact` (TeX) в цепочке над текущим. Жизни, очки
  * и прогресс — общие (`trainerGame.js`). Всё чистое, без React и сети.
  */
@@ -22,7 +27,7 @@ const same = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b));
 export function newRound(task, level, { streak = 0 } = {}) {
   return {
     ...baseRound(task, level, task.steps.slice(), { streak }),
-    choice: null, input: '', roots: [], noRoots: false, verdicts: [],
+    choice: null, input: '', roots: [], noRoots: false, verdicts: [], marks: [],
   };
 }
 
@@ -31,8 +36,8 @@ export const currentStage = (s) => s.task.stages[s.si];
 /** Пройденные шаги (и показанный после ошибок) — их факты над текущим шагом. */
 export function passedFacts(s) {
   return s.task.stages
-    .filter((st, i) => st.fact && (s.done || i < s.si || (i === s.si && s.revealed)))
-    .map(st => ({ key: st.key, label: st.factLabel || null, tex: st.fact }));
+    .filter((st, i) => (st.fact || st.factText) && (s.done || i < s.si || (i === s.si && s.revealed)))
+    .map(st => ({ key: st.key, label: st.factLabel || null, tex: st.fact, text: st.factText }));
 }
 
 const READ_HINT = 'Не получается прочитать число. Примеры записи: $3$, $-2$, $\\frac{3}{2}$ (набери 3/2), $0{,}5$.';
@@ -42,12 +47,13 @@ function reveal(s) {
   if (st.kind === 'choice') s.choice = st.answer;
   else if (st.kind === 'roots') { s.roots = st.roots.map(r => ({ v: r.v, tex: r.tex })); s.noRoots = !st.roots.length; s.input = ''; }
   else if (st.kind === 'verdict') s.verdicts = st.items.map(it => it.ok);
+  else if (st.kind === 'marks') s.marks = st.items.flatMap((it, i) => (it.ok ? [i] : []));
   else s.input = '';
 }
 
 const fail = (s, text) => failStep(s, text, reveal);
 
-function clear(s) { s.choice = null; s.input = ''; s.roots = []; s.noRoots = false; s.verdicts = []; }
+function clear(s) { s.choice = null; s.input = ''; s.roots = []; s.noRoots = false; s.verdicts = []; s.marks = []; }
 
 function finish(s) {
   finishRound(s, s.task.finishText || '');
@@ -58,7 +64,7 @@ function next(s, okText) {
   advanceStep(s, okText, finish);
 }
 
-const listTex = (xs) => xs.map(r => `x = ${r.tex}`).join(';\\ ');
+const listTex = (xs, v = 'x') => xs.map(r => `${v} = ${r.tex}`).join(';\\ ');
 
 function check(s) {
   const st = currentStage(s);
@@ -77,10 +83,10 @@ function check(s) {
       const want = st.roots;
       if (s.noRoots && want.length) { fail(s, `Корни есть — реши уравнение $${st.label}$.`); return; }
       const extra = s.roots.find(r => !want.some(w => same(w.v, r.v)));
-      if (extra) { fail(s, `$x = ${extra.tex}$ — не корень уравнения $${st.label}$: подставь и проверь.`); return; }
+      if (extra) { fail(s, st.extraHint ? st.extraHint(extra) : `$${st.varTex || 'x'} = ${extra.tex}$ — не корень уравнения $${st.label}$: подставь и проверь.`); return; }
       const miss = want.find(w => !s.roots.some(r => same(w.v, r.v)));
       if (miss) { fail(s, st.missHint || `Найдены не все корни уравнения $${st.label}$.`); return; }
-      next(s, want.length ? `Верно: $${listTex(want)}$.` : 'Верно: корней нет.');
+      next(s, want.length ? `Верно: $${listTex(want, st.varTex)}$.` : 'Верно: корней нет.');
       return;
     }
     case 'verdict': {
@@ -99,6 +105,14 @@ function check(s) {
       if (!r) { s.msg = { kind: 'info', text: READ_HINT }; return; }
       if (!same(r.v, st.v)) { fail(s, st.hint); return; }
       next(s, null);
+      return;
+    }
+    case 'marks': {
+      if (!s.marks.length) { s.msg = { kind: 'info', text: `Отметь на рисунке ${st.noun || 'нужное'}.` }; return; }
+      const extra = s.marks.find(i => !st.items[i].ok);
+      if (extra != null) { fail(s, st.items[extra].why); return; }
+      if (st.items.some((it, i) => it.ok && !s.marks.includes(i))) { fail(s, st.missHint); return; }
+      next(s, st.okText || null);
       return;
     }
     default:
@@ -126,6 +140,11 @@ export function roundReducer(state, action) {
       const v = s.verdicts.slice(); v[action.i] = action.ok; s.verdicts = v; s.msg = null;
       break;
     }
+    case 'mark':
+      if (st.kind !== 'marks') return state;
+      s.marks = s.marks.includes(action.i) ? s.marks.filter(i => i !== action.i) : [...s.marks, action.i];
+      s.msg = null;
+      break;
     case 'rootKey':
       if (!typing) return state;
       if (action.key === 'bs') s.input = s.input.slice(0, -1);
@@ -170,17 +189,18 @@ export const keypadOf = (s) => {
  * перемешан. null — неверных меньше двух.
  */
 export function choiceStage(key, ok, wrongs, R, extra = {}, max = 2) {
-  const seen = new Set([ok.sig ?? ok.tex]);
+  const sigOf = (o) => o.sig ?? o.tex ?? o.text;
+  const seen = new Set([sigOf(ok)]);
   const bad = [];
   for (const w of wrongs) {
     if (!w) continue;
-    const sig = w.sig ?? w.tex;
+    const sig = sigOf(w);
     if (seen.has(sig)) continue;
     seen.add(sig);
     bad.push(w);
   }
   if (bad.length < Math.min(2, max)) return null;
-  const options = R.shuffle([{ tex: ok.tex, ok: true, why: ok.why || '' }, ...bad.slice(0, max).map(w => ({ tex: w.tex, ok: false, why: w.why }))]);
+  const options = R.shuffle([{ tex: ok.tex, text: ok.text, ok: true, why: ok.why || '' }, ...bad.slice(0, max).map(w => ({ tex: w.tex, text: w.text, ok: false, why: w.why }))]);
   return { key, kind: 'choice', options, answer: options.findIndex(o => o.ok), ...extra };
 }
 
@@ -196,5 +216,27 @@ export function tools(rnd = Math.random) {
   };
   return { ri, pick, chance, shuffle, rnd };
 }
+
+/** Задание из сборщика `build(level, R, taskNo)` (null — числа не подошли); avoid — ключи недавних. */
+export function generatorOf(build) {
+  return (level, { taskNo = 0, avoid = [], rnd = Math.random } = {}) => {
+    const R = tools(rnd);
+    let last = null;
+    for (let attempt = 0; attempt < 600; attempt++) {
+      const t = build(level, R, taskNo);
+      if (!t) continue;
+      last = t;
+      if (!avoid.includes(t.key)) return t;
+    }
+    if (last) return last;
+    throw new Error(`Не удалось составить задание уровня ${level}`);
+  };
+}
+
+/** Лесенка шагов: stepsOf(уровень) — какие шаги на нём бывают. */
+export const stageLadder = (keys, levels, stepsOf) => keys.map(key => {
+  const cells = levels.map(L => (stepsOf(L).includes(key) ? 'self' : 'none'));
+  return { key, from: cells.indexOf('self') + 1, cells };
+});
 
 export { currentStep };

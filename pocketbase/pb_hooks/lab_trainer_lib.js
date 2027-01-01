@@ -11,9 +11,14 @@
 
 const TRAINERS = {
   interval: { title: 'Метод интервалов', steps: ['roots', 'order', 'mult', 'fill', 'signs', 'roofs', 'answer'], levels: 10, tasks: 5 },
+  derivgraph: { title: 'График функции и производная', steps: ['look', 'mark', 'trait', 'value'], levels: 9, tasks: 5 },
   extremum: { title: 'Исследование функции', steps: ['deriv', 'zeros', 'signs', 'extrema', 'pick', 'value'], levels: 9, tasks: 5 },
   base18: { title: 'Числа и неравенства', steps: ['estimate', 'bounds', 'shade', 'match'], levels: 10, tasks: 5 },
+  wordprob: { title: 'Текстовые задачи', steps: ['unknown', 'cell', 'eq', 'solve', 'value'], levels: 10, tasks: 5 },
+  trigeq: { title: 'Тригонометрические уравнения: №13 а', steps: ['form', 'troots', 'keep', 'series', 'answer'], levels: 9, tasks: 5 },
   roots: { title: 'Отбор корней на окружности', steps: ['series', 'arc', 'pick', 'values'], levels: 8, tasks: 5 },
+  expeq: { title: 'Показательные уравнения и неравенства', steps: ['factor', 'base', 'sign', 'roots', 'answer'], levels: 10, tasks: 5 },
+  expsub: { title: 'Показательные: №13 а и №15', steps: ['subst', 'troots', 'keep', 'back', 'tsol', 'answer'], levels: 10, tasks: 5 },
   lognum: { title: 'Логарифм числа', steps: ['common', 'bpow', 'npow', 'value'], levels: 8, tasks: 5 },
   logprop: { title: 'Свойства логарифмов', steps: ['sum', 'power', 'base', 'spot', 'value'], levels: 9, tasks: 5 },
   logeq: { title: 'Логарифмические уравнения', steps: ['odz', 'reduce', 'roots', 'check', 'answer'], levels: 9, tasks: 5 },

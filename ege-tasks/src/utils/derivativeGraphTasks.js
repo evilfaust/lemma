@@ -1619,3 +1619,6 @@ export function generateGraphVariants(settings) {
 }
 
 export const GRAPH_CATEGORIES = ALL_CATS;
+
+/** Сцены и чертежи — тренажёру лаборатории «График и производная» (`lab/derivgraphTrainer.js`). */
+export const graphKit = { fScene, dScene, specF, specD, derivIntegers, longest };

@@ -1,0 +1,17 @@
+/* Чертёж тренажёра «График функции и производная» и отметки поверх него. */
+/* чертёж чёрно-белый — подложка остаётся светлой и в тёмной теме */
+.dg-plot { position: relative; margin: 10px auto 4px; background: #fff; border-radius: 10px; }
+.dg-plot .coordplot, .dg-plot .coordplot svg { display: block !important; width: 100%; height: auto; }
+.dg-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dg-marks.is-live [role="button"] { pointer-events: auto; cursor: pointer; outline: none; }
+.dg-piece rect { fill: transparent; }
+.dg-piece path { fill: none; stroke: transparent; stroke-width: 7; stroke-linecap: round; stroke-opacity: .55; }
+.dg-piece.is-on rect { fill: var(--sh-accent); fill-opacity: .13; }
+.dg-piece.is-on path { stroke: var(--sh-accent); }
+.dg-marks.is-live .dg-piece:hover:not(.is-on) rect { fill: var(--sh-accent); fill-opacity: .06; }
+.dg-piece:focus-visible rect { stroke: var(--sh-accent); stroke-width: 2; }
+.dg-hit { fill: transparent; }
+.dg-dot { fill: #fff; stroke: var(--sh-accent); stroke-width: 2.5; }
+.dg-point.is-on .dg-dot { fill: var(--sh-accent); }
+.dg-point.is-on .dg-hit, .dg-marks.is-live .dg-point:hover .dg-hit { fill: var(--sh-accent); fill-opacity: .16; }
+.dg-point:focus-visible .dg-hit { stroke: var(--sh-accent); stroke-width: 2; }

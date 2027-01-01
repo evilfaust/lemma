@@ -15,10 +15,15 @@ import * as logeq from '../utils/lab/logeqTrainer';
 import * as logineq from '../utils/lab/logineqTrainer';
 import * as logeq13 from '../utils/lab/logeq13Trainer';
 import * as logineq15 from '../utils/lab/logineq15Trainer';
+import * as derivgraph from '../utils/lab/derivgraphTrainer';
+import * as wordprob from '../utils/lab/wordprobTrainer';
+import * as trigeq from '../utils/lab/trigeqTrainer';
+import * as expeq from '../utils/lab/expeqTrainer';
+import * as expsub from '../utils/lab/expsubTrainer';
 import { applyTaskResult as intervalApply, INTERVAL_CONFIG } from '../utils/lab/intervalGame';
 
 const lib = createRequire(import.meta.url)('../../../pocketbase/pb_hooks/lab_trainer_lib.js');
-const CORES = { interval, extremum, base18, roots, lognum, logprop, logeq, logineq, logeq13, logineq15 };
+const CORES = { interval, extremum, base18, roots, lognum, logprop, logeq, logineq, logeq13, logineq15, derivgraph, wordprob, trigeq, expeq, expsub };
 
 function seeded(seed) {
   let s = seed >>> 0;

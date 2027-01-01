@@ -76,7 +76,7 @@ function LevelsScreen({ mod, progress, onStart, onRestart, intro, busy }) {
                 <span className="ivt-level-name">{L.name}</span>
                 <Stars n={best?.stars || 0} />
                 <span className="ivt-level-about">{L.about}</span>
-                {examples[i] && <span className="ivt-level-ex"><Tex tex={`\\displaystyle ${examples[i]}`} /></span>}
+                {examples[i] && <span className="ivt-level-ex">{mod.textLog ? <TexText text={examples[i]} /> : <Tex tex={`\\displaystyle ${examples[i]}`} />}</span>}
                 {run ? <span className="ivt-level-run">Продолжить: задание {run.taskNo + 1} из {mod.TASKS_PER_LEVEL} · {run.score} очк.</span>
                   : best ? <span className="ivt-level-best">Рекорд: {best.score} очк.</span> : null}
               </button>
@@ -115,10 +115,10 @@ function GameScreen({ mod, s, dispatch, level, taskNo, run, progress, save, onNe
       </div>
     </div>
     <section className="sh-card ivt-sheet">
-      <Statement s={s} />
+      <Statement s={s} dispatch={dispatch} />
       <ol className="ivt-steps" aria-label="Шаги решения">
         {s.steps.map((k, i) => (
-          <li key={k} className={D || i < s.si ? 'is-done' : i === s.si ? 'is-current' : ''} aria-current={!D && i === s.si ? 'step' : undefined}>{mod.STEP_NAMES[k]}</li>
+          <li key={`${k}${i}`} className={D || i < s.si ? 'is-done' : i === s.si ? 'is-current' : ''} aria-current={!D && i === s.si ? 'step' : undefined}>{mod.STEP_NAMES[k]}</li>
         ))}
       </ol>
       {!D && main && <p className="ivt-instr">{main}{small && <small>{small}</small>}</p>}
