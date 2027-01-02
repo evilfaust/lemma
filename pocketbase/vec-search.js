@@ -454,6 +454,20 @@ export function findPairs(taskIds, minCos = 0.7) {
 }
 
 /**
+ * Где лежат векторы задач: Map id → [rowid]. 🚨 DELETE … WHERE task_id в vec0 —
+ * полный проход по индексу на каждую задачу: уборка 3 тысяч записей заняла 12 минут
+ * и всё это время сервис не отвечал (02.01.2027). По rowid удаление мгновенное.
+ */
+function vectorPlaces(w, table, ids) {
+  const wanted = new Set(ids);
+  const places = new Map();
+  for (const { rowid, task_id } of w.prepare(`SELECT rowid, task_id FROM ${table}`).iterate()) {
+    if (wanted.has(task_id)) places.set(task_id, [...(places.get(task_id) || []), rowid]);
+  }
+  return places;
+}
+
+/**
  * Инкрементальная запись векторов в vec.db (A: /index-vectors).
  * rows: [{ task_id, vec:[float×1024], text_hash, model? }]. Upsert по task_id.
  * Открывает отдельное WRITABLE-соединение; поисковое инвалидируется.
@@ -467,17 +481,16 @@ function indexVectorsInto(table, metaTable, rows, int8 = false) {
     w.pragma('busy_timeout = 5000');
     w.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${table} USING vec0(task_id TEXT, embedding ${int8 ? 'INT8' : 'FLOAT'}[${DIM}] distance_metric=cosine);`);
     w.exec(`CREATE TABLE IF NOT EXISTS ${metaTable} (task_id TEXT PRIMARY KEY, model TEXT, dim INTEGER, text_hash TEXT, indexed_at TEXT);`);
-    const del = w.prepare(`DELETE FROM ${table} WHERE task_id = ?`);
+    const del = w.prepare(`DELETE FROM ${table} WHERE rowid = ?`);
     const ins = w.prepare(`INSERT INTO ${table}(task_id, embedding) VALUES (?, ${int8 ? 'vec_int8(?)' : '?'})`);
     const meta = w.prepare(`INSERT INTO ${metaTable}(task_id, model, dim, text_hash, indexed_at)
       VALUES (@task_id, @model, @dim, @text_hash, @indexed_at)
       ON CONFLICT(task_id) DO UPDATE SET model=@model, dim=@dim, text_hash=@text_hash, indexed_at=@indexed_at`);
-    const known = w.prepare(`SELECT 1 FROM ${metaTable} WHERE task_id = ?`);
+    const places = vectorPlaces(w, table, rows.map(({ task_id }) => task_id));
     const tx = w.transaction((items) => {
       for (const r of items) {
         if (!Array.isArray(r.vec) || r.vec.length !== DIM) throw new Error(`bad vec dim for ${r.task_id}`);
-        // Удаление в vec0 — полный проход по индексу: только тем, кто там есть.
-        if (known.get(r.task_id)) del.run(r.task_id);
+        for (const place of places.get(r.task_id) || []) del.run(place);
         ins.run(r.task_id, int8 ? toInt8(r.vec) : Buffer.from(Float32Array.from(r.vec).buffer));
         meta.run({ task_id: r.task_id, model: r.model || 'bge-m3', dim: DIM, text_hash: r.text_hash || '', indexed_at: new Date().toISOString() });
       }
@@ -1038,9 +1051,12 @@ function pruneVectorsFrom(table, metaTable, validIds) {
     }
     const onVps = new Set(all);
     const orphans = all.filter((id) => !valid.has(id));
-    const delVec = w.prepare(`DELETE FROM ${table} WHERE task_id = ?`);
+    const delVec = w.prepare(`DELETE FROM ${table} WHERE rowid = ?`);
     const delMeta = w.prepare(`DELETE FROM ${metaTable} WHERE task_id = ?`);
-    const tx = w.transaction((ids) => { for (const id of ids) { delVec.run(id); delMeta.run(id); } });
+    const places = vectorPlaces(w, table, orphans);
+    const tx = w.transaction((ids) => {
+      for (const id of ids) { for (const place of places.get(id) || []) delVec.run(place); delMeta.run(id); }
+    });
     tx(orphans);
     const total = w.prepare(`SELECT count(*) c FROM ${table}`).get().c;
     const missing_on_vps = validIds.filter((id) => !onVps.has(id));
