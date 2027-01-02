@@ -13,13 +13,16 @@ PB_URL=http://127.0.0.1:8090 SU_EMAIL="$PB_ADMIN_EMAIL" SU_PASS="$PB_ADMIN_PASSW
 PB_URL=http://127.0.0.1:8090 SU_EMAIL="$PB_ADMIN_EMAIL" SU_PASS="$PB_ADMIN_PASSWORD" ./bootstrap-folders.sh
 ```
 
+Хранилище, созданное до 02.01.2027, закрывает миграция
+`pb_migrations/1798900000_materials_private_read.js` (`pocketbase migrate up --migrationsDir=…`).
+
 - **`materials`** (base) — файлы: `title, file (≤500MB), original_name, category
   (textbook|worksheet|generated|methodical|reference|other), subject, tags, size,
-  mime, lesson_ids, note_ids, description, folder→folders (опц.)`. Read публичный,
-  write — логин `users`.
+  mime, lesson_ids, note_ids, description, folder→folders (опц.)`. Список читает и
+  правит только логин `users`; сам файл открывается по точной ссылке без входа.
 - **`folders`** (base, v3.9.72, `bootstrap-folders.sh`) — иерархия папок Библиотеки:
   `name, parent→folders (self-relation, опц.)`. Явный id коллекции `pbcfilesfolders`.
-  Read публичный, write — логин `users`. Удаление папки: PB вычищает ссылки →
+  Чтение и запись — логин `users`. Удаление папки: PB вычищает ссылки →
   подпапки и файлы оказываются в корне. Фронт работает и БЕЗ этой коллекции
   (listFolders → 404 → null → UI прячет папки).
 - **`users`** (auth) — логин фронта (identity=email, токен 60 дней). Запись в

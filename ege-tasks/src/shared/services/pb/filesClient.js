@@ -4,7 +4,8 @@
 //
 // Архитектура: pb-files владеет файлами (коллекция `materials`), боевой VPS-PB
 // хранит только ссылки. Запись закрыта логином в auth-коллекцию `users`
-// (identity=email, токен 60 дней). Чтение публичное. См. memory/pb_files_storage.
+// (identity=email, токен 60 дней), список материалов и папок — тоже (02.01.2027);
+// сам файл по точной ссылке открывается без входа. См. memory/pb_files_storage.
 import PocketBase, { LocalAuthStore } from 'pocketbase';
 
 const DEFAULT_FILES_URL = 'https://files.l.oipav.ru';
@@ -152,7 +153,7 @@ export const materialsApi = {
     return pbFiles.collection('materials').delete(id);
   },
 
-  // Прямая ссылка на файл (чтение публичное — токен не нужен).
+  // Прямая ссылка на файл (файл по ссылке открыт — токен не нужен).
   fileUrl(record) {
     if (!record?.id || !record?.file) return '';
     return `${FILES_BASE_URL}/api/files/materials/${record.id}/${encodeURIComponent(record.file)}`;

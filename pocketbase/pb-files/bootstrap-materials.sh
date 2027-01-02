@@ -27,8 +27,8 @@ curl -s "$PB_URL/api/collections" \
 {
   "name": "materials",
   "type": "base",
-  "listRule": "",
-  "viewRule": "",
+  "listRule": "@request.auth.collectionName = \"users\"",
+  "viewRule": "@request.auth.collectionName = \"users\"",
   "createRule": "@request.auth.id != \"\"",
   "updateRule": "@request.auth.id != \"\"",
   "deleteRule": "@request.auth.id != \"\"",
