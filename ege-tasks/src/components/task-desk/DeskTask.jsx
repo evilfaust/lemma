@@ -28,8 +28,9 @@ export function Fate({ entry, score, group }) {
   );
 }
 
+// «18.» — начало нумерованного списка, а не ответ: точку в конце снимаем.
 const Answer = ({ task }) => (String(task.answer ?? '').trim()
-  ? <span className="td-answer"><small>Ответ</small> <MathRenderer text={String(task.answer)} /></span>
+  ? <span className="td-answer"><small>Ответ</small> <MathRenderer text={String(task.answer).trim().replace(/^(-?\d+)\.$/, '$1')} /></span>
   : <span className="td-answer is-weak">нет ответа</span>);
 
 const Thumb = memo(function Thumb({ picture, md }) {
@@ -41,9 +42,10 @@ const Thumb = memo(function Thumb({ picture, md }) {
 
 /**
  * Задача в списке или карточкой. Нажатие открывает её справа, «Редактировать» —
- * сразу окно правки; галочка — общая «Подборка» учителя.
+ * сразу окно правки; галочка — общая «Подборка» учителя. `more` — сколько таких же
+ * задач с другими числами свёрнуто под этой строкой (поиск по смыслу).
  */
-function DeskTask({ entry, task, images, subtitle, cards, current, marked, score, group, onOpen, onMark, onEdit }) {
+function DeskTask({ entry, task, images, subtitle, cards, current, marked, score, group, more = 0, unfolded, twin, groupKey, onUnfold, onOpen, onMark, onEdit }) {
   const open = () => onOpen(entry.id);
   const check = onMark && (
     <Checkbox checked={marked} aria-label={`Отметить ${entry.code}`} onClick={(event) => event.stopPropagation()}
@@ -55,6 +57,12 @@ function DeskTask({ entry, task, images, subtitle, cards, current, marked, score
       onClick={(event) => { event.stopPropagation(); onEdit(entry.id); }}>Редактировать</Button>
   );
   const fate = <Fate entry={entry} score={score} group={group} />;
+  const same = more > 0 && (
+    <button type="button" className="td-same" aria-expanded={Boolean(unfolded)} onClick={(event) => { event.stopPropagation(); onUnfold(groupKey); }}>
+      {unfolded ? 'Свернуть такие же' : `и ещё ${more} ${plural(more, 'такая же', 'такие же', 'таких же')}`}
+    </button>
+  );
+  const look = `${current ? ' is-current' : ''}${twin ? ' is-twin' : ''}`;
   const md = task ? rewriteImageUrls(task.statement_md || '', images) : '';
   const picture = task ? api.getTaskImageUrl(task) : '';
   const wait = !task && <Skeleton active title={false} paragraph={{ rows: 2 }} />;
@@ -62,20 +70,20 @@ function DeskTask({ entry, task, images, subtitle, cards, current, marked, score
 
   if (cards) {
     return (
-      <article className={`td-card${current ? ' is-current' : ''}`} data-task={entry.id} onClick={open}>
+      <article className={`td-card${look}`} data-task={entry.id} onClick={open}>
         <header>{check}{code}<span className="td-sub">{subtitle}</span></header>
         {wait || gone || <div className="td-text we-stm"><StatementText md={task.statement_md || ''} picture={picture} images={images} /></div>}
-        <footer>{task && !gone && <Answer task={task} />}{fate}{edit}</footer>
+        <footer>{task && !gone && <Answer task={task} />}{fate}{same}{edit}</footer>
       </article>
     );
   }
   return (
-    <article className={`td-row${current ? ' is-current' : ''}`} data-task={entry.id} onClick={open}>
+    <article className={`td-row${look}`} data-task={entry.id} onClick={open}>
       {check}
       <div className="td-main">
         <header>{code}<span className="td-sub">{subtitle}</span>{task && !gone && <Answer task={task} />}</header>
         {wait || gone || <div className="td-text td-clamp"><MathRenderer text={rowText(md)} /></div>}
-        <footer>{fate}{edit}</footer>
+        <footer>{fate}{same}{edit}</footer>
       </div>
       {task && !gone && <Thumb picture={picture} md={md} />}
     </article>

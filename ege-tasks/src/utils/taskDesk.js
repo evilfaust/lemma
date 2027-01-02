@@ -64,6 +64,39 @@ export function searchBody(query) {
   };
 }
 
+/** Искать по смыслу? Код и номер «Решу» — всегда по словам: смысла в них нет. */
+export function searchesMeaning(view) {
+  const text = view.q.trim();
+  return Boolean(view.meaning) && text.length > 1 && !normalizeCodeQuery(text) && !parseSdamgiaSearch(text).id;
+}
+/** Переключить «По словам · По смыслу»: вместе с поиском меняется и порядок. */
+export const withMeaning = (view, meaning) => ({
+  ...view, meaning, inSolution: false, sort: meaning ? 'near' : view.sort === 'near' ? EMPTY_VIEW.sort : view.sort,
+});
+
+/** Ответ поиска по смыслу [[id, близость, группа]] → { found: Map id → близость, groups: Map id → группа }. */
+export function readMeaning(items) {
+  return { found: new Map(items.map(([id, near]) => [id, near])), groups: new Map(items.map(([id, , group]) => [id, group])) };
+}
+
+/**
+ * Одинаковые задачи с разными числами — одной строкой: первая по порядку, у неё
+ * `more` — сколько ещё таких же. Раскрытые (`opened` — Set групп) стоят следом.
+ * @returns {{ rows: { entry, group, more, twin }[], different: number }}
+ */
+export function foldSame(list, groups, opened) {
+  const members = new Map();
+  for (const entry of list) {
+    const group = groups.get(entry.id) ?? entry.id;
+    if (members.has(group)) members.get(group).push(entry); else members.set(group, [entry]);
+  }
+  const rows = [...members].flatMap(([group, [first, ...others]]) => [
+    { entry: first, group, more: others.length, twin: false },
+    ...(opened.has(group) ? others.map((entry) => ({ entry, group, more: 0, twin: true })) : []),
+  ]);
+  return { rows, different: members.size };
+}
+
 /* ── Темы ── */
 
 const EXAM_ORDER = new Map(EXAM_TYPE_OPTIONS.map(({ value }, i) => [value, i]));
@@ -86,7 +119,7 @@ export function orderTopics(topics) {
 /* ── Отбор ── */
 
 export const EMPTY_VIEW = {
-  q: '', inSolution: false, exam: '', topic: '', sub: '', group: '', mode: '', free: false, difficulty: '', source: '',
+  q: '', meaning: false, inSolution: false, exam: '', topic: '', sub: '', group: '', mode: '', free: false, difficulty: '', source: '',
   tags: [], year: '', picture: false, solution: false, noAnswer: false, review: false, noTopic: false, sort: 'code', task: '',
 };
 export const MODES = [
@@ -97,6 +130,8 @@ export const SORTS = [
   { value: 'code', label: 'По номерам' }, { value: 'hard', label: 'Хуже решают — выше' },
   { value: 'difficulty', label: 'По сложности' }, { value: 'fresh', label: 'Сначала новые' },
 ];
+
+export const NEAR_SORT = { value: 'near', label: 'Ближе по смыслу' };
 
 const FILTERS = ['mode', 'free', 'difficulty', 'source', 'tags', 'year', 'picture', 'solution', 'noAnswer', 'review', 'noTopic'];
 const isSet = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value));
@@ -129,13 +164,14 @@ function matcher(view, { scores }) {
 const share = (score) => (score?.n ? score.c / score.n : 2); // не решали — в конец
 const rest = (entry) => (entry.solved ? { n: entry.solved, c: entry.correct } : null);
 
-function comparator(view, ranks, scores) {
+function comparator(view, ranks, scores, found) {
   const seq = (entry) => parseCode(entry.code)?.seq ?? 1e6;
   const byCode = (a, b) => a.rank - b.rank || a.seq - b.seq || (a.entry.code < b.entry.code ? -1 : 1);
   const byKey = (x, y) => x.key - y.key || byCode(x, y);
   const key = {
     hard: (entry) => share(view.group && scores ? scores.get(entry.id) : rest(entry)),
     difficulty: (entry) => Number(entry.difficulty) || 9,
+    near: (entry) => -(found?.get(entry.id) ?? 0),
   }[view.sort];
   const wrap = (entry) => ({ entry, rank: ranks.get(entry.topic) ?? 1e6, seq: seq(entry), key: key?.(entry) ?? 0 });
   if (view.sort === 'fresh') {
@@ -146,7 +182,7 @@ function comparator(view, ranks, scores) {
 
 /**
  * Что показать.
- * @param found — Map id → 1 (условие, код) | 0 (слова только с решением); null — поиска нет
+ * @param found — Map id → 1 (условие, код) | 0 (слова только с решением) | близость по смыслу; null — поиска нет
  * @param scores — Map id → { n, c, at }: как решал выбранный класс; null — неизвестно
  * @returns {{ list, topics, subs, exams, solutionOnly, elsewhere }}
  *   topics/subs/exams — Map «сколько подходит», solutionOnly — сколько ещё задач
@@ -176,7 +212,7 @@ export function selectTasks(entries, view, { topics, found = null, scores = null
     if (view.topic === entry.topic) entry.subtopic.forEach((id) => add(counts.subs, id));
     if (here(entry)) list.push(entry);
   }
-  const [wrap, compare] = comparator(view, ranks, scores);
+  const [wrap, compare] = comparator(view, ranks, scores, found);
   return {
     list: list.map(wrap).sort(compare).map(({ entry }) => entry),
     ...counts, solutionOnly, total, elsewhere: total - list.length,
@@ -186,7 +222,7 @@ export function selectTasks(entries, view, { topics, found = null, scores = null
 /* ── Адрес ── */
 
 const TEXT = { q: 'q', exam: 'exam', topic: 'topic', sub: 'sub', group: 'class', mode: 'mode', difficulty: 'dif', source: 'source', year: 'year', sort: 'sort', task: 'task' };
-const SWITCH = { inSolution: 'insol', free: 'free', picture: 'pic', solution: 'sol', noAnswer: 'noanswer', review: 'review', noTopic: 'notopic' };
+const SWITCH = { meaning: 'mean', inSolution: 'insol', free: 'free', picture: 'pic', solution: 'sol', noAnswer: 'noanswer', review: 'review', noTopic: 'notopic' };
 
 export function viewToParams(view) {
   const params = new URLSearchParams();
@@ -202,7 +238,7 @@ export function paramsToView(params) {
   for (const [key, name] of Object.entries(SWITCH)) view[key] = params.get(name) === '1';
   view.tags = (params.get('tags') || '').split(',').filter(Boolean);
   if (!MODES.some(({ value }) => value === view.mode)) view.mode = '';
-  if (!SORTS.some(({ value }) => value === view.sort)) view.sort = EMPTY_VIEW.sort;
+  if (!SORTS.some(({ value }) => value === view.sort)) view.sort = view.meaning && view.sort === NEAR_SORT.value ? view.sort : EMPTY_VIEW.sort;
   return view;
 }
 

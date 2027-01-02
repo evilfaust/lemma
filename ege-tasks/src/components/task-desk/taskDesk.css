@@ -23,6 +23,13 @@
 .td-seg button { border: 0; background: none; border-radius: 5px; padding: 4px 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
 .td-seg button[aria-pressed=true] { background: #fff; box-shadow: 0 1px 2px rgba(13, 19, 33, .12); font-weight: 500; }
 
+.td-how { flex: none; align-items: stretch; }
+.td-how button { padding: 4px 12px; font-size: 14px; }
+.td-same { border: 0; background: var(--accent-soft); color: var(--accent-ink); border-radius: 10px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.td-same:hover { text-decoration: underline; }
+.td-row.is-twin { padding-left: 34px; }
+.td-card.is-twin { border-left: 3px solid #b9c5ff; }
+
 .td-cols { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; }
 .td-cols.has-panel { grid-template-columns: 200px minmax(0, 1fr) minmax(360px, 42%); }
 
@@ -126,6 +133,9 @@
   .td-cols, .td-cols.has-panel { display: block; }
   .td-cols .td-topics, .td-cols.has-panel .td-topics { display: block; position: static; max-height: none; overflow: visible; padding: 0; }
   .td-class { flex-wrap: wrap; }
+  .td-find { flex-wrap: wrap; }
+  .td-find .ant-input-affix-wrapper { flex: 1 1 200px; }
+  .td-how { order: 1; }
   .td-class .td-seg button { padding: 4px 7px; }
   .td-head { padding-left: 0; }
   .td-panel { position: fixed; inset: 0; z-index: 900; max-height: none; border: 0; border-radius: 0; }

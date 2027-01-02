@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/pocketbase';
 import { entryOf } from '../utils/taskDesk';
+import { searchTasksByMeaning } from '../utils/taskTextSearch';
 
 // Список банка — на время жизни вкладки браузера: возврат на страницу
 // показывает его сразу, свежий дочитывается следом.
@@ -75,6 +76,8 @@ export function useTaskBankIndex() {
 }
 
 export const useDeskSearch = (query) => useLoaded(query, (text) => api.searchTaskDesk(text));
+/** Поиск по смыслу: { found: Map id → близость, groups: Map id → «одна и та же задача» }. */
+export const useMeaningSearch = (query) => useLoaded(query, searchTasksByMeaning);
 
 /** Как класс решал задачи: { scores, students }. */
 export function useClassScores(groupId) {

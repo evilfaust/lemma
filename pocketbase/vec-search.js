@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { buildTaskEmbeddingText, stripDrawings } from './task-embedding-text.mjs';
+import { askedKind, groupLookalikes, nearCutoff } from './task-meaning.mjs';
 import {
   cosF32, shuffled, normalizeAnswer, isDiscriminativeAnswer, applyAllowed,
   seedTargetCos, pickByTargetCos, distributeParallel, parallelMatch, parallelTier, mmrSelect, kmeansMedoids,
@@ -458,24 +459,26 @@ export function findPairs(taskIds, minCos = 0.7) {
  * Открывает отдельное WRITABLE-соединение; поисковое инвалидируется.
  * table/metaTable параметризованы: vec_tasks (банк задач) | vec_geometry (геометрия).
  */
-function indexVectorsInto(table, metaTable, rows) {
+function indexVectorsInto(table, metaTable, rows, int8 = false) {
   invalidateDb(); // освобождаем readonly-attach на vec.db перед записью
   const w = new Database(VEC_DB);
   try {
     sqliteVec.load(w);
     w.pragma('busy_timeout = 5000');
-    w.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${table} USING vec0(task_id TEXT, embedding FLOAT[${DIM}] distance_metric=cosine);`);
+    w.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${table} USING vec0(task_id TEXT, embedding ${int8 ? 'INT8' : 'FLOAT'}[${DIM}] distance_metric=cosine);`);
     w.exec(`CREATE TABLE IF NOT EXISTS ${metaTable} (task_id TEXT PRIMARY KEY, model TEXT, dim INTEGER, text_hash TEXT, indexed_at TEXT);`);
     const del = w.prepare(`DELETE FROM ${table} WHERE task_id = ?`);
-    const ins = w.prepare(`INSERT INTO ${table}(task_id, embedding) VALUES (?, ?)`);
+    const ins = w.prepare(`INSERT INTO ${table}(task_id, embedding) VALUES (?, ${int8 ? 'vec_int8(?)' : '?'})`);
     const meta = w.prepare(`INSERT INTO ${metaTable}(task_id, model, dim, text_hash, indexed_at)
       VALUES (@task_id, @model, @dim, @text_hash, @indexed_at)
       ON CONFLICT(task_id) DO UPDATE SET model=@model, dim=@dim, text_hash=@text_hash, indexed_at=@indexed_at`);
+    const known = w.prepare(`SELECT 1 FROM ${metaTable} WHERE task_id = ?`);
     const tx = w.transaction((items) => {
       for (const r of items) {
         if (!Array.isArray(r.vec) || r.vec.length !== DIM) throw new Error(`bad vec dim for ${r.task_id}`);
-        del.run(r.task_id);
-        ins.run(r.task_id, Buffer.from(Float32Array.from(r.vec).buffer));
+        // Удаление в vec0 — полный проход по индексу: только тем, кто там есть.
+        if (known.get(r.task_id)) del.run(r.task_id);
+        ins.run(r.task_id, int8 ? toInt8(r.vec) : Buffer.from(Float32Array.from(r.vec).buffer));
         meta.run({ task_id: r.task_id, model: r.model || 'bge-m3', dim: DIM, text_hash: r.text_hash || '', indexed_at: new Date().toISOString() });
       }
     });
@@ -489,6 +492,22 @@ function indexVectorsInto(table, metaTable, rows) {
 
 export function indexVectors(rows) {
   return indexVectorsInto('vec_tasks', 'vec_meta', rows);
+}
+
+/** Вектор в байтах: вчетверо меньше места, косинус сдвигается на 0,002 (первые 20 находок — те же на 99%). */
+function toInt8(vec) {
+  let top = 0;
+  for (const x of vec) top = Math.max(top, Math.abs(x));
+  return Buffer.from(Int8Array.from(vec, (x) => Math.round((x / (top || 1)) * 127)).buffer);
+}
+
+/** Индекс поиска по смыслу — отдельно от vec_tasks (см. task-meaning.mjs), в INT8. */
+export function indexSearchVectors(rows) {
+  return indexVectorsInto('vec_search', 'vec_search_meta', rows, true);
+}
+
+export function pruneSearchVectors(validIds) {
+  return pruneVectorsFrom('vec_search', 'vec_search_meta', validIds);
 }
 
 /**
@@ -1332,6 +1351,40 @@ export async function searchTasksByText({ query, topicId = null, limit = 12, mod
   const closest = novelty && items[0];
   const family = closest ? loadClusters().find((cluster) => cluster.type === 'param_family' && cluster.ids.includes(closest.task_id)) : null;
   return { items, semantic: true, ...(novelty && { family_id: family?.ids[0] || null }) };
+}
+
+/**
+ * Поиск по смыслу для страницы задач (v3.9.664): ближайшие задачи всего банка.
+ * Отбор, темы и порядок — на клиенте, поэтому отдаём только id, близость и
+ * `group` — общий номер у одной и той же задачи с разными числами.
+ * @returns {{ items: [id, cos, group][], semantic: boolean, reason?: string }}
+ */
+export async function searchTasksByMeaning({ query, limit = 400 }) {
+  const text = buildTaskEmbeddingText(query);
+  if (!text) return { items: [], semantic: true };
+  const model = (() => {
+    try { return getDb().prepare('SELECT model FROM vdb.vec_search_meta LIMIT 1').get()?.model; } catch { return null; }
+  })();
+  if (!model) return { items: [], semantic: false, reason: 'index_missing' };
+  let vec = null;
+  try {
+    if ([TASK_EMBED_MODEL, `${TASK_EMBED_MODEL}:latest`].includes(model)) vec = await embedTaskQuery(text);
+  } catch (error) {
+    console.warn('[tasks/meaning] эмбеддинг запроса:', error.message);
+  }
+  if (!vec) return { items: [], semantic: false, reason: 'embedding_unavailable' };
+  const bonus = askedKind(query);
+  const rows = getDb().prepare(`
+    SELECT t.id, t.statement_md AS statement, v.distance FROM vdb.vec_search v
+    JOIN main.tasks t ON t.id = v.task_id
+    WHERE v.embedding MATCH vec_int8(?) AND v.k = ? AND coalesce(t.source, '') != 'trig_generator'
+  `).all(toInt8(bufToF32(vec)), bonus ? 1500 : limit)
+    .map(({ id, statement, distance }) => ({ id, statement, near: 1 - distance + (bonus ? bonus(statement) : 0) }))
+    .sort((a, b) => b.near - a.near).slice(0, limit);
+  const floor = nearCutoff(rows.map(({ near }) => near), Boolean(bonus));
+  const near = rows.filter((row) => row.near >= floor);
+  const groups = groupLookalikes(near.map(({ statement }) => statement));
+  return { items: near.map((row, i) => [row.id, Math.round(row.near * 1e4) / 1e4, groups[i]]), semantic: true };
 }
 
 function geoIndexModel(d) {

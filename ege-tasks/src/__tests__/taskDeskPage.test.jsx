@@ -22,7 +22,8 @@ vi.mock('../contexts/ReferenceDataContext', () => ({
 }));
 vi.mock('../components/MathRenderer', () => ({ default: ({ text }) => <span>{text}</span> }));
 vi.mock('../components/SimilarTasksPanel', () => ({ default: () => null }));
-vi.mock('../components/bank/TaskSearchModal', () => ({ default: () => null }));
+const searchTasksByMeaning = vi.hoisted(() => vi.fn());
+vi.mock('../utils/taskTextSearch', () => ({ searchTasksByMeaning }));
 vi.mock('../components/TaskEditModal', () => ({
   default: ({ task, visible, nav, onSave, onClose }) => (visible ? (
     <div data-testid="editor">
@@ -52,7 +53,7 @@ const row = async (code) => (await screen.findByRole('button', { name: code })).
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
-  Object.assign(auth, { canEdit: true, canDelete: true });
+  Object.assign(auth, { canEdit: true, canDelete: true, aiEnabled: false });
   api.getTaskDesk.mockResolvedValue([entry('t1', 'Б13-001', 'b13'), entry('t2', 'Б13-002', 'b13'), entry('t3', 'П1-001', 'p1')]);
   api.getTeachingGroups.mockResolvedValue([{ id: 'g1', name: '11 БАЗА' }]);
   api.getTasksByIds.mockImplementation(async (ids) => ids.map((id) => TASKS[id]).filter(Boolean));
@@ -96,6 +97,55 @@ describe('«Редактировать»', () => {
     await row('Б13-001');
     expect(screen.queryByRole('button', { name: /Редактировать|Новая задача/ })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});
+
+describe('поиск по смыслу', () => {
+  const found = { found: new Map([['t3', 0.8], ['t1', 0.7], ['t2', 0.69]]), groups: new Map([['t3', 0], ['t1', 1], ['t2', 1]]) };
+  const codes = () => screen.getAllByRole('article').map((item) => item.dataset.task);
+  beforeEach(() => { auth.aiEnabled = true; searchTasksByMeaning.mockResolvedValue(found); });
+
+  it('в том же списке: ближайшие первыми, одинаковые свёрнуты, «Редактировать» на месте', async () => {
+    api.searchTaskDesk.mockResolvedValue(new Map());
+    open('/app/task-desk?q=объем тела');
+    fireEvent.click(await screen.findByRole('button', { name: 'По смыслу' }));
+    await row('П1-001');
+    expect(searchTasksByMeaning.mock.calls[0][0]).toBe('объем тела');
+    expect(codes()).toEqual(['t3', 't1']);
+    expect(screen.getByRole('status')).toHaveTextContent('3 задачи, без повторов — 2');
+    expect(address).toMatch(/mean=1/);
+    fireEvent.click(screen.getByRole('button', { name: 'и ещё 1 такая же' }));
+    expect(codes()).toEqual(['t3', 't1', 't2']);
+    expect(screen.getByRole('button', { name: 'Редактировать Б13-002' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Свернуть такие же' }));
+    expect(codes()).toEqual(['t3', 't1']);
+  });
+
+  it('код ищется по словам и в этом режиме', async () => {
+    api.searchTaskDesk.mockResolvedValue(new Map([['t2', 1]]));
+    open('/app/task-desk?q=Б13-002&mean=1');
+    await row('Б13-002');
+    expect(searchTasksByMeaning).not.toHaveBeenCalled();
+  });
+
+  it('не ответил — так и сказано, и можно искать по словам', async () => {
+    searchTasksByMeaning.mockRejectedValue(new Error('503'));
+    api.searchTaskDesk.mockResolvedValue(new Map([['t1', 1]]));
+    open('/app/task-desk?q=конус&mean=1&sort=near');
+    expect(await screen.findByText(/Поиск по смыслу сейчас не отвечает/)).toBeTruthy();
+    expect(screen.queryByText(/Ничего не нашлось/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Искать по словам' }));
+    await row('Б13-001');
+    expect(address).not.toMatch(/mean|sort/);
+  });
+
+  it('кому ИИ выключен, переключателя не видит', async () => {
+    auth.aiEnabled = false;
+    api.searchTaskDesk.mockResolvedValue(new Map([['t1', 1]]));
+    open('/app/task-desk?q=конус&mean=1');
+    await row('Б13-001');
+    expect(screen.queryByRole('button', { name: 'По смыслу' })).toBeNull();
+    expect(searchTasksByMeaning).not.toHaveBeenCalled();
   });
 });
 

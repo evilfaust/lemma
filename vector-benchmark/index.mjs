@@ -3,7 +3,9 @@
 //
 //  Что делает: берёт задачи из PocketBase → считает эмбеддинги (bge-m3 через
 //  Ollama на этом Mac) → сохраняет в локальную data/vec.db → (опц.) заливает
-//  на VPS, где работает поиск «Похожие», «Параллельные варианты» и т.п.
+//  на VPS. Индексов два, один запуск обновляет оба:
+//    vec_tasks   — «Похожие», дубли, «Параллельные варианты» (тема + условие);
+//    vec_search  — поиск по смыслу (ещё и вид формулы словами, подтема, приёмы).
 //  Инкрементальный: эмбеддит только задачи, у которых изменился text_hash.
 //
 //  Запуск (см. README.md):
@@ -21,7 +23,8 @@ import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { PB_URL, OLLAMA_URL, MODEL, PDF_URL, INDEX_TOKEN } from './lib/config.mjs';
-import { buildText, buildGeoText } from './2-embed.mjs';
+import { buildText } from './2-embed.mjs';
+import { buildMeaningText } from '../pocketbase/task-meaning.mjs';
 
 const DIM = 1024;
 const VEC_DB = new URL('./data/vec.db', import.meta.url).pathname;
@@ -29,6 +32,7 @@ const CLUSTERS_FILE = new URL('./data/dedup-clusters.json', import.meta.url).pat
 // Пачка пуша: 200 векторов VPS вставлял дольше 30-секундного таймаута ниже —
 // клиент считал пачку потерянной и слал повтор, хотя вставка уже прошла (04.09.2026).
 const PUSH_BATCH = 50;
+const EMBED_BATCH = 16;
 const START = Date.now();
 
 const FULL = process.argv.includes('--full');
@@ -38,6 +42,7 @@ const FORCE_DEDUP = process.argv.includes('--dedup');
 // Счёт кластеров — это ~35 минут KNN по всему банку, и обрыв связи на заливке
 // (у нас так падал DNS) не должен стоить повторного прогона.
 const UPLOAD_CLUSTERS_ONLY = process.argv.includes('--upload-clusters');
+const ONLY_SEARCH = process.argv.includes('--search-only');
 const GEO = process.argv.includes('--geometry');
 const HELP = process.argv.includes('--help') || process.argv.includes('-h');
 
@@ -53,9 +58,15 @@ if (GEO) {
   process.exit(1);
 }
 
-// Профиль коллекции (после блока выше — всегда обычный банк задач).
-const P = { label: 'банк задач (tasks)', table: 'vec_tasks', meta: 'vec_meta',
-  indexPath: '/index-vectors', prunePath: '/prune-vectors' };
+const INDEXES = [
+  { label: '«Похожие» и параллельные варианты', table: 'vec_tasks', meta: 'vec_meta', path: '', text: buildText },
+  {
+    label: 'поиск по смыслу', table: 'vec_search', meta: 'vec_search_meta', path: '/search',
+    text: (task) => buildMeaningText({
+      statement: task.statement_md, topic: task.topic_title, subtopics: task.subtopics, solution: task.solution_md,
+    }),
+  },
+].filter(({ table }) => !ONLY_SEARCH || table === 'vec_search');
 
 // ── вывод ────────────────────────────────────────────────────────────────────
 const log = (s = '') => process.stdout.write(s + '\n');
@@ -75,15 +86,11 @@ function printHelp() {
                  изменённых задач и сохранить в data/vec.db. На VPS НЕ отправляет.
   --push         Инкремент + отправить новые вектора на VPS. ← обычный режим
                  (то же самое, что \`npm run index\`)
-  --geometry     Индексировать ГЕОМЕТРИЧЕСКИЕ задачи (geometry_tasks →
-                 vec_geometry) вместо обычного банка. Текст = тема + фасетные
-                 теги + заголовок + условие; задачи «чертёж без текста»
-                 пропускаются. То же — \`npm run index:geo\`. Дедуп не считается.
-  --full         Пересчитать эмбеддинги ВСЕХ задач заново (медленно, ~20 мин).
-                 Сочетается с --push и --geometry.
+  --search-only  Только индекс поиска по смыслу («Похожие» не трогать).
+  --full         Пересчитать эмбеддинги ВСЕХ задач заново (~20 мин на каждый
+                 из двух индексов). Сочетается с --push.
   --dedup        Дополнительно пересчитать кластеры дублей для вкладки
                  «Похожие (вектор)». Тяжело (~5-6 мин). То же — \`npm run dedup\`.
-                 Только для обычного банка (с --geometry игнорируется).
   --help, -h     Показать эту справку.
 
 Источники (можно переопределить переменными окружения):
@@ -130,27 +137,19 @@ async function preflight() {
 }
 
 // ── сеть: VPS ────────────────────────────────────────────────────────────────
-async function pushVectors(rows) {
-  const res = await fetch(`${PDF_URL}${P.indexPath}`, {
+async function post(route, body, timeout) {
+  const res = await fetch(`${PDF_URL}${route}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(INDEX_TOKEN ? { 'X-Index-Token': INDEX_TOKEN } : {}) },
-    body: JSON.stringify({ vectors: rows }),
-    signal: AbortSignal.timeout(120000), // вставка пачки в vec0 небыстрая, ждём терпеливо
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
   });
-  if (!res.ok) throw new Error(`index-vectors ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`${route} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }
-
-async function pruneRemote(validIds) {
-  const res = await fetch(`${PDF_URL}${P.prunePath}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(INDEX_TOKEN ? { 'X-Index-Token': INDEX_TOKEN } : {}) },
-    body: JSON.stringify({ valid_task_ids: validIds }),
-    signal: AbortSignal.timeout(180000), // prune на VPS тяжёлый — даём 3 мин
-  });
-  if (!res.ok) throw new Error(`prune-vectors ${res.status}: ${await res.text()}`);
-  return res.json();
-}
+// Вставка пачки в vec0 небыстрая, прунинг на VPS тяжёлый — ждём терпеливо.
+const pushVectors = (index, vectors) => post(`${index.path}/index-vectors`, { vectors }, 120000);
+const pruneRemote = (index, ids) => post(`${index.path}/prune-vectors`, { valid_task_ids: ids }, 180000);
 
 async function uploadClusters(clusters) {
   const body = JSON.stringify({ clusters });
@@ -211,14 +210,16 @@ function computeClusters(db, meta) {
 // ── эмбеддинги ───────────────────────────────────────────────────────────────
 function textHash(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
 
-async function embed(text) {
-  const r = await fetch(`${OLLAMA_URL}/api/embeddings`, {
+async function embed(texts) {
+  const r = await fetch(`${OLLAMA_URL}/api/embed`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, prompt: text }),
-    signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ model: MODEL, input: texts, truncate: true }),
+    signal: AbortSignal.timeout(120000),
   });
   if (!r.ok) throw new Error(`Ollama ${r.status}: ${await r.text()}`);
-  return (await r.json()).embedding;
+  const { embeddings } = await r.json();
+  if (embeddings?.length !== texts.length || embeddings.some((vec) => vec.length !== DIM)) throw new Error('Ollama вернула не те векторы');
+  return embeddings;
 }
 
 async function* allTasks() {
@@ -230,8 +231,8 @@ async function* allTasks() {
     // среди allIds, прунинг ниже сам снимает их старые векторы.
     const url = `${PB_URL}/api/collections/tasks/records?perPage=${perPage}&page=${page}`
       + `&filter=${encodeURIComponent('source != "trig_generator"')}`
-      + `&expand=topic&fields=id,statement_md,topic,answer,expand.topic.title`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      + `&expand=topic,subtopic&fields=id,statement_md,solution_md,topic,answer,expand.topic.title,expand.subtopic.name`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(60000) });
     if (!r.ok) throw new Error(`PocketBase ${r.status} на странице ${page}`);
     const data = await r.json();
     totalPages = data.totalPages;
@@ -239,40 +240,11 @@ async function* allTasks() {
       yield {
         id: it.id,
         statement_md: it.statement_md || '',
+        solution_md: it.solution_md || '',
         topic_title: it.expand?.topic?.title || '',
+        subtopics: [it.expand?.subtopic || []].flat().map(({ name }) => name),
         topic: it.topic || '',
         answer: it.answer || '',
-      };
-    }
-    page++;
-  } while (page <= totalPages);
-}
-
-// Геометрические задачи: банк МЦНМО + свои. Тянем фасетные теги и тему —
-// они входят в текст эмбеддинга (buildGeoText).
-async function* allGeometryTasks() {
-  const perPage = 500;
-  let page = 1, totalPages = 1;
-  do {
-    const url = `${PB_URL}/api/collections/geometry_tasks/records?perPage=${perPage}&page=${page}`
-      + `&expand=topic,tags&fields=id,title,statement_md,answer,origin,topic,`
-      + `expand.topic.title,expand.tags.name,expand.tags.kind`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) throw new Error(`PocketBase ${r.status} на странице ${page} (geometry_tasks)`);
-    const data = await r.json();
-    totalPages = data.totalPages;
-    for (const it of data.items) {
-      const rawTags = it.expand?.tags;
-      yield {
-        id: it.id,
-        statement_md: it.statement_md || '',
-        title: it.title || '',
-        topic_title: it.expand?.topic?.title || '',
-        topic: it.topic || '',
-        answer: it.answer || '',
-        origin: it.origin === 'mccme' ? 'mccme' : 'manual',
-        tags: (Array.isArray(rawTags) ? rawTags : rawTags ? [rawTags] : [])
-          .map((t) => ({ kind: t.kind, name: t.name })),
       };
     }
     page++;
@@ -283,10 +255,112 @@ function openVecDb() {
   fs.mkdirSync(path.dirname(VEC_DB), { recursive: true });
   const db = new Database(VEC_DB);
   sqliteVec.load(db);
-  // distance_metric=cosine — порог дедупа калиброван по КОСИНУСУ (cos = 1 - distance).
-  db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${P.table} USING vec0(task_id TEXT, embedding FLOAT[${DIM}] distance_metric=cosine);`);
-  db.exec(`CREATE TABLE IF NOT EXISTS ${P.meta} (task_id TEXT PRIMARY KEY, model TEXT, dim INTEGER, text_hash TEXT, indexed_at TEXT);`);
+  for (const { table, meta } of INDEXES) {
+    if (FULL) db.exec(`DROP TABLE IF EXISTS ${table}; DROP TABLE IF EXISTS ${meta};`);
+    // distance_metric=cosine — порог дедупа калиброван по КОСИНУСУ (cos = 1 - distance).
+    db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${table} USING vec0(task_id TEXT, embedding FLOAT[${DIM}] distance_metric=cosine);`);
+    db.exec(`CREATE TABLE IF NOT EXISTS ${meta} (task_id TEXT PRIMARY KEY, model TEXT, dim INTEGER, text_hash TEXT, indexed_at TEXT);`);
+    // Что уже на VPS. Без этого посчитанное запуском БЕЗ --push не уехало бы никогда:
+    // следующий запуск видел бы прежний text_hash и пропускал задачу.
+    if (!db.prepare(`SELECT 1 FROM pragma_table_info('${meta}') WHERE name = 'pushed_hash'`).get()) {
+      db.exec(`ALTER TABLE ${meta} ADD COLUMN pushed_hash TEXT; UPDATE ${meta} SET pushed_hash = text_hash;`);
+    }
+  }
   return db;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Посчитать векторы новых и изменённых задач одного индекса.
+async function compute(db, index, tasks) {
+  const known = new Map(db.prepare(`SELECT task_id, text_hash FROM ${index.meta}`).all().map((row) => [row.task_id, row.text_hash]));
+  const del = db.prepare(`DELETE FROM ${index.table} WHERE task_id = ?`);
+  const delMeta = db.prepare(`DELETE FROM ${index.meta} WHERE task_id = ?`);
+  const ins = db.prepare(`INSERT INTO ${index.table}(task_id, embedding) VALUES (?, ?)`);
+  const upMeta = db.prepare(`INSERT INTO ${index.meta}(task_id, model, dim, text_hash, indexed_at)
+    VALUES (@task_id, @model, @dim, @text_hash, @indexed_at)
+    ON CONFLICT(task_id) DO UPDATE SET model=@model, dim=@dim, text_hash=@text_hash, indexed_at=@indexed_at`);
+
+  const queue = tasks.map((task) => ({ id: task.id, text: index.text(task) }))
+    .map((item) => ({ ...item, hash: textHash(item.text) }))
+    .filter((item) => known.get(item.id) !== item.hash);
+  let done = 0;
+  let failed = 0;
+  const started = Date.now();
+  for (let i = 0; i < queue.length; i += EMBED_BATCH) {
+    const batch = queue.slice(i, i + EMBED_BATCH);
+    let vectors;
+    try {
+      vectors = await embed(batch.map(({ text }) => text));
+    } catch (e) {
+      failed += batch.length;
+      log(`\n   ⚠ не удалось посчитать ${batch.length} задач (${batch[0].id}…): ${e.message}`);
+      continue;
+    }
+    db.transaction(() => batch.forEach(({ id, hash }, n) => {
+      if (known.has(id)) del.run(id); // удаление — полный проход по индексу
+      ins.run(id, Buffer.from(Float32Array.from(vectors[n]).buffer));
+      upMeta.run({ task_id: id, model: MODEL, dim: DIM, text_hash: hash, indexed_at: new Date().toISOString() });
+    }))();
+    done += batch.length;
+    same(`   посчитано ${done} из ${queue.length}  (${(done / ((Date.now() - started) / 1000)).toFixed(1)} зад/с)   `);
+  }
+  if (queue.length) log('');
+
+  // Векторы удалённых задач
+  const valid = new Set(tasks.map(({ id }) => id));
+  const orphans = db.prepare(`SELECT task_id FROM ${index.table}`).all().map((row) => row.task_id).filter((id) => !valid.has(id));
+  db.transaction(() => orphans.forEach((id) => { del.run(id); delMeta.run(id); }))();
+  log(`   Посчитано ${done}, без изменений ${tasks.length - queue.length}, убрано удалённых ${orphans.length}${failed ? `, с ошибками ${failed}` : ''}.`);
+  return { done, failed };
+}
+
+// Дослать на VPS всё, чего там ещё нет. Сбой пачки прогон не валит: дошлёт следующий.
+async function deliver(db, index, tasks) {
+  const unsent = db.prepare(`SELECT v.task_id, v.embedding, m.text_hash, m.model FROM ${index.table} v
+    JOIN ${index.meta} m ON m.task_id = v.task_id WHERE m.pushed_hash IS NOT m.text_hash`);
+  const sent = db.prepare(`UPDATE ${index.meta} SET pushed_hash = ? WHERE task_id = ?`);
+  let pushed = 0;
+  let lost = 0;
+  const flush = async () => {
+    const rows = unsent.all();
+    for (let i = 0; i < rows.length; i += PUSH_BATCH) {
+      const batch = rows.slice(i, i + PUSH_BATCH);
+      const vectors = batch.map(({ task_id, embedding, text_hash, model }) => ({
+        task_id, text_hash, model, vec: Array.from(new Float32Array(embedding.buffer, embedding.byteOffset, DIM)),
+      }));
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await pushVectors(index, vectors);
+          db.transaction(() => batch.forEach(({ task_id, text_hash }) => sent.run(text_hash, task_id)))();
+          pushed += batch.length;
+          break;
+        } catch (e) {
+          if (attempt < 3) { await wait(2000 * attempt); continue; }
+          lost += batch.length;
+          log(`\n   ⚠ не удалось отправить пачку (${batch.length}): ${e.message}`);
+        }
+      }
+      same(`   отправлено ${pushed} из ${rows.length}   `);
+    }
+    if (rows.length) log('');
+  };
+  await flush();
+  try {
+    const remote = await pruneRemote(index, tasks.map(({ id }) => id));
+    log(`   Отправлено ${pushed}; на VPS убрано ${remote.pruned}, осталось ${remote.total}`);
+    // Самосверка: VPS назвал задачи, которых у него нет, — дослать.
+    const missing = remote.missing_on_vps || [];
+    if (missing.length && !lost) {
+      log(`   ⚠ На VPS не хватает ${missing.length} — досылаю...`);
+      db.transaction(() => missing.forEach((id) => sent.run(null, id)))();
+      await flush();
+    }
+  } catch (e) {
+    lost ||= 1;
+    log(`   ⚠ сверка с VPS прервана: ${e.message} (повторный запуск долечит)`);
+  }
+  return { pushed, lost };
 }
 
 // ── главный сценарий ─────────────────────────────────────────────────────────
@@ -295,224 +369,57 @@ async function main() {
 
   hr();
   log('📊 Индексация векторного поиска Lemma');
-  log(`   Коллекция: ${P.label}`);
-  log(`   Режим: ${FULL ? 'ПОЛНЫЙ пересчёт всех задач' : 'инкремент (только новые/изменённые)'}` +
-      `${PUSH ? ' · с отправкой на VPS' : ' · ТОЛЬКО локально (без VPS)'}` +
-      `${FORCE_DEDUP && !GEO ? ' · + пересчёт дублей' : ''}`);
+  log(`   Режим: ${FULL ? 'ПОЛНЫЙ пересчёт всех задач' : 'инкремент (только новые/изменённые)'}`
+    + `${PUSH ? ' · с отправкой на VPS' : ' · ТОЛЬКО локально (без VPS)'}${FORCE_DEDUP ? ' · + пересчёт дублей' : ''}`);
   hr();
-
   if (!(await preflight())) {
     log('\n⛔ Остановлено: окружение не готово (см. выше).');
     process.exitCode = 1;
     return;
   }
 
-  if (FULL && fs.existsSync(VEC_DB)) {
-    // Дропаем только таблицы ТЕКУЩЕГО профиля — vec.db общий на банк и геометрию,
-    // удаление файла целиком снесло бы чужой индекс.
-    const tmp = new Database(VEC_DB);
-    sqliteVec.load(tmp);
-    tmp.exec(`DROP TABLE IF EXISTS ${P.table}; DROP TABLE IF EXISTS ${P.meta};`);
-    tmp.close();
-    log(`\n--full: локальные ${P.table}/${P.meta} сброшены, считаю заново.`);
-  }
+  log('\nЗагружаю задачи из PocketBase...');
+  const tasks = [];
+  for await (const task of allTasks()) tasks.push(task);
+  log(`   Задач: ${tasks.length}`);
+  if (!tasks.length) throw new Error('банк пуст — так не бывает, индекс не трогаю');
 
   const db = openVecDb();
-  const getMeta = db.prepare(`SELECT text_hash FROM ${P.meta} WHERE task_id = ?`);
-  const delVec = db.prepare(`DELETE FROM ${P.table} WHERE task_id = ?`);
-  const insVec = db.prepare(`INSERT INTO ${P.table}(task_id, embedding) VALUES (?, ?)`);
-  const upMeta = db.prepare(`INSERT INTO ${P.meta}(task_id, model, dim, text_hash, indexed_at)
-    VALUES (@task_id, @model, @dim, @text_hash, @indexed_at)
-    ON CONFLICT(task_id) DO UPDATE SET model=@model, dim=@dim, text_hash=@text_hash, indexed_at=@indexed_at`);
+  const total = { done: 0, failed: 0, pushed: 0, lost: 0 };
+  for (const index of INDEXES) {
+    log(`\n▶ Индекс: ${index.label}`);
+    const counted = await compute(db, index, tasks);
+    const sent = PUSH ? await deliver(db, index, tasks) : { pushed: 0, lost: 0 };
+    for (const part of [counted, sent]) for (const key of Object.keys(part)) total[key] += part[key];
+  }
 
-  // Шаг 1 — выгрузка задач (потоково; считаем по ходу)
-  log('\n[1/4] Загружаю задачи из PocketBase и сравниваю с локальным индексом...');
-  let seen = 0, embedded = 0, skipped = 0, skippedShort = 0, failed = 0, pushed = 0, reconciled = 0;
-  let pushBuf = [];
-  const allIds = [];
-  const taskMeta = new Map(); // id → {topic, answer} для дедупа
-  const t0 = Date.now();
-
-  let pushFailedBatches = 0;
-  // Отправка пачки на VPS с ретраями. НЕ валит весь прогон при сбое:
-  // вектора уже в локальной vec.db, повторный запуск дошлёт.
-  const flushPush = async () => {
-    if (!PUSH || pushBuf.length === 0) return;
-    const batch = pushBuf;
-    pushBuf = [];
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        await pushVectors(batch);
-        pushed += batch.length;
-        return;
-      } catch (e) {
-        if (attempt < 3) { await new Promise((r) => setTimeout(r, 2000 * attempt)); continue; }
-        pushFailedBatches++;
-        log(`\n   ⚠ не удалось отправить пачку (${batch.length}) после 3 попыток: ${e.message}`);
-      }
-    }
-  };
-
-  log('\n[2/4] Считаю эмбеддинги через Ollama (модель ' + MODEL + ')...');
-  for await (const task of (GEO ? allGeometryTasks() : allTasks())) {
-    seen++;
-
-    const text = GEO ? buildGeoText(task) : buildText(task);
-
-    // Геометрия: задачи «чертёж без текста» (нет ни условия, ни тегов, ни
-    // заголовка) дают мусорный вектор → не индексируем вовсе. Такие id не
-    // попадают в allIds → прунинг уберёт их и с VPS, если были.
-    if (GEO) {
-      const signal = text.split('\n').filter((l) => !l.startsWith('Тема:')).join(' ').trim();
-      if (signal.length < 30) { skippedShort++; continue; }
-    }
-
-    allIds.push(task.id);
-    taskMeta.set(task.id, { topic: task.topic, answer: task.answer });
-
-    const hash = textHash(text);
-    if (!FULL) {
-      const meta = getMeta.get(task.id);
-      if (meta && meta.text_hash === hash) { skipped++; continue; }
-    }
-
-    let vec;
+  if (PUSH && (UPLOAD_CLUSTERS_ONLY || FORCE_DEDUP)) {
     try {
-      vec = await embed(text);
-    } catch (e) {
-      failed++;
-      log(`\n   ⚠ не удалось посчитать задачу ${task.id}: ${e.message}`);
-      continue;
-    }
-    db.transaction(() => {
-      delVec.run(task.id);
-      insVec.run(task.id, Buffer.from(new Float32Array(vec).buffer));
-      upMeta.run({ task_id: task.id, model: MODEL, dim: DIM, text_hash: hash, indexed_at: new Date().toISOString() });
-    })();
-    embedded++;
-
-    if (PUSH) {
-      pushBuf.push({ task_id: task.id, vec, text_hash: hash, model: MODEL });
-      if (pushBuf.length >= PUSH_BATCH) await flushPush();
-    }
-
-    if (embedded % 10 === 0) {
-      const elapsed = (Date.now() - t0) / 1000;
-      const rate = elapsed > 0 ? embedded / elapsed : 0;
-      same(`   просмотрено ${seen}, посчитано ${embedded}, пропущено ${skipped}  (${rate.toFixed(1)} зад/с)   `);
-    }
-  }
-  await flushPush();
-  log('');
-  log(`   Просмотрено ${seen}, посчитано ${embedded}, пропущено без изменений ${skipped}`
-    + `${skippedShort ? `, без текста (не индексируются) ${skippedShort}` : ''}`
-    + `${failed ? `, с ошибками ${failed}` : ''}.`);
-
-  // Прунинг локально — убрать вектора удалённых задач
-  const validSet = new Set(allIds);
-  const localOrphans = db.prepare(`SELECT task_id FROM ${P.table}`).all()
-    .map((r) => r.task_id).filter((id) => !validSet.has(id));
-  if (localOrphans.length) {
-    const delMeta = db.prepare(`DELETE FROM ${P.meta} WHERE task_id = ?`);
-    db.transaction(() => { for (const id of localOrphans) { delVec.run(id); delMeta.run(id); } })();
-    log(`   Удалено из локальной базы (задачи удалены из Lemma): ${localOrphans.length}`);
-  }
-
-  // Шаг 3 — отправка на VPS
-  if (PUSH) {
-    log('\n[3/4] Синхронизирую с VPS...');
-    log(`   Отправлено новых векторов: ${pushed}` + (pushFailedBatches ? `  (⚠ пачек не доставлено: ${pushFailedBatches} — дошлёт следующий запуск)` : ''));
-    try {
-      const pr = await pruneRemote(allIds);
-      log(`   Прунинг на VPS: удалено ${pr.pruned}, осталось ${pr.total}`);
-
-      // Самосверка: VPS вернул, каких локальных задач у него НЕТ. Такой дрейф
-      // возникает, если когда-то пуш-пачка не доехала — инкремент сам бы эти
-      // задачи пропустил по text_hash и больше никогда не дослал. Здесь чиним.
-      const missing = pr.missing_on_vps || [];
-      if (missing.length) {
-        log(`   ⚠ На VPS не хватает ${missing.length} векторов (рассинхрон) — досылаю...`);
-        const getRow = db.prepare(
-          `SELECT v.embedding e, m.text_hash h, m.model mdl FROM ${P.table} v `
-          + `LEFT JOIN ${P.meta} m ON m.task_id = v.task_id WHERE v.task_id = ?`);
-        let batch = [];
-        const flushReconcile = async () => {
-          if (!batch.length) return;
-          const b = batch; batch = [];
-          await pushVectors(b); // в try: при сбое словим ниже, дошлёт следующий прогон
-          reconciled += b.length;
-        };
-        for (const id of missing) {
-          const row = getRow.get(id);
-          if (!row || !row.e) continue; // нет локально — нечего слать (не падаем)
-          const vec = Array.from(new Float32Array(row.e.buffer, row.e.byteOffset, row.e.byteLength / 4));
-          batch.push({ task_id: id, vec, text_hash: row.h || '', model: row.mdl || MODEL });
-          if (batch.length >= PUSH_BATCH) await flushReconcile();
-        }
-        await flushReconcile();
-        log(`   ✓ Досверка: дослано ${reconciled} ранее потерянных векторов.`);
+      if (!UPLOAD_CLUSTERS_ONLY) {
+        log('\nПересчитываю кластеры дублей (KNN по всему банку, ~35 мин на 27k задач)...');
+        const clusters = computeClusters(db, new Map(tasks.map((task) => [task.id, task])));
+        // Сначала на диск, потом на VPS: если заливка упадёт (сеть/DNS), кластеры
+        // доставляются повторным запуском с `--upload-clusters`.
+        fs.writeFileSync(CLUSTERS_FILE, JSON.stringify(clusters));
+        log(`   кластеров: ${clusters.length} → data/dedup-clusters.json`);
       }
+      const rc = await uploadClusters(JSON.parse(fs.readFileSync(CLUSTERS_FILE, 'utf8')));
+      log(`   ✓ Кластеры залиты: ${rc.exact_dup} точных + ${rc.param_family} параметрических.`);
     } catch (e) {
-      // Прунинг/досверка некритичны: осиротевшие векторы безвредны (JOIN отсеет),
-      // а недосланное доедет на следующем запуске (досверка повторится).
-      log(`   ⚠ синхронизация с VPS прервана: ${e.message}`);
-      log(`     (не страшно — повторный запуск долечит: лишнее уберётся, недостающее дошлётся)`);
+      total.lost += 1;
+      log(`   ⚠ кластеры не залиты: ${e.message}`);
+      log('     если они посчитаны — дошлите: node index.mjs --push --upload-clusters');
     }
-  } else {
-    log('\n[3/4] Отправка на VPS пропущена (нет флага --push).');
-    log('       Поиск на сайте читает данные с VPS — без --push изменения');
-    log('       останутся только в локальной data/vec.db.');
   }
-
-  // Шаг 4 — дедуп (только по флагу; для геометрии не считается)
-  if (PUSH && UPLOAD_CLUSTERS_ONLY) {
-    log('\n[4/4] Заливаю кластеры из data/dedup-clusters.json (без пересчёта)...');
-    const clusters = JSON.parse(fs.readFileSync(CLUSTERS_FILE, 'utf8'));
-    const rc = await uploadClusters(clusters);
-    log(`   ✓ Залито: ${rc.exact_dup} точных + ${rc.param_family} параметрических.`);
-  } else if (GEO && FORCE_DEDUP) {
-    log('\n[4/4] Дедуп для геометрии не поддерживается (--dedup игнорируется).');
-  } else if (PUSH && FORCE_DEDUP) {
-    log('\n[4/4] Пересчитываю кластеры дублей (KNN по всему банку, ~35 мин на 27k задач)...');
-    try {
-      const clusters = computeClusters(db, taskMeta);
-      // Сначала на диск, потом на VPS: если заливка упадёт (сеть/DNS), кластеры
-      // доставляются повторным запуском с `--upload-clusters`.
-      fs.writeFileSync(CLUSTERS_FILE, JSON.stringify(clusters));
-      log(`   кластеров посчитано: ${clusters.length} → data/dedup-clusters.json`);
-      const rc = await uploadClusters(clusters);
-      log(`   ✓ Дубли пересчитаны и залиты: ${rc.exact_dup} точных + ${rc.param_family} параметрических.`);
-    } catch (e) {
-      log(`   ⚠ пересчёт дублей не удался: ${e.message}`);
-      if (fs.existsSync(CLUSTERS_FILE)) {
-        log('     кластеры сохранены локально — дошлите: node index.mjs --push --upload-clusters');
-      }
-    }
-  } else if (PUSH && !GEO) {
-    log('\n[4/4] Дубли НЕ пересчитывались (для этого нужен флаг --dedup или `npm run dedup`).');
-  }
-
-  // Итог
-  const total = db.prepare(`SELECT count(*) c FROM ${P.table}`).get().c;
-  const sizeMb = (fs.statSync(VEC_DB).size / 1024 / 1024).toFixed(1);
   db.close();
 
-  // Недоставленные пачки — НЕ рапортуем успех (иначе дрейф проходит незаметно).
-  // Досверка следующего прогона их долечит, но человек должен увидеть проблему.
-  const incomplete = pushFailedBatches > 0;
-
+  const incomplete = total.failed > 0 || total.lost > 0;
   hr();
-  log(incomplete
-    ? `⚠ Завершено за ${fmtSec(Date.now() - START)}, но НЕ всё доехало на VPS`
-    : `✅ Готово за ${fmtSec(Date.now() - START)}`);
-  log(`   Задач просмотрено: ${seen}  ·  посчитано сейчас: ${embedded}  ·  пропущено: ${skipped}`);
-  if (PUSH) log(`   Отправлено на VPS: ${pushed} векторов` + (reconciled ? `  ·  досверкой долечено: ${reconciled}` : ''));
-  log(`   Всего векторов в локальной vec.db: ${total}  (${sizeMb} MB)`);
-  if (!PUSH && embedded > 0) {
-    log('   ⚠ Чтобы изменения увидел сайт — запусти ещё раз с флагом --push.');
-  }
+  log(`${incomplete ? '⚠ Завершено, но НЕ всё' : '✅ Готово'} за ${fmtSec(Date.now() - START)}`);
+  log(`   Посчитано векторов: ${total.done}${PUSH ? `  ·  отправлено на VPS: ${total.pushed}` : ''}`);
+  if (!PUSH) log('   ⚠ Сайт читает данные с VPS — запустите с флагом --push.');
   if (incomplete) {
-    log(`   ⚠ Не доставлено пачек: ${pushFailedBatches}. Запусти ещё раз — досверка дошлёт недостающее.`);
+    log('   Запустите ещё раз — досчитает и дошлёт недостающее.');
     process.exitCode = 1;
   }
   hr();

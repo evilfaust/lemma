@@ -25,8 +25,9 @@ let selectBySeed = null, selectDiverse = null, selectNovelty = null, scoreNovelt
 let findSimilarGeometry = null, indexGeometryVectors = null, pruneGeometryVectors = null, findGeometryBankDuplicates = null;
 let searchGeometryByText = null, reindexGeometry = null, geoReindexStatus = null;
 let getIndexStats = null, getTopicCoverage = null, getRepeatedErrors = null, getTopicAudit = null, findRelatedWorks = null, findSimilarBatch = null, searchTasksByText = null;
+let searchTasksByMeaning = null, indexSearchVectors = null, pruneSearchVectors = null;
 try {
-  ({ findSimilar, vecHealth, getDuplicateClusters, findPairs, indexVectors, buildParallelVariants, buildRemediation, pruneVectors, setClusters, selectBySeed, selectDiverse, selectNovelty, scoreNovelty, findSimilarGeometry, indexGeometryVectors, pruneGeometryVectors, findGeometryBankDuplicates, searchGeometryByText, reindexGeometry, geoReindexStatus, getIndexStats, getTopicCoverage, getRepeatedErrors, getTopicAudit, findRelatedWorks, findSimilarBatch, searchTasksByText } = await import('./vec-search.js'));
+  ({ findSimilar, vecHealth, getDuplicateClusters, findPairs, indexVectors, buildParallelVariants, buildRemediation, pruneVectors, setClusters, selectBySeed, selectDiverse, selectNovelty, scoreNovelty, findSimilarGeometry, indexGeometryVectors, pruneGeometryVectors, findGeometryBankDuplicates, searchGeometryByText, reindexGeometry, geoReindexStatus, getIndexStats, getTopicCoverage, getRepeatedErrors, getTopicAudit, findRelatedWorks, findSimilarBatch, searchTasksByText, searchTasksByMeaning, indexSearchVectors, pruneSearchVectors } = await import('./vec-search.js'));
 } catch (e) {
   console.warn('[pdf-service] vec-search недоступен:', e.message);
 }
@@ -854,6 +855,49 @@ app.post('/tasks/search', async (req, res) => {
     res.status(500).json({ error: 'Не удалось выполнить поиск задач' });
   }
 });
+
+/** POST /tasks/meaning — поиск по смыслу для страницы задач. body: { query } */
+app.post('/tasks/meaning', async (req, res) => {
+  if (!searchTasksByMeaning) return res.status(503).json({ error: 'Поиск по смыслу недоступен' });
+  const { query } = req.body || {};
+  if (typeof query !== 'string' || !query.trim() || query.length > 2000) {
+    return res.status(400).json({ error: 'Введите запрос длиной до 2000 символов' });
+  }
+  try {
+    const teacher = await checkTeacherAi(req);
+    if (!teacher.ok) return res.status(teacher.status || 401).json({ error: teacher.error });
+    if (teacher.degraded) return res.status(503).json({ error: 'Не удалось проверить доступ учителя' });
+    const found = await searchTasksByMeaning({ query: query.trim() });
+    if (!found.semantic) return res.status(503).json({ error: 'Поиск по смыслу сейчас не отвечает', reason: found.reason });
+    res.json(found);
+  } catch (error) {
+    console.error('[tasks/meaning]', error.message);
+    res.status(500).json({ error: 'Не удалось выполнить поиск по смыслу' });
+  }
+});
+
+/**
+ * POST /search/index-vectors, /search/prune-vectors — индекс поиска по смыслу
+ * (счёт на Mac → VPS). Адреса свои, а не поле в /index-vectors: старый сервер
+ * поле не заметил бы и записал эти векторы в индекс «Похожих».
+ */
+for (const [route, field, run] of [
+  ['index-vectors', 'vectors', (rows) => (rows.length ? indexSearchVectors(rows) : { indexed: 0 })],
+  ['prune-vectors', 'valid_task_ids', (ids) => pruneSearchVectors(ids)],
+]) {
+  app.post(`/search/${route}`, (req, res) => {
+    if (!indexSearchVectors) return res.status(503).json({ error: 'vec-search не инициализирован' });
+    if (INDEX_TOKEN && req.get('X-Index-Token') !== INDEX_TOKEN) return res.status(401).json({ error: 'неверный токен' });
+    const rows = req.body?.[field];
+    if (!Array.isArray(rows) || (field === 'valid_task_ids' && !rows.length)) return res.status(400).json({ error: `${field} обязателен` });
+    try {
+      res.json(run(rows));
+    } catch (e) {
+      console.error(`[search/${route}]`, e.message);
+      res.status(500).json({ error: e.message });
+    }
+  });
+}
 
 /**
  * POST /geo/reindex — запустить серверную переиндексацию геометрии
