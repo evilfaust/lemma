@@ -29,6 +29,9 @@ const api = {
   getAttemptsBySessions: vi.fn(async () => [
     { id: 'a1', session: 'shared1', status: 'submitted', score: 5, total: 5, student: 's2', submitted_at: '2027-01-03T10:00:00Z' },
   ]),
+  getSessionsByIds: vi.fn(async (ids) => ids.map((id) => ({ id, work: 'w1', is_open: true }))),
+  getVariantsByWorks: vi.fn(async () => [{ work: 'w1', tasks: ['t1'] }]),
+  getTasksByIds: vi.fn(async () => [{ id: 't1', code: 'Б1', answer: '5' }]),
   updateCampaign: vi.fn(async (id, data) => ({ ...campaign, ...data })),
   getWorks: vi.fn(async () => [{ id: 'w2', title: 'Тригонометрия' }]),
   getMCTestsLight: vi.fn(async () => []),
@@ -126,8 +129,9 @@ describe('VacationCampaignDetail', () => {
     });
     renderPage();
     await waitFor(() => expect(screen.getByText(/ученики этого задания пока не видят/)).toBeInTheDocument());
-    fireEvent.click(screen.getByText('Выдать классу'));
-    await waitFor(() => expect(screen.getByText(/Без программы пока 1/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Выдать классу/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Выдать классу/ }));
+    await waitFor(() => expect(screen.getByText(/у них нет программы \(1\)/)).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Выдать' }));
     await waitFor(() => expect(api.updateSession).toHaveBeenCalledWith('shared1', { groups: ['g1'] }));
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ status: 'issued' });

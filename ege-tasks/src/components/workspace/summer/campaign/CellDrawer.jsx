@@ -14,7 +14,7 @@ const buildStudentUrl = (sessionId) => {
 };
 
 /** Клетка таблицы целиком: работы ученика в этапе, результат, перенос, удаление. */
-export default function CellDrawer({ row, column, periods, onClose, onChanged, onAdd, onOpenStudent, onEditBlock }) {
+export default function CellDrawer({ row, column, periods, onClose, onChanged, onAdd, onPractice, onEditTasks, onOpenStudent, onEditBlock }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const works = row && column ? row.cells[column.key]?.works || [] : [];
@@ -45,7 +45,8 @@ export default function CellDrawer({ row, column, periods, onClose, onChanged, o
       title={row && column ? `${row.student.name} · ${column.name}` : ''}
       footer={(
         <Space wrap>
-          <Button type="primary" onClick={onAdd}>Добавить работу</Button>
+          <Button type="primary" onClick={onPractice}>Подобрать задачи</Button>
+          <Button onClick={onAdd}>Добавить готовую работу</Button>
           <Button onClick={onOpenStudent}>Программа ученика</Button>
         </Space>
       )}
@@ -69,10 +70,15 @@ export default function CellDrawer({ row, column, periods, onClose, onChanged, o
             </div>
             {description?.trim() && <p style={{ margin: '0 0 8px' }}><Text type="secondary">{description}</Text></p>}
             <Space wrap size={6}>
+              {(workId || w.item) && (
+                <Button size="small" type="primary" ghost onClick={() => onEditTasks(w.shared ? { block: w.block } : { item: w.item })}>
+                  {workId ? 'Название и задачи' : 'Название и пояснение'}
+                </Button>
+              )}
               {workId && w.fact && <Button size="small" onClick={() => navigate(`/app/works/${workId}/results`)}>Результаты</Button>}
               {w.session && <Button size="small" href={buildStudentUrl(w.session)} target="_blank">Как у ученика</Button>}
               {w.shared ? (
-                <Button size="small" onClick={() => onEditBlock(w.block)}>Изменить для всех</Button>
+                <Button size="small" onClick={() => onEditBlock(w.block)}>Этап, ссылка, файлы</Button>
               ) : (
                 <>
                   <Select

@@ -23,7 +23,7 @@ export function alreadyIssued({ programs = {}, items = [], pick }) {
  * и общего задания. strict — сбой чтения не «программы нет», иначе у ученика
  * стало бы две.
  */
-async function ensureProgram(api, { student, campaign }) {
+export async function ensureProgram(api, { student, campaign }) {
   const existing = await api.getStudyProgramForCampaign(student.id, campaign.id, { strict: true });
   if (existing) return { program: existing, created: false };
   const { startDate, endDate } = campaignRange(campaign);

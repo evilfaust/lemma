@@ -197,7 +197,7 @@ export const studentsApi = {
     }
   },
 
-  async getAttemptsByStudentAll(studentId) {
+  async getAttemptsByStudentAll(studentId, { strict = false } = {}) {
     try {
       return await pb.collection('attempts').getFullList({
         filter: `student = "${escapeFilter(studentId)}"`,
@@ -206,6 +206,7 @@ export const studentsApi = {
       });
     } catch (error) {
       console.error('Error fetching all attempts by student:', error);
+      if (strict) throw error;
       return [];
     }
   },

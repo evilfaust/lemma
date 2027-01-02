@@ -51,6 +51,6 @@ export default function useVacationTodo(student, enabled) {
     // Общие работы кампании: класс видит их и в «Тестах от учителя», но место и
     // срок у них — в каникулах (главная убирает повтор).
     const blockSessions = new Set((data.program ? tc.blocks || [] : []).map((b) => b?.session_id).filter(Boolean));
-    return { ...vacationTodos({ ...data, studentId: student?.id, now: new Date() }), range, blockSessions, loading: false };
-  }, [data, enabled, student?.id]);
+    return { ...vacationTodos({ ...data, studentId: student?.id, studentName: student?.name, now: new Date() }), range, blockSessions, loading: false };
+  }, [data, enabled, student?.id, student?.name]);
 }

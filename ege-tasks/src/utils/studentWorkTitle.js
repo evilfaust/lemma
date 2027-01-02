@@ -8,6 +8,8 @@
  * названию самой работы (или теста), а свой заголовок учителя — нет.
  */
 
+import { titleForStudent } from '../shared/utils/personalTitle';
+
 // Заголовки, которые ничего не говорят о работе (сравнение без регистра и «ё»).
 const GENERIC_TITLES = new Set([
   'самостоятельная работа',
@@ -36,7 +38,7 @@ export function studentWorkTitle(session, fallback = 'Тест') {
   const own = String(session?.student_title || '').trim();
   if (own && !isGenericTitle(own)) return own;
   const e = session?.expand || {};
-  const named = [e.work?.title, e.mc_test?.title, e.trig_mc_test?.title]
+  const named = [titleForStudent(e.work?.title), e.mc_test?.title, e.trig_mc_test?.title]
     .map((t) => String(t || '').trim())
     .find(Boolean);
   return named || own || fallback;

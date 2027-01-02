@@ -16,7 +16,7 @@ function cleanAnswer(raw) {
   return String(raw ?? '')
     .replace(ANSWER_SPACES, ' ').trim()
     .replace(/^\$+|\$+$/g, '').trim()
-    .replace(/^[a-zA-Z]\s*=\s*/, '')
+    .replace(/^[a-zA-Zху]\s*=\s*/, '')
     .replace(/\{,\}/g, ',')
     .replace(/\\[,;:! ]/g, ' ')
     .replace(ANSWER_DASHES, '-')
@@ -82,6 +82,9 @@ function answerFormat(statement) {
   return ANSWER_SET.test(text) ? 'set' : 'number';
 }
 
+// Порядок корней не важен, если о нём не спросили.
+const ANSWER_ROOTS = /уравнени|корн|при +(?:каких|всех)/i;
+
 const ANSWER_LETTERS = ['аa', 'бb', 'вbc', 'гcd', 'дde', 'еef'];
 
 /** «2, 4, 3, 1», «2-4-3-1», «А2 Б4 В3 Г1», «1 и 3» → одни цифры; '' — записано что-то ещё. */
@@ -96,11 +99,84 @@ function answerDigits(raw) {
   return /^\d+$/.test(text) ? text : '';
 }
 
+// Ответ не числом: промежутки («[-2/3;+∞)», «x ≥ -2/3») и несколько чисел («-1; 0»).
+const ANSWER_INF = /^(?:∞|беск[а-яё.]*|inf[a-z]*|[oо]{2}|00)$/;
+const ANSWER_UNION = /∪|\bu\b|или|и/g;
+const ANSWER_POINT = /^[\d√π+\-*/., ]+$/;
+
+function answerBound(text) {
+  const s = text.trim();
+  const sign = /^[+-]/.test(s) ? s[0] : '';
+  if (ANSWER_INF.test(s.slice(sign.length).trim())) return sign === '-' ? '-∞' : '∞';
+  const value = normalizeAnswer(s);
+  if (!Number.isNaN(value)) return String(Math.round(value * 1e6) / 1e6);
+  return ANSWER_POINT.test(s) ? s.replace(/ /g, '') : '';
+}
+
+/** «x ≥ 2», «0 < x ≤ 1», «1 > x» → «[2;∞)», «(0;1]», «(-∞;1)»; null — не неравенство с x. */
+function answerInequality(text) {
+  const parts = text.split(/(<=|>=|<|>)/).map(part => part.trim());
+  const at = parts.findIndex((part, i) => i % 2 === 0 && /^[a-zх]$/.test(part));
+  if (at < 0 || (parts.length !== 3 && !(parts.length === 5 && at === 2 && parts[1][0] === parts[3][0]))) return null;
+  let low = '(-∞';
+  let high = '∞)';
+  for (const i of [at - 1, at + 1]) {
+    if (i < 0 || i >= parts.length) continue;
+    const bound = answerBound(parts[i < at ? i - 1 : i + 1]);
+    if (!bound) return null;
+    const closed = parts[i].length === 2;
+    if ((parts[i][0] === '<') === (i < at)) low = (closed ? '[' : '(') + bound;
+    else high = bound + (closed ? ']' : ')');
+  }
+  return `${low};${high}`;
+}
+
+/** Ответ → { ranges, points }; null — записано что-то ещё. */
+function answerSet(raw) {
+  let s = cleanAnswer(raw).toLowerCase()
+    .replace(/\$|\\left|\\right/g, '').replace(/\\infty/g, '∞').replace(/\\cup/g, '∪')
+    .replace(/\\(?:leqslant|leq|le)(?![a-z])|≤|⩽|=</g, '<=').replace(/\\(?:geqslant|geq|ge)(?![a-z])|≥|⩾|=>/g, '>=')
+    .replace(/\\sqrt\{([^{}]*)\}/g, '√$1').replace(/\\([{}])/g, '$1')
+    .replace(ANSWER_SPACES, ' ').trim().replace(/\.$/, '').replace(/^[a-zх] *(?:∈|\\in(?![a-z])) */, '');
+  if (!s) return null;
+  const ranges = [];
+  if (/[<>]/.test(s)) {
+    for (const part of s.replace(ANSWER_UNION, ';').split(/;|,(?!\d)/)) {
+      const range = part.trim() && answerInequality(part.trim());
+      if (!range) return null;
+      ranges.push(range);
+    }
+    return { ranges, points: [] };
+  }
+  let broken = false;
+  s = s.replace(/([[(])([^[\](){}]*)([\])])/g, (all, open, body, close) => {
+    const ends = body.split(body.includes(';') ? ';' : ',').map(answerBound);
+    if (ends.length !== 2 || !ends[0] || !ends[1]) broken = true;
+    ranges.push(`${ends[0][0] === '-' && ends[0][1] === '∞' ? '(' : open}${ends.join(';')}${ends[1] === '∞' ? ')' : close}`);
+    return ';';
+  }).replace(/\{([^{}]*)\}/g, ';$1;');
+  if (broken) return null;
+  s = s.replace(ANSWER_UNION, ';').replace(/[a-zх] ?_?\{?\d?\}? *= */g, '');
+  const split = [/;/, /, +/, /,/, / /].find(rule => rule.test(s));
+  const points = (split ? s.split(new RegExp(split.source, 'g')) : [s]).map(part => part.trim()).filter(Boolean).map(answerBound);
+  return points.every(Boolean) && (points.length || ranges.length) ? { ranges, points } : null;
+}
+
+/** Тот же ответ другой записью. Числа по порядку, если вопрос не про корни (anyOrder). */
+function sameAnswerSet(studentRaw, correctRaw, anyOrder) {
+  const expected = answerSet(correctRaw);
+  const given = expected && answerSet(studentRaw);
+  if (!given) return false;
+  const free = anyOrder || expected.ranges.length > 0;
+  const line = item => `${[...item.ranges].sort().join(' ')}|${(free ? [...item.points].sort() : item.points).join(' ')}`;
+  return line(expected) === line(given);
+}
+
 /**
  * Сравнивает ответ ученика с эталоном.
  * @param {string} studentRaw — ответ ученика
  * @param {string} correctRaw — эталон, альтернативы через «|»
- * @param {{ format?: string, sequence?: boolean, epsilon?: number } | number} [options] —
+ * @param {{ format?: string, sequence?: boolean, anyOrder?: boolean, epsilon?: number } | number} [options] —
  *   format из answerFormat; sequence: true = 'sequence'; число = допуск (старый вызов)
  * @returns {{ isCorrect: boolean, normalized: number }}
  */
@@ -124,14 +200,19 @@ function checkAnswer(studentRaw, correctRaw, options) {
     if (/^0\d/.test(expected)) return student.replace(/ /g, '') === expected.replace(/ /g, '');
     const value = normalizeAnswer(alternative);
     if (!Number.isNaN(value) && !Number.isNaN(normalized)) return Math.abs(value - normalized) <= epsilon;
-    return Number.isNaN(value) && answerText(studentRaw) === answerText(alternative);
+    return Number.isNaN(value) && (answerText(studentRaw) === answerText(alternative)
+      || sameAnswerSet(studentRaw, alternative, opts.anyOrder));
   });
   return { isCorrect, normalized };
 }
 
 /** Проверка по задаче: вид ответа берётся из её условия. */
 function checkTaskAnswer(studentRaw, task) {
-  return checkAnswer(studentRaw, task?.answer, { format: answerFormat(task?.statement_md) });
+  const statement = String(task?.statement_md ?? '');
+  return checkAnswer(studentRaw, task?.answer, {
+    format: answerFormat(statement),
+    anyOrder: ANSWER_ROOTS.test(statement) && !/поряд/i.test(statement),
+  });
 }
 // </answer-core>
 

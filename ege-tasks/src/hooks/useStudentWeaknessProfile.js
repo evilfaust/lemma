@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../shared/services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import { buildWeaknessProfile } from '../shared/utils/weaknessProfile';
+import { answerHistory } from '../components/workspace/summer/practicePick';
 
 // Профиль слабостей одного ученика: сводит внутренние прохождения Lemma и внешние
 // результаты решу.ЕГЭ в тематическую модель (см. shared/utils/weaknessProfile.js).
@@ -14,6 +15,7 @@ export function useStudentWeaknessProfile(student, { external } = {}) {
   const [attemptDateById, setAttemptDateById] = useState(() => new Map());
   const [extData, setExtData] = useState(external || null);
   const [loading, setLoading] = useState(false);
+  const [loadedFor, setLoadedFor] = useState(null); // чьи ответы в состоянии
   const [error, setError] = useState(null);
 
   // ege_number → тема ege_base (мост «решу→тема», как в ExternalThematic).
@@ -27,15 +29,17 @@ export function useStudentWeaknessProfile(student, { external } = {}) {
     if (!student?.id) { setInternalAnswers([]); setAttemptDateById(new Map()); return; }
     setLoading(true);
     setError(null);
+    setLoadedFor(null);
     try {
       // Внутренние: попытки ученика → их даты → ответы по задачам (expand task.topic).
-      const attempts = await api.getAttemptsByStudentAll(student.id);
+      const attempts = await api.getAttemptsByStudentAll(student.id, { strict: true });
       const dateMap = new Map(attempts.map((a) => [a.id, a.created]));
       const answers = attempts.length
-        ? await api.getAttemptAnswersByAttempts(attempts.map((a) => a.id))
+        ? await api.getAttemptAnswersByAttempts(attempts.map((a) => a.id), { strict: true })
         : [];
       setAttemptDateById(dateMap);
       setInternalAnswers(answers);
+      setLoadedFor(student.id);
 
       // Внешние: грузим один раз, если не переданы снаружи.
       if (!extData) {
@@ -68,7 +72,13 @@ export function useStudentWeaknessProfile(student, { external } = {}) {
     });
   }, [student, internalAnswers, attemptDateById, extData, topicByNum]);
 
-  return { profile, loading, error, reload: load };
+  // Что ученик решал — для подбора задач; null — не прочитано: подбирать нельзя.
+  const history = useMemo(
+    () => (student?.id && loadedFor === student.id ? answerHistory(internalAnswers, attemptDateById) : null),
+    [student?.id, loadedFor, internalAnswers, attemptDateById],
+  );
+
+  return { profile, history, loading, error, reload: load };
 }
 
 // Тот же профиль без хука — для массовой сборки программ класса (v3.9.550).
@@ -79,16 +89,17 @@ export async function loadExternalWeaknessData() {
   return { taskResults, exams };
 }
 
-export async function loadWeaknessProfile({ student, external, egeBaseTopics = [] }) {
-  const attempts = await api.getAttemptsByStudentAll(student.id);
+/** → { profile, history } */
+export async function loadStudentPractice({ student, external, egeBaseTopics = [] }) {
+  const attempts = await api.getAttemptsByStudentAll(student.id, { strict: true });
   const attemptDateById = new Map(attempts.map((a) => [a.id, a.created]));
   const internalAnswers = attempts.length
-    ? await api.getAttemptAnswersByAttempts(attempts.map((a) => a.id))
+    ? await api.getAttemptAnswersByAttempts(attempts.map((a) => a.id), { strict: true })
     : [];
   const topicByNum = new Map();
   for (const t of egeBaseTopics || []) if (t.ege_number) topicByNum.set(t.ege_number, t);
   const ext = external || await loadExternalWeaknessData();
-  return buildWeaknessProfile({
+  const profile = buildWeaknessProfile({
     student,
     internalAnswers,
     attemptDateById,
@@ -96,4 +107,5 @@ export async function loadWeaknessProfile({ student, external, egeBaseTopics = [
     topicByNum,
     examDateById: new Map((ext?.exams || []).map((e) => [e.exam_id, e.date])),
   });
+  return { profile, history: answerHistory(internalAnswers, attemptDateById) };
 }

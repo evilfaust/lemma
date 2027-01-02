@@ -29,7 +29,7 @@ const assemble = vi.fn(async () => ({ program, items: [{}], kept: null }));
 
 vi.mock('../shared/services/pocketbase', () => ({ api }));
 vi.mock('../contexts/ReferenceDataContext', () => ({ useReferenceData: () => ({ topics: [], subtopics: [] }) }));
-vi.mock('../hooks/useStudentWeaknessProfile', () => ({ useStudentWeaknessProfile: () => ({ profile: [], loading: false, error: null }) }));
+vi.mock('../hooks/useStudentWeaknessProfile', () => ({ useStudentWeaknessProfile: () => ({ profile: [], history: { seen: new Set(), mistakes: new Map() }, loading: false, error: null, reload: () => {} }) }));
 vi.mock('../components/workspace/MaterialPickerModal', () => ({ default: () => null }));
 vi.mock('../components/workspace/summer/buildProgram', () => ({
   assembleSummerProgram: assemble, addExistingWorkItem: vi.fn(), generateWorkItem: vi.fn(),

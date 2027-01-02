@@ -2,7 +2,7 @@
  * Проверится ли ответ задачи сам — подсказка под полем «Ответ» в окне правки.
  * Правило проверки живёт в answerChecker.js, здесь — только объяснение словами.
  */
-import { answerDigits, answerFormat, cleanAnswer, normalizeAnswer } from './answerChecker';
+import { answerDigits, answerFormat, answerSet, cleanAnswer, normalizeAnswer } from './answerChecker';
 import { answerCells } from './answerCells';
 import { plural } from './plural';
 
@@ -48,6 +48,12 @@ export function answerHint({ statement = '', answer = '', part2 = false, homeTes
   if (numbers.length) {
     const exact = numbers.every((item) => /^0\d/.test(cleanAnswer(item)));
     return { text: exact ? 'Проверится сам: символ в символ, вместе с нулём в начале.' : 'Проверится сам, как число.' };
+  }
+  const sets = homeTest ? [] : options.map(answerSet).filter(Boolean);
+  if (sets.length) {
+    return { text: sets.some((item) => item.ranges.length)
+      ? 'Проверится сам: промежуток в любой записи, например «x > 2» вместо «(2;+∞)».'
+      : 'Проверится сам: числа через «;».' };
   }
   if (part2) return { text: 'Не число: само засчитается только при точно такой же записи.' };
   return { warn: homeTest, text: 'Не число: засчитается только точно такая же запись, а в домашний тест задача не попадёт.' };

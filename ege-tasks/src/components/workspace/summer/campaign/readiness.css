@@ -1,0 +1,13 @@
+.vr-lead { margin: 0 0 12px; }
+.vr-state { padding: 24px 0; display: flex; gap: 10px; align-items: center; color: var(--ink-3); }
+.vr-ok { margin: 0; display: flex; gap: 8px; align-items: center; }
+.vr-ok .anticon { color: #0f9d8a; }
+.vr-list { list-style: none; margin: 0; padding: 0; }
+.vr-list li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--rule-soft); line-height: 1.45; }
+.vr-list li > .anticon { margin-top: 4px; }
+.vr-list li.is-rose > .anticon { color: #d6455d; }
+.vr-list li.is-amber > .anticon { color: #c77d0a; }
+.vr-list .ant-btn { margin-top: 6px; }
+.vr-names { color: var(--ink-3); font-size: 13px; }
+.vr-names button { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+.vr-volume { margin: 14px 0 0; color: var(--ink-3); }

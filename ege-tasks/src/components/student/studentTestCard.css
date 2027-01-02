@@ -94,3 +94,31 @@
 .student-app .task-item--filled .task-answer-input {
   border-color: rgba(82, 196, 26, 0.4) !important;
 }
+
+/* Ответ не числом: кнопки скобок и ∞, как записать */
+.student-app .answer-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.student-app .answer-keys button {
+  flex: 1 1 40px;
+  max-width: 64px;
+  min-height: 44px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 17px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.student-app .answer-hint {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.75;
+}

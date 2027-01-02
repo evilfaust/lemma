@@ -71,7 +71,7 @@ function TopicChoice({ initial, options, onChange }) {
  * держится «Отменить».
  */
 export default function WorkEditor({
-  work, meta, onMeta, variants, setVariants, patchTasks, canUndo, onUndo, lost = [],
+  work, backTo = '/app/works', meta, onMeta, variants, setVariants, patchTasks, canUndo, onUndo, lost = [],
   hasAttempts, attemptCount = 0, compositionDirty = false, dirty = false, saving = false, onSave, onCopy,
   onWorkChange, sessions = [], onSessionsChange,
   topics = [], tags = [], subtopics = [], years = [], sources = [],
@@ -538,7 +538,7 @@ export default function WorkEditor({
         work={work} meta={meta} onMeta={onMeta} variants={variants} workClass={workClass} classGroups={groupsById} onClass={changeClass}
         done={done} attemptCount={attemptCount} sessions={sessions} lessonCount={lessons.count} pick={pick} onLinked={setLessons}
         onWorkChange={onWorkChange} onSessionOpened={refreshSessions}
-        onBack={() => navigate('/app/works')} onResults={() => navigate(`/app/works/${work.id}/results`)}
+        onBack={() => navigate(backTo)} onResults={() => navigate(`/app/works/${work.id}/results`)}
         actions={(
           <>
             {saveButton}

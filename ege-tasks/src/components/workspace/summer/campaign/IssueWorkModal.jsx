@@ -4,6 +4,7 @@ import { api } from '../../../../shared/services/pocketbase';
 import { buildPickerItems } from '../../../../utils/lessonWorkPicker';
 import { isTestOption, testIdOf } from '../../../../utils/lessonMaterials';
 import LessonWorkPickerModal from '../../calendar/LessonWorkPickerModal';
+import { titleForStudent } from '../../../../shared/utils/personalTitle';
 import { alreadyIssued, issueToStudents } from './issueWork';
 
 const { Text } = Typography;
@@ -53,7 +54,7 @@ export default function IssueWorkModal({
     const found = catalog.find((x) => x.value === value);
     const next = {
       ...(isTestOption(value) ? { kind: 'test', id: testIdOf(value) } : { kind: 'work', id: value }),
-      title: found?.title || 'Работа',
+      title: titleForStudent(found?.title) || 'Работа',
     };
     setPick(next);
     setTitle(next.title);

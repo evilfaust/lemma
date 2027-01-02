@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Col, DatePicker, Divider, Drawer, Input, InputNumber, List, Modal,
@@ -14,13 +14,19 @@ import { useReferenceData } from '../../../contexts/ReferenceDataContext';
 import { useStudentWeaknessProfile } from '../../../hooks/useStudentWeaknessProfile';
 import { WEAK_STATUS } from '../../../shared/utils/weaknessProfile';
 import { personalPeriods, splitByPeriods } from '../../../shared/utils/vacationStages';
-import { blocksByPeriod, campaignRange, defaultVacationRange, deadlineLabel, programPeriods } from '../../../shared/utils/vacationProgram';
+import { withoutOwnName } from '../../../shared/utils/personalTitle';
+import { blocksByPeriod, campaignRange, defaultVacationRange, dueRule, programPeriods } from '../../../shared/utils/vacationProgram';
 import { WorkspacePageHeader, EmptyState, Chip, SubmitChip } from '../ui';
 import MaterialPickerModal from '../MaterialPickerModal';
 import MathRenderer from '../../MathRenderer';
 import LatexField from '../../shared/LatexField';
 import SummerProgramPrintView from './SummerProgramPrintView';
 import { assembleSummerProgram, addExistingWorkItem, generateWorkItem, isAutoItem } from './buildProgram';
+import PracticeModal from './PracticeModal';
+import { loadTakenTaskIds } from './practiceSource';
+import { folderNote, loadPersonalFolder } from './personalWork';
+import SingleWorkChoice from './SingleWorkChoice';
+import WorkTasksDrawer from './WorkTasksDrawer';
 import { isOwnWork, loadRemovalPlan, runRemoval } from './programRemoval';
 import {
   computeCampaignProgress, sessionFacts, lastActivityLabel, PACE, PACE_LABEL, PACE_TONE,
@@ -58,6 +64,7 @@ const DIFFICULTY_OPTS = [
 const DEFAULT_CONFIG = {
   startDate: null, // по умолчанию — defaultVacationRange (до срока кампании / лето / 2 недели)
   endDate: null,
+  single: true,
   blocks: {
     algebra: { enabled: true, perTopic: 4, maxTopics: 6 },
     geometry: { enabled: true, perTopic: 4, maxTopics: 4 },
@@ -81,6 +88,8 @@ export default function StudentProgramEditor() {
   const [group, setGroup] = useState(null);
   const [config, setConfig] = useState(() => ({ ...DEFAULT_CONFIG, ...defaultVacationRange() }));
   const [program, setProgram] = useState(null);
+  const programRef = useRef(null);
+  programRef.current = program;
   const [items, setItems] = useState([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false); // план не прочитался — это не «плана нет»
@@ -90,6 +99,8 @@ export default function StudentProgramEditor() {
   const [weekPicker, setWeekPicker] = useState(null);  // неделя, к которой прикрепляем файлы
   const [extraPicker, setExtraPicker] = useState(false); // прикрепление файлов к доп. заданию
   const [addWeek, setAddWeek] = useState(null);        // неделя, в которую добавляем работу
+  const [practice, setPractice] = useState(null);      // { week } — подбор задач по ошибкам
+  const [tasksItem, setTasksItem] = useState(null);    // пункт, работу которого правим
   const [preview, setPreview] = useState(false);       // drawer предпросмотра ученического вида
   const [memoOpen, setMemoOpen] = useState(false);     // модал «памятка ученику»
   const [printOpen, setPrintOpen] = useState(false);   // полноэкранная печать «красивого PDF»
@@ -97,7 +108,7 @@ export default function StudentProgramEditor() {
   const [factLoading, setFactLoading] = useState(false);
   const [campaign, setCampaign] = useState(null);
 
-  const { profile, loading: loadingProfile, error: profileError } = useStudentWeaknessProfile(student);
+  const { profile, history, loading: loadingProfile, error: profileError, reload: reloadProfile } = useStudentWeaknessProfile(student);
   const year = new Date().getFullYear();
   const gradeNum = Number(group?.grade) || 10;
 
@@ -284,9 +295,12 @@ export default function StudentProgramEditor() {
       config, profile_snapshot: profile, status: 'issued',
       ...(campaignId ? { campaign: campaignId } : {}),
     });
+    programRef.current = prog;
     setProgram(prog);
     return prog;
   };
+  // Из окон: программа могла появиться только что, до перерисовки.
+  const refreshItems = () => loadItems(programRef.current?.id);
 
   // Сохранить патч в program.config (создаёт программу при необходимости). Возвращает новый config.
   const patchConfig = async (patch) => {
@@ -343,7 +357,13 @@ export default function StudentProgramEditor() {
   const build = async () => {
     setBuilding(true);
     try {
-      const { program: prog, items: built, kept } = await assembleSummerProgram({ student, profile, config, group, year, topicsById: topicTitle, campaignId, weekNumbers: personalPeriods(weeksInfo, campaignBlocks).map((w) => w.week) });
+      const folder = await loadPersonalFolder(campaign);
+      const { program: prog, items: built, kept, similarFailed } = await assembleSummerProgram({
+        student, profile, history, folder, config, group, year, topicsById: topicTitle, campaignId, commonBlocks: campaignBlocks,
+        weekNumbers: personalPeriods(weeksInfo, campaignBlocks).map((w) => w.week),
+        periodNames: new Map(weeksInfo.map((w) => [w.week, w.name])),
+      });
+      if (similarFailed) message.warning('Сервис похожих задач не ответил — задачи подобраны по подтемам ошибок');
       setProgram(prog);
       await loadItems(prog.id);
       if (kept) {
@@ -351,9 +371,8 @@ export default function StudentProgramEditor() {
       } else if (!built.length) {
         message.info('Слабых тем не нашлось — добавьте работы по неделям вручную');
       } else {
-        message.success(campaign?.status === 'draft'
-          ? 'Программа собрана. Ученик увидит её, когда вы выдадите задание классу'
-          : 'Программа собрана и выдана');
+        const seen = !campaign || campaign.status === 'issued';
+        message.success(`${seen ? 'Программа собрана и выдана' : 'Программа собрана. Ученик увидит её, когда вы выдадите задание классу'}. ${folderNote(folder)}`, 6);
       }
     } catch (e) {
       console.error(e);
@@ -418,11 +437,14 @@ export default function StudentProgramEditor() {
       if (payload.mode === 'existing') {
         await addExistingWorkItem({ programId: prog.id, week: addWeek, work: payload.work });
       } else {
+        // Решённое раньше и занятое другими работами второй раз не даём.
+        const taken = await loadTakenTaskIds({ blocks: campaignBlocks, items });
         const res = await generateWorkItem({
-          programId: prog.id, week: addWeek, student, gradeNum,
+          programId: prog.id, week: addWeek, student, gradeNum, folder: await loadPersonalFolder(campaign),
+          avoid: new Set([...(history?.seen || []), ...taken]),
           filters: payload.filters, count: payload.count, title: payload.title,
         });
-        if (!res) { message.warning('В банке нет задач по выбранным фильтрам'); }
+        if (!res) { message.warning('По этим условиям не осталось задач, которых ученик ещё не решал'); return; }
       }
       await loadItems(prog.id);
       setAddWeek(null);
@@ -615,12 +637,9 @@ export default function StudentProgramEditor() {
       title: '', key: 'actions', width: 80, align: 'right',
       render: (_, r) => (
         <Space size={4}>
-          {r.params?.workId && (
-            <Tooltip title="Открыть в редакторе работ">
-              <Button size="small" type="text" icon={<EditOutlined />}
-                onClick={() => navigate(`/app/works/${r.params.workId}/edit`)} />
-            </Tooltip>
-          )}
+          <Tooltip title={r.params?.workId ? 'Название и задачи' : 'Название и пояснение'}>
+            <Button size="small" type="text" icon={<EditOutlined />} aria-label={`Изменить работу «${r.title}»`} onClick={() => setTasksItem(r)} />
+          </Tooltip>
           <Popconfirm
             title="Удалить работу из программы?"
             description={isOwnWork(r)
@@ -688,7 +707,7 @@ export default function StudentProgramEditor() {
               </Popconfirm>
             )}
             <Button type="primary" icon={<ThunderboltOutlined />} loading={building}
-              disabled={loadingProfile || !!profileError} title={profileError ? 'Не удалось загрузить результаты ученика — обновите страницу' : undefined}
+              disabled={loadingProfile || !!profileError || !history} title={profileError ? 'Не удалось загрузить результаты ученика — обновите страницу' : undefined}
               onClick={handleBuild}>
               {program ? 'Пересобрать по слабым темам' : 'Собрать по слабым темам'}
             </Button>
@@ -720,6 +739,7 @@ export default function StudentProgramEditor() {
           <Card
             size="small"
             title={<Space>Профиль слабостей <Text type="secondary">слабых тем: {weakCount}</Text></Space>}
+            extra={<Button size="small" type="primary" ghost onClick={() => setPractice({ week: weeksInfo.length ? personalPeriods(weeksInfo, campaignBlocks)[0]?.week ?? null : null })}>Подобрать задачи</Button>}
             styles={{ body: { padding: 0 } }}
           >
             {loadingProfile ? (
@@ -759,8 +779,8 @@ export default function StudentProgramEditor() {
           >
             <Space direction="vertical" style={{ width: '100%' }} size={12}>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                «Собрать по слабым темам» разложит алгебру и геометрию {staged ? 'по этапам личной работы' : 'по неделям'}. Устный
-                счёт и доп. работы добавляйте вручную ниже.
+                «Собрать по слабым темам» берёт сначала задачи, похожие на те, где ученик ошибся, и раскладывает
+                их {staged ? 'по этапам личной работы' : 'по неделям'}. Решённое раньше не повторяется.
               </Text>
               <BlockRow
                 label="Алгебра — слабые темы" checked={config.blocks.algebra.enabled}
@@ -778,6 +798,7 @@ export default function StudentProgramEditor() {
                   b={config.blocks.geometry.maxTopics} bLabel="макс. тем"
                   onA={(v) => setBlock('geometry', { perTopic: v })} onB={(v) => setBlock('geometry', { maxTopics: v })} />
               </BlockRow>
+              <SingleWorkChoice staged={staged} value={!!config.single} onChange={(single) => setConfig((c) => ({ ...c, single }))} />
             </Space>
           </Card>
         </Col>
@@ -857,6 +878,7 @@ export default function StudentProgramEditor() {
                   <Space size={4}>
                     <Button size="small" icon={<PaperClipOutlined />} onClick={() => setWeekPicker(w.week)}>{w.stage ? 'Файл этапа' : 'Файл недели'}</Button>
                     <Button size="small" icon={<PlusOutlined />} onClick={() => setAddWeek(w.week)}>Добавить работу</Button>
+                    <Button size="small" type="primary" ghost onClick={() => setPractice({ week: w.week })}>Подобрать задачи</Button>
                   </Space>
                 }
                 styles={{ body: { padding: 12 } }}
@@ -936,13 +958,25 @@ export default function StudentProgramEditor() {
         onAdd={handleAddWork}
       />
 
+      <PracticeModal
+        open={!!practice} student={student} week={practice?.week} group={group} campaign={campaign} periods={weeksInfo}
+        blocks={campaignBlocks} items={items} getProgram={ensureProgram}
+        onClose={() => setPractice(null)} onDone={() => refreshItems()}
+      />
+
+      <WorkTasksDrawer
+        target={tasksItem ? { item: tasksItem } : null} student={student} campaign={campaign}
+        back={`/app/summer/${studentId}${campaignId ? `?campaign=${campaignId}` : ''}`}
+        onClose={() => setTasksItem(null)} onChanged={() => refreshItems()}
+      />
+
       <Drawer
         title={`Глазами ученика · ${student.name}`}
         open={preview}
         onClose={() => setPreview(false)}
         width={520}
       >
-        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} campaign={campaign} isDraft={isDraft} />
+        <StudentPreview weeksInfo={weeksInfo} byWeek={byWeek} studentName={student?.name} weekFiles={config.weekFiles || {}} extra={extra} campaignBlocks={campaignBlocks} campaign={campaign} isDraft={isDraft} />
       </Drawer>
 
       <ShareMemoModal
@@ -1029,9 +1063,9 @@ function StudentFactSummary({ fact, loading }) {
 }
 
 // ─── Предпросмотр ученического вида (read-only, без зависимости от student-CSS) ───
-function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBlocks = [], campaign = null, isDraft = false }) {
+function StudentPreview({ weeksInfo, byWeek, studentName, weekFiles = {}, extra, campaignBlocks = [], campaign = null, isDraft = false }) {
   const hasExtra = extra && (extra.text?.trim() || (extra.files || []).length || (extra.links || []).length);
-  const deadline = deadlineLabel(campaign?.deadline);
+  const due = dueRule(campaign);
   const instructions = campaign?.instructions?.trim() || '';
   if (!weeksInfo.length && !hasExtra && !campaignBlocks.length && !instructions) return <EmptyState title="Нет недель" />;
   return (
@@ -1039,7 +1073,7 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
       <Text type="secondary">
         {isDraft ? 'Так план будет выглядеть у ученика после выдачи.' : 'Так план выглядит у ученика.'}
       </Text>
-      {deadline && <Chip tone="amber">Сдать всё до {deadline}</Chip>}
+      {due && <Alert type="info" message={due} />}
       {instructions && (
         <Card size="small" title="Что нужно сделать" style={{ borderColor: '#d3adf7' }}>
           <MathRenderer text={instructions} inline={false} />
@@ -1082,7 +1116,7 @@ function StudentPreview({ weeksInfo, byWeek, weekFiles = {}, extra, campaignBloc
                   <List.Item actions={it.session ? [<a key="go" href={buildStudentUrl(it.session)} target="_blank" rel="noreferrer">Решать</a>] : []}>
                     <Space size={6}>
                       <Tag>{BLOCK_LABEL[it.block_type] || it.block_type}</Tag>
-                      <Text>{it.title}</Text>
+                      <Text>{withoutOwnName(it.title, studentName)}</Text>
                     </Space>
                   </List.Item>
                 )}

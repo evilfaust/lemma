@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const log = [];
 let n;
 const api = {};
+const postSimilar = vi.fn(async () => ({ groups: [] }));
 vi.mock('../shared/services/pocketbase', () => ({ api }));
+vi.mock('../utils/similarService', () => ({ postSimilar: (...a) => postSimilar(...a) }));
 const { assembleSummerProgram } = await import('../components/workspace/summer/buildProgram');
 
 const config = {
@@ -33,7 +35,8 @@ beforeEach(() => {
     getProgramRemovalContext: vi.fn(async () => ({
       sessions: [{ id: 'sa', work: 'wa' }], linked: [{ id: 'auto', session: 'sa' }],
     })),
-    getRandomTasks: vi.fn(async () => [{ id: 'k1' }, { id: 'k2' }]),
+    getVariantsByWorks: vi.fn(async () => []),
+    getTasks: vi.fn(async ({ topic }) => [1, 2, 3].map((k) => ({ id: `${topic}-${k}`, answer: String(k), statement_md: `Задача ${topic} ${k}` }))),
     createWork: rec('createWork', () => ({ id: `new${++n}` })),
     createVariant: rec('createVariant', () => ({ id: 'v' })),
     createSession: rec('createSession', () => ({ id: `ns${n}` })),
@@ -74,7 +77,7 @@ describe('assembleSummerProgram', () => {
   });
 
   it('в банке нет задач — старое на месте', async () => {
-    api.getRandomTasks = vi.fn(async () => []);
+    api.getTasks = vi.fn(async () => []);
     expect((await run()).kept).toBe('nothing-to-build');
     expect(log).toEqual([]);
   });
@@ -104,5 +107,30 @@ describe('assembleSummerProgram', () => {
     expect(program.id).toBe('np');
     expect(items).toEqual([]);
     expect(deletions()).toEqual([]);
+  });
+
+  it('личная работа: фамилия и папка — у учителя, у ученика их нет', async () => {
+    await run({ folder: ['11 БАЗА (зима)', 'Север'] });
+    expect(api.createWork.mock.calls[0][0]).toMatchObject({
+      title: 'Личная работа · Аня · Алгебра · тема', folder: '11 БАЗА (зима)', folder_path: ['11 БАЗА (зима)', 'Север'],
+    });
+    expect(api.createSession.mock.calls[0][0].student_title).toBe('тема');
+    expect(api.createProgramItem.mock.calls[0][0].title).toBe('тема');
+  });
+
+  it('одна работа на этап собирает задачи всех тем', async () => {
+    const { items } = await run({
+      config: { ...config, single: true }, weekNumbers: [2], periodNames: new Map([[2, 'Личная часть']]),
+      profile: ['t1', 't2'].map((topicId) => ({ topicId, section: 'Алгебра', status: 'red' })),
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ title: 'Личная работа', params: { week: 2, perTopic: 4 } });
+    expect(api.createWork.mock.calls[0][0].title).toBe('Личная работа · Аня · Личная часть');
+  });
+
+  it('решённое и задачи общей работы второй раз не берёт', async () => {
+    api.getVariantsByWorks = vi.fn(async () => [{ tasks: ['t1-2'] }]);
+    await run({ history: { seen: new Set(['t1-1']), mistakes: new Map() }, commonBlocks: [{ work_id: 'common' }] });
+    expect(api.createVariant.mock.calls[0][0].tasks).toEqual(['t1-3']);
   });
 });

@@ -10,11 +10,15 @@ export function getWorkFolderPath(work) {
   return [work.folder];
 }
 
+/** Путь папки → поля записи работы; пустой путь — без папки. */
+export const workFolderFields = path => (
+  path?.length ? { folder: path[0], ...(path.length > 1 ? { folder_path: path } : {}) } : {}
+);
+
 /** Папка для копии работы: своя работа — рядом с исходной, чужая — без папки. */
-export function copyWorkFolder(work, teacherId) {
-  const path = !work.owner || work.owner === teacherId ? getWorkFolderPath(work) : [];
-  return path.length ? { folder: path[0], ...(path.length > 1 ? { folder_path: path } : {}) } : {};
-}
+export const copyWorkFolder = (work, teacherId) => (
+  workFolderFields(!work.owner || work.owner === teacherId ? getWorkFolderPath(work) : [])
+);
 
 export const workFolderKey = path => JSON.stringify(path);
 export const workFolderLabel = path => path.join(' › ');

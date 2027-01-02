@@ -33,8 +33,12 @@ describe('подсказка о проверке ответа', () => {
     expect(hint(match, '243')).toEqual({ warn: true, text: 'В условии 4 буквы, а в ответе 3 цифры.' });
   });
 
+  it('промежуток и несколько корней: говорит, что проверится', () => {
+    expect(hint('Решите неравенство $x>2$.', '(2;+∞)').text).toMatch(/промежуток в любой записи/);
+    expect(hint('Решите уравнение.', '-3; 5').text).toMatch(/числа через «;»/);
+  });
   it('не число: предупреждает там, где без числа нельзя', () => {
-    expect(hint(number, '$x = 2; x = 5$')).toMatchObject({ warn: false, text: expect.stringMatching(/домашний тест/) });
+    expect(hint(number, '5 см')).toMatchObject({ warn: false, text: expect.stringMatching(/домашний тест/) });
     expect(hint(number, '5 см', { homeTest: true }).warn).toBe(true);
     expect(hint(number, 'б) $4\\sqrt{3}$', { part2: true }).text).not.toMatch(/домашний тест/);
   });

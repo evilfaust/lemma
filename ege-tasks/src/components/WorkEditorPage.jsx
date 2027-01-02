@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { App, Button, Empty, Modal, Result, Spin } from 'antd';
 import WorkEditor from './WorkEditor';
 import { api } from '../services/pocketbase';
@@ -9,38 +9,8 @@ import useLeaveGuard from '../hooks/useLeaveGuard';
 import useVariantHistory from '../hooks/useVariantHistory';
 import { getWorkClass, workClassFields } from '../utils/workClass';
 import { copyWorkFolder } from '../utils/workFolders';
-import { variantOrder } from '../utils/variantOrder';
-import { composition, metaPatch, readVariant, workMeta } from '../utils/workEditor';
-
-const variantRecord = (workId, { number, tasks }) => ({
-  work: workId, number, tasks: tasks.map(t => t.id), order: variantOrder(tasks),
-});
-
-/**
- * Работа со всеми задачами вариантов. Любой сбой — исключение: недогруженный
- * вариант нельзя ни показать полным, ни тем более сохранить. `lost` — сколько
- * задач удалили из самого банка: их уже нет нигде.
- */
-async function readWork(workId) {
-  const [work, records, attemptCount, sessions] = await Promise.all([
-    api.getWork(workId, { strict: true }),
-    api.getVariantsByWork(workId, { strict: true }),
-    api.getAttemptsCountByWork(workId),
-    api.getSessionsByWork(workId, { strict: true }),
-  ]);
-  if (!work) return null;
-  const missing = [...new Set(records.flatMap(r => readVariant(r).missing))];
-  const extra = missing.length ? await api.getTasksByIds(missing, { strict: true }) : [];
-  const byId = new Map(extra.map(t => [t.id, t]));
-  const read = records.map(r => readVariant(r, byId));
-  return {
-    work,
-    variants: read.map(({ number, tasks }) => ({ number, tasks })),
-    lost: read.filter(v => v.missing.length).map(v => ({ number: v.number, count: v.missing.length })),
-    attemptCount,
-    sessions: sessions || [],
-  };
-}
+import { composition, metaPatch, workMeta } from '../utils/workEditor';
+import { createWorkWithVariants, readWork, writeVariants } from './work-editor/workRecord';
 
 /**
  * Страница редактора работы: загрузка, сохранение и вопрос перед уходом;
@@ -49,6 +19,9 @@ async function readWork(workId) {
 export default function WorkEditorPage({ initialWorkId = null }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Открыли из каникулярного задания — туда и возвращаемся. Только свои адреса.
+  const backTo = /^\/app\/summer\//.test(searchParams.get('back') || '') ? searchParams.get('back') : '/app/works';
   const teacherId = useOptionalAuth()?.teacher?.id;
   const { topics, tags, subtopics, years, sources } = useReferenceData();
   const [status, setStatus] = useState('loading'); // loading | ready | missing | failed
@@ -138,17 +111,7 @@ export default function WorkEditorPage({ initialWorkId = null }) {
     }
 
     if (compositionDirty) {
-      const existing = await api.getVariantsByWorks([work.id], { fields: 'id,number', strict: true });
-      const byNumber = new Map(existing.map(v => [v.number, v]));
-      // Сначала записываем всё новое, и только потом убираем лишнее: сбой
-      // посередине не оставит работу без варианта.
-      await Promise.all(variants.map((variant) => {
-        const record = variantRecord(work.id, variant);
-        const old = byNumber.get(variant.number);
-        return old ? api.updateVariant(old.id, record) : api.createVariant(record);
-      }));
-      const kept = new Set(variants.map(v => v.number));
-      await Promise.all(existing.filter(v => !kept.has(v.number)).map(v => api.deleteVariant(v.id)));
+      await writeVariants(work.id, variants);
       setSaved(variants);
       setLost([]);
     }
@@ -156,25 +119,15 @@ export default function WorkEditorPage({ initialWorkId = null }) {
   };
 
   /** Новая работа из того, что на экране, в той же папке. Возвращает её id. */
-  const saveNew = async (title) => {
-    const created = await api.createWork({
-      title,
-      ...workClassFields(meta.workClass ?? getWorkClass(work)),
-      topic: meta.topic,
-      time_limit: meta.timeLimit,
-      archived: false,
-      ...copyWorkFolder(work, teacherId),
-      ...(work.print_layout ? { print_layout: work.print_layout } : {}),
-    });
-    try {
-      await Promise.all(variants.map(variant => api.createVariant(variantRecord(created.id, variant))));
-    } catch (error) {
-      // Работа без части вариантов хуже, чем никакой.
-      await api.deleteWork(created.id).catch(() => {});
-      throw error;
-    }
-    return created.id;
-  };
+  const saveNew = title => createWorkWithVariants({
+    title,
+    ...workClassFields(meta.workClass ?? getWorkClass(work)),
+    topic: meta.topic,
+    time_limit: meta.timeLimit,
+    archived: false,
+    ...copyWorkFolder(work, teacherId),
+    ...(work.print_layout ? { print_layout: work.print_layout } : {}),
+  }, variants);
 
   const guarded = async (action) => {
     if (saving || !checked()) return false;
@@ -239,6 +192,7 @@ export default function WorkEditorPage({ initialWorkId = null }) {
       <WorkEditor
         key={work.id}
         work={work}
+        backTo={backTo}
         meta={meta}
         onMeta={next => setMeta(prev => ({ ...prev, ...next }))}
         variants={variants}

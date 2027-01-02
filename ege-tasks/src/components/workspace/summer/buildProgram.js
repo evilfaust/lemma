@@ -1,6 +1,10 @@
 import { api } from '../../../shared/services/pocketbase';
-import { WEAK_STATUS } from '../../../shared/utils/weaknessProfile';
 import { summerWeeks } from '../../../shared/utils/summerWeeks';
+import { canPractice, isWeak, practiceTopics, byDifficulty } from './practicePick';
+import { createPicker, loadTakenTaskIds } from './practiceSource';
+import { workFolderFields } from '../../../utils/workFolders';
+import { personalWorkTitle } from './personalWork';
+import { titleForStudent } from '../../../shared/utils/personalTitle';
 import { loadRemovalPlan, runRemoval } from './programRemoval';
 
 // Сборка индивидуальной летней программы из профиля слабостей.
@@ -14,34 +18,44 @@ import { loadRemovalPlan, runRemoval } from './programRemoval';
 // новых задач — переиспользуем имеющиеся). params.ownWork — чья работа в пункте:
 // true — собрана программой, false — выбрана учителем (удалять её нельзя).
 
-const WEAK = new Set([WEAK_STATUS.RED, WEAK_STATUS.AMBER]);
+const BLOCK_TITLE = { algebra: 'Алгебра', geometry: 'Геометрия' };
 
-function weakTopicsBySection(profile, section, max) {
-  const list = profile.filter((p) => p.section === section && p.topicId && WEAK.has(p.status));
-  return max ? list.slice(0, max) : list;
-}
-
-function topicLabel(topic) {
-  if (!topic) return 'тема';
-  return topic.ege_number ? `№${topic.ege_number} — ${topic.title || ''}`.trim() : (topic.title || 'тема');
-}
-
-// Одна тема → работа + вариант + адресная сессия. null, если в банке нет задач.
-// Созданная работа сразу попадает в created — чтобы убрать её, если сборка сорвётся.
-async function buildTopicSession({ student, topicId, label, perTopic, gradeNum, blockTitle, created }) {
-  const tasks = await api.getRandomTasks(perTopic, { topic: topicId }, { strict: true });
-  if (!tasks.length) return null;
+/**
+ * Работа из готовых задач + личная выдача. about — о чём работа, для названия
+ * у учителя; ученик видит studentTitle, без своей фамилии. folder — путь папки.
+ * Созданная работа сразу попадает в created — чтобы убрать её, если сборка сорвётся.
+ */
+async function createPersonalWork({ student, tasks, about, studentTitle, folder, gradeNum, created = [] }) {
   const taskIds = tasks.map((t) => t.id);
-  const work = await api.createWork({ title: `${blockTitle} · ${label} · ${student.name}`, class: gradeNum });
+  const work = await api.createWork({ title: personalWorkTitle(student, about), class: gradeNum, ...workFolderFields(folder) });
   created.push(work.id);
   await api.createVariant({
     work: work.id, number: 1, tasks: taskIds,
     order: taskIds.map((id, i) => ({ taskId: id, position: i })),
   });
-  const session = await api.createSession({
-    work: work.id, is_open: true, student_title: `${blockTitle} · ${label}`,
-  });
+  const session = await api.createSession({ work: work.id, is_open: true, student_title: studentTitle });
   return { workId: work.id, sessionId: session.id, taskIds };
+}
+
+/**
+ * Что собирать: по работе на тему или одна на этап.
+ * → [{ week, blockType, topicId, title, about, picks }]
+ */
+function planWorks({ entries, slots, perWeekNames, single }) {
+  const perSlot = Math.max(1, Math.ceil(entries.length / slots.length));
+  const placed = entries.map((e, i) => ({ ...e, week: slots[Math.min(slots.length - 1, Math.floor(i / perSlot))] }));
+  if (!single) {
+    return placed.map((e) => ({
+      week: e.week, blockType: e.block, topicId: e.topicId, title: e.label, about: `${BLOCK_TITLE[e.block]} · ${e.label}`, picks: e.picks,
+    }));
+  }
+  return [...new Set(placed.map((e) => e.week))].map((week) => {
+    return {
+      week, blockType: 'custom', topicId: null, title: 'Личная работа',
+      about: perWeekNames?.get(week) || '',
+      picks: byDifficulty(placed.filter((e) => e.week === week).flatMap((e) => e.picks)),
+    };
+  });
 }
 
 /** Пункт собран по слабой теме — его «Пересобрать» заменяет. Остальные добавил учитель. */
@@ -62,15 +76,19 @@ export function isAutoItem(item) {
  * делать (список на странице мог устареть).
  *
  * weekNumbers — в какие этапы (недели) раскладывать; нет — все недели по датам.
+ * history — что ученик решал (practicePick.answerHistory); commonBlocks — общие
+ * задания класса: их задачи второй раз не даём; pools — кэш задач тем на класс.
+ * folder — папка «Моих работ» (personalWork.loadPersonalFolder).
+ * config.single — одна работа на этап вместо отдельной на каждую тему.
  *
- * → { program, items, kept }
+ * → { program, items, kept, similarFailed }
  *   items — новые пункты; kept: null | 'has-items' | 'nothing-to-build' —
  *   почему программа с пунктами осталась как была.
  * Ошибка чтения или создания пробрасывается, созданное до неё убирается.
  */
 export async function assembleSummerProgram({
   student, profile, config, group, year, examType = 'ege_base', topicsById = new Map(), campaignId = null, onlyIfEmpty = false,
-  weekNumbers = null,
+  weekNumbers = null, history = { seen: new Set(), mistakes: new Map() }, commonBlocks = [], pools, periodNames, folder = [],
 }) {
   const gradeNum = Number(group?.grade) || 10;
   const blocks = config?.blocks || {};
@@ -93,24 +111,29 @@ export async function assembleSummerProgram({
   // 2. Готовим новое. Старые пункты пока на месте.
   const created = [];     // работы
   const items = [];       // пункты
+  let similarFailed = false;
   try {
-    const examEntries = [];
-    const collectExam = async (section, cfg, blockType, blockTitle) => {
-      if (!cfg?.enabled) return;
-      const weak = weakTopicsBySection(profile, section, cfg.maxTopics);
-      for (const w of weak) {
-        const label = topicLabel(topicsById.get(w.topicId));
-        const res = await buildTopicSession({
-          student, topicId: w.topicId, label, perTopic: cfg.perTopic || 4, gradeNum, blockTitle, created,
-        });
-        examEntries.push({ blockType, topicId: w.topicId, label, res, perTopic: cfg.perTopic || 4 });
+    const exclude = await loadTakenTaskIds({ blocks: commonBlocks, items: old.filter((it) => !isAutoItem(it)) });
+    const picker = createPicker({ history, exclude, pools });
+    const weak = practiceTopics({ profile, history, topicsById }).filter(isWeak);
+    const entries = [];
+    for (const block of ['algebra', 'geometry']) {
+      const cfg = blocks[block];
+      if (!cfg?.enabled) continue;
+      for (const row of weak.filter((w) => w.block === block).slice(0, cfg.maxTopics || undefined)) {
+        const picks = await picker.pick(row.topicId, cfg.perTopic || 4, entries.flatMap((e) => e.picks.map((p) => p.task)));
+        if (picks.length) entries.push({ block, topicId: row.topicId, label: row.label, picks });
       }
-    };
-    await collectExam('Алгебра', blocks.algebra, 'algebra', 'Каникулы · Алгебра');
-    await collectExam('Геометрия', blocks.geometry, 'geometry', 'Каникулы · Геометрия');
+    }
+    similarFailed = picker.similarFailed;
 
-    if (old.length && !examEntries.some((e) => e.res)) {
-      return { program, items: [], kept: 'nothing-to-build' };
+    if (old.length && !entries.length) return { program, items: [], kept: 'nothing-to-build', similarFailed };
+
+    const works = [];
+    for (const plan of planWorks({ entries, slots, perWeekNames: periodNames, single: !!config?.single })) {
+      works.push({ plan, res: await createPersonalWork({
+        student, tasks: plan.picks.map((p) => p.task), about: plan.about, studentTitle: plan.title, folder, gradeNum, created,
+      }) });
     }
 
     const progData = {
@@ -129,20 +152,16 @@ export async function assembleSummerProgram({
       program = await api.createStudyProgram(progData);
     }
 
-    // Раскладываем по этапам (неделям), после оставшихся пунктов.
-    const perWeek = Math.max(1, Math.ceil(examEntries.length / slots.length));
+    // После оставшихся пунктов.
     let order = old.reduce((m, it) => Math.max(m, it.order ?? 0), -1) + 1;
-    for (let i = 0; i < examEntries.length; i++) {
-      const e = examEntries[i];
-      const week = slots[Math.min(slots.length - 1, Math.floor(i / perWeek))];
-      const rec = await api.createProgramItem({
+    for (const { plan, res } of works) {
+      items.push(await api.createProgramItem({
         program: program.id, order: order++,
-        block_type: e.blockType, topic: e.topicId, title: e.label,
-        session: e.res?.sessionId || null,
-        params: { week, perTopic: e.perTopic, workId: e.res?.workId || null, ownWork: true, attachments: [] },
-        status: e.res ? 'issued' : 'planned',
-      });
-      items.push(rec);
+        block_type: plan.blockType, topic: plan.topicId, title: plan.title,
+        session: res.sessionId,
+        params: { week: plan.week, perTopic: res.taskIds.length, workId: res.workId, ownWork: true, attachments: [] },
+        status: 'issued',
+      }));
     }
   } catch (error) {
     for (const it of items) await api.deleteProgramItem(it.id).catch(() => {});
@@ -154,48 +173,52 @@ export async function assembleSummerProgram({
   for (const it of replaced) await api.deleteProgramItem(it.id);
   await runRemoval(api, removal);
 
-  return { program, items, kept: null };
+  return { program, items, kept: null, similarFailed };
 }
 
 // Следующий order для нового элемента (вызовы add* идут из редактора).
 async function nextOrder(programId) {
-  const items = await api.getProgramItems(programId);
+  const items = await api.getProgramItems(programId, { strict: true });
   return items.reduce((m, it) => Math.max(m, it.order ?? 0), -1) + 1;
 }
 
 // Добавить в неделю СУЩЕСТВУЮЩУЮ работу: своя адресная сессия + элемент программы.
 export async function addExistingWorkItem({ programId, week, work, blockType = 'custom' }) {
-  const session = await api.createSession({
-    work: work.id, is_open: true, student_title: work.title || 'Работа',
-  });
+  const title = titleForStudent(work.title) || 'Работа';
+  const session = await api.createSession({ work: work.id, is_open: true, student_title: title });
   return api.createProgramItem({
     program: programId, order: await nextOrder(programId),
-    block_type: blockType, topic: work.topic || null, title: work.title || 'Работа',
+    block_type: blockType, topic: work.topic || null, title,
     session: session.id,
     params: { week, workId: work.id, ownWork: false, attachments: [] },
     status: 'issued',
   });
 }
 
-// Добавить в неделю работу, СГЕНЕРИРОВАННУЮ из БАНКА по фильтрам (без создания новых задач).
+/** Работа из подобранных задач → личная выдача и пункт программы. Сбой убирает созданное. */
+export async function addPickedWorkItem({ programId, week, student, gradeNum, tasks, title, folder, description = '', topicId = null, blockType = 'custom' }) {
+  const order = await nextOrder(programId);
+  const created = [];
+  try {
+    const res = await createPersonalWork({ student, tasks, about: title, studentTitle: title, folder, gradeNum, created });
+    return await api.createProgramItem({
+      program: programId, order, block_type: blockType, topic: topicId, title, session: res.sessionId,
+      params: { week, workId: res.workId, ownWork: true, attachments: [], ...(description ? { description } : {}) },
+      status: 'issued',
+    });
+  } catch (error) {
+    for (const id of created) await api.deleteWork(id).catch(() => {});
+    throw error;
+  }
+}
+
+// Добавить в неделю работу из БАНКА по фильтрам (без создания новых задач).
 // filters: { exam_type?, topic?, subtopic?, difficulty? } — передаётся в getRandomTasks.
-export async function generateWorkItem({ programId, week, student, gradeNum, filters = {}, count, title, blockType = 'custom' }) {
-  const tasks = await api.getRandomTasks(count || 8, filters);
+// avoid — Set id: решённые раньше и занятые другими работами программы.
+export async function generateWorkItem({ filters = {}, count, avoid = new Set(), ...rest }) {
+  const need = count || 8;
+  const found = await api.getRandomTasks(Infinity, filters, { strict: true });
+  const tasks = byDifficulty(found.filter((t) => canPractice(t) && !avoid.has(t.id)).slice(0, need).map((task) => ({ task }))).map((p) => p.task);
   if (!tasks.length) return null;
-  const taskIds = tasks.map((t) => t.id);
-  const work = await api.createWork({ title: `${title} · ${student.name}`, class: gradeNum });
-  await api.createVariant({
-    work: work.id, number: 1, tasks: taskIds,
-    order: taskIds.map((id, i) => ({ taskId: id, position: i })),
-  });
-  const session = await api.createSession({
-    work: work.id, is_open: true, student_title: title,
-  });
-  return api.createProgramItem({
-    program: programId, order: await nextOrder(programId),
-    block_type: blockType, topic: filters.topic || null, title,
-    session: session.id,
-    params: { week, workId: work.id, ownWork: true, attachments: [] },
-    status: 'issued',
-  });
+  return addPickedWorkItem({ ...rest, tasks, topicId: filters.topic || null });
 }

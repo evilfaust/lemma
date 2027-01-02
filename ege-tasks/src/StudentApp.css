@@ -2841,7 +2841,7 @@
 }
 .student-theme-dark .student-summer-deadline { background: #2b2410; color: #f0c869; }
 .student-theme-dark .student-summer-week-dates { color: #999; }
-.student-summer-phase { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.student-summer-phase { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #ededf5; color: #5a5a72; }
 .student-summer-phase--now { background: #e6f0ff; color: #0958d9; }
 .student-summer-phase--late { background: #fff1e6; color: #ad4e00; }
 .student-theme-dark .student-summer-phase--now { background: #14233d; color: #85b4ff; }
@@ -2869,6 +2869,31 @@
 .student-theme-dark .student-summer-extra-text a { color: #69b1ff; }
 .student-summer-file-note { color: #888; font-weight: 400; }
 .student-theme-dark .student-summer-file-note { color: #999; }
+
+.student-summer-now { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 16px; padding: 14px 16px; border-radius: 14px; background: #eef4ff; color: #23304f; }
+.student-summer-now > div { display: grid; gap: 2px; min-width: 0; }
+.student-summer-now small { font-size: 12.5px; color: #4a68a8; }
+.student-summer-now b { font-size: 16px; line-height: 1.35; }
+.student-summer-now span { font-size: 13.5px; }
+.student-summer-now .ant-btn { flex-shrink: 0; min-height: 44px; }
+.student-summer-now--late { background: #fff1e6; color: #6b3300; }
+.student-summer-now--late small { color: #ad4e00; }
+.student-summer-now--done { background: #f0fbe9; color: #2b5a14; }
+.student-theme-dark .student-summer-now { background: #16233b; color: #dbe6ff; }
+.student-theme-dark .student-summer-now small { color: #9dbcf5; }
+.student-theme-dark .student-summer-now--late { background: #2e1d10; color: #f5c9a3; }
+.student-theme-dark .student-summer-now--late small { color: #f0a869; }
+.student-theme-dark .student-summer-now--done { background: #16261a; color: #a5dd88; }
+.student-summer-howto { margin: 0 0 16px; }
+.student-summer-size { font-size: 12.5px; color: #6b6b80; white-space: nowrap; }
+.student-theme-dark .student-summer-size { color: #a0a0b4; }
+.student-theme-dark .student-summer-phase { background: #2a2a36; color: #b4b4c6; }
+.student-theme-dark .student-summer-phase--now { background: #14233d; color: #85b4ff; }
+.student-theme-dark .student-summer-phase--late { background: #2e1d10; color: #f0a869; }
+
+@media (max-width: 575.98px) {
+  .student-summer-now { flex-direction: column; align-items: stretch; }
+}
 
 /* ---- Нижнее меню кабинета ученика ---- */
 .student-has-bnav { padding-bottom: 72px; }

@@ -1,5 +1,5 @@
-import { Input } from 'antd';
 import { StudentTaskCard } from './StudentTestLayout';
+import AnswerInput from './AnswerInput';
 import StudentAttemptScreen from './StudentAttemptScreen';
 import MathRenderer from '../MathRenderer';
 import useAttemptSolving from '../../hooks/useAttemptSolving';
@@ -28,15 +28,8 @@ const StudentTestPage = ({ studentSession }) => {
             />
           )}
         </>}>
-          <Input
-            className="task-answer-input"
-            placeholder="Ответ"
-            inputMode="text"
-            type="text"
-            maxLength={500}
-            value={answers[task.id] || ''}
-            onChange={e => setAnswer(task.id, e.target.value)}
-          />
+          <AnswerInput statement={task.statement_md} value={answers[task.id]} label={`Ответ на задачу ${idx + 1}`}
+            onChange={value => setAnswer(task.id, value)} />
         </StudentTaskCard>
       ))}
     </StudentAttemptScreen>

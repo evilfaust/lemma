@@ -6,6 +6,7 @@ import { StopOutlined, RocketOutlined, ClockCircleOutlined, FileTextOutlined } f
 import { api } from '../../services/pocketbase';
 import { studentWorkTitle } from '../../utils/studentWorkTitle';
 import { deadlineLabel } from '../../utils/studentHome';
+import { withoutOwnName } from '../../shared/utils/personalTitle';
 import StudentAvatar from '../students/StudentAvatar';
 import LemMascot from './LemMascot';
 import { startMood } from '../../utils/lemMascot';
@@ -68,7 +69,7 @@ const StudentEntryPage = ({ studentSession }) => {
   }
 
   const studentTitle = studentWorkTitle(session, 'Самостоятельная работа');
-  const workTitle = session.expand?.work?.title;
+  const workTitle = withoutOwnName(session.expand?.work?.title, student?.name || studentName);
   const showWorkTitle = workTitle && workTitle.trim() !== studentTitle.trim();
   const isTest = Boolean(session.mc_test || session.trig_mc_test);
   const kind = isTest ? 'Тест с вариантами ответа' : 'Работа от учителя';

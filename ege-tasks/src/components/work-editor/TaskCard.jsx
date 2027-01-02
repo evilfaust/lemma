@@ -18,9 +18,9 @@ export default function TaskCard({ task, at, subtopic, twins, solved, solvedMany
           <span className="we-type">{subtopic}</span>
           <span className="we-ac">
             <button type="button" onClick={onEdit} aria-label={`Изменить задачу ${at + 1}`}>Изменить</button>
-            <button type="button" onClick={onReplace} aria-label={`Заменить задачу ${at + 1}`}>Заменить</button>
-            <button type="button" onClick={onRemove} aria-label={`Убрать задачу ${at + 1}`}>Убрать</button>
-            <EditorMenu className="is-more" label={`Ещё действия с задачей ${at + 1}`} items={menu} onOpen={onMenu} />
+            {onReplace && <button type="button" onClick={onReplace} aria-label={`Заменить задачу ${at + 1}`}>Заменить</button>}
+            {onRemove && <button type="button" onClick={onRemove} aria-label={`Убрать задачу ${at + 1}`}>Убрать</button>}
+            {onRemove && <EditorMenu className="is-more" label={`Ещё действия с задачей ${at + 1}`} items={menu} onOpen={onMenu} />}
           </span>
         </div>
         {twins.map(({ same, numbers }) => (

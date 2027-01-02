@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
+import { withoutOwnName } from './personalTitle';
 import { campaignStages, periodNumber, periodPhase, splitByPeriods, weekPeriods } from './vacationStages';
 
 // Какая каникулярная программа ученика «текущая» — одно правило для кабинета
@@ -110,6 +111,22 @@ export function deadlineLabel(deadline) {
   return d ? dayjs(d).locale('ru').format('D MMMM') : null;
 }
 
+/**
+ * Когда сдавать — одной фразой, без двух спорящих сроков: этап назначает день,
+ * общий срок — запас на догнать. null — срока нет.
+ */
+export function dueRule(campaign) {
+  const stages = campaignStages(campaign);
+  const deadline = parseDate(campaign?.deadline);
+  const day = deadlineLabel(campaign?.deadline);
+  if (!stages.length) return day ? `Сдать всё до ${day} включительно.` : null;
+  const last = dayjs(Math.max(...stages.map((s) => s.to.getTime())));
+  const rule = 'Каждую работу сдай до последнего дня её этапа.';
+  if (!deadline) return rule;
+  return dayjs(deadline).isAfter(last, 'day')
+    ? `${rule} Не успел — досдай до ${day} включительно.` : `${rule} Всё вместе — до ${day} включительно.`;
+}
+
 // ─── Кампания: даты каникул и общее задание по неделям (v3.9.550) ──────────
 
 /** Срок прошёл — когда кончился его последний день, а не с его полуночи. */
@@ -197,7 +214,7 @@ const SUBMITTED_STATUSES = new Set(['submitted', 'corrected']);
  *   due/done — сколько работ уже пора сделать и сколько из них сдано.
  */
 export function vacationTodos({
-  program, campaign, items = [], attempts = [], studentId, now = new Date(),
+  program, campaign, items = [], attempts = [], studentId, studentName = '', now = new Date(),
 } = {}) {
   if (!program) return { rows: [], due: 0, done: 0 };
   const periods = programPeriods(program, campaign);
@@ -240,7 +257,7 @@ export function vacationTodos({
     if (!it.session) continue;
     add({
       key: `vac:${it.id}`, session: it.session,
-      title: it.title || it.expand?.session?.student_title || 'Работа на каникулы',
+      title: withoutOwnName(it.title || it.expand?.session?.student_title || 'Работа на каникулы', studentName),
       done: submitted.has(it.session),
     }, it.params?.week);
   }

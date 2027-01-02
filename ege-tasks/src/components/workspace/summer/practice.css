@@ -1,0 +1,33 @@
+/* Подбор задач ученику и правка состава его работы (v3.9.660) */
+.pr { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; height: min(70vh, 760px); }
+.pr-topics, .pr-work { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+.pr-topics { border-right: 1px solid var(--rule); padding-right: 16px; }
+.pr .pr-hint { color: var(--ink-3); font-size: 13px; margin: 0 0 10px; }
+.pr-topic { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 10px; align-items: center; padding: 8px 0 8px 10px; border-bottom: 1px solid var(--rule-soft); border-left: 3px solid transparent; }
+.pr-topic.is-weak { border-left-color: var(--we-amber); }
+.pr-topic b { display: block; font-weight: 500; line-height: 1.35; }
+.pr-topic small { color: var(--ink-3); font-size: 12.5px; }
+.pr-topic .ant-input-number { width: 62px; }
+.pr-work h3 { font-size: 14px; font-weight: 600; margin: 18px 0 0; }
+.pr-fields, .wt-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; margin-bottom: 10px; }
+.pr-fields label, .wt-fields label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-3); }
+.pr-fields .is-wide { grid-column: 1 / -1; }
+.pr-foot { display: flex; align-items: center; gap: 8px; }
+.pr-foot span { margin-right: auto; color: var(--ink-3); }
+.pr-state { padding: 56px 0; text-align: center; color: var(--ink-3); }
+.pr-state p { margin: 12px 0; }
+
+.wt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.wt-head .is-right { margin-left: auto; }
+.wt-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; background: var(--bg-hover); font-size: 13.5px; }
+.wt-note.is-lock { background: #FEF3E2; }
+.wt-cols.has-panel { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 22px; align-items: start; }
+.wt .we-panel { top: -24px; height: calc(100vh - 135px); }
+
+@media (max-width: 767.98px) {
+  .pr { display: block; height: auto; }
+  .pr-topics { border-right: 0; padding: 0 0 12px; max-height: 40vh; }
+  .pr-fields, .wt-fields { grid-template-columns: minmax(0, 1fr); }
+  .wt-cols.has-panel { display: block; }
+  .wt .we-panel { height: auto; top: 0; }
+}

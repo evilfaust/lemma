@@ -63,6 +63,11 @@ export const worksApi = {
     return folders.map(({ path }) => JSON.parse(path));
   },
 
+  // В каких папках лежат эти работы. Сбой — исключение.
+  async getWorksFolders(ids) {
+    return getFullListByOr('works', 'id', ids, { fields: 'id,folder,folder_path' });
+  },
+
   async manageWorkFolder(action, { from, path }) {
     return pb.send('/api/lemma/work-folders', { method: 'POST', body: { action, from, path } });
   },

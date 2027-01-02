@@ -41,7 +41,7 @@ export const answersApi = {
   },
 
   // Batch-загрузка ответов для нескольких попыток (для статистики по темам)
-  async getAttemptAnswersByAttempts(attemptIds) {
+  async getAttemptAnswersByAttempts(attemptIds, { strict = false } = {}) {
     try {
       if (!attemptIds || !attemptIds.length) return [];
       const CHUNK = 30;
@@ -59,6 +59,7 @@ export const answersApi = {
       return results;
     } catch (error) {
       console.error('Error batch fetching attempt answers:', error);
+      if (strict) throw error;
       return [];
     }
   },
