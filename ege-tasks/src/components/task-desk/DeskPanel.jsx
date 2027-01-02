@@ -6,7 +6,7 @@ import TaskStatementRenderer from '../TaskStatementRenderer';
 import SimilarTasksPanel from '../SimilarTasksPanel';
 import { StatementText } from '../work-editor/Statement';
 import { api } from '../../services/pocketbase';
-import { DIFFICULTIES, scoreTone } from '../../utils/taskDesk';
+import { DIFFICULTIES, answerText, scoreTone } from '../../utils/taskDesk';
 import { solvedByClass } from '../../utils/workEditor';
 import { plural } from '../../utils/plural';
 import { shortDate } from './DeskTask';
@@ -105,7 +105,7 @@ export default function DeskPanel({
         {ready && (
           <>
             <div className="td-text we-stm"><StatementText md={task.statement_md || ''} picture={api.getTaskImageUrl(task)} images={pictures.condition} /></div>
-            <div className="td-panel-answer"><b>Ответ</b> {has(task.answer) ? <MathRenderer text={String(task.answer)} /> : <span className="is-weak">не указан</span>}</div>
+            <div className="td-panel-answer"><b>Ответ</b> {has(task.answer) ? <MathRenderer text={answerText(task.answer)} /> : <span className="is-weak">не указан</span>}</div>
             <h4>Решение</h4>
             {has(task.solution_md)
               ? <div className="td-text we-stm"><TaskStatementRenderer text={task.solution_md} images={pictures.solution} inline={false} /></div>

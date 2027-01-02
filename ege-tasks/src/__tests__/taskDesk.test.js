@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pb } from '../shared/services/pb/client.js';
 import { taskDeskApi } from '../shared/services/pb/taskDesk.js';
 import {
+  answerText,
   EMPTY_VIEW, FLAG, activeFilters, appendToVariant, clearFilters, entryOf, firstPicture, orderTopics, paramsToView,
   readIndex, rowText, scoreTone, searchBody, searchWords, selectTasks, viewToParams, wordForms,
 } from '../utils/taskDesk';
@@ -217,4 +218,11 @@ it('ответы класса приходят сводкой, без учени
   expect((await taskDeskApi.getStudentsTaskScores(['u1'])).get('t1')).toEqual({ n: 5, c: 2, at: '2026-12-01' });
   expect((await taskDeskApi.getStudentsTaskScores([])).size).toBe(0);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+describe('ответ для показа', () => {
+  it('у целого числа снимается точка, остальное не меняется', () => {
+    expect(['18.', ' -3. ', '0,5.', '12', 'а) 1. б) 2.', null].map(answerText))
+      .toEqual(['18', '-3', '0,5.', '12', 'а) 1. б) 2.', '']);
+  });
 });

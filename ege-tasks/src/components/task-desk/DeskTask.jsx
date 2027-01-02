@@ -7,7 +7,7 @@ import { rewriteImageUrls } from '../TaskStatementRenderer';
 import { StatementText } from '../work-editor/Statement';
 import { splitSideFigure } from '../print-sheet/sideFigure';
 import { api } from '../../services/pocketbase';
-import { firstPicture, rowText, scoreTone } from '../../utils/taskDesk';
+import { answerText, firstPicture, rowText, scoreTone } from '../../utils/taskDesk';
 import { plural } from '../../utils/plural';
 
 export const shortDate = (value) => {
@@ -30,7 +30,7 @@ export function Fate({ entry, score, group }) {
 
 // «18.» — начало нумерованного списка, а не ответ: точку в конце снимаем.
 const Answer = ({ task }) => (String(task.answer ?? '').trim()
-  ? <span className="td-answer"><small>Ответ</small> <MathRenderer text={String(task.answer).trim().replace(/^(-?\d+)\.$/, '$1')} /></span>
+  ? <span className="td-answer"><small>Ответ</small> <MathRenderer text={answerText(task.answer)} /></span>
   : <span className="td-answer is-weak">нет ответа</span>);
 
 const Thumb = memo(function Thumb({ picture, md }) {

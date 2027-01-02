@@ -280,3 +280,6 @@ export function appendToVariant(record, taskIds) {
   const next = [...ids, ...added];
   return { tasks: next, order: next.map((taskId, position) => ({ ...known.get(taskId), taskId, position })), added };
 }
+
+/** Ответ для показа: «18.» без точки — иначе markdown делает из него нумерованный список и сдвигает строку. */
+export const answerText = (answer) => String(answer ?? '').trim().replace(/^(-?\d+)\.$/, '$1');
