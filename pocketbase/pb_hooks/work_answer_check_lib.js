@@ -10,11 +10,15 @@ const ANSWER_DECIMAL = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/;
 const ANSWER_FRACTION = new RegExp(`^([+-]?)(${ANSWER_NUM})/([+-]?${ANSWER_NUM})$`);
 const ANSWER_MIXED = /^([+-]?)(\d+) (\d+)\/(\d+)$/;
 const ANSWER_TEX_FRAC = new RegExp(`^([+-]?)(\\d+)?\\\\[dt]?frac\\{([+-]?${ANSWER_NUM})\\}\\{([+-]?${ANSWER_NUM})\\}$`);
+// «б) 60»: у задач второй части эталон записан с буквой пункта. Убираем её, только
+// если пункт один: «а) да; б) нет» остаётся как есть.
+const ANSWER_ITEM = /^[абвгabc]\) *(?=[^ ])(?!.*[абвгabc]\))/i;
 
-/** Убирает оформление ответа: $…$, «x =», {,}, LaTeX-пробелы, разные минусы и пробелы. */
+/** Убирает оформление ответа: букву единственного пункта, $…$, «x =», {,}, LaTeX-пробелы, разные минусы и пробелы. */
 function cleanAnswer(raw) {
   return String(raw ?? '')
     .replace(ANSWER_SPACES, ' ').trim()
+    .replace(ANSWER_ITEM, '')
     .replace(/^\$+|\$+$/g, '').trim()
     .replace(/^[a-zA-Zху]\s*=\s*/, '')
     .replace(/\{,\}/g, ',')
