@@ -26,6 +26,7 @@ import {
 // Шелл-компоненты (LoginPage, ProtectedRoute, UserMenu, контексты) остаются
 // статическими импортами — они нужны на каждом экране.
 const TaskList = lazy(() => import('./components/TaskList'));
+const TaskDesk = lazy(() => import('./components/task-desk/TaskDesk'));
 const TaskBasketBar = lazy(() => import('./components/task-basket/TaskBasketBar'));
 const TodayDashboard = lazy(() => import('./components/workspace/TodayDashboard'));
 const AssignmentPage = lazy(() => import('./components/workspace/AssignmentPage'));
@@ -181,6 +182,7 @@ export const R = {
   SUMMER_INDIVIDUAL:   '/app/summer/individual',
   SUMMER_STUDENT:      '/app/summer/:studentId',
   TASKS:               '/app/tasks',
+  TASK_DESK:           '/app/task-desk', // не /app/tasks…: там регэксп старой страницы
   BANK:                '/app/bank',
   // старые адреса «Аналитики» и «Каталога» — переадресуются в «Банк задач»
   STATS:               '/app/stats',
@@ -313,6 +315,7 @@ const ROUTE_META = [
   { re: /^\/app\/worksheets\/mc-test\/.+/, menuKey: 'mc-test', menuGroup: 'worksheets-group', title: 'Тесты с выбором' },
   // Простые маршруты
   { re: /^\/app\/tasks/,                   menuKey: 'tasks',                   title: 'Все задачи' },
+  { re: /^\/app\/task-desk/,               menuKey: 'task-desk',               title: 'Задачи: новый вид' },
   { re: /^\/app\/bank/,                    menuKey: 'bank',                    title: 'Банк задач' },
   { re: /^\/app\/worksheets\/oral/,        menuKey: 'generator',         menuGroup: 'worksheets-group', title: 'Подбор из банка' },
   { re: /^\/app\/worksheets\/ege-variant/, menuKey: 'ege-variant',       menuGroup: 'worksheets-group', title: 'Варианты ЕГЭ (базовый уровень)' },
@@ -392,6 +395,7 @@ const MENU_KEY_PATH = {
   materials:                R.MATERIALS,
   summer:                   R.SUMMER,
   tasks:                    R.TASKS,
+  'task-desk':              R.TASK_DESK,
   bank:                     R.BANK,
   generator:                R.GENERATOR,
   'ege-variant':            R.EGE_VARIANT,
@@ -473,6 +477,11 @@ function TasksPage() {
       onOpenWorkEditor={(workId) => navigate(route(R.WORK_EDITOR, { workId }))}
     />
   );
+}
+
+function TaskDeskPage() {
+  const navigate = useNavigate();
+  return <TaskDesk onOpenWork={(workId) => navigate(route(R.WORK_EDITOR, { workId }))} />;
 }
 
 function BankPage() {
@@ -742,6 +751,7 @@ function AppLayout() {
     },
     ...(showHermes ? [{ key: 'hermes', icon: <MessageOutlined />, label: 'Гермес' }] : []),
     { key: 'tasks',  icon: <FileTextOutlined />,  label: 'Все задачи', section: 'tasks' },
+    { key: 'task-desk', icon: <UnorderedListOutlined />, label: 'Задачи: новый вид', section: 'tasks' },
     { key: 'bank',   icon: <DatabaseOutlined />,   label: 'Банк задач', section: 'tasks' },
     ...(generatorMenu.items.length ? [{
       key: TASK_GENERATOR_MENU_GROUP,
@@ -968,7 +978,7 @@ function AppLayout() {
         <Content style={{
           margin: noMargin ? 0 : (isDesktop ? '24px 16px 0' : '12px 8px 0'),
           // clip — чтобы внутри работали липкие панели (задачи, редактор работы, домашние тесты).
-          overflow: canShowTaskBasket || menuKey === 'daily-tests' ? 'clip' : 'hidden',
+          overflow: canShowTaskBasket || ['daily-tests', 'task-desk'].includes(menuKey) ? 'clip' : 'hidden',
         }}>
           <div style={{
             padding: noMargin ? 0 : (isDesktop ? 24 : 16),
@@ -1027,6 +1037,7 @@ function App() {
 
               {/* Задачи */}
               <Route path={R.TASKS}   element={<TasksPage />} />
+              <Route path={R.TASK_DESK} element={<TaskDeskPage />} />
               <Route path={R.BANK}    element={<BankPage />} />
               <Route path={R.STATS}   element={<Navigate to={R.BANK} replace />} />
               <Route path={R.CATALOG} element={<Navigate to={`${R.BANK}?tab=topics`} replace />} />

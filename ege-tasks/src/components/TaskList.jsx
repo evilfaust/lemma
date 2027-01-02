@@ -19,6 +19,7 @@ import TaskBasketBar from './task-basket/TaskBasketBar';
 import useDeleteTask from '../hooks/useDeleteTask';
 import useTaskBasket from '../hooks/useTaskBasket';
 import BulkToGeometry from './geometry/BulkToGeometry';
+import BulkDeleteSummary from './task-bulk/BulkDeleteSummary';
 import { api } from '../services/pocketbase';
 import { useReferenceData } from '../contexts/ReferenceDataContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -26,31 +27,6 @@ import { TOPIC_SELECT, topicOptionLabel } from './shared/topicSelect';
 import { splitByUsage } from '../utils/taskEditor';
 
 const { Text, Title } = Typography;
-
-const LISTED = 8; // столько задач называем по коду, остальные — числом
-
-/** Что случится с отмеченными: свободные, стоящие в работах, решённые учениками. */
-function BulkDeleteSummary({ free, used, answered, onWithUsed }) {
-  return (
-    <>
-      {free.length > 0 && <p>Нигде не стоят, будут удалены: {free.length}.</p>}
-      {used.length > 0 && (
-        <>
-          <p>Стоят в работах и на листах: {used.length}.</p>
-          <ul style={{ paddingLeft: 18, margin: '0 0 12px' }}>
-            {used.slice(0, LISTED).map(({ task, places }) => <li key={task.id}>{task.code || 'без кода'}: {places.join(', ')}</li>)}
-            {used.length > LISTED && <li>и ещё {used.length - LISTED}</li>}
-          </ul>
-          {onWithUsed
-            ? <Checkbox onChange={(e) => onWithUsed(e.target.checked)}>Удалить и их: исчезнут отовсюду, где стоят</Checkbox>
-            : <p>Они исчезнут отовсюду, где стоят.</p>}
-        </>
-      )}
-      {answered.length > 0 && <p style={{ marginTop: 12 }}>Решали ученики, останутся: {answered.length}.</p>}
-      <p style={{ marginTop: 12 }}>Удаление нельзя отменить.</p>
-    </>
-  );
-}
 
 const TaskList = ({
   initialFilters = null,

@@ -44,10 +44,12 @@ import { labTrainersApi } from './pb/labTrainers.js';
 import { dailyTestsApi } from './pb/dailyTests.js';
 import { storiesApi } from './pb/stories.js';
 import { deskApi } from './pb/desk.js';
+import { taskDeskApi } from './pb/taskDesk.js';
 
 export const api = {
   ...storiesApi,
   ...deskApi,
+  ...taskDeskApi,
   ...resultsApi,
   ...dailyTestsApi,
   ...labTrainersApi,
