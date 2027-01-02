@@ -145,11 +145,11 @@ describe('StudentSummerProgram — что делать сейчас (v3.9.660)',
     current = { program: { ...program, campaign: 'c1' }, campaign: { id: 'c1', deadline, template_config: { stages, blocks: [
       { id: 'b1', title: 'Общая работа', session_id: 'shared1', work_id: 'w2', week: 1 },
     ] } } };
-    return render(<StudentSummerProgram student={{ id: 'st1', name: 'Алешкина Анна' }} />);
+    return render(<StudentSummerProgram student={{ id: 'st1', name: 'Озеркина Анна' }} />);
   };
 
   it('один срок словами, чья работа, начало будущего этапа, без своей фамилии', async () => {
-    api.getProgramItems.mockResolvedValueOnce([{ id: 'i9', session: 'se9', title: 'Индивидуальная часть · Алешкина', block_type: 'custom', params: { week: 2, workId: 'w3' } }]);
+    api.getProgramItems.mockResolvedValueOnce([{ id: 'i9', session: 'se9', title: 'Индивидуальная часть · Озеркина', block_type: 'custom', params: { week: 2, workId: 'w3' } }]);
     show();
     await waitFor(() => expect(screen.getByText('Сейчас сделай')).toBeInTheDocument());
     expect(screen.getByText(/Каждую работу сдай до последнего дня её этапа\. Не успел — досдай до/)).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('StudentSummerProgram — что делать сейчас (v3.9.660)',
     expect(screen.getByText('Твоя личная')).toBeInTheDocument();
     expect(screen.getByText('Индивидуальная часть')).toBeInTheDocument();
     expect(screen.getByText(/^по плану с/)).toBeInTheDocument();
-    expect(screen.queryByText(/Алешкина/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Озеркина/)).not.toBeInTheDocument();
   });
 
   it('сданное не прочиталось — так и сказано, а не «ещё не начато»', async () => {
