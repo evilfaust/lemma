@@ -5,17 +5,29 @@
 
 import {
   blockKindLabel, buildGrid, collectOnline, columnScale, columnView, formatNumber, indexAttendance, indexMarks,
-  isExamBlock, mergeColumns, sortJournalColumns,
+  isPartsBlock, mergeColumns, sortJournalColumns,
 } from './classJournal';
 import { collectDailyJournal } from './dailyTestJournal';
-import { collectVacationJournal } from './vacationJournal';
+import { collectVacationJournal, vacationBlocks, vacationSessions } from './vacationJournal';
 
-/** Онлайн-колонки и клетки журнала: попытки, домашние тесты, каникулы. */
-export function journalOnline({ attempts = [], daily, vacation, students = [] }) {
+/** Блоки журнала: записи из базы и каникулярные задания класса (v3.9.663). */
+export function journalBlocks({ blocks = [], vacation, attempts = [] }) {
+  return vacationBlocks(blocks, { vacation, attempts });
+}
+
+/**
+ * Онлайн-колонки и клетки журнала: попытки, домашние тесты, каникулы.
+ * blocks — от `journalBlocks`, columns — записи колонок класса.
+ */
+export function journalOnline({ attempts = [], daily, vacation, students = [], blocks = [], columns = [], now }) {
+  // Работы задания идут в его блок — иначе они считались бы дважды. Работу,
+  // которую учитель сам завёл колонкой, не трогаем: в ней могут быть отметки.
+  const inVacation = vacationSessions(blocks, vacation);
+  const pinned = new Set(columns.flatMap((c) => [c.work, c.session]).filter(Boolean));
+  const apart = (a) => !inVacation.has(a.session) || pinned.has(a.session) || pinned.has(a.expand?.session?.work);
   return collectVacationJournal(
-    collectDailyJournal(collectOnline(attempts), daily),
-    // Личные работы каникулярных программ — одной колонкой на кампанию.
-    { ...(vacation || {}), attempts, students },
+    collectDailyJournal(collectOnline(inVacation.size ? attempts.filter(apart) : attempts), daily),
+    { blocks, vacation, attempts, students, now },
   );
 }
 
@@ -29,7 +41,7 @@ export function journalColumns({ columns = [], deadlines, blocks = [], lessons =
 function debtReason({ kind, cell }) {
   if (kind === 'waits') return 'вейтинг, ждём пересдачи';
   if (kind === 'retakes') return `дозачёт, стоит ${cell.text}`;
-  if (kind === 'overdue') return cell.status?.tip || 'Не сдал в срок';
+  if (kind === 'overdue') return cell.status?.debt || cell.status?.tip || 'Не сдал в срок';
   if (!cell.fromAttendance) return 'не писал';
   return cell.excused ? 'не был на уроке, уважительная причина' : 'не был на уроке';
 }
@@ -64,7 +76,7 @@ export function studentReport(student, columns, { marksIndex, onlineCells, ...op
       key: col.key,
       col,
       // Зачёт — один долг целиком, а не та его часть, по которой он найден.
-      title: isExamBlock(block) ? nameOf(block) : col.title,
+      title: isPartsBlock(block) ? nameOf(block) : col.title,
       day: col.day,
       reason: debtReason(debt),
     };
@@ -105,9 +117,9 @@ export function studentReport(student, columns, { marksIndex, onlineCells, ...op
  * скрытых колонок: так же, как журнал считает строку, пока ничего не отобрано.
  */
 export function journalStudentReport(data, student) {
-  const online = journalOnline(data);
-  const allColumns = journalColumns(data, online);
-  const blocks = data.blocks || [];
+  const blocks = journalBlocks(data);
+  const online = journalOnline({ ...data, blocks });
+  const allColumns = journalColumns({ ...data, blocks }, online);
   const columns = sortJournalColumns(allColumns.filter((c) => !c.hidden), new Map(blocks.map((b) => [b.id, b])));
   // Ученика нет в журнале — в этом классе он уже не учится: долгов класса за ним нет.
   const own = data.students.find((s) => s.id === student.id) || { ...student, former: true };

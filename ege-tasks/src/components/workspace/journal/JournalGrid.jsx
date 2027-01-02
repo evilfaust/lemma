@@ -6,7 +6,7 @@ import {
 } from '@ant-design/icons';
 import {
   shortDay, headerSpans, formatAvg, formatNumber, GRADE_TONE, columnWeight, editText,
-  startsBlockSection, viewBadge, roleLabel, isExamBlock, PART_FORMAT_LABELS, periodLabel, isTopicBlock,
+  startsBlockSection, viewBadge, roleLabel, blockKindLabel, isVacationBlock, PART_FORMAT_LABELS, periodLabel, isTopicBlock,
   journalColumnGroup, markKey, lastReachedColumn, localDay,
 } from '../../../utils/classJournal';
 import { groupHex } from '../ui';
@@ -28,6 +28,7 @@ import { groupHex } from '../ui';
 const NAME_W = 190;
 const COL_W = 84;
 const TOPIC_W = 153;
+const VACATION_W = 116; // каникулы, свёрнутые до итога: в шапке должно поместиться слово
 const SUM_W = 56;
 
 const SORT_TIP = 'Клик — сортировка: больше → меньше → по алфавиту. Пока вы вносите отметки, строки не переезжают';
@@ -35,7 +36,7 @@ const SORT_TIP = 'Клик — сортировка: больше → меньш
 function baseScaleLabel(col) {
   if (col.computed === 'place') return col.commonWith > 1 ? `классов: ${col.commonWith}` : 'в классе';
   if (col.computed) return 'баллы';
-  if (col.vacationId) return 'каникулы';
+  if (col.vacationId) return col.vacationShared ? 'общая' : 'личная';
   if (col.online) return 'онлайн';
   switch (col.scale) {
     case 'points': return col.max_score ? `из ${formatNumber(col.max_score)}` : 'баллы';
@@ -53,7 +54,7 @@ function scaleLabel(col) {
 }
 
 function blockKindLabelLower(block) {
-  return isExamBlock(block) ? (block.kind === 'exam' ? 'экзамен' : 'зачёт') : 'интенсив';
+  return blockKindLabel(block).toLowerCase();
 }
 
 function columnTip(col, block) {
@@ -70,12 +71,13 @@ function columnTip(col, block) {
     col.day && !col.period ? `дата ${shortDay(col.day)}` : null,
     block ? `${blockKindLabelLower(block)} «${block.title}» · ${roleLabel(block, col.role).toLowerCase()}` : null,
     block && col.format ? PART_FORMAT_LABELS[col.format].toLowerCase() : null,
-    block && col.role !== 'total' ? `в средний за год ${blockKindLabelLower(block)} идёт итогом` : null,
+    block && col.role !== 'total'
+      ? (isVacationBlock(block) ? 'в средний за год идёт «Итог»' : `в средний за год ${blockKindLabelLower(block)} идёт итогом`) : null,
     col.category || null,
     col.lessonLabel ? `урок: ${col.lessonLabel} — «н» из посещаемости` : null,
     col.ref?.type === 'sheet' ? `лист генератора: «${col.ref.title || ''}»` : null,
     col.ref?.type === 'geometry_work' ? `работа по геометрии: «${col.ref.title || ''}»` : null,
-    col.vacationId ? 'каникулярное задание: сдано из скольких работ — считается само, ввод на странице задания'
+    col.vacationId ? 'процент верных считается сам, несданная работа — ноль; «1/3» — сдано работ'
       : col.online ? (col.virtual ? 'онлайн-работа: результаты из попыток учеников' : 'онлайн-работа') : null,
     columnWeight(col) === 0 && !col.period ? 'не входит в средний' : columnWeight(col) !== 1 ? `вес ×${formatNumber(columnWeight(col))}` : null,
     col.note || null,
@@ -495,6 +497,9 @@ export default function JournalGrid({
   const singleColumnTopics = useMemo(() => new Set(
     spans.filter((span) => span.span === 1 && isTopicBlock(blocks.get(span.blockId))).map((span) => span.blockId),
   ), [spans, blocks]);
+  const foldedVacations = useMemo(() => new Set(
+    spans.filter((span) => span.span === 1 && isVacationBlock(blocks.get(span.blockId))).map((span) => span.blockId),
+  ), [spans, blocks]);
   const topicSummaries = new Map(columns.filter((col) => col.topicSummary).map((col) => [col.topicId, col]));
   const colClass = useMemo(() => columns.map((col, c) => [
     boundaryClass(columns, c),
@@ -502,7 +507,7 @@ export default function JournalGrid({
     col.topicId ? 'cj-intopic' : '',
     col.role === 'total' || col.period || col.computed ? 'cj-role-total' : '',
   ].filter(Boolean).join(' ')), [columns]);
-  const widthOf = (col) => (singleColumnTopics.has(col.topicId) ? TOPIC_W : COL_W);
+  const widthOf = (col) => (singleColumnTopics.has(col.topicId) ? TOPIC_W : foldedVacations.has(col.blockId) ? VACATION_W : COL_W);
   const tableWidth = NAME_W + columns.reduce((sum, col) => sum + widthOf(col), 0) + 2 * SUM_W;
 
   // Открыли класс или период — сразу видны последние колонки, а не сентябрь.
@@ -604,7 +609,7 @@ export default function JournalGrid({
               <th className="cj-sumh cj-sum--avg" rowSpan={2} aria-sort={ariaSort(sort, 'avg')} title={`Средняя оценка: взвешенная по весам колонок, зачёт и «н» не входят\n${SORT_TIP}`}>
                 <SortButton by="avg" sort={sort} onSort={onSort}>Ср.</SortButton>
               </th>
-              <th className="cj-sumh" rowSpan={2} aria-sort={ariaSort(sort, 'debts')} title={`Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок. Зачёт или экзамен — один долг; поставлен итог — долга нет\n${SORT_TIP}`}>
+              <th className="cj-sumh" rowSpan={2} aria-sort={ariaSort(sort, 'debts')} title={`Долги: «н» (не писал), «w» (вейтинг), оценки с точкой (дозачёт) и онлайн-работы, не сданные в срок. Зачёт, экзамен или каникулы — один долг; поставлен итог — долга нет\n${SORT_TIP}`}>
                 <SortButton by="debts" sort={sort} onSort={onSort}>Долги</SortButton>
               </th>
             </tr>

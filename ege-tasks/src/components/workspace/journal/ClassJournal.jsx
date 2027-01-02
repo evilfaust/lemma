@@ -7,7 +7,7 @@ import {
   ExportOutlined, EyeInvisibleOutlined, EyeOutlined, FireOutlined, FormatPainterOutlined, MobileOutlined,
   MergeCellsOutlined, MoreOutlined, PlusOutlined, SettingOutlined, ShrinkOutlined, ArrowsAltOutlined, UnorderedListOutlined,
   RobotOutlined, TrophyOutlined, AuditOutlined, UndoOutlined, FlagOutlined, CalculatorOutlined, FolderAddOutlined,
-  ReloadOutlined,
+  ReloadOutlined, GiftOutlined, BookOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -26,12 +26,12 @@ import {
   retakeTargets, ATTESTATION_CATEGORY, periodColumns, periodLabel, planAttestationFill,
   suggestAttestationPeriod, suggestAttestationTitle, isTopicBlock, projectJournalTopics, sortJournalColumns,
   shortDay, journalColumnGroup, missingCells, overlayMarks, undoStep, planUndo, planFill, inputTotal,
-  rowOrder, orderRows, nextSort,
+  rowOrder, orderRows, nextSort, isVacationBlock, isCollapsed, withCollapsed,
 } from '../../../utils/classJournal';
 import { mapSkip, projectExamRatings, ratingOf, targetGroups } from '../../../utils/examRating';
 import { normalizeStructure, rowCount } from '../../../utils/geometryWork';
 import { journalLessonSessionIds } from '../../../utils/journalLessonLinks';
-import { journalColumns, journalOnline, studentReport } from '../../../utils/journalStudent';
+import { journalBlocks, journalColumns, journalOnline, studentReport } from '../../../utils/journalStudent';
 import JournalDailyFilter, { useJournalDailyFilter } from './JournalDailyFilter';
 import { DAILY_FILTERS } from '../../../utils/journalDailyFilter';
 import JournalDailyActions, { dailyMenuItems } from './JournalDailyActions';
@@ -42,6 +42,7 @@ import JournalColumnEntry from './JournalColumnEntry';
 import WorkColumnModal from './WorkColumnModal';
 import IntensiveModal from './IntensiveModal';
 import ExamModal from './ExamModal';
+import VacationBlockModal from './VacationBlockModal';
 import ExamRatingModal from './ExamRatingModal';
 import ExamLinkModal from './ExamLinkModal';
 import useExamRatings from './useExamRatings';
@@ -66,6 +67,7 @@ const LS_COLLAPSED = 'journal.collapsedBlocks';
 const LS_EXPANDED_TOPICS = 'journal.expandedTopics';
 const RANGE = 'range';
 const UNDO_LIMIT = 50;
+const NO_VACATION_BLOCK = 'На сервере ещё нет блока «Каникулы» (миграция 1797300000)';
 const NO_RATING_FIELD = 'Рейтинг не сохранился: на сервере ещё нет поля (миграция 1796700000)';
 
 // Готовые промежутки у выбора дат; «с 1 сентября» — начало учебного года.
@@ -184,6 +186,7 @@ export default function ClassJournal() {
   const [expandedTopics, setExpandedTopics] = useState(() => {
     try { return new Set(JSON.parse(readLS(LS_EXPANDED_TOPICS) || '[]')); } catch { return new Set(); }
   });
+  const [vacationModal, setVacationModal] = useState(null); // блок «Каникулы» в настройке: { id, campaignId }
   const [feedbackBlockId, setFeedbackBlockId] = useState(null);
   // Образцы стиля, сохранённые в этой сессии (запись учителя в контексте
   // авторизации обновится только при следующем входе).
@@ -301,11 +304,16 @@ export default function ClassJournal() {
   }, [pending]);
 
   // ── Производные ───────────────────────────────────────────────────────────
+  // Каникулярные задания класса стоят в журнале блоками и без записи в базе.
+  const blocks = useMemo(
+    () => journalBlocks({ blocks: data?.blocks, vacation: data?.vacation, attempts: data?.attempts }),
+    [data?.blocks, data?.vacation, data?.attempts],
+  );
   const online = useMemo(() => journalOnline({
     attempts: data?.attempts, daily: data?.daily, vacation: data?.vacation, students: data?.students,
-  }), [data?.attempts, data?.daily, data?.vacation, data?.students]);
+    blocks, columns: data?.columns,
+  }), [data?.attempts, data?.daily, data?.vacation, data?.students, blocks, data?.columns]);
   const lessonsById = useMemo(() => new Map((data?.lessons || []).map((l) => [l.id, l])), [data?.lessons]);
-  const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
   const eventBlocks = useMemo(() => blocks.filter((block) => !isTopicBlock(block)), [blocks]);
   const blocksById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const allColumns = useMemo(
@@ -343,8 +351,8 @@ export default function ClassJournal() {
   );
   // Свёрнутые части в сетке не видны, но в долгах ученика остаются.
   const sourceColumns = useMemo(
-    () => periodSet.filter((c) => !(c.blockId && c.role === 'work' && collapsed.has(c.blockId))),
-    [periodSet, collapsed],
+    () => periodSet.filter((c) => !(c.role === 'work' && isCollapsed(blocksById.get(c.blockId), collapsed))),
+    [periodSet, collapsed, blocksById],
   );
   const blockColumns = useMemo(() => allColumns.filter((c) => c.blockId), [allColumns]);
   const marksIndex = useMemo(() => indexMarks(data?.marks || []), [data?.marks]);
@@ -511,17 +519,65 @@ export default function ClassJournal() {
     }
   }, [setUnsaved]);
 
+  // Блок «Каникулы» собирается из задания; запись о нём нужна, только чтобы
+  // хранить итоги, свои колонки и настройку. Заводим её при первой из них.
+  const ensureBlockId = useCallback(async (block, gid = dataRef.current?.groupId) => {
+    if (!block.virtual) return block.id;
+    const same = (b) => b.kind === 'vacation' && b.campaign === block.campaignId;
+    const known = dataRef.current?.groupId === gid && (dataRef.current.blocks || []).find(same);
+    if (known) return known.id;
+    const jobKey = `${gid}|block|${block.campaignId}`;
+    if (materializing.current.has(jobKey)) return materializing.current.get(jobKey);
+    const put = (rec) => patchData(gid, (d) => (d.blocks.some((b) => b.id === rec.id)
+      ? d : { ...d, blocks: [...d.blocks, rec] }));
+    const job = (async () => {
+      try {
+        const rec = await api.createJournalBlock({
+          group: gid, kind: 'vacation', campaign: block.campaignId, title: block.title,
+          date_from: toStoredDate(block.date_from), date_to: toStoredDate(block.date_to),
+        });
+        put(rec);
+        return rec.id;
+      } catch (e) {
+        if (e?.response?.data?.kind) throw new Error(NO_VACATION_BLOCK);
+        // Блок уже завели во второй вкладке или со-учитель — берём его.
+        const rec = (await api.getJournalBlocks(gid)).find(same);
+        if (!rec) throw e;
+        put(rec);
+        return rec.id;
+      }
+    })();
+    materializing.current.set(jobKey, job);
+    try {
+      return await job;
+    } finally {
+      materializing.current.delete(jobKey);
+    }
+  }, [patchData]);
+
   // Найденная по попыткам онлайн-колонка записи в БД не имеет — заводим её
   // при первой правке (клетки, настроек, «скрыть»).
   const ensureColumnId = useCallback(async (col, gid = dataRef.current?.groupId) => {
     if (col.id) return col.id;
-    // Каникулы (v3.9.551) не закрепляются: колонка считается из кампании.
+    // Части каникул не закрепляются: они считаются из задания.
     if (col.readOnly) throw new Error('Колонка только для чтения');
     const known = dataRef.current?.groupId === gid && dataRef.current.columns.find((c) => sameOnline(col, c));
     if (known) return known.id;
     const jobKey = `${gid}|${col.key}`;
     if (materializing.current.has(jobKey)) return materializing.current.get(jobKey);
     const job = (async () => {
+      if (col.vacationBlock) {
+        const block = await ensureBlockId(col.vacationBlock, gid);
+        // Второй «Итог» считался бы в среднем ещё раз: сначала смотрим, не
+        // завели ли его в другой вкладке.
+        const list = await api.getJournalColumns(gid);
+        const rec = list.find((c) => c.block === block && c.role === 'total') || await api.createJournalColumn({
+          group: gid, title: col.title, date: toStoredDate(col.day), source: 'manual',
+          block, role: 'total', scale: col.scale, weight: 1, category: blockKindLabel({ kind: 'vacation' }),
+        });
+        patchData(gid, (d) => (d.columns.some((c) => c.id === rec.id) ? d : { ...d, columns: [...d.columns, rec] }));
+        return rec.id;
+      }
       try {
         const rec = await api.createJournalColumn({
           group: gid,
@@ -553,18 +609,20 @@ export default function ClassJournal() {
     } finally {
       materializing.current.delete(jobKey);
     }
-  }, [patchData]);
+  }, [patchData, ensureBlockId]);
 
   // items: [{ col, student, value, comment }]
   const writeCells = useCallback(async (items, { undo = true, gid = dataRef.current?.groupId } = {}) => {
     if (!items.length) return;
     const ids = new Map();
+    let reason = '';
     const virtual = new Map(items.filter((it) => !it.col.id).map((it) => [it.col.key, it.col]));
     for (const col of virtual.values()) {
       try {
         ids.set(col.key, await ensureColumnId(col, gid));
       } catch (e) {
         console.error('journal column materialize failed', e);
+        if (e?.message === NO_VACATION_BLOCK) reason = e.message;
       }
     }
     // Работу не закрепили — отметки к ней ждут «Повторить» вместе с остальными.
@@ -583,7 +641,7 @@ export default function ClassJournal() {
     if (lost.length) {
       message.error({
         key: 'journal-unsaved',
-        content: `Не сохранилось отметок: ${lost.length} — онлайн-работа не закрепилась в журнале. Нажмите «Повторить».`,
+        content: `Не сохранилось отметок: ${lost.length} — ${reason || 'колонка не закрепилась в журнале'}. Нажмите «Повторить».`,
       });
     }
     await persist(items.filter(colIdOf).map((it) => ({
@@ -771,6 +829,13 @@ export default function ClassJournal() {
   const blockDefaults = useMemo(() => {
     const block = colModal?.presetBlock;
     if (!block) return null;
+    // Каникулы: тетрадь, устная защита… Проценты и баллы онлайн-работ уже в блоке.
+    if (isVacationBlock(block)) {
+      return {
+        ...newDefaults, title: colModal.presetTitle || '', category: blockKindLabel(block), role: 'work',
+        scale: colModal.presetTitle ? 'pass' : 'grade', weight: 1, no_avg: false,
+      };
+    }
     // Часть зачёта — новый сюжет: название пустое, письменно, баллы.
     if (isExamBlock(block)) {
       return {
@@ -791,7 +856,7 @@ export default function ClassJournal() {
       weight: last.weight,
       no_avg: last.no_avg,
     };
-  }, [colModal?.presetBlock, data?.columns, newDefaults]);
+  }, [colModal?.presetBlock, colModal?.presetTitle, data?.columns, newDefaults]);
 
   // Колонка по листу генератора: настройки прошлой колонки класса (пороги,
   // вес), поверх — то, что задаёт лист (название, баллы, максимум, категория).
@@ -812,6 +877,8 @@ export default function ClassJournal() {
     if (!gid) return;
     setColSaving(true);
     try {
+      const target = values.block && blocksById.get(values.block);
+      if (target?.virtual) values = { ...values, block: await ensureBlockId(target, gid) };
       if (!col) {
         const ref = presetOf(colModal)?.ref;
         const rec = await api.createJournalColumn({
@@ -819,6 +886,8 @@ export default function ClassJournal() {
         });
         patchData(gid, (d) => ({ ...d, columns: [...d.columns, rec] }));
         if (period !== 'all' && !inPeriod({ day: values.date }, period)) setPeriod('all');
+        // Каникулы свёрнуты до итога — новую колонку учитель должен увидеть.
+        if (isVacationBlock(target)) setCollapsed((prev) => withCollapsed(prev, [target], false));
         message.success(`Колонка «${rec.title}» добавлена`);
         await loadLessonAttendance(gid, rec.lesson);
         // Колонку завели из карточки урока — учитель пришёл ставить отметки.
@@ -838,7 +907,7 @@ export default function ClassJournal() {
       setColModal(null);
     } catch (e) {
       console.error('journal column save failed', e);
-      message.error('Не удалось сохранить колонку');
+      message.error(e?.message === NO_VACATION_BLOCK ? e.message : 'Не удалось сохранить колонку');
     } finally {
       setColSaving(false);
     }
@@ -1074,11 +1143,9 @@ export default function ClassJournal() {
   };
 
   // ── Интенсивы ─────────────────────────────────────────────────────────────
-  const toggleCollapsed = (blockId) => {
+  const toggleCollapsed = (block) => {
     setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(blockId)) next.delete(blockId);
-      else next.add(blockId);
+      const next = withCollapsed(prev, [block], !isCollapsed(block, prev));
       writeLS(LS_COLLAPSED, JSON.stringify([...next]));
       return next;
     });
@@ -1250,6 +1317,62 @@ export default function ClassJournal() {
     }
   };
 
+  // ── Каникулы (v3.9.663) ───────────────────────────────────────────────────
+  // У только что записанного блока id уже другой — ищем и по заданию.
+  const vacationBlock = vacationModal && (blocksById.get(vacationModal.id)
+    || blocks.find((b) => b.campaignId && b.campaignId === vacationModal.campaignId)) || null;
+  const vacationTotal = vacationBlock && allColumns.find((c) => c.blockId === vacationBlock.id && c.role === 'total');
+  const saveVacation = async ({ scale, weight, no_avg, thresholds }) => {
+    const gid = data?.groupId;
+    const block = vacationBlock;
+    if (!gid || !block) return;
+    setBlockSaving(true);
+    try {
+      const id = await ensureBlockId(block, gid);
+      const rec = await api.updateJournalBlock(id, { settings: { ...block.settings, thresholds } });
+      patchData(gid, (d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === id ? rec : b)) }));
+      if (vacationTotal) {
+        replaceColumn(gid, await api.updateJournalColumn(await ensureColumnId(vacationTotal, gid), { scale, weight, no_avg }));
+      }
+      setVacationModal(null);
+    } catch (e) {
+      console.error('journal vacation save failed', e);
+      message.error(e?.message === NO_VACATION_BLOCK ? e.message : 'Не удалось сохранить');
+    } finally {
+      setBlockSaving(false);
+    }
+  };
+  const hideVacation = async (block, hidden) => {
+    const gid = data?.groupId;
+    try {
+      const id = await ensureBlockId(block, gid);
+      const rec = await api.updateJournalBlock(id, { settings: { ...block.settings, hidden } });
+      patchData(gid, (d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === id ? rec : b)) }));
+      if (hidden) message.info(`«${block.title}» скрыто и в средний не входит — вернуть можно галочкой «Скрытые»`);
+    } catch (e) {
+      message.error(e?.message === NO_VACATION_BLOCK ? e.message : 'Не удалось изменить блок');
+    }
+  };
+  // «+ Колонка → Каникулы»: блок появляется сам, пункт меню к нему приводит.
+  const showVacation = () => {
+    const block = blocks.filter((b) => b.campaignId).sort((a, b) => String(b.date_from).localeCompare(String(a.date_from)))[0];
+    if (!block) {
+      modal.confirm({
+        title: 'Каникулярного задания у класса пока нет',
+        content: 'Соберите и выдайте его в разделе «Каникулярные задания» — блок с работами и итогом появится в журнале сам.',
+        okText: 'Открыть раздел',
+        cancelText: 'Закрыть',
+        onOk: () => navigate('/app/summer'),
+      });
+      return;
+    }
+    const total = allColumns.find((c) => c.blockId === block.id && c.role === 'total');
+    setPeriod('all');
+    if (block.settings?.hidden) setShowHidden(true);
+    setCollapsed((prev) => withCollapsed(prev, [block], false));
+    if (total && grid.rows[0]) setFocusCell({ key: total.key, studentId: grid.rows[0].student.id });
+  };
+
   const deleteBlock = async (block, withColumns) => {
     const gid = data?.groupId;
     try {
@@ -1272,6 +1395,7 @@ export default function ClassJournal() {
       if (withColumns) forgetColumns(ownIds);
       setBlockModal(null);
       setExamModal(null);
+      setVacationModal(null);
       const label = blockKindLabel(block);
       message.success(withColumns ? `${label} удалён вместе с колонками` : `${label} удалён, колонки остались в журнале`);
     } catch (e) {
@@ -1282,7 +1406,7 @@ export default function ClassJournal() {
   };
 
   const canManageBlock = useCallback(
-    (block) => isSuperAdmin || block?.owner === teacher?.id || group?.owner === teacher?.id,
+    (block) => isSuperAdmin || block?.virtual || block?.owner === teacher?.id || group?.owner === teacher?.id,
     [isSuperAdmin, teacher?.id, group?.owner],
   );
 
@@ -1365,7 +1489,31 @@ export default function ClassJournal() {
       ];
     }
     const exam = isExamBlock(block);
+    const vacation = isVacationBlock(block);
+    const folded = isCollapsed(block, collapsed);
     const items = [];
+    if (vacation) {
+      const edit = canEdit && !data?.missing;
+      const manage = edit && canManageBlock(block);
+      const notebook = allColumns.some((c) => c.blockId === block.id && /^тетрад/i.test(c.title.trim()));
+      return [
+        folded ? { key: 'block-expand', icon: <ArrowsAltOutlined />, label: 'Показать работы' }
+          : { key: 'block-collapse', icon: <ShrinkOutlined />, label: 'Свернуть до итога' },
+        ...(block.campaignId ? [{ key: 'block-campaign', icon: <ExportOutlined />, label: 'Открыть задание' }] : []),
+        { key: 'block-excel', icon: <DownloadOutlined />, label: 'Скачать Excel (.xlsx)' },
+        ...(edit ? [
+          { type: 'divider' },
+          { key: 'block-add', icon: <PlusOutlined />, label: 'Добавить свою колонку' },
+          ...(notebook ? [] : [{ key: 'block-notebook', icon: <BookOutlined />, label: 'Добавить «Тетрадь»: зачёт за решения' }]),
+        ] : []),
+        ...(manage ? [
+          { key: 'block-edit', icon: <SettingOutlined />, label: 'Итог, вес и пороги' },
+          ...(block.campaignId ? [block.settings?.hidden
+            ? { key: 'block-show', icon: <EyeOutlined />, label: 'Вернуть в журнал' }
+            : { key: 'block-hide', icon: <EyeInvisibleOutlined />, label: 'Скрыть из журнала' }] : []),
+        ] : []),
+      ];
+    }
     items.push({ key: 'block-excel', icon: <DownloadOutlined />, label: 'Скачать Excel (.xlsx)' });
     if (canEdit && !data?.missing) {
       items.push({ key: 'block-add', icon: <PlusOutlined />, label: exam ? 'Добавить часть' : 'Добавить работу дня' });
@@ -1375,11 +1523,11 @@ export default function ClassJournal() {
       else if (canEdit && !data?.missing && canManageBlock(block)) {
         items.push({ key: 'block-rating-on', icon: <TrophyOutlined />, label: 'Включить рейтинг…' });
       }
-      items.push(collapsed.has(block.id)
+      items.push(folded
         ? { key: 'block-expand', icon: <ArrowsAltOutlined />, label: 'Показать части' }
         : { key: 'block-collapse', icon: <ShrinkOutlined />, label: 'Свернуть до итога' });
     } else {
-      items.push(collapsed.has(block.id)
+      items.push(folded
         ? { key: 'block-expand', icon: <ArrowsAltOutlined />, label: 'Показать работы дней' }
         : { key: 'block-collapse', icon: <ShrinkOutlined />, label: 'Свернуть до итогов (за день, зачёт, итог)' });
     }
@@ -1394,7 +1542,7 @@ export default function ClassJournal() {
       });
     }
     return items;
-  }, [canEdit, canManageTopics, data?.missing, collapsed, canManageBlock, ratings]);
+  }, [canEdit, canManageTopics, data?.missing, collapsed, canManageBlock, ratings, allColumns]);
 
   const onBlockMenu = (key, block) => {
     if (key === 'block-excel') exportExcel(block);
@@ -1402,9 +1550,13 @@ export default function ClassJournal() {
     else if (key === 'block-rating') setRatingId(block.id);
     else if (key === 'block-rating-on') setExamModal({ block, ratingOn: true });
     else if (key === 'block-add') setColModal({ column: null, presetBlock: block });
-    else if (key === 'block-collapse' || key === 'block-expand') toggleCollapsed(block.id);
+    else if (key === 'block-collapse' || key === 'block-expand') toggleCollapsed(block);
+    else if (key === 'block-notebook') setColModal({ column: null, presetBlock: block, presetTitle: 'Тетрадь' });
+    else if (key === 'block-campaign') navigate(`/app/summer/campaign/${block.campaignId}`);
+    else if (key === 'block-hide' || key === 'block-show') hideVacation(block, key === 'block-hide');
     else if (key === 'block-edit') {
-      if (isExamBlock(block)) setExamModal({ block });
+      if (isVacationBlock(block)) setVacationModal(block);
+      else if (isExamBlock(block)) setExamModal({ block });
       else setBlockModal({ block });
     }
     else if (key === 'block-feedback') setFeedbackBlockId(block.id);
@@ -1445,7 +1597,7 @@ export default function ClassJournal() {
       const cols = allColumns.filter((c) => ids.has(c.id));
       // Свёрнутое и отфильтрованное открываем: иначе подсвечивать нечего.
       // Сохранённый выбор свёрток не меняем — раскрыто только на этот раз.
-      setCollapsed((prev) => new Set([...prev].filter((id) => !cols.some((c) => c.blockId === id))));
+      setCollapsed((prev) => withCollapsed(prev, cols.map((c) => blocksById.get(c.blockId)), false));
       setExpandedTopics((prev) => new Set([...prev, ...cols.map((c) => c.topicId).filter(Boolean)]));
       if (cols.some((c) => !dailyFilter.keep(c))) dailyFilter.setMode('all');
       setPeriod('all');
@@ -1554,6 +1706,8 @@ export default function ClassJournal() {
       case 'open-sheet': openSheet(col.ref); break;
       case 'open-rating': setRatingId(col.blockId); break;
       case 'open-campaign': navigate(`/app/summer/campaign/${col.vacationId}`); break;
+      case 'open-results': navigate(`/app/works/${col.resultsWorkId}/results`); break;
+      case 'edit-vacation': setVacationModal(blocksById.get(col.blockId)); break;
       case 'open-geometry-work': navigate(`/app/geometry/works/${col.ref.id}`); break;
       case 'hide': setHidden(col, true); break;
       case 'show': setHidden(col, false); break;
@@ -1570,10 +1724,27 @@ export default function ClassJournal() {
 
   const menuFor = useCallback((col) => {
     if (col.computed) return []; // клик по «Сумме» и «Месту» открывает рейтинг
-    // Каникулы считаются сами: ни ввода, ни настроек — только страница кампании.
-    if (col.vacationId) return [{ key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть задание' }];
+    // Части каникул считаются сами: ни ввода, ни настроек — только переходы.
+    if (col.vacationId) {
+      return [
+        { key: 'open-campaign', icon: <ExportOutlined />, label: 'Открыть задание' },
+        ...(col.resultsWorkId ? [{ key: 'open-results', icon: <UnorderedListOutlined />, label: 'Ответы по заданиям' }] : []),
+      ];
+    }
     const items = [];
     const manage = writable && canManage(col);
+    // «Итог» каникул — часть блока: его настройка общая с блоком, а удалённый
+    // он тут же вернулся бы пустым.
+    if (col.role === 'total' && blocksById.get(col.blockId)?.campaignId) {
+      return [
+        ...(writable ? [
+          { key: 'entry', icon: <UnorderedListOutlined />, label: 'Ввод списком' },
+          { key: 'fill', icon: <FormatPainterOutlined />, label: 'Заполнить пустые…' },
+        ] : []),
+        ...(manage ? [{ key: 'edit-vacation', icon: <SettingOutlined />, label: 'Итог, вес и пороги' }] : []),
+        ...(manage && canDelete && col.id ? [{ type: 'divider' }, { key: 'clear', icon: <ClearOutlined />, danger: true, label: 'Очистить итоги' }] : []),
+      ];
+    }
     if (writable) items.push({ key: 'entry', icon: <UnorderedListOutlined />, label: 'Ввод списком' });
     if (manage && col.period) items.push({ key: 'attest-fill', icon: <CalculatorOutlined />, label: 'Выставить по среднему…' });
     if (manage) items.push({ key: 'edit', icon: <SettingOutlined />, label: col.period ? 'Период и название' : 'Настроить колонку' });
@@ -1599,7 +1770,7 @@ export default function ClassJournal() {
       items.push({ key: 'delete', icon: <DeleteOutlined />, danger: true, label: col.online ? 'Убрать из журнала' : 'Удалить колонку' });
     }
     return items;
-  }, [writable, canDelete, canManage, allColumns]);
+  }, [writable, canDelete, canManage, allColumns, blocksById]);
 
   // ── Ввод списком и «Заполнить пустые» ─────────────────────────────────────
   const entryIndex = columns.findIndex((c) => c.key === entryKey);
@@ -1658,13 +1829,13 @@ export default function ClassJournal() {
         }),
         ratings,
       ) : { columns: blockCols, grid };
-      const [{ journalSheets }, { downloadXlsx }] = await Promise.all([
+      const [{ journalSheets, vacationSheets }, { downloadXlsx }] = await Promise.all([
         import('../../../utils/journalExport'), import('../../../utils/xlsxWriter'),
       ]);
       const name = block
         ? [blockKindLabel(block), block.title, group?.name, dayOf(block.date_from)].filter(Boolean).join(' ')
         : exportName();
-      downloadXlsx(journalSheets(exportGrid, cols, { groupName: group?.name, block, blocks, mode }), name);
+      downloadXlsx((isVacationBlock(block) ? vacationSheets : journalSheets)(exportGrid, cols, { groupName: group?.name, block, blocks, mode }), name);
     } catch (e) {
       console.error('journal Excel export failed', e);
       message.error('Не удалось выгрузить Excel');
@@ -1883,11 +2054,13 @@ export default function ClassJournal() {
                   { key: 'intensive', icon: <FireOutlined />, label: 'Интенсив — несколько дней по одной теме' },
                   { key: 'credit', icon: <AuditOutlined />, label: 'Зачёт — части письменно и устно, итог' },
                   { key: 'exam', icon: <TrophyOutlined />, label: 'Экзамен — части письменно и устно, итог' },
+                  { key: 'vacation', icon: <GiftOutlined />, label: 'Каникулы — из каникулярного задания' },
                 ]),
               ],
               onClick: ({ key }) => {
                 if (key === 'work') setWorkModal(true);
                 else if (key === 'attestation') setAttModal({ column: null, fill: 'empty' });
+                else if (key === 'vacation') showVacation();
                 else if (key === 'intensive') setBlockModal({ block: null });
                 else if (key === 'credit' || key === 'exam') setExamModal({ block: null, kind: key });
                 else setColModal({ column: null, pickLesson: key === 'lesson' });
@@ -1918,7 +2091,7 @@ export default function ClassJournal() {
     if (!target) return;
     const { col, studentId } = target;
     // Свёрнутое раскрываем на этот раз, сохранённый выбор свёрток не меняем.
-    if (col.blockId) setCollapsed((prev) => new Set([...prev].filter((id) => id !== col.blockId)));
+    if (col.blockId && col.role !== 'total') setCollapsed((prev) => withCollapsed(prev, [blocksById.get(col.blockId)], false));
     if (col.topicId) setExpandedTopics((prev) => new Set([...prev, col.topicId]));
     setFocusCell({ key: col.key, studentId });
   };
@@ -2040,10 +2213,11 @@ export default function ClassJournal() {
           )}
           {eventBlocks.length > 0 && (
             <span>
-              <i className="cj-x-hint">≈4,2</i> — подсказка {eventBlocks.some(isExamBlock)
-                ? (eventBlocks.some((b) => !isExamBlock(b)) ? 'интенсива или зачёта' : 'итога по частям')
-                : 'интенсива'}, оценку ставите вы
+              <i className="cj-x-hint">≈4,2</i> — подсказка итога, оценку ставите вы
             </span>
+          )}
+          {eventBlocks.some((b) => b.campaignId) && (
+            <span><i className="cj-x-hint">3/4</i> в каникулах — сдано работ; <b className="cj-x-rose">красным</b> — этап уже кончился</span>
           )}
           {ratings.size > 0 && <span><TrophyOutlined /> сумма и место считаются сами, клик по заголовку — рейтинг</span>}
           <span>
@@ -2237,6 +2411,17 @@ export default function ClassJournal() {
         onCancel={() => setExamModal(null)}
         onSave={saveExam}
         onDelete={(withColumns) => deleteBlock(examModal.block, withColumns)}
+      />
+      <VacationBlockModal
+        open={!!vacationBlock}
+        block={vacationBlock}
+        total={vacationTotal || null}
+        hasMarks={!!vacationTotal?.id && (data?.marks || []).some((m) => m.col === vacationTotal.id && m.value)}
+        saving={blockSaving}
+        onCancel={() => setVacationModal(null)}
+        onSave={saveVacation}
+        onDelete={canDelete && vacationBlock && !vacationBlock.campaignId && canManageBlock(vacationBlock)
+          ? () => deleteBlock(vacationBlock, false) : undefined}
       />
       <IntensiveFeedbackModal
         open={!!feedback}

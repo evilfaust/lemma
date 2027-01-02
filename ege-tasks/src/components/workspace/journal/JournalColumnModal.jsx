@@ -9,7 +9,7 @@ import {
   CATEGORY_SUGGESTIONS, DEFAULT_THRESHOLDS, SCALE_LABELS, VIEW_LABELS, WEIGHT_OPTIONS,
   columnViews,
   normalizeThresholds, thresholdPoints, toStoredDate, formatNumber, lessonDay, shortDay,
-  dayOf, rangeLabel, isExamBlock, blockKindLabel, blockKindGen, PART_FORMAT_LABELS,
+  dayOf, rangeLabel, isExamBlock, isPartsBlock, isVacationBlock, blockKindLabel, blockKindGen, PART_FORMAT_LABELS,
 } from '../../../utils/classJournal';
 import { slotLabel } from '../lessonTime';
 
@@ -64,7 +64,7 @@ const FORMAT_OPTIONS = [
 // Интенсив, в даты которого попадает день. Зачёт по дате не подставляется:
 // в день зачёта бывают и обычные колонки (д/з, опрос).
 function blockOnDay(blocks, day) {
-  return blocks.filter((b) => !isExamBlock(b)).find((b) => {
+  return blocks.filter((b) => !isPartsBlock(b)).find((b) => {
     const a = dayOf(b.date_from);
     const z = dayOf(b.date_to) || a;
     return a && day >= a && day <= z;
@@ -136,7 +136,7 @@ export default function JournalColumnModal({
       day = lessonDay(presetLesson);
       title = lessonColumnTitle(presetLesson);
       autoTitle.current = title;
-    } else if (isNew) {
+    } else if (isNew && !isVacationBlock(presetBlock)) {
       const today = lessonOnDay(lessons, day || dayjs().format('YYYY-MM-DD'));
       if (today) {
         lesson = today.id;
@@ -229,14 +229,15 @@ export default function JournalColumnModal({
 
   const blockOptions = useMemo(() => blocks.map((b) => ({
     value: b.id,
-    label: [isExamBlock(b) ? blockKindLabel(b) : null, b.title, rangeLabel(b.date_from, b.date_to)]
+    label: [isPartsBlock(b) ? blockKindLabel(b) : null, b.title, rangeLabel(b.date_from, b.date_to)]
       .filter(Boolean).join(' · '),
   })), [blocks]);
   const selectedBlock = Form.useWatch('block', form);
   const selectedRole = Form.useWatch('role', form);
   const blockRec = useMemo(() => blocks.find((b) => b.id === selectedBlock) || null, [blocks, selectedBlock]);
   const examBlock = isExamBlock(blockRec);
-  const hasExams = blocks.some(isExamBlock);
+  const vacation = isVacationBlock(blockRec);
+  const hasExams = blocks.some(isPartsBlock);
 
   const selectedLesson = Form.useWatch('lesson', form);
 
@@ -295,7 +296,7 @@ export default function JournalColumnModal({
       data.block = v.block || '';
       data.role = v.block ? (v.role || 'work') : '';
       // Роль из интенсива («за день», «зачётная работа») у зачёта — часть.
-      if (examBlock && !['work', 'total'].includes(data.role)) data.role = 'work';
+      if (isPartsBlock(blockRec) && !['work', 'total'].includes(data.role)) data.role = 'work';
     }
     // Письменно / устно — только у части зачёта; ушла из зачёта — снимаем.
     if (examBlock && data.role === 'work') data.format = v.format || 'written';
@@ -315,7 +316,7 @@ export default function JournalColumnModal({
         ? (presetBlock
           ? (isExamBlock(presetBlock)
             ? `Новая часть · ${blockKindLabel(presetBlock).toLowerCase()} «${presetBlock.title}»`
-            : `Новая колонка · интенсив «${presetBlock.title}»`)
+            : `Новая колонка · ${blockKindLabel(presetBlock).toLowerCase()} «${presetBlock.title}»`)
           : 'Новая колонка')
         : online ? 'Онлайн-работа в журнале' : 'Колонка журнала'}
       onCancel={onCancel}
@@ -378,27 +379,29 @@ export default function JournalColumnModal({
           <Space.Compact block style={{ gap: 12, display: 'flex', flexWrap: 'wrap' }}>
             <Form.Item
               name="block"
-              label={hasExams ? 'Интенсив или зачёт' : 'Интенсив'}
+              label={hasExams ? 'Интенсив, зачёт или каникулы' : 'Интенсив'}
               style={{ flex: '1 1 200px' }}
               extra={selectedBlock
-                ? (examBlock ? examRoleHint(blockRec, selectedRole) : ROLE_HINT[selectedRole || 'work'])
-                : `Необязательно. Колонка войдёт в ${hasExams ? 'интенсив или зачёт' : 'интенсив'} и его итог.`}
+                ? (vacation ? 'Оценка войдёт в подсказку итога каникул — с весом колонки.'
+                  : examBlock ? examRoleHint(blockRec, selectedRole) : ROLE_HINT[selectedRole || 'work'])
+                : (hasExams ? 'Необязательно. Колонка войдёт в выбранный блок и его итог.' : 'Необязательно. Колонка войдёт в интенсив и его итог.')}
             >
               <Select
                 allowClear
-                placeholder={hasExams ? 'Не в интенсиве и не в зачёте' : 'Не в интенсиве'}
+                placeholder={hasExams ? 'Отдельная колонка' : 'Не в интенсиве'}
                 options={blockOptions}
                 onChange={(id) => {
                   blockAuto.current = false;
                   // У зачёта нет «за день» и «зачётной работы» — это часть.
                   const b = blocks.find((x) => x.id === id);
                   const role = form.getFieldValue('role');
-                  if (isExamBlock(b) && !['work', 'total'].includes(role)) form.setFieldsValue({ role: 'work' });
+                  if (isVacationBlock(b) || (isExamBlock(b) && !['work', 'total'].includes(role))) form.setFieldsValue({ role: 'work' });
                 }}
               />
             </Form.Item>
+            {/* В каникулах своя колонка — всегда часть: итог заводит сам блок. */}
             {selectedBlock && (
-              <Form.Item name="role" label="Что это" style={{ flex: '0 0 auto' }}>
+              <Form.Item name="role" hidden={vacation} label="Что это" style={{ flex: '0 0 auto' }}>
                 <Segmented options={examBlock ? EXAM_ROLE_OPTIONS : ROLE_OPTIONS} onChange={onRoleChange} />
               </Form.Item>
             )}

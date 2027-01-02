@@ -97,7 +97,7 @@ export const campaignsApi = {
     }
   },
 
-  // Каникулы в журнале класса (v3.9.551): кампании ЭТОГО класса (журнал
+  // Каникулы в журнале класса (v3.9.551, блок — v3.9.663): кампании ЭТОГО класса (журнал
   // привязан к классу конкретного года — летняя кампания прошлогоднего класса
   // осталась в его журнале), их программы и пункты. Без кампаний — один запрос.
   async getGroupVacationJournal(groupId) {
@@ -110,8 +110,29 @@ export const campaignsApi = {
     const programs = await getFullListByOr('study_programs', 'campaign', campaigns.map((c) => c.id), {
       fields: 'id,student,campaign,config,status',
     });
-    const items = await this.getCampaignProgramItems(programs.map((p) => p.id));
-    return { campaigns, programs, items };
+    // strict: без пунктов половина работ молча пропала бы из блока «Каникулы».
+    const items = await this.getCampaignProgramItems(programs.map((p) => p.id), { strict: true });
+    const shared = campaigns.flatMap((c) => (c.template_config?.blocks || []).map((b) => b?.session_id));
+    const sizes = await this.getSessionSizes([...items.map((i) => i.session), ...shared])
+      .catch((err) => { console.error('getSessionSizes:', err); return new Map(); });
+    return { campaigns, programs, items, sizes };
+  },
+
+  // Сколько задач в выдаче (первый вариант работы или теста) → Map(выдача → число).
+  // Нужно для несданных работ: у сданной число задач есть в самой попытке.
+  async getSessionSizes(sessionIds = []) {
+    const ids = [...new Set(sessionIds.filter(Boolean))];
+    if (!ids.length) return new Map();
+    const sessions = await getFullListByOr('work_sessions', 'id', ids, {
+      expand: 'mc_test', fields: 'id,work,expand.mc_test.variants',
+    });
+    const works = [...new Set(sessions.map((s) => s.work).filter(Boolean))];
+    const variants = works.length
+      ? await getFullListByOr('variants', 'work', works, { fields: 'id,work,number,tasks', sort: 'number' }) : [];
+    const ofWork = new Map();
+    for (const v of variants) if (!ofWork.has(v.work)) ofWork.set(v.work, v.tasks?.length || 0);
+    return new Map(sessions.map((s) => [s.id, s.work
+      ? ofWork.get(s.work) || 0 : s.expand?.mc_test?.variants?.[0]?.tasks?.length || 0]));
   },
 
   // Пометить программу «проверена».

@@ -39,7 +39,8 @@
 
 import { collectAcademicYears, parseAcademicYear } from './academicYear';
 import { dailyJournalStatus } from './dailyTestJournal';
-import { vacationJournalStatus } from './vacationJournal';
+import { deadlinePassed } from '../shared/utils/vacationProgram';
+import { vacationPartStatus, vacationSummary, vacationTotalKey } from './vacationJournal';
 import { journalLessonCandidates } from './journalLessonLinks';
 import { currentScore, remediationOf } from './workRemediation';
 
@@ -60,10 +61,10 @@ export const DEFAULT_FINAL_SHARE = 40;
 
 // ─── Виды блока: интенсив, зачёт, экзамен (v3.9.334) ────────────────────────
 
-export const BLOCK_KINDS = ['intensive', 'credit', 'exam', 'topic'];
-export const BLOCK_KIND_LABELS = { intensive: 'Интенсив', credit: 'Зачёт', exam: 'Экзамен', topic: 'Тема' };
+export const BLOCK_KINDS = ['intensive', 'credit', 'exam', 'topic', 'vacation'];
+export const BLOCK_KIND_LABELS = { intensive: 'Интенсив', credit: 'Зачёт', exam: 'Экзамен', topic: 'Тема', vacation: 'Каникулы' };
 // Родительный падеж: «итог зачёта», «часть экзамена».
-const BLOCK_KIND_GEN = { intensive: 'интенсива', credit: 'зачёта', exam: 'экзамена', topic: 'темы' };
+const BLOCK_KIND_GEN = { intensive: 'интенсива', credit: 'зачёта', exam: 'экзамена', topic: 'темы', vacation: 'каникул' };
 
 /** Вид блока; пусто и неизвестное — интенсив (так заведены все блоки до v3.9.334). */
 export function blockKind(block) {
@@ -76,6 +77,12 @@ export function isExamBlock(block) {
 }
 
 export const isTopicBlock = (block) => block?.kind === 'topic';
+
+/** Каникулярное задание (v3.9.663): части считаются сами, итог ставит учитель. */
+export const isVacationBlock = (block) => block?.kind === 'vacation';
+
+/** Блок из частей с одним итогом: зачёт, экзамен, каникулы. Сколько бы частей ни было не сдано, долг один. */
+export const isPartsBlock = (block) => isExamBlock(block) || isVacationBlock(block);
 export const journalColumnGroup = (column) => column?.topicId || column?.blockId || '';
 
 export function blockKindLabel(block) {
@@ -86,12 +93,33 @@ export function blockKindGen(block) {
   return BLOCK_KIND_GEN[blockKind(block)];
 }
 
+// Свёрнутые блоки помнятся списком. Каникулы свёрнуты, пока их не раскрыли:
+// у них наоборот, в списке — раскрытые.
+const collapseKey = (block) => (isVacationBlock(block) ? `open:${block.campaign || block.id}` : block.id);
+
+/** Показан ли блок одними итогами. set — запомненный список. */
+export function isCollapsed(block, set) {
+  return !!block && set.has(collapseKey(block)) !== isVacationBlock(block);
+}
+
+/** Список после свёртки (`true`) или раскрытия блоков. */
+export function withCollapsed(set, blocks, value) {
+  const next = new Set(set);
+  for (const b of blocks) {
+    if (!b) continue;
+    if (value !== isVacationBlock(b)) next.add(collapseKey(b));
+    else next.delete(collapseKey(b));
+  }
+  return next;
+}
+
 /** Роли колонок зачёта/экзамена: части и итог. */
 export const EXAM_ROLES = ['work', 'total'];
 
 /** Подпись роли колонки с учётом вида блока: «Часть зачёта», «Итог экзамена». */
 export function roleLabel(block, role) {
-  if (!isExamBlock(block)) return ROLE_LABELS[role] || '';
+  if (isVacationBlock(block) && role !== 'total') return 'Часть задания';
+  if (!isPartsBlock(block)) return ROLE_LABELS[role] || '';
   return role === 'total' ? `Итог ${blockKindGen(block)}` : `Часть ${blockKindGen(block)}`;
 }
 
@@ -743,7 +771,7 @@ export function onlineStatus(col, agg, { now = new Date(), assigned = false } = 
   if (col?.dailyTestId) return col.dailyAvailable === false
     ? { kind: 'none', pct: null, tip: 'Данные ЕДТ временно недоступны' }
     : dailyJournalStatus(agg?.daily, now);
-  if (col?.vacationId) return vacationJournalStatus(agg?.vacation, now);
+  if (col?.vacationId) return vacationPartStatus(agg?.vacation, now);
   const fmt = (v) => {
     const d = new Date(String(v).replace(' ', 'T'));
     if (Number.isNaN(d.getTime())) return '';
@@ -797,11 +825,17 @@ export function mergeColumns(stored = [], online = new Map(), {
 } = {}) {
   const out = [];
   const used = new Set();
+  const campaignOf = new Map(blocks.filter((b) => b.campaignId).map((b) => [b.id, b]));
 
   for (const rec of stored) {
     const source = rec.ref?.type === 'daily_test' ? 'daily_test' : rec.source || 'manual';
     const isOnline = isOnlineSource(source);
-    const key = source === 'work' && rec.work ? `w:${rec.work}`
+    // «Итог» каникул держит свой ключ и до записи в базу, и после: иначе
+    // первый же введённый итог сбивал бы выбранную клетку.
+    const vacation = rec.role === 'total' ? campaignOf.get(rec.block) : null;
+    const totalKey = vacation && vacationTotalKey(vacation.campaignId);
+    const key = totalKey && !used.has(totalKey) ? totalKey
+      : source === 'work' && rec.work ? `w:${rec.work}`
       : source === 'session' && rec.session ? `s:${rec.session}`
         : source === 'daily_test' ? `d:${rec.ref.id}`
         : `m:${rec.id}`;
@@ -821,7 +855,7 @@ export function mergeColumns(stored = [], online = new Map(), {
       view: rec.view || '',
       weight: rec.weight,
       no_avg: !!rec.no_avg || !!info?.cancelled,
-      hidden: !!rec.hidden,
+      hidden: !!rec.hidden || (!!totalKey && !!vacation.settings?.hidden),
       category: rec.category || '',
       note: rec.note || '',
       owner: rec.owner || '',
@@ -855,21 +889,22 @@ export function mergeColumns(stored = [], online = new Map(), {
 
   for (const info of online.values()) {
     if (used.has(info.key)) continue;
+    const total = info.source === 'vacation_total';
     out.push({
       key: info.key,
       id: null,
       virtual: true,
-      source: info.source,
-      online: true,
+      source: total ? 'manual' : info.source,
+      online: !total,
       title: info.title,
       day: info.day,
-      scale: 'percent',
+      scale: total ? 'grade' : 'percent',
       max_score: 0,
-      thresholds: null,
+      thresholds: info.thresholds || null,
       view: '',
       weight: 1,
       no_avg: !!info.cancelled,
-      hidden: false,
+      hidden: !!info.hidden,
       category: '',
       note: '',
       owner: '',
@@ -877,12 +912,18 @@ export function mergeColumns(stored = [], online = new Map(), {
       sessionId: info.sessionId,
       mcTestId: info.mcTestId || '',
       ...(info.dailyTestId ? { dailyTestId: info.dailyTestId, dailySeriesId: info.dailySeriesId, dailyAvailable: true } : {}),
-      // Каникулы: только для чтения, в средний не входят (v3.9.551).
-      ...(info.vacationId ? { vacationId: info.vacationId, readOnly: true, no_avg: true, category: 'Каникулы' } : {}),
+      // Каникулы (v3.9.663): части — только для чтения, «Итог» — клетки учителя.
+      ...(info.vacationId ? { category: info.category, note: info.note || '' } : {}),
+      // Блок целиком: по нему «Итог» заводит свою запись.
+      ...(total ? { vacationBlock: info.block } : {}),
+      ...(info.vacationId && !total ? {
+        vacationId: info.vacationId, readOnly: true, vacationShared: info.vacationShared,
+        partOrder: info.partOrder, resultsWorkId: info.resultsWorkId,
+      } : {}),
       lessonId: '',
       ref: null,
-      blockId: '',
-      role: '',
+      blockId: info.blockId || '',
+      role: info.blockId ? (total ? 'total' : 'work') : '',
       format: '',
       period: '',
       total: info.total || 0,
@@ -963,6 +1004,9 @@ export function compareColumns(a, b, blocksById = new Map(), topicStarts = new M
     }
     const byRole = ROLE_ORDER[a.role] - ROLE_ORDER[b.role];
     if (byRole) return byRole;
+    // Части каникул — в порядке задания, свои колонки того же дня — за ними.
+    const byPart = (a.partOrder || Infinity) - (b.partOrder || Infinity);
+    if (byPart) return byPart;
   } else {
     const byDay = compareDays(a.day, b.day);
     if (byDay) return byDay;
@@ -1720,7 +1764,7 @@ export function closedBlocks(columns, cells) {
 
 /**
  * Долги ученика списком → [{ kind: absences|waits|retakes|overdue, col, cell }].
- * Зачёт или экзамен — один долг, сколько бы частей в нём ни было: пропущен один
+ * Зачёт, экзамен или каникулы — один долг, сколько бы частей в нём ни было: пропущен один
  * раз, сдавать один раз. Причину берём у итога, а если он пуст — у первой
  * несданной части. Число в колонке «Долги» — длина этого списка.
  */
@@ -1735,7 +1779,7 @@ export function listDebts(columns, cells, closed = closedBlocks(columns, cells))
     const kind = debtOf(cell);
     if (!kind) return;
     const debt = { kind, col, cell };
-    if (!col.blockId || !isExamBlock({ kind: col.blockKind })) debts.push(debt);
+    if (!col.blockId || !isPartsBlock({ kind: col.blockKind })) debts.push(debt);
     else if (!exams.has(col.blockId)) exams.set(col.blockId, debts.push(debt) - 1);
     else if (isTotal) debts[exams.get(col.blockId)] = debt;
   });
@@ -1827,7 +1871,7 @@ export function buildGrid(students, columns, marksIndex, onlineCells, {
     if (inBlocks.length) applyIntensiveHints(columns, cells, inBlocks, blocksById, (col) => {
       const i = columns.indexOf(col);
       return i >= 0 ? cells[i] : cellOf(col, student);
-    });
+    }, now);
     for (const { i, cols } of attest) {
       cells[i] = withPeriodAverage(columns[i], cells[i], summarizeRow(cols, cols.map(cellFor)));
     }
@@ -1841,7 +1885,7 @@ export function buildGrid(students, columns, marksIndex, onlineCells, {
 
 // Пустые клетки «за день» и «итог» получают подсказку «≈4,2» (kind 'hint'):
 // не отметка — не считается заполненной и в средний не идёт.
-function applyIntensiveHints(columns, cells, inBlocks, blocksById, cellFor) {
+function applyIntensiveHints(columns, cells, inBlocks, blocksById, cellFor, now) {
   const groups = new Map();
   for (const col of inBlocks) {
     if (!groups.has(col.blockId)) groups.set(col.blockId, []);
@@ -1851,6 +1895,10 @@ function applyIntensiveHints(columns, cells, inBlocks, blocksById, cellFor) {
     const block = blocksById.get(blockId);
     if (isExamBlock(block)) {
       applyExamHints(columns, cells, blockId, block, entries);
+      continue;
+    }
+    if (isVacationBlock(block)) {
+      applyVacationHints(columns, cells, block, entries, now);
       continue;
     }
     const summary = intensiveSummary(block, entries);
@@ -1900,6 +1948,40 @@ function applyExamHints(columns, cells, blockId, block, entries) {
       tip: summary.pending ? `${tip}\nЕсть несданные части — итог после пересдачи` : tip,
       pending: summary.pending,
     };
+  });
+}
+
+/**
+ * Подсказка итога каникул: оценка по доле верных от всех заданных задач. Свои
+ * колонки учителя (тетрадь, устная защита) входят в неё со своим весом рядом с
+ * оценкой за работы. Пока задание идёт — «сдано 3 из 4», а не оценка: в
+ * середине каникул доля сделанного ничего не говорит о знаниях.
+ */
+function applyVacationHints(columns, cells, block, entries, now) {
+  const works = entries.flatMap(({ cell }) => cell?.status?.works || []);
+  const own = examSummary(block, entries.filter(({ col }) => !col.vacationId));
+  if (!works.length && !own.parts.length) return;
+  const sum = vacationSummary(works);
+  const grade = sum.pct == null ? null : gradeFromPercent(sum.pct, block.settings?.thresholds);
+  const graded = own.parts.filter((p) => p.grade != null && p.weight > 0);
+  const weight = graded.reduce((n, p) => n + p.weight, 0) + (grade == null ? 0 : 1);
+  const value = weight ? (graded.reduce((n, p) => n + p.weight * p.grade, 0) + (grade ?? 0)) / weight : null;
+  const ready = !works.length || sum.complete || deadlinePassed(block.deadline || block.date_to, now);
+  const tip = [
+    works.length ? `Сдано работ: ${sum.done} из ${sum.works}` : null,
+    works.length ? `Верно ${sum.total == null ? `${sum.pct}% заданного` : `${formatNumber(sum.score)} из ${sum.total} заданных задач — ${sum.pct}%`}` : null,
+    ...own.parts.map((p) => `${p.title}: ${p.grade != null ? p.gradeText || p.grade : p.state === 'fail' ? 'незачёт' : PART_STATE_TEXT[p.state] || ''}`),
+    ready ? 'Подсказка — итог ставите вы' : 'Оценку журнал подскажет, когда всё сдано или пройдёт срок',
+  ].filter(Boolean).join('\n');
+  columns.forEach((col, i) => {
+    if (col.blockId !== block.id || col.role !== 'total') return;
+    if (cells[i].kind !== 'empty') { cells[i] = { ...cells[i], tip: [cells[i].tip, tip].filter(Boolean).join('\n') }; return; }
+    let text;
+    if (!ready) text = `${sum.done}/${sum.works}`;
+    else if (own.pending) text = `${WAIT}?`;
+    else if (columnScale(col) === 'pass') text = own.failed.length || (grade != null && grade <= 2) ? 'н/з?' : 'зач?';
+    else if (value != null) text = `≈${graded.length ? formatAvg(value) : grade}`;
+    if (text) cells[i] = { ...cells[i], kind: 'hint', text, textTone: 'hint', tip, pending: !ready || own.pending };
   });
 }
 

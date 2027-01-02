@@ -1,5 +1,6 @@
 import { blockKindLabel, columnScale, columnView, dayOf, formatAvg, journalColumnGroup, shortDay, SCALE_LABELS } from './classJournal';
 import { cutsText, placeText } from './examRating';
+import { vacationSummary, vacationWorkState } from './vacationJournal';
 import { columnLetter } from './xlsxWriter';
 
 const cell = (v, s = 'cellCenter') => ({ v, s });
@@ -58,6 +59,48 @@ export function journalSheets(grid, columns, { groupName = '', block = null, blo
     freeze: { row: headerRow, col: 2 },
     merges: [`A1:${last}1`, `A2:${last}2`],
     autoFilter: `A${headerRow}:${last}${endRow}`,
+  }];
+}
+
+/**
+ * Каникулы (v3.9.663): лист «Каникулы» — части, свои колонки, сколько сдано и
+ * верно от всех заданных задач, итог; лист «Работы» — каждая работа строкой.
+ */
+export function vacationSheets(grid, columns, options = {}) {
+  const at = columns.findIndex((c) => c.role === 'total');
+  const place = at < 0 ? columns.length : at;
+  const extra = ['Сдано работ', 'Задано работ', 'Верно задач', 'Задано задач', 'Верно, %']
+    .map((title, i) => ({ key: `vacation:${i}`, title, computed: 'vacation' }));
+  const insert = (list, items) => [...list.slice(0, place), ...items, ...list.slice(place)];
+  const worksOf = (row) => columns.flatMap((col, i) => (col.vacationId ? row.cells[i].status?.works || [] : []));
+  const rows = grid.rows.map((row) => {
+    const sum = vacationSummary(worksOf(row));
+    const values = sum.works ? [sum.done, sum.works, sum.score, sum.total, sum.pct] : extra.map(() => null);
+    return { ...row, cells: insert(row.cells, values.map((v) => ({ kind: 'computed', text: v == null ? '' : String(v) }))) };
+  });
+  const [main] = journalSheets(
+    { rows, colStats: insert(grid.colStats, extra.map(() => ({ avg: null }))) }, insert(columns, extra), options,
+  );
+
+  const list = grid.rows.flatMap((row) => columns.flatMap((col, i) => (col.vacationId ? row.cells[i].status?.works || [] : [])
+    .map((w) => [
+      cell(`${row.student.name || ''}${row.student.former ? ' (выбыл)' : ''}`, 'cell'),
+      cell(`${col.title}${col.day ? ` (с ${shortDay(col.day)})` : ''}`, 'cell'), cell(w.title, 'cell'), cell(vacationWorkState(w)),
+      cell(w.done ? w.score : ''), cell(w.size || ''),
+      cell(w.done && w.size ? Math.round((w.score * 100) / w.size) : ''), cell(w.at ? w.at.toLocaleDateString('ru-RU') : ''),
+    ])));
+  if (!list.length) return [main];
+  return [main, {
+    name: 'Работы',
+    rows: [
+      [cell(`Работы · ${options.block?.title || ''}`, 'title')], [],
+      ['Ученик', 'Часть', 'Работа', 'Состояние', 'Верно', 'Задач', '%', 'Сдана'].map((v) => cell(v, 'header')),
+      ...list,
+    ],
+    cols: [34, 30, 46, 22, 9, 9, 9, 13],
+    freeze: { row: 3, col: 1 },
+    merges: ['A1:H1'],
+    autoFilter: `A3:H${3 + list.length}`,
   }];
 }
 

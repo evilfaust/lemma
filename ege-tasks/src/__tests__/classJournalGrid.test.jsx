@@ -202,48 +202,122 @@ function renderScreen(url = '/app/journal') {
   );
 }
 
-describe('ClassJournal — каникулы одной колонкой (v3.9.551)', () => {
-  it('личные работы программ свёрнуты в «Каникулы», клетка «сдано из», правка закрыта', async () => {
+describe('ClassJournal — блок «Каникулы» (v3.9.663)', () => {
+  const personal = (id, work, title) => ({
+    id, work, created: '2026-12-29 09:00:00.000Z', deadline: '', passing_score: 0,
+    student_title: title, expand: { work: { id: work, title } },
+  });
+  const setup = () => {
+    localStorage.removeItem('journal.collapsedBlocks');
     apiMock.getJournalColumns.mockResolvedValue([]);
-    const personal = (id, work, title) => ({
-      id, work, created: '2026-12-29 09:00:00.000Z', deadline: '', passing_score: 0,
-      student_title: title, expand: { work: { id: work, title } },
-    });
     apiMock.getJournalAttempts.mockResolvedValue([
       { id: 'a1', student: 's1', session: 'ps1', status: 'submitted', score: 4, total: 5, submitted_at: '2026-12-30 10:00:00.000Z', expand: { session: personal('ps1', 'pw1', 'Логарифмы — Мария') } },
-      { id: 'a2', student: 's2', session: 'ps3', status: 'started', score: 0, total: 5, expand: { session: personal('ps3', 'pw3', 'Степени — Илья') } },
       { id: 'a3', student: 's1', session: 'sess1', status: 'submitted', score: 8, total: 10, submitted_at: '2026-09-11 10:00:00.000Z', expand: { session } },
     ]);
     apiMock.getGroupVacationJournal.mockResolvedValue({
-      campaigns: [{ id: 'vc1', title: 'Зима', group: 'g1', status: 'issued', deadline: '2099-01-11', template_config: { startDate: '2026-12-29', endDate: '2027-01-11' } }],
-      programs: [
-        { id: 'p1', student: 's1', campaign: 'vc1', config: { startDate: '2026-12-29', endDate: '2027-01-11' } },
-        { id: 'p2', student: 's2', campaign: 'vc1', config: { startDate: '2026-12-29', endDate: '2027-01-11' } },
-      ],
+      campaigns: [{ id: 'vc1', title: 'Зима', group: 'g1', status: 'issued', deadline: '2099-01-11', template_config: { stages: [{ n: 1, title: 'Личная работа', startDate: '2026-12-29', endDate: '2099-01-10' }] } }],
+      programs: [{ id: 'p1', student: 's1', campaign: 'vc1' }, { id: 'p2', student: 's2', campaign: 'vc1' }],
       items: [
         { id: 'i1', program: 'p1', session: 'ps1', params: { week: 1 } },
-        { id: 'i2', program: 'p1', session: 'ps2', params: { week: 2 } },
+        { id: 'i2', program: 'p1', session: 'ps2', params: { week: 1 } },
         { id: 'i3', program: 'p2', session: 'ps3', params: { week: 1 } },
       ],
+      sizes: new Map([['ps1', 5], ['ps2', 5], ['ps3', 5]]),
     });
-    const { container } = renderScreen();
-    await screen.findByText('Каникулы: Зима');
-    expect(apiMock.getGroupVacationJournal).toHaveBeenCalledWith('g1');
-    // Личных колонок нет, обычная работа класса осталась.
-    expect(screen.queryByText('Логарифмы — Мария')).not.toBeInTheDocument();
-    expect(screen.queryByText('Степени — Илья')).not.toBeInTheDocument();
-    expect(screen.getByText('Тест: степени')).toBeInTheDocument();
-    const headers = [...container.querySelectorAll('.cj-colh__title')].map((el) => el.textContent);
-    const c = headers.findIndex((t) => t.includes('Каникулы: Зима'));
-    expect(c).toBeGreaterThanOrEqual(0);
-    const cell = container.querySelector(`td[data-r="0"][data-c="${c}"]`);
-    expect(cell.textContent).toBe('1/2');
-    expect(container.querySelector(`td[data-r="1"][data-c="${c}"]`).textContent).toBe('0/1');
-    // Набор поверх клетки не открывает ввод.
+    let n = 0;
+    const save = (data) => { n += 1; return Promise.resolve({ id: `new${n}`, created: String(n), owner: 't1', ...data }); };
+    apiMock.createJournalBlock.mockImplementation(save);
+    apiMock.createJournalColumn.mockImplementation(save);
+  };
+  const titles = (container) => [...container.querySelectorAll('.cj-colh__title')].map((el) => el.textContent);
+  const cellOf = (container, r, title) => container.querySelector(`td[data-r="${r}"][data-c="${titles(container).indexOf(title)}"]`);
+  const openMenu = async (item) => {
+    fireEvent.click(screen.getByText(/Каникулы · Зима/));
+    fireEvent.click(await screen.findByText(item));
+  };
+  const type = (container, cell, text) => {
     fireEvent.mouseDown(cell);
-    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: '5' });
-    expect(cell.querySelector('input')).toBeNull();
+    fireEvent.keyDown(container.querySelector('.cj-scroll'), { key: text });
+    const input = cell.querySelector('input');
+    if (input) fireEvent.keyDown(input, { key: 'Enter' });
+    return input;
+  };
+
+  it('свёрнут до итога, раскрывается до работ; части только для чтения', async () => {
+    setup();
+    const { container } = renderScreen();
+    await screen.findByText(/Каникулы · Зима/);
+    expect(apiMock.getGroupVacationJournal).toHaveBeenCalledWith('g1');
+    // Личные работы отдельными колонками не стоят, обычная работа осталась.
+    expect(titles(container)).toEqual(['Тест: степени', 'Итог']);
+    expect(cellOf(container, 0, 'Итог').textContent).toBe('1/2');
+    await openMenu('Показать работы');
+    expect(titles(container)).toEqual(['Тест: степени', 'Личная работа', 'Итог']);
+    const part = cellOf(container, 0, 'Личная работа');
+    expect(part.textContent).toBe('1/2');
+    expect(type(container, part, '5')).toBeNull();
     expect(apiMock.createJournalColumn).not.toHaveBeenCalled();
+    // Excel — со всеми частями, даже если блок свёрнут.
+    await openMenu('Свернуть до итога');
+    downloadXlsx.mockClear();
+    await openMenu('Скачать Excel (.xlsx)');
+    await waitFor(() => expect(downloadXlsx).toHaveBeenCalled());
+    const [sheets, name] = downloadXlsx.mock.calls[0];
+    expect(sheets.map((x) => x.name)).toEqual(['Каникулы', 'Работы']);
+    expect(name).toMatch(/^Каникулы Зима /);
+  });
+
+  it('первые итоги заводят один блок и одну колонку, отметки ложатся в неё', async () => {
+    setup();
+    const { container } = renderScreen();
+    await screen.findByText(/Каникулы · Зима/);
+    expect(type(container, cellOf(container, 0, 'Итог'), '5')).not.toBeNull();
+    expect(type(container, cellOf(container, 1, 'Итог'), '3')).not.toBeNull();
+    await waitFor(() => expect(apiMock.saveJournalMark).toHaveBeenCalledTimes(2));
+    expect(apiMock.createJournalBlock).toHaveBeenCalledTimes(1);
+    expect(apiMock.createJournalBlock.mock.calls[0][0]).toMatchObject({ group: 'g1', kind: 'vacation', campaign: 'vc1', title: 'Зима' });
+    expect(apiMock.createJournalColumn).toHaveBeenCalledTimes(1);
+    expect(apiMock.createJournalColumn.mock.calls[0][0]).toMatchObject({ block: 'new1', role: 'total', scale: 'grade', title: 'Итог' });
+    expect(cellOf(container, 0, 'Итог').textContent).toBe('5');
+    expect(cellOf(container, 1, 'Итог').textContent).toBe('3');
+  });
+
+  it('на сервере нет миграции — итог остаётся на экране, причина названа', async () => {
+    setup();
+    apiMock.createJournalBlock.mockRejectedValue(Object.assign(new Error('400'), { status: 400, response: { data: { kind: {} } } }));
+    const { container } = renderScreen();
+    await screen.findByText(/Каникулы · Зима/);
+    type(container, cellOf(container, 0, 'Итог'), '5');
+    await screen.findByText(/миграция 1797300000/);
+    expect(apiMock.createJournalColumn).not.toHaveBeenCalled();
+  });
+
+  it('«Тетрадь» встаёт в блок и раскрывает его', async () => {
+    setup();
+    const { container } = renderScreen();
+    await screen.findByText(/Каникулы · Зима/);
+    await openMenu('Добавить «Тетрадь»: зачёт за решения');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByDisplayValue('Тетрадь')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+    await waitFor(() => expect(titles(container)).toContain('Тетрадь'));
+    expect(apiMock.createJournalColumn.mock.calls[0][0]).toMatchObject({ block: 'new1', role: 'work', scale: 'pass', title: 'Тетрадь', category: 'Каникулы' });
+  });
+
+  it('настройка: зачёт вместо оценки, вес и пороги', async () => {
+    setup();
+    apiMock.updateJournalBlock.mockImplementation((id, patch) => Promise.resolve({ id, kind: 'vacation', campaign: 'vc1', group: 'g1', ...patch }));
+    apiMock.updateJournalColumn.mockImplementation((id, patch) => Promise.resolve({ id, title: 'Итог', source: 'manual', block: 'new1', role: 'total', ...patch }));
+    renderScreen();
+    await screen.findByText(/Каникулы · Зима/);
+    await openMenu('Итог, вес и пороги');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByText('Зачёт / незачёт'));
+    fireEvent.change(within(dialog).getByLabelText('Порог оценки 3'), { target: { value: '30' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(apiMock.updateJournalColumn).toHaveBeenCalled());
+    expect(apiMock.updateJournalBlock).toHaveBeenCalledWith('new1', { settings: { thresholds: { 5: 85, 4: 65, 3: 30 } } });
+    expect(apiMock.updateJournalColumn).toHaveBeenCalledWith('new2', { scale: 'pass', weight: 1, no_avg: false });
   });
 });
 
